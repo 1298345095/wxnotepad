@@ -25,6 +25,8 @@ add_library(notepad4_core OBJECT ${core_sources} ${lexlib_sources}
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPerl.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTCL.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSV.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSwift.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexZig.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSS.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSQL.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJSON.cxx"

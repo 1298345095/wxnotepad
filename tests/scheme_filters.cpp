@@ -128,6 +128,8 @@ public:
                      {"Python", "Plain Text", "Diff File", "Ini Config File", "Makefile", "All Files"});
                 Case("33 31 35", {"All Files", "Python", "Plain Text", "Ruby Script", "Perl Script", "Tcl Script"},
                      {"Python", "Plain Text", "Ruby Script", "Perl Script", "Tcl Script", "All Files"});
+                Case("75 82 2", {"All Files", "Python", "Plain Text", "Swift Source", "Zig Source", "Java Source"},
+                     {"Python", "Plain Text", "Swift Source", "Zig Source", "Java Source", "All Files"});
                 Case({}, {"All Files", "Python", "Plain Text"}, {"Python", "Plain Text", "All Files"});
                 result_ = 0;
             } catch (const std::exception& error) {

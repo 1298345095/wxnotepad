@@ -88,7 +88,7 @@ size_t ScriptLineTerminator(const std::string& source, size_t position) {
     return 0;
 }
 
-ExpressionEvaluation ScriptError(JSContext* context, const std::string& expression) {
+ExpressionEvaluation ScriptError(JSContext* context, const std::string& expression, ExpressionScope scope) {
     ScriptValue exception{context, JS_GetException(context)};
     if (!JS_IsObject(exception.value)) {
         ExpressionEvaluation result;
@@ -109,7 +109,8 @@ ExpressionEvaluation ScriptError(JSContext* context, const std::string& expressi
         if (parsed.ec == std::errc{} && parsed.ptr != end && *parsed.ptr == ':') {
             parsed = std::from_chars(parsed.ptr + 1, end, column);
             if (parsed.ec == std::errc{}) {
-                result.line = line > 2 ? line - 2 : 0;
+                const size_t sourceFirstLine = scope == ExpressionScope::Math ? 2 : 1;
+                result.line = line > sourceFirstLine ? line - sourceFirstLine : 0;
                 result.column = column ? column - 1 : 0;
             }
         }
@@ -125,13 +126,14 @@ ExpressionEvaluation ScriptError(JSContext* context, const std::string& expressi
         lineStart = lineEnd + ScriptLineTerminator(expression, lineEnd);
     }
     result.sourceOffset = std::min(lineStart + result.column, lineEnd);
-    if (result.error == "unexpected token in expression: '}'" && result.sourceOffset == expression.size())
+    if (scope == ExpressionScope::Math && result.error == "unexpected token in expression: '}'" &&
+        result.sourceOffset == expression.size())
         result.error = _("Unexpected end of expression.");
     return result;
 }
 } // namespace
 
-ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters) {
+ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters, ExpressionScope scope) {
     // No host objects, I/O modules, browser, or external executable. A new
     // runtime/context per command discards every previous variable mutation.
     const std::unique_ptr<JSRuntime, decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(), JS_FreeRuntime);
@@ -139,23 +141,24 @@ ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resul
     const std::unique_ptr<JSContext, decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()), JS_FreeContext);
     if (!context) return {};
     const wxString prefix = "with(Math){\n";
-    const auto wrapped = prefix + expression + "}";
+    const auto wrapped = scope == ExpressionScope::Math ? prefix + expression + "}" : expression;
     constexpr size_t OriginalSourceUtf16Limit = 1024;
-    const auto originalSource = Utf16::Prefix(wrapped, OriginalSourceUtf16Limit);
+    const auto originalSource =
+        scope == ExpressionScope::Math ? Utf16::Prefix(wrapped, OriginalSourceUtf16Limit) : wrapped;
     const auto source = originalSource.utf8_string();
     const auto selectedSource =
         (originalSource.length() < wrapped.length() ? originalSource.Mid(prefix.length()) : expression).utf8_string();
     ScriptValue value{context.get(),
                       JS_Eval(context.get(), source.data(), source.size(), "<selection>", JS_EVAL_TYPE_GLOBAL)};
-    if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource);
+    if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource, scope);
     // ActiveScript exposes Symbol results through object toString as well.
     if (JS_IsObject(value.value) || JS_IsSymbol(value.value)) {
         ScriptValue method{context.get(), JS_GetPropertyStr(context.get(), value.value, "toString")};
-        if (JS_IsException(method.value)) return ScriptError(context.get(), selectedSource);
+        if (JS_IsException(method.value)) return ScriptError(context.get(), selectedSource, scope);
         if (!JS_IsFunction(context.get(), method.value)) return {};
         const auto converted = JS_Call(context.get(), method.value, value.value, 0, nullptr);
         value.Replace(converted);
-        if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource);
+        if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource, scope);
     }
     ExpressionEvaluation result;
     if (JS_IsNumber(value.value)) {

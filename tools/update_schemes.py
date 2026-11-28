@@ -41,6 +41,8 @@ SCHEMES = {
     "Perl": "Perl",
     "Tcl": "Tcl",
     "CSV": "CSV",
+    "Swift": "Swift",
+    "Zig": "Zig",
 }
 SOURCE_FILES = {"INI": "Default", "Diff": "Default", "CSV": "Default"}
 

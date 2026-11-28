@@ -61,6 +61,8 @@ enum class SyntaxLanguage : uint8_t {
     Perl,
     Tcl,
     Csv,
+    Swift,
+    Zig,
     Count
 };
 using SyntaxExtensions = std::map<SyntaxLanguage, wxString>;

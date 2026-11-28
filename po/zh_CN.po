@@ -192,6 +192,15 @@ msgstr "CSS 样式表(&H)"
 msgid "&Calculate Expression"
 msgstr "计算表达式(&C)"
 
+# Original CMD_EVALUATE_JS_EXPR.
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr "计算 JS 表达式(&E)"
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
+msgstr "直接计算选中的 JavaScript 表达式。"
+
 #: src/app/editor_frame.cpp
 msgid "&Cancel"
 msgstr "取消(&C)"
@@ -5100,3 +5109,17 @@ msgstr "将所选日语片假名转换为平假名。"
 #: src/app/editor_frame_transliteration.cpp
 msgid "Convert selected Japanese hiragana to katakana."
 msgstr "将所选日语平假名转换为片假名。"
+
+#. Original Swift scheme title.
+msgid "Swift Source"
+msgstr "Swift 源代码"
+
+#. Original Zig scheme title.
+msgid "Zig Source"
+msgstr "Zig 源代码"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "Delimited String"
+msgstr "分隔字符串"
