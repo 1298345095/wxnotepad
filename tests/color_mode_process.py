@@ -74,16 +74,43 @@ def basic(fixture):
     print("PASS: packaged native/editor modes, legacy migration, no-op, saved bytes and System restart", flush=True)
 
 
+def external_theme(fixture):
+    fixture.config.write_text("[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
+    document = fixture.directory / "forced-theme.cpp"
+    document.write_bytes(b"int main() {}\r\n")
+    before = fixture.config.read_bytes()
+    app = fixture.launch(startup=document, overrides={"GTK_THEME": "Adwaita"})
+    try:
+        checked(app, "en", False)
+        original = dict(app.state)
+        app.begin("menu", str(theme_id(app.state, "en", True)))
+        title = "Could not change color mode"
+        window = fixture.dialogs.wait(app.process, title)
+        assert "The current desktop appearance prevents changing the color mode." in fixture.dialogs.texts(window)
+        fixture.dialogs.answer(app.process, "ok", title, window=window)
+        app.finish()
+        checked(app, "en", False)
+        for field in (*DOCUMENT_FIELDS, "native_dark", "style_background_at_caret", "editor_handle"):
+            assert app.state[field] == original[field], (field, original[field], app.state[field])
+        assert fixture.config.read_bytes() == before, "A rejected native switch does not persist a false choice"
+        record(fixture, "external-theme-refusal", app)
+    finally:
+        close(app)
+    print("PASS: GTK_THEME refusal is visible and retains native/editor mode and preference", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("--cmake-dir", type=Path)
     parser.add_argument("--prebuilt-package", action="store_true")
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--scenario", choices=("basic", "external-theme"), default="basic")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="wxnotepad-color-mode-") as directory:
-        basic(ThemeAcceptance(args, Path(directory)))
+        fixture = ThemeAcceptance(args, Path(directory))
+        (basic if args.scenario == "basic" else external_theme)(fixture)
 
 
 if __name__ == "__main__":
