@@ -1,7 +1,7 @@
 """Freeze Windows NLS width/kana facts for the pinned original's Linux mapping.
 
-Generated facts are project data under this repository's license, not a copied
-Unicode normalization database. Requires native Windows; no runtime dependency.
+Generated facts are measured project data. No Windows implementation code or
+Unicode normalization database is copied. Requires native Windows; no runtime dependency.
 """
 
 import argparse
