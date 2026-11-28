@@ -63,7 +63,11 @@ def basic(fixture):
             assert child.state["native_dark"] == app.state["native_dark"], "New windows inherit unsaved System mode"
         finally:
             close(child)
-        assert fixture.config.read_bytes() == before, "New Window does not save an unsaved mode preference"
+        after = fixture.config.read_bytes()
+        if after != before:
+            (fixture.logs / "new-window-config-before.ini").write_bytes(before)
+            (fixture.logs / "new-window-config-after.ini").write_bytes(after)
+        assert after == before, "New Window does not save an unsaved mode preference"
         app.choose(menu_id(app.state, "Save Settings Now"))
         saved = read_settings(fixture.config)
         assert saved["wxnotepad"].getint("ColorMode") == 0, "System persists separately from effective StyleTheme"
