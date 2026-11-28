@@ -1,4 +1,5 @@
 #pragma once
+#include <wx/app.h>
 #include <wx/cmndata.h>
 #include <wx/filefn.h>
 
@@ -158,6 +159,7 @@ private:
     wxToolBar* OnCreateToolBar(long style, wxWindowID id, const wxString& name) override;
     void AppendToolbarCommands(wxMenu* appearance);
     void AppendColorModeCommands(wxMenu* appearance);
+    static wxApp::Appearance NativeAppearance(ColorMode mode);
     void RefreshColorMode();
     void ReportColorModeFailure();
     bool colorModeRefreshPending_ = false;

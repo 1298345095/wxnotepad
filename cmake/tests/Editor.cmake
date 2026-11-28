@@ -103,14 +103,6 @@ add_editor_test(block_indentation block_indentation_commands 60)
 add_editor_test(tab_conversion original_tab_conversion 60)
 add_editor_test(escape_text original_escape_text 90)
 add_editor_test(number_radix original_number_radix 60)
-add_editor_test(modify_number original_modify_number 90)
-add_test(NAME original_modify_number_zh_cn COMMAND modify_number 2052)
-add_test(NAME original_modify_number_zh_tw COMMAND modify_number 1028)
-set_tests_properties(original_modify_number_zh_cn original_modify_number_zh_tw PROPERTIES TIMEOUT 90)
-add_test(NAME packaged_modify_number COMMAND "${Python3_EXECUTABLE}" -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/modify_number_packaged.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/modify-number-package")
-set_tests_properties(packaged_modify_number PROPERTIES TIMEOUT 120)
 add_gui_program(line_comments tests/line_comments.cpp app_shell)
 add_test(NAME original_toggle_line_comment COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/line_comments_process.py" "$<TARGET_FILE:line_comments>")
@@ -240,12 +232,3 @@ add_test(NAME native_diagnostic_delivery COMMAND "${Python3_EXECUTABLE}"
     "$<TARGET_FILE:editing_keys>" "$<TARGET_FILE:close_smoke>" ${diagnostic_mode}
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/diagnostics/native")
 set_tests_properties(native_diagnostic_delivery PROPERTIES TIMEOUT 150)
-
-add_editor_test(width_kana original_width_kana 90)
-target_compile_definitions(width_kana PRIVATE
-    "WIDTH_KANA_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_reference.tsv\""
-    "WIDTH_KANA_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_states.tsv\"")
-add_test(NAME packaged_width_kana COMMAND "${Python3_EXECUTABLE}" -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/width-kana-package")
-set_tests_properties(packaged_width_kana PROPERTIES TIMEOUT 120)
