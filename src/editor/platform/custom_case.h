@@ -15,6 +15,8 @@ inline constexpr int UnescapeHtml = 40207;
 inline constexpr int Invert = 40208;
 inline constexpr int Sentence = 40209;
 inline constexpr int Title = 40210;
+inline constexpr int SimplifiedChinese = 40213;
+inline constexpr int TraditionalChinese = 40214;
 } // namespace CustomCaseCommand
 
 std::string MapCustomCase(std::string_view text, int command);

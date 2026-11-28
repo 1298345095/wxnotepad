@@ -1,5 +1,6 @@
 #include "editor/platform/custom_case.h"
 #include "editor/platform/character_hex.h"
+#include "editor/platform/chinese_conversion.h"
 #include "editor/platform/escape_text.h"
 #include "editor/platform/windows_case_data.h"
 #include <wx/string.h>
@@ -105,6 +106,8 @@ wxString MapSentenceOrInvert(const wxString& input, int command) {
 } // namespace
 
 std::string MapCustomCase(std::string_view text, int command) {
+    if (command == CustomCaseCommand::SimplifiedChinese || command == CustomCaseCommand::TraditionalChinese)
+        return ConvertChinese(text, command == CustomCaseCommand::SimplifiedChinese);
     if (command == CustomCaseCommand::CharacterToHex) return CharacterToHex(text);
     if (command == CustomCaseCommand::HexToCharacter) return HexToCharacter(text);
     if (command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::UnescapeHtml)

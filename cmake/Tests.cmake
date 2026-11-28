@@ -41,6 +41,8 @@ add_test(NAME packaged_calculate_expression COMMAND "${Python3_EXECUTABLE}" -X u
     --cmake "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/calculation-package")
 set_tests_properties(packaged_calculate_expression PROPERTIES TIMEOUT 180)
 
+add_editor_test(chinese_conversion original_chinese_conversion 60)
+
 add_gui_program(window_position tests/window_position.cpp app_shell)
 add_test(NAME original_window_position COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position>")

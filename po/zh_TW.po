@@ -5243,3 +5243,19 @@ msgstr "m4"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Traditional to &Simplified"
+msgstr "中文繁體轉簡體(&S)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Simplified to &Traditional"
+msgstr "中文簡體轉繁體(&T)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected traditional Chinese to simplified Chinese."
+msgstr "將選取的繁體中文轉換為簡體中文。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected simplified Chinese to traditional Chinese."
+msgstr "將選取的簡體中文轉換為繁體中文。"
