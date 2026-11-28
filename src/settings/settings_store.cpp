@@ -59,8 +59,12 @@ wxString ConfigurationPath() {
         if (wxFileExists(source)) wxCopyFile(source, path, false);
     }
     if (!wxFileExists(path) || wxFileName(path).GetSize() < 2) {
+        const bool newConfiguration = !wxFileExists(path);
         wxFFile output(path, "wb");
-        if (output.IsOpened()) output.Write(wxString(wxUniChar(0xFEFF)) + "[Notepad4]\r\n", wxMBConvUTF16LE());
+        if (output.IsOpened()) {
+            const auto initial = newConfiguration ? "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n" : "[Notepad4]\r\n";
+            output.Write(wxString(wxUniChar(0xFEFF)) + initial, wxMBConvUTF16LE());
+        }
     }
     return path;
 }
