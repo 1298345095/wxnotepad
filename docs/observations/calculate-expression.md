@@ -118,3 +118,21 @@ the native public editor seam. `packaged_calculate_expression` retains the froze
 Calculate replay, and `packaged_evaluate_expression` runs the raw replay through
 the actual packaged English, Simplified and Traditional menus and files,
 including exact portable configuration preservation.
+
+The exact implementation candidate `b29c39af0f4b0fa9bf795aa2e66c53513d36f8ac`
+passed all three focused cases on 2026-11-28. Windows used the baseline system
+engine; private Linux X11 and Wayland used the matching static QuickJS-ng
+`0.16.2#1` SDK. The native case exercises both entry points, and both packaged
+cases exercise English, Simplified Chinese and Traditional Chinese.
+
+| Backend | Native both commands | Packaged Calculate | Packaged Evaluate JS |
+| --- | ---: | ---: | ---: |
+| Windows | 9.75 s | 42.03 s | 27.89 s |
+| Private X11 | 13.31 s | 30.71 s | 20.40 s |
+| Private Wayland | 3.00 s | 22.59 s | 15.99 s |
+
+Each canonical test wrapper returned zero, retaining the original 60-second
+native and 180-second packaged guards. Receipts are in `300/green-windows/`,
+`300/linux-x11-01/` and `300/linux-wayland-01/` under the evidence root above.
+The Linux receipts name the exact source build and private display session;
+the packaged observations retain actual saved bytes, history and configuration.
