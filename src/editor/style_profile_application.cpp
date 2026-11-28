@@ -186,6 +186,9 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
         const auto paper = SystemColour(wxSYS_COLOUR_WINDOW);
         const auto selectedText = SystemColour(wxSYS_COLOUR_HIGHLIGHTTEXT);
         const auto selectedPaper = SystemColour(wxSYS_COLOUR_HIGHLIGHT);
+        // Opaque system selection colors belong below glyphs. An OverText
+        // overlay would obscure the selected text instead of preserving contrast.
+        editor.Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
         for (int style = 0; style <= std::to_underlying(Scintilla::StylesCommon::Max); ++style) {
             editor.Send(StyleSetFore, style, text);
             editor.Send(StyleSetBack, style, paper);

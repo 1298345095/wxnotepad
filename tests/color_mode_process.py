@@ -1,8 +1,12 @@
 """Unified color modes through the real relocated packaged application."""
 
 import argparse
+import ctypes
+import struct
 import sys
 import tempfile
+import zlib
+from ctypes import wintypes
 from pathlib import Path
 
 from localization_layout import owned_topmost, screenshot_windows
@@ -99,18 +103,103 @@ def external_theme(fixture):
     print("PASS: GTK_THEME refusal is visible and retains native/editor mode and preference", flush=True)
 
 
+def selected_glyph_pixels(path, selected_bgr, line_height):
+    data = Path(path).read_bytes()
+    width, height = struct.unpack_from(">II", data, 16)
+    offset, chunks = 8, []
+    while offset < len(data):
+        length = struct.unpack_from(">I", data, offset)[0]
+        if data[offset + 4 : offset + 8] == b"IDAT":
+            chunks.append(data[offset + 8 : offset + 8 + length])
+        offset += length + 12
+    rows = zlib.decompress(b"".join(chunks))
+    stride = width * 3 + 1
+    background = (selected_bgr & 255, (selected_bgr >> 8) & 255, (selected_bgr >> 16) & 255)
+
+    def pixel(x, y):
+        assert rows[y * stride] == 0
+        start = y * stride + 1 + x * 3
+        return tuple(rows[start : start + 3])
+
+    def same_background(rgb):
+        return max(abs(a - b) for a, b in zip(rgb, background)) <= 3
+
+    # Night Sky's selection rectangle is distinct from the title bar. Require a
+    # continuous selected row across the first line's text area, away from margins.
+    first = next(y for y in range(min(height, 400)) if sum(same_background(pixel(x, y)) for x in range(100, 400)) > 280)
+
+    def luminance(rgb):
+        def linear(value):
+            value /= 255
+            return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+        return sum(weight * linear(value) for weight, value in zip((0.2126, 0.7152, 0.0722), rgb))
+
+    back_luma = luminance(background)
+    count = 0
+    for y in range(first + 4, first + line_height - 4):
+        for x in range(100, 400):
+            fore_luma = luminance(pixel(x, y))
+            ratio = (max(fore_luma, back_luma) + 0.05) / (min(fore_luma, back_luma) + 0.05)
+            count += ratio >= 4.5
+    return count
+
+
+def high_contrast(fixture):
+    assert sys.platform == "win32", "This native high-contrast scenario requires the approved Windows VM"
+    user = fixture.dialogs.user
+
+    class HighContrast(ctypes.Structure):
+        _fields_ = [("size", wintypes.UINT), ("flags", wintypes.DWORD), ("scheme", wintypes.LPWSTR)]
+
+    contrast = HighContrast(size=ctypes.sizeof(HighContrast))
+    assert user.SystemParametersInfoW(0x42, contrast.size, ctypes.byref(contrast), 0) and contrast.flags & 1, (
+        "Enable high contrast manually before this scenario"
+    )
+    document = fixture.directory / "contrast.cpp"
+    original = b"int main() {\r\n  // selected text must remain visible\r\n}\r\n"
+    document.write_bytes(original)
+    for technology, label in ((0, "gdi"), (1, "direct2d")):
+        fixture.config.write_text(
+            f"[Settings]\nSaveSettings=0\nFileWatchingMode=0\nRenderingTechnology={technology}\n[Settings2]\nUILanguage=1033\n[wxnotepad]\nColorMode=2\n",
+            encoding="utf-16",
+        )
+        before = fixture.config.read_bytes()
+        app = fixture.launch(startup=document)
+        try:
+            checked(app, "en", True)
+            assert int(app.state["style_background_at_caret"]) == user.GetSysColor(5), app.state
+            assert int(app.state["style_foreground_at_caret"]) == user.GetSysColor(8), app.state
+            app.send("menu", "Edit\tSelect All")
+            assert app.state["selection_start"] == "0" and int(app.state["selection_end"]) == len(original)
+            app.choose(menu_id(app.state, "No Blink"))
+            capture(fixture, app, label + "-selection")
+            count = selected_glyph_pixels(
+                fixture.logs / (label + "-selection.png"), user.GetSysColor(13), int(app.state["line_height"])
+            )
+            assert count > 0, (label, "Selected glyphs must retain readable native contrast")
+            assert fixture.config.read_bytes() == before, "High contrast does not rewrite the profile or preference"
+            assert document.read_bytes() == original
+            record(fixture, label + "-high-contrast", app)
+            print(
+                f"PASS: actual {label} high-contrast selected glyph pixels with readable contrast: {count}", flush=True
+            )
+        finally:
+            close(app)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("--cmake-dir", type=Path)
     parser.add_argument("--prebuilt-package", action="store_true")
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--scenario", choices=("basic", "external-theme"), default="basic")
+    parser.add_argument("--scenario", choices=("basic", "external-theme", "high-contrast"), default="basic")
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="wxnotepad-color-mode-") as directory:
         fixture = ThemeAcceptance(args, Path(directory))
-        (basic if args.scenario == "basic" else external_theme)(fixture)
+        {"basic": basic, "external-theme": external_theme, "high-contrast": high_contrast}[args.scenario](fixture)
 
 
 if __name__ == "__main__":
