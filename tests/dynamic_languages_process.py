@@ -5,7 +5,18 @@ import json
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, menus, settings, wait_child
+from localization_package import (
+    Child,
+    Process,
+    _retain_startup_failure,
+    bundle_application,
+    environment,
+    menu_id,
+    menus,
+    settings,
+    wait_child,
+)
+from startup_multifile_process import package_pids
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)
@@ -24,8 +35,6 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
         args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
     )
     config = executable.parent / "Notepad4.ini"
-    children = root / "children"
-    children.mkdir()
     restart = automatic = None
     captions = {
         "en": ["Ruby Script", "Perl Script", "Tcl Script"],
@@ -36,6 +45,11 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
         for index, (suffix, section, identity) in enumerate(
             [("rb", "Ruby Script", 33), ("pl", "Perl Script", 31), ("tcl", "Tcl Script", 35)]
         ):
+            # A later Restart can reuse a completed scene's native PID. Keep
+            # each scene's observation namespace independent of those old names.
+            children = root / f"children-{code}-{suffix}"
+            children.mkdir()
+            previous_pids = package_pids(executable)
             extra = (
                 "DetectIndentation=0\nFileWatchingMode=0\n"
                 f"[Styles]\nDefaultScheme={identity}\nFavoriteSchemes=33,31,35,2\n"
@@ -49,6 +63,7 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
             path.write_bytes(original)
             app = Process(executable, root / f"app-{code}-{suffix}", environment(executable, children, code), path)
             child = None
+            failure = None
             try:
                 if code == "en":
                     restart = menu_id(app.state, "Restart")
@@ -125,8 +140,45 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
                     ),
                     encoding="utf-8",
                 )
+            except BaseException as error:
+                failure = error
+                try:
+                    processes = [(app.folder, app.process)]
+                    processes += [
+                        (children / str(pid), Child(pid))
+                        for pid in package_pids(executable) - previous_pids - {app.process.pid}
+                    ]
+                    _retain_startup_failure(
+                        error, args.evidence / root.name / f"{code}-{suffix}-failure", processes, Path(app.log.name)
+                    )
+                except Exception as capture_error:
+                    error.add_note(f"Scene failure capture: {capture_error!r}")
+                raise
             finally:
-                app.stop()
-                if child:
-                    child.stop()
+                cleanup_errors = []
+                for peer in (app, child):
+                    if peer:
+                        try:
+                            peer.stop()
+                        except Exception as cleanup_error:
+                            cleanup_errors.append(cleanup_error)
+                # Discovery can fail before wait_child returns an attached peer.
+                try:
+                    pending_pids = package_pids(executable) - previous_pids
+                except Exception as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+                    pending_pids = set()
+                for pid in pending_pids:
+                    try:
+                        peer = Child(pid)
+                        peer.terminate()
+                        peer.wait(timeout=5)
+                    except Exception as cleanup_error:
+                        cleanup_errors.append(cleanup_error)
+                if cleanup_errors:
+                    if failure is not None:
+                        for cleanup_error in cleanup_errors:
+                            failure.add_note(f"Scene cleanup: {cleanup_error!r}")
+                    else:
+                        raise cleanup_errors[0]
             print(f"PASS: packaged {code} {section} menu/settings/default identity and independent Restart", flush=True)
