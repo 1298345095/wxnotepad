@@ -115,6 +115,29 @@ def command_contention(executable, folder, environment):
             app.stop()
 
 
+def close_publication_contention(executable, folder, environment, mode):
+    app = Application(executable, folder, environment)
+    requested = "1\nclose\n"
+    try:
+        with obstruct_publication(folder / "state", mode):
+            command(folder, requested)
+            deadline = time.monotonic() + 5
+            while (folder / "command").exists() and time.monotonic() < deadline:
+                assert app.process.poll() is None, "close exited before its command was consumed"
+                time.sleep(0.01)
+            assert not (folder / "command").exists(), "close command must be consumed while publication is blocked"
+            time.sleep(0.25)
+            assert app.process.poll() is None, "close must wait for its final acknowledgement to be published"
+            if mode != "directory":
+                assert read_state(folder)["sequence"] == "0", "blocked publication must preserve the previous ACK"
+        app.wait_for_close(requested)
+        state = read_state(folder)
+        assert state["sequence"] == "1" and state["result"] == "ok", state
+        print(f"PASS: close publication contention {mode}, clean exit={app.process.returncode}", flush=True)
+    finally:
+        app.stop()
+
+
 def partial_command(executable, folder, environment):
     app = Application(executable, folder, environment)
     try:
@@ -166,6 +189,8 @@ def main():
                 assert state["dirty"] == "0" and not (folder / "command").exists(), state
             finally:
                 app.stop()
+        for mode in modes[1:]:
+            close_publication_contention(executable, folder, environment, mode)
         if sys.platform == "win32":
             command_contention(executable, folder, environment)
         partial_command(executable, folder, environment)

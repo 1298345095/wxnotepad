@@ -35,6 +35,7 @@ private:
     wxSize lastFrameSize_;
     bool lastInitialWindowPositionPending_ = false;
     bool publishPending_ = false;
+    bool closePending_ = false;
     bool commandPending_ = false;
     bool dispatching_ = false;
     void Publish();

@@ -37,7 +37,7 @@ class PendingNativeActivity final {
 public:
     explicit PendingNativeActivity(bool keepQueued)
         : source_(keepQueued ? g_idle_add(+[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr) : 0) {
-        Require(!keepQueued || source_ != 0, "keep real native activity queued during the clipboard gesture wait");
+        Require(!keepQueued || source_ != 0, "keep real native activity queued during the operation");
     }
     ~PendingNativeActivity() {
         if (source_) g_source_remove(source_);
@@ -144,7 +144,14 @@ void SelectionLimits(EditorFrame* frame, EditorControl* editor, wxTextCtrl* quer
     ReportStage("boundary SetText complete; SetSel begin");
     editor->Send(SetSel, 0, boundary.size());
     ReportStage("boundary SetSel complete; Replace begin");
-    NativeSearch::Command(frame, wxID_REPLACE);
+    // Command must return while native activity remains queued, as must Cancel below.
+    {
+#ifdef __WXGTK__
+        const PendingNativeActivity activity(
+            !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(editor->GetHandle()))));
+#endif
+        NativeSearch::Command(frame, wxID_REPLACE);
+    }
     ReportStage("boundary Replace complete; query validation begin");
     const auto boundaryQuery = query->GetValue();
     const auto boundaryUtf8 = boundaryQuery.utf8_str();
