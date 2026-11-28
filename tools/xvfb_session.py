@@ -91,6 +91,10 @@ def main():
                 display = servers.enter_context(display_server(authority, log))
             authorize(authority, display, cookie)
             environment = dict(os.environ, DISPLAY=f":{display}", XAUTHORITY=str(authority))
+            # The default XKB map consumes Ctrl+Alt+keypad +/- as video-mode
+            # actions before native clients receive a key press. Preserve the
+            # current layout while disabling server shortcuts on our display.
+            subprocess.run(["setxkbmap", "-option", "srvrkeys:none"], env=environment, check=True)
             result = subprocess.run(command, env=environment)
             return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
