@@ -519,17 +519,17 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
             wxEVT_MENU,
             [this, mode](wxCommandEvent&) {
                 auto& preferences = settings_ ? settings_->values : defaults_;
-                if (preferences.colorMode == mode) return;
+                if (preferences.colorMode == mode && !colorModeUnavailable_) return;
                 const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
                 const auto nativeMode = effectiveNativeMode == ColorMode::System ? wxApp::Appearance::System
                                         : effectiveNativeMode == ColorMode::Dark ? wxApp::Appearance::Dark
                                                                                  : wxApp::Appearance::Light;
                 if (wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Failure) {
                     UpdateWindowUI(wxUPDATE_UI_RECURSE);
-                    wxMessageBox(_("The current desktop appearance prevents changing the color mode."),
-                                 _("Could not change color mode"), wxOK | wxICON_ERROR, this);
+                    ReportColorModeFailure();
                     return;
                 }
+                colorModeUnavailable_ = false;
                 appliedNativeColorMode_ = effectiveNativeMode;
                 preferences.colorMode = mode;
                 RefreshColorMode();
@@ -554,17 +554,25 @@ void EditorFrame::RefreshColorMode() {
     auto& preferences = settings_ ? settings_->values : defaults_;
     const bool contrast = SystemHighContrast();
     const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
-    if (desiredNativeMode != appliedNativeColorMode_) {
+    if (!colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {
         const auto nativeMode = desiredNativeMode == ColorMode::System ? wxApp::Appearance::System
                                 : desiredNativeMode == ColorMode::Dark ? wxApp::Appearance::Dark
                                                                        : wxApp::Appearance::Light;
-        if (wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Ok)
+        if (wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Ok) {
             appliedNativeColorMode_ = desiredNativeMode;
+        } else if (!contrast &&
+                   (preferences.colorMode == ColorMode::System ||
+                    (preferences.colorMode == ColorMode::Dark) != wxSystemSettings::GetAppearance().IsDark())) {
+            colorModeUnavailable_ = true;
+            if (IsShown()) CallAfter([this] { ReportColorModeFailure(); });
+        }
     }
-    // Read native appearance only while following the desktop. In forced modes
-    // it describes our application, not the operating system's preference.
-    const bool dark = preferences.colorMode == ColorMode::Dark ||
-                      (preferences.colorMode == ColorMode::System && wxSystemSettings::GetAppearance().IsDark());
+    // In System, wx tracks the real desktop preference independently of forced
+    // app modes. After a refusal, native appearance is only a rendering fallback;
+    // it never replaces the saved choice or pretends to be the OS preference.
+    const bool dark = preferences.colorMode == ColorMode::System || colorModeUnavailable_
+                          ? wxSystemSettings::GetAppearance().IsDark()
+                          : preferences.colorMode == ColorMode::Dark;
     const auto theme = dark ? StyleTheme::Dark : StyleTheme::Default;
     bool saved = true;
     std::optional<FontSettings> temporaryProfile;
@@ -583,4 +591,9 @@ void EditorFrame::RefreshColorMode() {
     if (!saved)
         wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()), _("Could not save settings"),
                      wxOK | wxICON_ERROR, this);
+}
+
+void EditorFrame::ReportColorModeFailure() {
+    wxMessageBox(_("The current desktop appearance prevents changing the color mode."),
+                 _("Could not change color mode"), wxOK | wxICON_ERROR, this);
 }

@@ -4,6 +4,7 @@ import argparse
 import ctypes
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import zlib
@@ -11,7 +12,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from localization_layout import owned_topmost, screenshot_windows
-from localization_package import menu_id, read_settings, wait_child
+from localization_package import Process, environment, menu_id, read_settings, wait_child
 from style_theme_process import DOCUMENT_FIELDS, ThemeAcceptance, checked, close, record, theme_id
 
 
@@ -129,6 +130,66 @@ def external_theme(fixture):
     print("PASS: GTK_THEME refusal is visible and retains native/editor mode and preference", flush=True)
 
 
+def startup_refusal(fixture):
+    fixture.config.write_text(
+        "[Settings]\nSaveSettings=0\nFileWatchingMode=0\n[Settings2]\nUILanguage=1033\n"
+        "[wxnotepad]\nColorMode=2\n[Styles]\nStyleTheme=1\n"
+        "[Global Styles]\nDefault Code Style=font:$(Code); size:13\n",
+        encoding="utf-16",
+        newline="\r\n",
+    )
+    dark = fixture.config.with_name("Notepad4 DarkTheme.ini")
+    dark.write_text(
+        "[Global Styles]\nDefault Code Style=font:$(Code); size:14; fore:#D4D4D4; back:#1E1E1E\n",
+        encoding="utf-16",
+        newline="\r\n",
+    )
+    profiles = {path: path.read_bytes() for path in (fixture.config, dark)}
+    document = fixture.directory / "startup-refusal.cpp"
+    original = b"int main() {}\r\n"
+    document.write_bytes(original)
+    folder = fixture.directory / "startup-observer"
+    folder.mkdir()
+    child_environment = environment(fixture.executable, fixture.observation)
+    child_environment["GTK_THEME"] = "Adwaita"
+    app = None
+    with (fixture.logs / "startup-stderr.log").open("wb") as output:
+        process = subprocess.Popen(
+            [str(fixture.executable), "--observe", str(folder), "--startup-file", str(document)],
+            env=child_environment,
+            cwd=fixture.working,
+            stdout=output,
+            stderr=output,
+        )
+        try:
+            title = "Error"
+            message = "The current desktop appearance prevents changing the color mode."
+            window = fixture.dialogs.wait(process, title, message=message)
+            assert message in fixture.dialogs.texts(window)
+            fixture.dialogs.answer(process, "ok", title, window=window)
+            app = Process.attach(folder, process, lambda state: state["sequence"] == "0")
+            checked(app, "en", True)
+            assert app.state["native_dark"] == "0", app.state
+            assert app.state["style_background_at_caret"] == str(0xFFFFFF), app.state
+            assert app.state["font_size_fractional"] == "1300", app.state
+            for path, before in profiles.items():
+                assert path.read_bytes() == before, "Rejected startup preserves the desired mode and both profiles"
+            assert document.read_bytes() == original
+            record(fixture, "startup-native-refusal", app)
+        finally:
+            if app is not None:
+                close(app)
+            elif process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+    for path, before in profiles.items():
+        assert path.read_bytes() == before, "SaveSettings=0 retains the desired preference after fallback startup"
+    print(
+        "PASS: startup refusal is visible, native/editor appearance is coherent and desired profiles remain unchanged",
+        flush=True,
+    )
+
+
 def selected_glyph_pixels(path, selected_bgr, line_height):
     data = Path(path).read_bytes()
     width, height = struct.unpack_from(">II", data, 16)
@@ -220,12 +281,19 @@ def main():
     parser.add_argument("--cmake-dir", type=Path)
     parser.add_argument("--prebuilt-package", action="store_true")
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--scenario", choices=("basic", "external-theme", "high-contrast"), default="basic")
+    parser.add_argument(
+        "--scenario", choices=("basic", "external-theme", "startup-refusal", "high-contrast"), default="basic"
+    )
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="wxnotepad-color-mode-") as directory:
         fixture = ThemeAcceptance(args, Path(directory))
-        {"basic": basic, "external-theme": external_theme, "high-contrast": high_contrast}[args.scenario](fixture)
+        {
+            "basic": basic,
+            "external-theme": external_theme,
+            "startup-refusal": startup_refusal,
+            "high-contrast": high_contrast,
+        }[args.scenario](fixture)
 
 
 if __name__ == "__main__":

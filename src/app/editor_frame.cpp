@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include <wx/app.h>
+#include <wx/settings.h>
 #include "app/new_window.h"
 #ifdef __WXMSW__
 #include "app/explorer_selections.h"
@@ -127,7 +128,23 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     const auto nativeMode = appliedNativeColorMode_ == ColorMode::System ? wxApp::Appearance::System
                             : appliedNativeColorMode_ == ColorMode::Dark ? wxApp::Appearance::Dark
                                                                          : wxApp::Appearance::Light;
-    wxTheApp->SetAppearance(nativeMode);
+    const bool appearanceApplied = wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Ok;
+    const bool nativeDark = wxSystemSettings::GetAppearance().IsDark();
+    colorModeUnavailable_ =
+        !appearanceApplied && !SystemHighContrast() &&
+        (preferences.colorMode == ColorMode::System || (preferences.colorMode == ColorMode::Dark) != nativeDark);
+    if (colorModeUnavailable_) {
+        // Keep the saved preference, but render the actual native-compatible
+        // profile when the desktop cannot apply it. Report only after showing.
+        appliedNativeColorMode_ = nativeDark ? ColorMode::Dark : ColorMode::Light;
+        Bind(wxEVT_SHOW, [this, pending = true](wxShowEvent& event) mutable {
+            if (event.IsShown() && std::exchange(pending, false))
+                CallAfter([this] {
+                    if (colorModeUnavailable_) ReportColorModeFailure();
+                });
+            event.Skip();
+        });
+    }
     RefreshColorMode();
     Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
         if (!colorModeRefreshPending_) {

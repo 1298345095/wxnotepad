@@ -159,8 +159,10 @@ private:
     void AppendToolbarCommands(wxMenu* appearance);
     void AppendColorModeCommands(wxMenu* appearance);
     void RefreshColorMode();
+    void ReportColorModeFailure();
     bool colorModeRefreshPending_ = false;
     bool styleDialogOpen_ = false;
+    bool colorModeUnavailable_ = false;
     ColorMode appliedNativeColorMode_ = ColorMode::System;
     void RebuildToolbar();
     void CustomizeToolbar();
