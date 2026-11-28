@@ -178,4 +178,42 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
     editor.SetBookmarkMarginVisible(editor.BookmarkMarginVisible());
     editor.ApplyStylePixelSettings();
     ApplyLongLineColour(editor);
+    if (SystemHighContrast()) {
+        // Accessibility colors are a temporary rendering override. Keep every
+        // stored style string and font, so leaving high contrast restores the
+        // selected user's profile rather than persisting this adaptation.
+        const auto text = SystemColour(wxSYS_COLOUR_WINDOWTEXT);
+        const auto paper = SystemColour(wxSYS_COLOUR_WINDOW);
+        const auto selectedText = SystemColour(wxSYS_COLOUR_HIGHLIGHTTEXT);
+        const auto selectedPaper = SystemColour(wxSYS_COLOUR_HIGHLIGHT);
+        for (int style = 0; style <= std::to_underlying(Scintilla::StylesCommon::Max); ++style) {
+            editor.Send(StyleSetFore, style, text);
+            editor.Send(StyleSetBack, style, paper);
+        }
+        for (const auto element :
+             {Scintilla::Element::SelectionText, Scintilla::Element::SelectionAdditionalText,
+              Scintilla::Element::SelectionSecondaryText, Scintilla::Element::SelectionInactiveText})
+            editor.Send(SetElementColour, std::to_underlying(element), 0xff000000U | selectedText);
+        for (const auto element : {Scintilla::Element::SelectionBack, Scintilla::Element::SelectionAdditionalBack,
+                                   Scintilla::Element::SelectionSecondaryBack,
+                                   Scintilla::Element::SelectionInactiveBack, Scintilla::Element::ListSelectedBack})
+            editor.Send(SetElementColour, std::to_underlying(element), 0xff000000U | selectedPaper);
+        for (const auto element :
+             {Scintilla::Element::Caret, Scintilla::Element::CaretAdditional, Scintilla::Element::List})
+            editor.Send(SetElementColour, std::to_underlying(element), 0xff000000U | text);
+        editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::ListBack), 0xff000000U | paper);
+        editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::CaretLineBack), 0);
+        editor.Send(SetFoldMarginColour, 1, paper);
+        editor.Send(SetFoldMarginHiColour, 1, paper);
+        for (auto marker = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
+             marker <= std::to_underlying(Scintilla::MarkerOutline::FolderOpen); ++marker) {
+            editor.Send(MarkerSetForeTranslucent, marker, 0xff000000U | paper);
+            editor.Send(MarkerSetBackTranslucent, marker, 0xff000000U | text);
+            editor.Send(MarkerSetBackSelectedTranslucent, marker, 0xff000000U | selectedPaper);
+        }
+        editor.Send(CallTipSetFore, text);
+        editor.Send(CallTipSetBack, paper);
+        editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::WhiteSpace), 0xff000000U | text);
+        editor.Send(ResetElementColour, std::to_underlying(Scintilla::Element::WhiteSpaceBack));
+    }
 }

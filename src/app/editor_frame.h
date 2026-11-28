@@ -156,6 +156,11 @@ private:
     void CreateDefaultToolbar();
     wxToolBar* OnCreateToolBar(long style, wxWindowID id, const wxString& name) override;
     void AppendToolbarCommands(wxMenu* appearance);
+    void AppendColorModeCommands(wxMenu* appearance);
+    void RefreshColorMode();
+    bool colorModeRefreshPending_ = false;
+    bool styleDialogOpen_ = false;
+    ColorMode appliedNativeColorMode_ = ColorMode::System;
     void RebuildToolbar();
     void CustomizeToolbar();
     std::vector<int> toolbarButtons_;

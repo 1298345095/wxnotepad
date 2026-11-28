@@ -16,16 +16,15 @@ from localization_package import menu_id, menus, read_settings
 from localization_process import Acceptance
 
 CAPTIONS = {
-    "en": ("Default", "Dark"),
-    "zh_CN": ("默认(D)", "深色(K)"),
-    "zh_TW": ("預設(D)", "深色(K)"),
+    "en": ("Light", "Dark", "System"),
+    "zh_CN": ("浅色(L)", "深色(D)", "跟随系统(S)"),
+    "zh_TW": ("淺色(L)", "深色(D)", "跟隨系統(S)"),
 }
-# Reviewed displayed captions for the pinned Scheme / Style Theme hierarchy.
-# Font Quality has a separate, equally valid Default leaf under Settings.
+# Reviewed Settings / Appearance / Color Mode hierarchy approved for #305.
 THEME_PATH = {
-    "en": ("Scheme", "Style Theme"),
-    "zh_CN": ("语法高亮(M)", "样式主题(Y)"),
-    "zh_TW": ("語法(M)", "樣式佈景主題(Y)"),
+    "en": ("Settings", "Appearance", "Color Mode"),
+    "zh_CN": ("设置(I)", "外观(R)", "颜色模式(C)"),
+    "zh_TW": ("設定(I)", "外觀(R)", "色彩模式(C)"),
 }
 LANGUAGES = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}
 DOCUMENT_FIELDS = (
@@ -77,34 +76,37 @@ class ThemeAcceptance(Acceptance):
 
 
 def theme_id(state, code, dark):
-    scheme, theme = THEME_PATH[code]
+    root, *path = THEME_PATH[code]
     roots = [
         key.split(".")[1]
         for key, value in state.items()
-        if key.startswith("menu_top.") and key.endswith(".label") and value.replace("&", "") == scheme
+        if key.startswith("menu_top.") and key.endswith(".label") and value.replace("&", "") == root
     ]
-    assert len(roots) == 1, (scheme, roots)
+    assert len(roots) == 1, (root, roots)
     entries = menus(state)
-    parents = [
-        item["path"]
-        for item in entries.values()
-        if item["path"].rsplit("/", 1)[0] == roots[0] and item["label"].replace("&", "") == theme
-    ]
-    assert len(parents) == 1, (scheme, theme, parents)
-    caption = CAPTIONS[code][dark]
+    parent = roots[0]
+    for caption in path:
+        parents = [
+            item["path"]
+            for item in entries.values()
+            if item["path"].rsplit("/", 1)[0] == parent and item["label"].replace("&", "") == caption
+        ]
+        assert len(parents) == 1, (caption, parents)
+        parent = parents[0]
+    caption = CAPTIONS[code][2 if dark is None else dark]
     found = [
         identity
         for identity, item in entries.items()
-        if item["path"].rsplit("/", 1)[0] == parents[0] and item["label"].split("\t", 1)[0].replace("&", "") == caption
+        if item["path"].rsplit("/", 1)[0] == parent and item["label"].split("	", 1)[0].replace("&", "") == caption
     ]
-    assert len(found) == 1, (scheme, theme, caption, found)
+    assert len(found) == 1, (path, caption, found)
     return found[0]
 
 
 def checked(app, code, dark):
     entries = menus(app.state)
-    assert entries[theme_id(app.state, code, dark)]["checked"] == "1", app.state
-    assert entries[theme_id(app.state, code, not dark)]["checked"] == "0", app.state
+    for mode in (False, True, None):
+        assert entries[theme_id(app.state, code, mode)]["checked"] == str(int(mode == dark)), app.state
 
 
 def record(fixture, name, app):
@@ -148,11 +150,11 @@ def basic(fixture):
         assert app.state["style_at_caret"] == str(CPP_LINE_COMMENT_STYLE), app.state
         assert app.state["style_foreground_at_caret"] == str(ORIGINAL_COMMENT_FOREGROUND_BGR), app.state
         system_code = {"&File": "en", "文件(&F)": "zh_CN", "檔案(&F)": "zh_TW"}[app.state["menu_top.0.label"]]
-        checked(app, system_code, False)
+        checked(app, system_code, None)
         record(fixture, "unconfigured-startup", app)
     finally:
         close(app)
-    print("PASS: actual unconfigured packaged startup chooses Default with the native system UI language", flush=True)
+    print("PASS: actual unconfigured packaged startup chooses System with the native system UI language", flush=True)
     for code, preference in LANGUAGES.items():
         fixture.config.unlink(missing_ok=True)
         dark_file.unlink(missing_ok=True)

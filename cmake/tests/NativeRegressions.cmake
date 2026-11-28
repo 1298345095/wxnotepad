@@ -398,6 +398,11 @@ add_test(NAME original_batch_powershell_autohotkey_process COMMAND "${Python3_EX
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/script-languages-process")
 set_tests_properties(original_batch_powershell_autohotkey_process PROPERTIES TIMEOUT 180)
 
+add_test(NAME packaged_color_modes COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-modes")
+set_tests_properties(packaged_color_modes PROPERTIES TIMEOUT 180)
+
 add_test(NAME packaged_style_theme_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/style_theme_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/style-theme-portable"

@@ -527,7 +527,7 @@ void ResetAndPersistence(EditorFrame* frame, SettingsStore& settings) {
                 ini.Contains("UnknownStyle=fore:#112233"),
             "style persistence retains unavailable configuration and unrelated INI text");
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Use Default Code Style"));
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Dark"));
     Picker dark;
     dark.action = [frame](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
         Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style"), "Dark profile global style exists");
@@ -540,10 +540,10 @@ void ResetAndPersistence(EditorFrame* frame, SettingsStore& settings) {
     NativeSearch::Command(frame, customize);
     Require(dark.error.empty(), dark.error.utf8_str());
     NativeSearch::Command(frame, save);
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Default"));
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Light"));
     Require(settings.values.fonts.codeStyle == code,
             "switching from edited Dark restores the independent Default profile");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Dark"));
     Require(settings.values.fonts.codeStyle.Contains("size:22"), "switching back retains edited Dark profile");
     Picker darkReset;
     darkReset.action = [](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {

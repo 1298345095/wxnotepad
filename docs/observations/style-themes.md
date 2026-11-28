@@ -1,4 +1,29 @@
-# Original style themes
+# Style profiles and unified color modes
+
+Issue #305 deliberately improves the original application behavior: Settings ¡ú
+Appearance ¡ú Color Mode has System, Light and Dark, controlling native chrome
+and the editor together. Scheme selection and Ctrl+F12 style customization retain
+the original workflows. The original two profile identities and files remain in
+use; System selects an effective profile and does not introduce another file.
+
+A new configuration defaults to System. Existing configurations without
+`[wxnotepad] ColorMode` migrate their original `StyleTheme` to Light or Dark,
+including an existing INI that omitted the default `StyleTheme=0`. `ColorMode`
+uses System=0, Light=1, Dark=2 independently of the unchanged `StyleTheme` 0/1.
+The explicit preference follows Save Settings Now / Save Settings On Exit;
+ordinary desktop changes do not turn a System preference into a fixed mode.
+
+Native appearance comes from pinned wxWidgets 3.3.4 `SetAppearance`. Its GTK
+portal adapter follows `org.freedesktop.appearance/color-scheme`, shared by GTK
+and KDE portal backends, independently of an application-forced appearance.
+The editor reads native darkness only in System mode. External `GTK_THEME`
+can prevent native changes; a rejected command reports the failure and retains
+the effective mode. Native title bars and operating-system dialogs remain
+subject to the platform's appearance support. High contrast uses temporary
+system colors for editor readability and does not modify either user profile.
+
+The sections below document the preserved original profile behavior and its
+reference evidence.
 
 Reference: Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`.
 `tools/style_profiles.py` imports the original `EDITSTYLE` arrays and

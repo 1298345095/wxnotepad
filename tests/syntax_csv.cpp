@@ -265,7 +265,7 @@ void RuntimeOptions(EditorFrame* frame) {
     Require(editor->Send(Message::GetLexer) == SCLEX_CSV,
             "cancel still selects CSV when switching from another scheme");
     preserved();
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
+    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Dark"));
     preserved();
     TestSyntax::Command(frame, wxID_UNDO);
     Require(TestEditor::Text(editor) == original && !editor->Send(Message::GetModify),
