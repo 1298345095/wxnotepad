@@ -18,6 +18,7 @@
 class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
+enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
 #ifdef __WXMSW__
@@ -175,12 +176,13 @@ private:
     wxMenu* CreateSearchMenu();
     wxMenu* CreateSettingsMenu();
     wxMenu* CreateToolsMenu();
+    void AppendTransliterationCommands(wxMenu* tools);
     void AppendCodeFormatting(wxMenu* web);
     void AppendDocumentTools(wxMenu* tools);
     void AppendRunCommand(wxMenu* tools);
     void ShowRunCommand();
     void RunSelectionAction(SelectionAction action);
-    void CalculateExpression();
+    void CalculateExpression(ExpressionScope scope);
     bool HandleSelectionActionKey(const wxKeyEvent& event);
     bool LaunchSelectionCommand(const wxString& command, const wxString& directory, wxString& error);
     void AppendEditingCommands(wxMenu* edit);

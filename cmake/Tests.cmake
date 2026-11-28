@@ -64,3 +64,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position_geometry>")
     set_tests_properties(native_window_position_geometry PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
 endif()
+
+add_test(NAME packaged_evaluate_expression COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/calculate_expression_packaged.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/evaluation-package" --evaluate)
+set_tests_properties(packaged_evaluate_expression PROPERTIES TIMEOUT 180)

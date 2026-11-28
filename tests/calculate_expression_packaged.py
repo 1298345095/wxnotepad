@@ -11,6 +11,7 @@ from pathlib import Path
 from localization_package import Process, bundle_application, environment, menus, settings
 
 CAPTIONS = {1033: "&Calculate Expression", 2052: "计算表达式(&C)", 1028: "計算運算式(&C)"}
+EVALUATE_CAPTIONS = {1033: "&Evaluate JS Expression", 2052: "计算 JS 表达式(&E)", 1028: "計算 JS 運算式(&E)"}
 
 
 def main():
@@ -18,16 +19,19 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("--cmake", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--evaluate", action="store_true", help="Exercise raw Web Tools evaluation")
     args = parser.parse_args()
     args.evidence = args.evidence / f"run-{time.time_ns()}"
     args.evidence.mkdir(parents=True, exist_ok=False)
     samples = [
         tuple(map(json.loads, row.split("\t")))
         for row in Path(__file__)
-        .with_name("calculate_expression_reference.tsv")
+        .with_name("evaluate_expression_reference.tsv" if args.evaluate else "calculate_expression_reference.tsv")
         .read_text(encoding="utf-8")
         .splitlines()
     ]
+    if args.evaluate:
+        samples += [("1+" * 550 + "1", " 551"), ('"x".repeat(3071)', " " + "x" * 3071), ('"x".repeat(3072)', "")]
     if args.executable.suffix != ".exe":
         # User-approved newer Linux syntax, preserving exact BigInt decimal output.
         samples += [("1n+2n", " 3"), ("9007199254740993n", " 9007199254740993"), ("({a:1})?.a", " 1")]
@@ -36,8 +40,9 @@ def main():
         executable = bundle_application(
             args.executable.resolve(), args.cmake.resolve(), root / "bundle", args.evidence / "bundle"
         )
-        for language, caption in CAPTIONS.items():
-            settings(executable.parent / "Notepad4.ini", language)
+        for language, caption in (EVALUATE_CAPTIONS if args.evaluate else CAPTIONS).items():
+            config = executable.parent / "Notepad4.ini"
+            config_bytes = settings(config, language)
             document = root / "expression.txt"
             document.write_bytes(b"")
             app = Process(
@@ -55,6 +60,10 @@ def main():
                 calculate = calculate[0]
                 assert observed[calculate]["enabled"] == "0", "Empty selection disables calculation"
                 assert "\t" not in observed[calculate]["label"], "Original calculation has no invented shortcut"
+                if args.evaluate:
+                    old = [identity for identity, item in observed.items() if item["label"] == CAPTIONS[language]]
+                    assert len(old) == 1, "Calculate coexists with raw Web Tools command in each language"
+                    assert observed[old[0]]["path"].rsplit("/", 1)[0] != observed[calculate]["path"].rsplit("/", 1)[0]
                 select_all = next(identity for identity, item in observed.items() if item["label"].endswith("\tCtrl+A"))
                 undo = next(identity for identity, item in observed.items() if item["label"].endswith("\tCtrl+Z"))
                 redo = next(identity for identity, item in observed.items() if item["label"].endswith("\tCtrl+Y"))
@@ -106,6 +115,7 @@ def main():
                     json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
                 app.close()
+                assert config.read_bytes() == config_bytes, "Evaluation preserves actual portable configuration bytes"
             finally:
                 app.stop()
         notice = executable.parent / "licenses/vcpkg/quickjs-ng/copyright"
