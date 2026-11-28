@@ -4,6 +4,8 @@
 #include "file_helpers.h"
 #include "encoded_file_helpers.h"
 #include "calculate_expression_reference.h"
+#include "evaluate_expression_reference.h"
+#include <span>
 #include "calculate_expression_encoding_reference.h"
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -63,6 +65,29 @@ void SelectionModes(EditorFrame* frame, int id) {
     Require(TestEditor::Text(frame) == "1+2 7\n3+4" && editor->Send(GetSelections) == 1 &&
                 editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 5,
             "selection text uses document order even when the main selection is the first range");
+    for (const bool mainFirst : {false, true}) {
+        TestEditor::ResetStream(editor, "1 gap 2", 1, 0);
+        editor->Send(AddSelection, 6, 7);
+        editor->Send(SetMainSelection, mainFirst ? 0 : 1);
+        editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>("+"));
+        NativeSearch::Command(frame, id);
+        Require(TestEditor::Text(frame) == (mainFirst ? "1 3 gap 2" : "1 gap 2 3") &&
+                    editor->Send(GetSelections) == 1 && editor->Send(GetAnchor) == (mainFirst ? 1 : 7) &&
+                    editor->Send(GetCurrentPos) == (mainFirst ? 3 : 9),
+                "custom selection separator participates in evaluation and inserts at either reversed main range");
+        editor->Send(Undo);
+        Require(TestEditor::Text(frame) == "1 gap 2" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == (mainFirst ? 0 : 1) &&
+                    editor->Send(GetSelectionNAnchor, 0) == 1 && editor->Send(GetSelectionNCaret, 0) == 0 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 7 && editor->Send(GetSelectionNCaret, 1) == 6 &&
+                    !editor->Send(GetModify) && !editor->Send(CanUndo) && editor->Send(CanRedo),
+                "Undo restores every reversed range, main range and original save point with a custom separator");
+        editor->Send(Redo);
+        Require(TestEditor::Text(frame) == (mainFirst ? "1 3 gap 2" : "1 gap 2 3") && editor->Send(GetModify) &&
+                    !editor->Send(CanRedo),
+                "Redo restores complete custom-separator result");
+    }
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
     std::puts("PASS: original read-only, rectangle and main/multiple selection semantics");
 }
 #ifndef __WXMSW__
@@ -122,6 +147,36 @@ void ErrorPlacement(EditorFrame* frame, int id) {
     std::puts("PASS: real native error placement through default/custom selection separators and both main ranges");
 }
 #endif
+void SyntaxErrorPlacement(EditorFrame* frame, int id) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    // The independent original popup calibration locates ')' at the real
+    // second document line, including Unicode before the line break.
+    for (const auto& [source, token] :
+         {std::pair{"1+", 2}, std::pair{"1+\n)", 3}, std::pair{"\"中\";\n)", 7}, std::pair{"\"😀\";\n)", 8}}) {
+        for (const bool reverse : {false, true}) {
+            editor->Send(CallTipCancel);
+            const auto end = static_cast<intptr_t>(std::string_view(source).size());
+            TestEditor::ResetStream(editor, source, reverse ? end : 0, reverse ? 0 : end);
+            constexpr const char* Calibration = "syntax error";
+            editor->Send(ShowNotification, static_cast<uintptr_t>(token) << 2, reinterpret_cast<intptr_t>(Calibration));
+            NativeSearch::DispatchEvents(frame);
+            const auto popup = [editor] {
+                auto* window = wxWindow::FindWindowByName("Color CallTip", editor);
+                Require(window && window->IsShown(), "real syntax-error notification is shown");
+                return window->GetScreenRect().GetTopLeft();
+            };
+            const auto expected = popup();
+            editor->Send(CallTipCancel);
+            NativeSearch::Command(frame, id);
+            Require(popup() == expected && TestEditor::Text(frame) == source && !editor->Send(GetModify) &&
+                        !editor->Send(CanUndo) && editor->Send(GetAnchor) == (reverse ? end : 0) &&
+                        editor->Send(GetCurrentPos) == (reverse ? 0 : end),
+                    "first-line and multiline syntax errors retain real source anchor, direction and history");
+        }
+    }
+    editor->Send(CallTipCancel);
+}
 void EncodedFiles(EditorFrame* frame, int id) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -206,11 +261,23 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "owned calculation frame presented");
+                const int evaluate = frame->GetMenuBar()->FindMenuItem("Tools", "Evaluate JS Expression");
+                Require(evaluate != wxNOT_FOUND, "Web Tools exposes original Evaluate JS Expression");
                 const int id = frame->GetMenuBar()->FindMenuItem("Tools", "Calculate Expression");
                 Require(id != wxNOT_FOUND, "Tools Action on Selection exposes original Calculate Expression");
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(!frame->GetMenuBar()->FindItem(id)->IsEnabled(), "empty selection disables calculation");
                 std::puts("PASS: original Calculate Expression menu and empty-selection availability");
+                frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+                Require(!frame->GetMenuBar()->FindItem(evaluate)->IsEnabled(),
+                        "empty selection disables direct evaluation");
+                const auto* web = frame->GetMenuBar()->FindItem(evaluate)->GetMenu();
+                Require(web->GetMenuItemCount() == 4 &&
+                            web->FindItemByPosition(0)->GetItemLabelText() == "CSS/JS/JSON Compress" &&
+                            web->FindItemByPosition(1)->GetItemLabelText() == "CSS/JS/JSON Pretty" &&
+                            web->FindItemByPosition(2)->IsSeparator() &&
+                            web->FindItemByPosition(3)->GetId() == evaluate,
+                        "raw command follows original Web Tools formatting separator without a shortcut");
                 Clipboard(true);
                 TestEditor::ResetStream(frame->Editor(), "pre 1+2*3 tail", 4, 9);
                 NativeSearch::Command(frame, id);
@@ -223,50 +290,58 @@ public:
                 Require(TestEditor::Text(frame) == "pre 1+2*3 tail" &&
                             !frame->Editor()->Send(Scintilla::Message::GetModify),
                         "single Undo restores original document save point");
-                for (const auto& sample : CalculationReferences) {
-                    for (const bool reversed : {false, true}) {
-                        const std::string expression(sample.expression);
-                        const std::string before = "pre " + expression + " tail";
-                        const auto end = static_cast<intptr_t>(4 + expression.size());
-                        auto* editor = frame->Editor();
-                        editor->Send(Scintilla::Message::CallTipCancel);
-                        TestEditor::ResetStream(editor, before.c_str(), reversed ? end : 4, reversed ? 4 : end);
-                        NativeSearch::Command(frame, id);
-                        const std::string expected = "pre " + expression + sample.inserted + " tail";
-                        if (TestEditor::Text(frame) != expected) {
-                            DiagnosticPrint::Print(stderr, "Expression {} expected {} actual {}\n", expression,
-                                                   expected, TestEditor::Text(frame));
-                            throw std::runtime_error("independent original expression bytes");
-                        }
-                        Require((editor->Send(Scintilla::Message::CallTipActive) != 0) == sample.error,
-                                "syntax and evaluation errors show native notification; empty values do not");
-                        if (std::string_view(sample.inserted).empty()) {
-                            Require(!editor->Send(Scintilla::Message::GetModify) &&
-                                        !editor->Send(Scintilla::Message::CanUndo) &&
-                                        editor->Send(Scintilla::Message::GetAnchor) == (reversed ? end : 4) &&
-                                        editor->Send(Scintilla::Message::GetCurrentPos) == (reversed ? 4 : end),
-                                    "empty results and errors preserve selection, document and history");
-                        } else {
-                            Require(editor->Send(Scintilla::Message::GetAnchor) == end &&
-                                        editor->Send(Scintilla::Message::GetCurrentPos) ==
-                                            end + static_cast<intptr_t>(std::string_view(sample.inserted).size()),
-                                    "forward result selection follows original for both source directions");
-                            editor->Send(Scintilla::Message::Undo);
-                            Require(TestEditor::Text(frame) == before && !editor->Send(Scintilla::Message::GetModify) &&
-                                        editor->Send(Scintilla::Message::GetAnchor) == (reversed ? end : 4) &&
-                                        editor->Send(Scintilla::Message::GetCurrentPos) == (reversed ? 4 : end),
-                                    "single Undo restores original selection direction and save point");
-                            editor->Send(Scintilla::Message::Redo);
-                            Require(TestEditor::Text(frame) == expected && editor->Send(Scintilla::Message::GetModify),
-                                    "single Redo restores complete result and modified document");
+                for (const auto& [command, samples] :
+                     {std::pair{id, std::span<const CalculationReference>(CalculationReferences)},
+                      std::pair{evaluate, std::span<const CalculationReference>(EvaluationReferences)}}) {
+                    for (const auto& sample : samples) {
+                        for (const bool reversed : {false, true}) {
+                            const std::string expression(sample.expression);
+                            const std::string before = "pre " + expression + " tail";
+                            const auto end = static_cast<intptr_t>(4 + expression.size());
+                            auto* editor = frame->Editor();
+                            editor->Send(Scintilla::Message::CallTipCancel);
+                            TestEditor::ResetStream(editor, before.c_str(), reversed ? end : 4, reversed ? 4 : end);
+                            NativeSearch::Command(frame, command);
+                            const std::string expected = "pre " + expression + sample.inserted + " tail";
+                            if (TestEditor::Text(frame) != expected) {
+                                DiagnosticPrint::Print(stderr, "Expression {} expected {} actual {}\n", expression,
+                                                       expected, TestEditor::Text(frame));
+                                throw std::runtime_error("independent original expression bytes");
+                            }
+                            Require((editor->Send(Scintilla::Message::CallTipActive) != 0) == sample.error,
+                                    "syntax and evaluation errors show native notification; empty values do not");
+                            if (std::string_view(sample.inserted).empty()) {
+                                Require(!editor->Send(Scintilla::Message::GetModify) &&
+                                            !editor->Send(Scintilla::Message::CanUndo) &&
+                                            editor->Send(Scintilla::Message::GetAnchor) == (reversed ? end : 4) &&
+                                            editor->Send(Scintilla::Message::GetCurrentPos) == (reversed ? 4 : end),
+                                        "empty results and errors preserve selection, document and history");
+                            } else {
+                                Require(editor->Send(Scintilla::Message::GetAnchor) == end &&
+                                            editor->Send(Scintilla::Message::GetCurrentPos) ==
+                                                end + static_cast<intptr_t>(std::string_view(sample.inserted).size()),
+                                        "forward result selection follows original for both source directions");
+                                editor->Send(Scintilla::Message::Undo);
+                                Require(TestEditor::Text(frame) == before &&
+                                            !editor->Send(Scintilla::Message::GetModify) &&
+                                            editor->Send(Scintilla::Message::GetAnchor) == (reversed ? end : 4) &&
+                                            editor->Send(Scintilla::Message::GetCurrentPos) == (reversed ? 4 : end),
+                                        "single Undo restores original selection direction and save point");
+                                editor->Send(Scintilla::Message::Redo);
+                                Require(TestEditor::Text(frame) == expected &&
+                                            editor->Send(Scintilla::Message::GetModify),
+                                        "single Redo restores complete result and modified document");
+                            }
                         }
                     }
                 }
                 std::puts(
                     "PASS: independent original JavaScript/Math, types, objects, fresh state, errors and Undo/Redo");
                 SelectionModes(frame, id);
+                SelectionModes(frame, evaluate);
 #ifndef __WXMSW__
                 ErrorPlacement(frame, id);
+                ErrorPlacement(frame, evaluate);
 #endif
                 std::string originalLongExpression;
                 for (int term = 0; term < 550; ++term)
@@ -279,7 +354,34 @@ public:
                             !frame->Editor()->Send(Scintilla::Message::GetModify) &&
                             frame->Editor()->Send(Scintilla::Message::CallTipActive),
                         "original wsprintf Math wrapper limit reports error without document/history changes");
+                TestEditor::ResetStream(frame->Editor(), originalLongExpression.c_str(), 0,
+                                        static_cast<intptr_t>(originalLongExpression.size()));
+                NativeSearch::Command(frame, evaluate);
+                Require(TestEditor::Text(frame) == originalLongExpression + " 551",
+                        "direct evaluation accepts independently captured raw source beyond 1024 UTF-16 units");
+                for (const int characters : {3071, 3072}) {
+                    const auto expression = "\"x\".repeat(" + std::to_string(characters) + ")";
+                    TestEditor::ResetStream(frame->Editor(), expression.c_str(), 0,
+                                            static_cast<intptr_t>(expression.size()));
+                    NativeSearch::Command(frame, evaluate);
+                    const auto expected = characters == 3071 ? expression + " " + std::string(3071, 'x') : expression;
+                    Require(TestEditor::Text(frame) == expected,
+                            "direct evaluation retains captured 3071/3072 UTF-16 result-capacity boundary");
+                    Require((frame->Editor()->Send(Scintilla::Message::CanUndo) != 0) == (characters == 3071),
+                            "capacity rejection creates no undo history");
+                }
+                TestEditor::ResetStream(frame->Editor(), "var PI=7;PI", 0, 11);
+                NativeSearch::Command(frame, id);
+                Require(TestEditor::Text(frame) == "var PI=7;PI 3.14159265358979312",
+                        "Calculate retains original Math-scope PI shadowing");
+                TestEditor::ResetStream(frame->Editor(), "var PI=7;PI", 0, 11);
+                NativeSearch::Command(frame, evaluate);
+                Require(TestEditor::Text(frame) == "var PI=7;PI 7", "raw evaluation retains global PI shadowing");
+                SyntaxErrorPlacement(frame, id);
+                SyntaxErrorPlacement(frame, evaluate);
                 EncodedFiles(frame, id);
+                EncodedFiles(frame, evaluate);
+                SyntaxErrorPlacement(frame, evaluate);
                 Clipboard(false);
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

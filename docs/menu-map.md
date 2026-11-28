@@ -117,3 +117,6 @@ wxnotepad retains these specific placements:
   retaining Ctrl+Shift+Comma and Ctrl+Shift+Period.
 - Tools > Web Tools exposes CSS/JS/JSON Compress and Pretty in their original
   order; only schemes carrying the original CodePretty capability enable them.
+- Tools > Text Transliteration exposes Halfwidth Form to Fullwidth, Fullwidth
+  Form to Halfwidth, Japanese Katakana to Hiragana and Japanese Hiragana to
+  Katakana, in the original groups between Base64 and Web Tools.

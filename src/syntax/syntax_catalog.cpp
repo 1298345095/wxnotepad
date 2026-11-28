@@ -40,6 +40,8 @@ namespace {
 #include "syntax/generated/perl_scheme_data.h"
 #include "syntax/generated/tcl_scheme_data.h"
 #include "syntax/generated/csv_scheme_data.h"
+#include "syntax/generated/swift_scheme_data.h"
+#include "syntax/generated/zig_scheme_data.h"
 
 constexpr auto textExtensions = std::to_array<const char*>({"txt"});
 constexpr auto cppExtensions = std::to_array<const char*>({"c", "cpp", "cxx", "cc", "h", "hpp", "hxx", "hh"});
@@ -1039,6 +1041,43 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      nullptr,
      csvOriginal,
      {SyntaxMenuFamily::Standalone, 20}},
+    // TRANSLATORS: Original lexSwift / NP2LEX_SWIFT title, also used by F12 and file filters.
+    {wxTRANSLATE("Swift Source"),
+     swiftExtensions,
+     swiftLists,
+     swiftStyles,
+     {},
+     SCLEX_SWIFT,
+     SyntaxLanguage::Swift,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_SWIFT_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     swiftOriginal,
+     {SyntaxMenuFamily::Standalone, 102}},
+    // TRANSLATORS: Original lexZig / NP2LEX_ZIG title; Zig has no block-comment syntax.
+    {wxTRANSLATE("Zig Source"),
+     zigExtensions,
+     zigLists,
+     zigStyles,
+     {},
+     SCLEX_ZIG,
+     SyntaxLanguage::Zig,
+     true,
+     "//",
+     nullptr,
+     nullptr,
+     SCE_ZIG_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     zigOriginal,
+     {SyntaxMenuFamily::Standalone, 130}},
+
 });
 
 constexpr auto definitionIndices = [] {
@@ -1207,6 +1246,10 @@ const char* SyntaxSettingsSection(SyntaxLanguage language) {
         return diffSettingsSection;
     case Csv:
         return csvSettingsSection;
+    case Swift:
+        return swiftSettingsSection;
+    case Zig:
+        return zigSettingsSection;
     case PlainText:
         return "Text File";
     default:

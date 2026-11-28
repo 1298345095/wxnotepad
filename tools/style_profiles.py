@@ -78,12 +78,15 @@ def generate(source):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, default=ROOT)
     args = parser.parse_args()
+    output_root = args.output_root
+    (output_root / "src/syntax/generated").mkdir(parents=True, exist_ok=True)
     header, dark = generate(args.source)
-    (ROOT / "src/syntax/generated/style_profiles.h").write_text(header, encoding="utf-8", newline="\n")
-    (ROOT / "resources").mkdir(exist_ok=True)
-    (ROOT / "resources/Notepad4 DarkTheme.ini-default").write_bytes(dark)
-    (ROOT / "resources/Notepad4 DarkTheme.NOTICE.txt").write_text(
+    (output_root / "src/syntax/generated/style_profiles.h").write_text(header, encoding="utf-8", newline="\n")
+    (output_root / "resources").mkdir(exist_ok=True)
+    (output_root / "resources/Notepad4 DarkTheme.ini-default").write_bytes(dark)
+    (output_root / "resources/Notepad4 DarkTheme.NOTICE.txt").write_text(
         "Notepad4 dark style profile\n"
         "Source: https://github.com/zufuliu/notepad4\n"
         "Revision: 89b8b36e0ee2c23f73be922315f17261ccfbbe1a\n"

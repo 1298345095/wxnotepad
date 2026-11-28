@@ -192,6 +192,15 @@ msgstr "CSS 样式表(&H)"
 msgid "&Calculate Expression"
 msgstr "计算表达式(&C)"
 
+# Original CMD_EVALUATE_JS_EXPR.
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr "计算 JS 表达式(&E)"
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
+msgstr "直接计算选中的 JavaScript 表达式。"
+
 #: src/app/editor_frame.cpp
 msgid "&Cancel"
 msgstr "取消(&C)"
@@ -5055,3 +5064,88 @@ msgstr "m4"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Text &Transliteration"
+msgstr "文本转译(&T)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Halfwidth Form to Full&width"
+msgstr "半角转全角(&W)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Fullwidth Form to H&alfwidth"
+msgstr "全角转半角(&A)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Katakana to &Hiragana"
+msgstr "日语片假名转平假名(&H)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Hiragana to &Katakana"
+msgstr "日语平假名转片假名(&K)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected halfwidth text to fullwidth."
+msgstr "将所选半角文字转换为全角。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected fullwidth text to halfwidth."
+msgstr "将所选全角文字转换为半角。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese katakana to hiragana."
+msgstr "将所选日语片假名转换为平假名。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese hiragana to katakana."
+msgstr "将所选日语平假名转换为片假名。"
+
+#. Original Swift scheme title.
+msgid "Swift Source"
+msgstr "Swift 源代码"
+
+#. Original Zig scheme title.
+msgid "Zig Source"
+msgstr "Zig 源代码"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "Delimited String"
+msgstr "分隔字符串"
+
+#. Original encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Central and Eastern European"
+msgstr "中欧和东欧"
+
+#. Original encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Cyrillic"
+msgstr "西里尔语"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (Windows-1250)"
+msgstr "Latin-2 (Windows-1250)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1251"
+msgstr "Windows-1251"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-1 (ISO 8859-1)"
+msgstr "Latin-1 (ISO 8859-1)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-9 (ISO 8859-15)"
+msgstr "Latin-9 (ISO 8859-15)"

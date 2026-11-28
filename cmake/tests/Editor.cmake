@@ -240,3 +240,12 @@ add_test(NAME native_diagnostic_delivery COMMAND "${Python3_EXECUTABLE}"
     "$<TARGET_FILE:editing_keys>" "$<TARGET_FILE:close_smoke>" ${diagnostic_mode}
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/diagnostics/native")
 set_tests_properties(native_diagnostic_delivery PROPERTIES TIMEOUT 150)
+
+add_editor_test(width_kana original_width_kana 90)
+target_compile_definitions(width_kana PRIVATE
+    "WIDTH_KANA_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_reference.tsv\""
+    "WIDTH_KANA_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_states.tsv\"")
+add_test(NAME packaged_width_kana COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/width-kana-package")
+set_tests_properties(packaged_width_kana PROPERTIES TIMEOUT 120)

@@ -63,7 +63,7 @@ intptr_t ErrorPosition(EditorControl& editor, [[maybe_unused]] intptr_t start, c
 }
 } // namespace
 
-void EditorFrame::CalculateExpression() {
+void EditorFrame::CalculateExpression(ExpressionScope scope) {
     using Scintilla::Message;
     if (editor_->Send(Message::GetSelectionEmpty)) return;
     if (editor_->Send(Message::SelectionIsRectangle)) {
@@ -84,7 +84,8 @@ void EditorFrame::CalculateExpression() {
     constexpr size_t OriginalAllocationAlignment = 16;
     const auto allocated = std::max(OriginalMinimumCharacters, (originalSourceBytes + OriginalAllocationAlignment - 1) &
                                                                    ~(OriginalAllocationAlignment - 1));
-    auto result = EvaluateExpression(wxString::FromUTF8(selected.c_str()), allocated * 2 + OriginalMinimumCharacters);
+    auto result =
+        EvaluateExpression(wxString::FromUTF8(selected.c_str()), allocated * 2 + OriginalMinimumCharacters, scope);
     if (document_.IsDefaultEncoding()) {
         result.text = NativeDefaultEncodingText(result.text);
         result.error = NativeDefaultEncodingText(result.error);
