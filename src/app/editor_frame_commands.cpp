@@ -1,4 +1,5 @@
 #include "app/editor_frame.h"
+#include "app/expression_evaluator.h"
 #include "app/command_ids.h"
 #include "app/dialogs/document_dialogs.h"
 #include "app/editor_printing.h"
@@ -104,7 +105,7 @@ wxMenu* EditorFrame::CreateToolsMenu() {
     const int calculate = wxWindow::NewControlId();
     selection->Append(calculate, _("&Calculate Expression"),
                       _("Evaluate the selected JavaScript expression in Math scope."));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(); }, calculate);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(ExpressionScope::Math); }, calculate);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
@@ -154,6 +155,14 @@ wxMenu* EditorFrame::CreateToolsMenu() {
     tools->AppendSubMenu(base64, _("&Base64"));
     auto* web = new wxMenu;
     AppendCodeFormatting(web);
+    web->AppendSeparator();
+    const int evaluate = wxWindow::NewControlId();
+    web->Append(evaluate, _("&Evaluate JS Expression"), _("Evaluate the selected JavaScript expression directly."));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(ExpressionScope::Global); }, evaluate);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
+        evaluate);
     // TRANSLATORS: Original Tools/Web Tools submenu.
     tools->AppendSubMenu(web, _("&Web Tools"));
     return tools;
