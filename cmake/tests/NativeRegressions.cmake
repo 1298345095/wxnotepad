@@ -413,6 +413,10 @@ if(UNIX AND NOT APPLE)
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-startup-refusal"
         --scenario startup-refusal)
     set_tests_properties(packaged_color_mode_startup_refusal PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_portal COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_portal.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-portal")
+    set_tests_properties(packaged_color_mode_portal PROPERTIES TIMEOUT 180)
 endif()
 
 add_test(NAME packaged_style_theme_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8

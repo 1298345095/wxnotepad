@@ -46,6 +46,33 @@ after comparison changed only four line endings, with no preference or setting
 change. The New Window fixture now starts in the canonical format and retains
 its full byte-equality assertion.
 
+If startup cannot establish the saved mode, the desired preference remains
+saved while the editor uses the existing profile matching actual native
+appearance. One clear refusal appears after the window is shown. This rendering
+fallback does not turn the native app palette into an OS preference or overwrite
+either custom profile. The packaged startup-refusal case independently checks
+saved Dark with externally forced Light, its visible error, coherent Light
+rendering and unchanged preference/profile bytes.
+
+`packaged_color_mode_portal` runs the canonical package through real private
+D-Bus Settings signals on X11 and Wayland. It always starts a nested private
+session bus before publishing the fixture portal name. It checks live System
+changes, fixed modes, return to the true cached OS preference, Find drafts and
+focus, and Customize Schemes drafts across a desktop change. The modal close
+cases preserve a Light 13pt opening profile and Dark 14pt active profile: Cancel
+preserves both; Preview/OK stores Light 17pt only, keeps System Dark active, and
+the next Light signal restores the saved 17pt style.
+
+The [public Settings portal contract](https://github.com/flatpak/xdg-desktop-portal/blob/d9545dd05465c2a63c5364a58ac338d62d85e836/data/org.freedesktop.portal.Settings.xml)
+uses `org.freedesktop.appearance/color-scheme` (0 no preference, 1 dark, 2 light).
+The [GTK provider](https://github.com/flatpak/xdg-desktop-portal-gtk/blob/5409af76b4514e187bd2f29033fa0fadad54a5de/src/settings.c)
+maps GNOME's desktop preference to it. The [KDE provider](https://github.com/KDE/xdg-desktop-portal-kde/blob/db316db2a530376862328c77a7f017c3fbf3e15d/src/settings.cpp)
+derives the same value from its application palette and emits changes on palette
+updates. Pinned wxWidgets consumes that shared frontend contract. Native GTK
+X11/Wayland and the contract signals were exercised locally; a complete KDE
+Plasma desktop/backend was not installed or run. KDE's preference source was
+verified against the immutable provider source above.
+
 The sections below document the preserved original profile behavior and its
 reference evidence.
 
