@@ -63,14 +63,33 @@ include the added schemes. Source files above 32 MiB retain the selected lexer.
 
 ## Build and package measurements
 
-The generated scheme data adds 8,568 source bytes. Pinned lexer sources total
-30,194 bytes; Release MSVC object files total 121,384 bytes. The initial native
-package's application is 7,002,624 bytes, 15,872 bytes larger than the supplied
-main `0f1c4eaa` comparison application. Catalogs add 252 bytes. These are observed
-cross-revision package measurements; the comparison also includes the documented
-geometry changes. The total artifact difference of 273,753 bytes includes a
+The generated keyword/style/metadata headers add 8,568 source bytes, and the
+shared default-profile header adds 3,867 bytes. Pinned lexer sources total
+30,194 bytes; Release MSVC object files total 121,384 bytes. The validated native
+package's application is 7,005,696 bytes, 18,944 bytes larger than the supplied
+main `0f1c4eaa` comparison application. Catalogs add 771 bytes. These observed
+cross-revision measurements include the intervening geometry fixes and merged
+#300 expression work. The total artifact difference of 277,344 bytes includes a
 257,629-byte QuickJS-ng copyright file present in the existing SDK and absent
 from the older comparison package. No SDK or dependency version is changed here.
 All source icon payloads remain embedded according to the normal binary-size
 inventory. Exact reports, source/archive provenance and build logs are retained
 with the evidence.
+
+## Local verification
+
+All 18 selected Windows cases have passing final receipts: six Swift/Zig
+scheme/renderer/DPI/packaged-process cases, the 134-transition original fold
+replay, menu hierarchy, chooser and three localized layouts, favorite file
+filters, and five style-customization cases. The merged #300 Web Tools command
+required adding its expected entry to the existing exact menu assertion; that
+single failed case then passed its focused replay. No previous assertion,
+fixture, timeout, concurrency or quality gate was removed or relaxed.
+
+The full Python helper run completed 216 cases with 24 platform skips and one
+unchanged timeout-probe cleanup sharing error. Its isolated eight-case replay
+passed with one platform skip. The four style-profile and two scheme-helper
+cases pass. Full canonical clang-format, Ruff formatting/lint, Python compilation
+and the complete Swift/Zig scheme/default/Dark-profile reproducibility CLI pass.
+Linux X11/Wayland execution and final full CI are coordinated on the integration
+branch; these local Windows receipts do not claim those runs.
