@@ -5243,3 +5243,11 @@ msgstr "m4"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
+
+#. Original Swift scheme title.
+msgid "Swift Source"
+msgstr "Swift 原始碼"
+
+#. Original Zig scheme title.
+msgid "Zig Source"
+msgstr "Zig 原始碼"

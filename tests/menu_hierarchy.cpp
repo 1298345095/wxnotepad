@@ -241,9 +241,11 @@ void CheckMenu(EditorFrame* frame) {
                     "Ruby Script",
                     "Rust",
                     "SQL Query",
+                    "Swift Source",
                     "Tcl Script",
                     "TOML",
-                    "YAML"});
+                    "YAML",
+                    "Zig Source"});
     Groups(schemes, {"Syntax Scheme...", "Use Default Code Style", "Automatic", "AutoHotkey Script"});
     Order(Submenu(schemes, "Style Theme"), {"Default", "Dark"});
     Order(Submenu(schemes, "Text File"), {"Plain Text"});

@@ -19,6 +19,15 @@ CompletionStyles CompletionStylesFor(const SyntaxDefinition& definition) {
     result.wordCharacters = DefaultWordCharacterMask;
     // Original pinned generated cache cases. Keep masks independent of display styles.
     switch (definition.language) {
+    case Swift:
+        for (const auto style : {SCE_SWIFT_STRING_ED, SCE_SWIFT_TRIPLE_STRING_ED})
+            result.rawStrings[style >> 5] |= 1U << (style & 31);
+        for (const auto style : {SCE_SWIFT_CLASS, SCE_SWIFT_STRUCT, SCE_SWIFT_PROTOCOL, SCE_SWIFT_ENUM})
+            result.genericTypes[style >> 5] |= 1U << (style & 31);
+        break;
+    case Zig:
+        result.rawStrings[SCE_ZIG_MULTISTRING >> 5] |= 1U << (SCE_ZIG_MULTISTRING & 31);
+        break;
     case Ruby:
         for (const auto ch : {'!', '$', '?', '@'})
             result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
