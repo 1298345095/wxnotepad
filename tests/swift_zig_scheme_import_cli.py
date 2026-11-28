@@ -55,4 +55,18 @@ with tempfile.TemporaryDirectory() as directory:
         for style in styles:
             assert style in content
         assert content == (root / f"src/syntax/generated/{name}_scheme_data.h").read_text(encoding="utf-8")
+with tempfile.TemporaryDirectory() as directory:
+    subprocess.run(
+        [sys.executable, str(root / "tools/style_profiles.py"), "--source", args.source, "--output-root", directory],
+        check=True,
+    )
+    for relative in [
+        "src/syntax/generated/style_profiles.h",
+        "resources/Notepad4 DarkTheme.ini-default",
+        "resources/Notepad4 DarkTheme.NOTICE.txt",
+    ]:
+        assert (Path(directory) / relative).read_bytes() == (root / relative).read_bytes(), relative
+    profiles = (Path(directory) / "src/syntax/generated/style_profiles.h").read_text(encoding="utf-8")
+    assert '"Swift Source", swiftProfileStyles' in profiles
+    assert '"Zig Source", zigProfileStyles' in profiles
 print("PASS: reproducible full Swift/Zig keyword/style/metadata tables and original identities")

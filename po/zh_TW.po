@@ -5251,3 +5251,9 @@ msgstr "Swift 原始碼"
 #. Original Zig scheme title.
 msgid "Zig Source"
 msgstr "Zig 原始碼"
+
+msgid "Protocol"
+msgstr "協定"
+
+msgid "Delimited String"
+msgstr "分隔字串"
