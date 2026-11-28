@@ -382,11 +382,13 @@ public:
                     return true;
                 }
                 skipLoad = result != MissingFileResult::Created;
-                if (!skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)) {
-                    // Original FileLoad's Create branch initializes ANSI
-                    // directly; an existing empty file goes through recoding.
-                    if (const auto native = NativeEncodingChoice()) options.source = *native;
-                }
+                // Original FileLoad's Create branch initializes ANSI
+                // directly; an existing empty file goes through recoding.
+                if (const auto native =
+                        !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)
+                            ? NativeEncodingChoice()
+                            : std::nullopt)
+                    options.source = *native;
             }
         }
         bool opened = false;

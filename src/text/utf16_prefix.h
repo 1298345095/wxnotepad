@@ -10,7 +10,7 @@ inline wxString Prefix(const wxString& text, size_t maxUnits) {
     wxString prefix;
     size_t units = 0;
     for (const wxUniChar character : text) {
-        if (units == maxUnits) break;
+        if (units == maxUnits) return prefix;
         const size_t count = character.GetValue() >= 0x10000 ? 2 : 1;
         if (units + count > maxUnits) {
             prefix += wxUniChar(0xfffd);

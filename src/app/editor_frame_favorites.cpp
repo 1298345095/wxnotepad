@@ -48,10 +48,10 @@ void EditorFrame::OpenFileFavorites() {
     auto& preferences = settings_ ? settings_->values : defaults_;
     auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory);
     if (!selected) return;
-    if (!wxFileExists(*selected) && !wxDirExists(*selected)) {
-        // Approved defect fix: original Cancel exits; keep this window/document.
-        if (ConfirmCreateMissingFile(this, *selected) != MissingFileResult::Created) return;
-    }
+    // Approved defect fix: original Cancel exits; keep this window/document.
+    if (!wxFileExists(*selected) && !wxDirExists(*selected) &&
+        ConfirmCreateMissingFile(this, *selected) != MissingFileResult::Created)
+        return;
     if (wxDirExists(*selected)) {
         OpenFileDialog dialog(this, document_.Language(), document_.Path(), preferences.favoriteSchemes,
                               preferences.schemeExtensions);

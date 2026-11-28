@@ -73,25 +73,26 @@ std::optional<wxString> OpenFileDialog::Choose() {
 }
 
 MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path) {
+    using enum MissingFileResult;
     const int choice = wxMessageBox(
         // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
         wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), path),
         // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
         _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, parent);
-    if (choice == wxCANCEL) return MissingFileResult::Cancelled;
-    if (choice != wxYES) return MissingFileResult::Declined;
+    if (choice == wxCANCEL) return Cancelled;
+    if (choice != wxYES) return Declined;
     bool created;
     {
         const wxLogNull quiet;
         wxFile file;
         created = file.Create(path, false) && file.Close();
     }
-    if (created) return MissingFileResult::Created;
+    if (created) return Created;
     // TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.
     wxMessageBox(_("Could not create the file."),
                  // TRANSLATORS: wxnotepad title for failure to load or create the requested file.
                  _("Could not open file"), wxOK | wxICON_ERROR, parent);
-    return MissingFileResult::Failed;
+    return Failed;
 }
 
 std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& title, SyntaxLanguage currentLanguage,

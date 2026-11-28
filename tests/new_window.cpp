@@ -161,6 +161,51 @@ void LaunchChild(EditorFrame* frame, const wxString& scenario, int item, bool ac
          "child must close while parent remains running");
 }
 
+void LaunchAfterFullScreen(EditorFrame* frame, int item) {
+#ifdef __WXGTK__
+    if (auto* screen = gtk_widget_get_screen(GTK_WIDGET(frame->GetHandle()));
+        GDK_IS_X11_DISPLAY(gdk_screen_get_display(screen)) &&
+        !gdk_x11_screen_supports_net_wm_hint(screen, gdk_atom_intern_static_string("_NET_WM_STATE_FULLSCREEN"))) {
+        std::ofstream(Directory() / "fullscreen-skip.txt") << "X11 window manager does not advertise fullscreen; "
+                                                              "the original maximized New Window scenario passed.\n";
+        return;
+    }
+#endif
+    const auto nativeFullScreen = [frame] {
+#ifdef __WXMSW__
+        // The native fullscreen adapter removes the frame's resize border.
+        return !(GetWindowLongW(static_cast<HWND>(frame->GetHandle()), GWL_STYLE) & WS_THICKFRAME);
+#elif defined(__WXGTK__)
+        auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+        return (gdk_window_get_state(window) & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+#else
+        return frame->IsFullScreen();
+#endif
+    };
+    Require(!nativeFullScreen(), "maximized parent starts outside native fullscreen");
+    NativeKeys::Shortcut(frame, WXK_F11, false);
+    Wait(nativeFullScreen, "maximized parent enters native fullscreen before relaunch");
+    NativeKeys::Shortcut(frame, WXK_F11, false);
+    Wait(
+        [frame, &nativeFullScreen] {
+            if (nativeFullScreen() || !frame->IsMaximized()) return false;
+#ifdef __WXMSW__
+            return IsZoomed(static_cast<HWND>(frame->GetHandle())) != FALSE;
+#elif defined(__WXGTK__)
+            auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+            return (gdk_window_get_state(window) & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+#else
+            return true;
+#endif
+        },
+        "parent restores native maximized state after fullscreen");
+    const auto presented = std::make_shared<std::optional<bool>>();
+    NativeKeys::AfterPresentation(frame, [presented](bool ready) { *presented = ready; });
+    Wait([presented] { return presented->has_value(); }, "restored parent completes native presentation");
+    Require(**presented, "restored maximized parent reaches native presentation");
+    LaunchChild(frame, "maximized-fullscreen", item, true);
+}
+
 int Parent(EditorFrame* frame) {
     wxString mode;
     wxGetEnv("WXNOTEPAD_NEW_WINDOW_TEST_MODE", &mode);
@@ -208,52 +253,7 @@ int Parent(EditorFrame* frame) {
             Wait([frame] { return frame->IsMaximized(); }, "parent must maximize before relaunch");
         }
         LaunchChild(frame, scenario, item, scenario == "accelerator" || scenario == "maximized");
-        if (scenario == "maximized") {
-#ifdef __WXGTK__
-            auto* screen = gtk_widget_get_screen(GTK_WIDGET(frame->GetHandle()));
-            if (GDK_IS_X11_DISPLAY(gdk_screen_get_display(screen)) &&
-                !gdk_x11_screen_supports_net_wm_hint(screen,
-                                                     gdk_atom_intern_static_string("_NET_WM_STATE_FULLSCREEN"))) {
-                std::ofstream(Directory() / "fullscreen-skip.txt")
-                    << "X11 window manager does not advertise fullscreen; "
-                       "the original maximized New Window scenario passed.\n";
-                continue;
-            }
-#endif
-            const auto nativeFullScreen = [frame] {
-#ifdef __WXMSW__
-                // The native fullscreen adapter removes the frame's resize border.
-                return !(GetWindowLongW(static_cast<HWND>(frame->GetHandle()), GWL_STYLE) & WS_THICKFRAME);
-#elif defined(__WXGTK__)
-                auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
-                return (gdk_window_get_state(window) & GDK_WINDOW_STATE_FULLSCREEN) != 0;
-#else
-                return frame->IsFullScreen();
-#endif
-            };
-            Require(!nativeFullScreen(), "maximized parent starts outside native fullscreen");
-            NativeKeys::Shortcut(frame, WXK_F11, false);
-            Wait(nativeFullScreen, "maximized parent enters native fullscreen before relaunch");
-            NativeKeys::Shortcut(frame, WXK_F11, false);
-            Wait(
-                [&] {
-                    if (nativeFullScreen() || !frame->IsMaximized()) return false;
-#ifdef __WXMSW__
-                    return IsZoomed(static_cast<HWND>(frame->GetHandle())) != FALSE;
-#elif defined(__WXGTK__)
-                    auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
-                    return (gdk_window_get_state(window) & GDK_WINDOW_STATE_MAXIMIZED) != 0;
-#else
-                    return true;
-#endif
-                },
-                "parent restores native maximized state after fullscreen");
-            const auto presented = std::make_shared<std::optional<bool>>();
-            NativeKeys::AfterPresentation(frame, [presented](bool ready) { *presented = ready; });
-            Wait([presented] { return presented->has_value(); }, "restored parent completes native presentation");
-            Require(**presented, "restored maximized parent reaches native presentation");
-            LaunchChild(frame, "maximized-fullscreen", item, true);
-        }
+        if (scenario == "maximized") LaunchAfterFullScreen(frame, item);
     }
     Require(TestEditor::Text(frame) == before && frame->DocumentPath() == path &&
                 frame->DocumentEncoding() == encoding && frame->DocumentHasBom() == bom &&
