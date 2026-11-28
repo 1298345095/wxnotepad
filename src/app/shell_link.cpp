@@ -6,8 +6,8 @@
 #include <wrl/client.h>
 
 namespace {
-struct ShellLink final {
-    ShellLink() {
+struct ShellLinkFile final {
+    ShellLinkFile() {
         if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))))
             link.As(&file);
     }
@@ -17,7 +17,7 @@ struct ShellLink final {
 } // namespace
 
 std::optional<wxString> ShellLinks::ReadTarget(const wxString& path, unsigned flags) {
-    const ShellLink shell;
+    const ShellLinkFile shell;
     if (!shell.file || FAILED(shell.file->Load(path.wc_str(), STGM_READ))) return {};
     constexpr size_t WindowsPathCapacity = 32768;
     wchar_t target[WindowsPathCapacity]{};
@@ -26,7 +26,7 @@ std::optional<wxString> ShellLinks::ReadTarget(const wxString& path, unsigned fl
 }
 
 bool ShellLinks::Save(const wxString& path, const wxString& target) {
-    const ShellLink shell;
+    const ShellLinkFile shell;
     return shell.file && SUCCEEDED(shell.link->SetPath(target.wc_str())) &&
            SUCCEEDED(shell.file->Save(path.wc_str(), TRUE));
 }
