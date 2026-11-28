@@ -25,6 +25,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
             libgtk-3-dev xvfb xauth x11-utils x11-xserver-utils dbus-x11 openbox \
             fonts-dejavu-core fonts-noto-cjk python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
+          sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/wxnotepad-file-workflows-test
       - name: Download exact main application
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -48,16 +49,17 @@ jobs:
           test -n "$peer"
           cp "$peer" .ci/main-package/clipboard_peer
           chmod +x .ci/main-package/wxnotepad .ci/main-package/clipboard_peer
-          for attempt in 1 2 3 4 5; do
-            timeout 90s python3 tools/xvfb_session.py dbus-run-session -- \
-              python3 tools/clipboard_isolated.py x11 python3 tests/managed_x11_session.py \
-              python3 .github/scripts/x11_position_probe.py "$GITHUB_WORKSPACE" \
-              "$GITHUB_WORKSPACE/.ci/main-package/wxnotepad" full \
-              > ".ci/position-results/full-$attempt.log" 2>&1 || {
-                cat ".ci/position-results/full-$attempt.log"
+          for attempt in 1 2 3; do
+            python3 .github/scripts/x11_position_pair.py pair \
+              "$GITHUB_WORKSPACE/.ci/main-package" "$GITHUB_WORKSPACE/.ci/position-results/pair-$attempt" \
+              > ".ci/position-results/pair-$attempt.log" 2>&1 || {
+                cat ".ci/position-results/pair-$attempt.log"
+                cat ".ci/position-results/pair-$attempt/position.log"
+                tail -n 30 ".ci/position-results/pair-$attempt/topmost.log"
+                tail -n 30 ".ci/position-results/pair-$attempt/calculation.log"
                 exit 1
               }
-            tail -n 6 ".ci/position-results/full-$attempt.log"
+            cat ".ci/position-results/pair-$attempt.log"
           done
       - name: Retain original failure and geometry samples
         if: always()
