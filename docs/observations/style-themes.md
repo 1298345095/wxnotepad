@@ -133,8 +133,15 @@ black/white; GTK's themed text-view colours follow `GTK_THEME` and must not
 silently turn Default into Dark. Token, folding, list and caret colours derived
 from the document style follow the selected profile. Explicit custom colours
 and the original Dark profile override these fallbacks. Other native system
-colour roles retain their platform values. wxGTK exposes no high-contrast
-appearance query; this mapping does not infer a separate theme from GTK names.
+colour roles retain their platform values. In high contrast, GTK uses its actual
+native Window/Text roles instead of the ordinary Default black/white fallback.
+wxGTK exposes no dedicated high-contrast flag: native HighContrast theme names
+and explicit GTK_THEME HighContrast variants identify that accessibility palette.
+GTK_THEME can supply HighContrast CSS while gtk-theme-name still names Adwaita;
+both inputs are read without changing either setting. The packaged GTK HC case
+starts with unreadable saved white/white styles, checks the actual native role
+override and unchanged profile bytes, and captures body/caret readability on
+X11 and Wayland. It also records whether the native dark/inverse variant exists.
 
 The independent Windows capture uses an owned original executable copy on a
 named private desktop, direct owned-window messages, and no clipboard input.

@@ -11,7 +11,7 @@ import zlib
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_layout import owned_topmost, screenshot_windows
+from localization_layout import capture_and_check, owned_topmost, screenshot_windows
 from localization_package import Process, environment, menu_id, read_settings, wait_child
 from style_theme_process import DOCUMENT_FIELDS, ThemeAcceptance, checked, close, record, theme_id
 
@@ -190,6 +190,55 @@ def startup_refusal(fixture):
     )
 
 
+def gtk_high_contrast(fixture):
+    assert sys.platform != "win32", "This scenario exercises native GTK HighContrast variants"
+    document = fixture.directory / "contrast.txt"
+    original = b"Readable native high contrast\r\n"
+    document.write_bytes(original)
+    variants = {}
+    for label, theme in (("light", "HighContrast"), ("inverse", "HighContrast:dark")):
+        # Deliberately unreadable user styles make the temporary accessibility
+        # override observable. They must remain exactly as saved on disk.
+        fixture.config.write_text(
+            "[Settings]\nSaveSettings=0\nFileWatchingMode=0\n[Settings2]\nUILanguage=1033\n"
+            "[wxnotepad]\nColorMode=1\n[Global Styles]\n"
+            "Default Text Style=font:$(Text); size:13; fore:#FFFFFF; back:#FFFFFF\n"
+            "Default Code Style=font:$(Code); size:13; fore:#FFFFFF; back:#FFFFFF\n",
+            encoding="utf-16",
+            newline="\r\n",
+        )
+        before = fixture.config.read_bytes()
+        app = fixture.launch(startup=document, overrides={"GTK_THEME": theme})
+        try:
+            checked(app, "en", False)
+            assert app.state["style_foreground_at_caret"] == app.state["native_window_foreground"], app.state
+            assert app.state["style_background_at_caret"] == app.state["native_window_background"], app.state
+            assert app.state["style_foreground_at_caret"] != app.state["style_background_at_caret"], app.state
+            assert app.state["font_size_fractional"] == "1300", app.state
+            app.choose(menu_id(app.state, "No Blink"))
+            assert app.state["caret_period"] == "0", app.state
+            assert fixture.config.read_bytes() == before, "Temporary native HC colors do not overwrite custom styles"
+            assert document.read_bytes() == original
+            record(fixture, "gtk-high-contrast-" + label, app)
+            windows = fixture.dialogs.windows(app.process)
+            assert windows
+            capture_and_check(
+                fixture.dialogs, app, windows[0], fixture.logs / ("gtk-hc-" + label + ".png"), system_dialog=True
+            )
+            variants[theme] = {
+                "native_dark": app.state["native_dark"],
+                "foreground": app.state["native_window_foreground"],
+                "background": app.state["native_window_background"],
+            }
+        finally:
+            close(app)
+    (fixture.logs / "gtk-hc-variants.json").write_text(json.dumps(variants, indent=2), encoding="utf-8")
+    print(
+        "PASS: actual GTK HighContrast colors override unreadable styles without saving them; inverse availability recorded",
+        flush=True,
+    )
+
+
 def selected_glyph_pixels(path, selected_bgr, line_height):
     data = Path(path).read_bytes()
     width, height = struct.unpack_from(">II", data, 16)
@@ -282,7 +331,9 @@ def main():
     parser.add_argument("--prebuilt-package", action="store_true")
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument(
-        "--scenario", choices=("basic", "external-theme", "startup-refusal", "high-contrast"), default="basic"
+        "--scenario",
+        choices=("basic", "external-theme", "startup-refusal", "gtk-high-contrast", "high-contrast"),
+        default="basic",
     )
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
@@ -292,6 +343,7 @@ def main():
             "basic": basic,
             "external-theme": external_theme,
             "startup-refusal": startup_refusal,
+            "gtk-high-contrast": gtk_high_contrast,
             "high-contrast": high_contrast,
         }[args.scenario](fixture)
 
