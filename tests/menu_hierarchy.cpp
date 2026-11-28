@@ -206,7 +206,8 @@ void CheckMenu(EditorFrame* frame) {
            "Search with Bing", "Search on Wikipedia", "Custom Action 1", "Custom Action 2"});
     Groups(selection,
            {"Open File, Folder, Link, etc.", "Calculate Expression", "Search with Google", "Custom Action 1"});
-    Order(Submenu(bar->GetMenu(6), "Web Tools"), {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty"});
+    Order(Submenu(bar->GetMenu(6), "Web Tools"),
+          {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty", "Evaluate JS Expression"});
     auto* schemes = bar->GetMenu(4);
     Order(schemes, {"Syntax Scheme...",
                     "Customize Schemes...",
@@ -240,9 +241,11 @@ void CheckMenu(EditorFrame* frame) {
                     "Ruby Script",
                     "Rust",
                     "SQL Query",
+                    "Swift Source",
                     "Tcl Script",
                     "TOML",
-                    "YAML"});
+                    "YAML",
+                    "Zig Source"});
     Groups(schemes, {"Syntax Scheme...", "Use Default Code Style", "Automatic", "AutoHotkey Script"});
     Order(Submenu(appearance, "Color Mode"), {"System", "Light", "Dark"});
     Order(Submenu(schemes, "Text File"), {"Plain Text"});

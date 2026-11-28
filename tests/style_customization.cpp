@@ -322,11 +322,15 @@ void ImportExport(EditorFrame* frame, SettingsStore& settings) {
 void DynamicSchemeImportExport(EditorFrame* frame) {
     for (const auto& [name, style] : {std::pair{"Ruby Script", SCE_RB_COMMENTLINE},
                                       {"Perl Script", SCE_PL_COMMENTLINE},
-                                      {"Tcl Script", SCE_TCL_COMMENT}}) {
+                                      {"Tcl Script", SCE_TCL_COMMENT},
+                                      {"Swift Source", SCE_SWIFT_COMMENTLINE},
+                                      {"Zig Source", SCE_ZIG_COMMENTLINE}}) {
         NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
         const auto imported = TestFiles::TemporaryDirectory(std::string(name) + "-import.ini");
         const auto exported = TestFiles::TemporaryDirectory(std::string(name) + "-export.ini");
-        const auto contents = std::string("[") + name + "]\nComment=fore:#AA5533\n";
+        const bool sourceScheme = std::string_view(name) == "Swift Source" || std::string_view(name) == "Zig Source";
+        auto contents = std::string("[") + name + "]\nComment=fore:#AA5533\n";
+        if (sourceScheme) contents += "Default=font:$(Code); size:15\n";
         TestFiles::WriteBytes(imported, contents);
 #ifdef __WXGTK__
         NativeSearch::FeedbackResponse response;
@@ -341,6 +345,9 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
                 NativeSearch::Click(&dialog, wxID_APPLY);
                 Require(frame->Editor()->Send(Message::StyleGetFore, style) == 0x3355aa,
                         "imported original section applies to the real dynamic lexer style");
+                if (sourceScheme)
+                    Require(frame->Editor()->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1500,
+                            "Swift/Zig original default font customization applies to the native editor");
                 FileButton(dialog, "Export schemes", "Export Schemes", TestFiles::Filename(exported));
             };
 #ifdef __WXGTK__
