@@ -54,3 +54,11 @@ add_test(NAME original_window_position_displays COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_displays.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_window_position_displays PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_gui_program(window_position_geometry tests/window_position_geometry.cpp app_shell)
+    target_link_options(window_position_geometry PRIVATE -Wl,--wrap=gdk_window_get_frame_extents)
+    add_test(NAME native_window_position_geometry COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position_geometry>")
+    set_tests_properties(native_window_position_geometry PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
+endif()

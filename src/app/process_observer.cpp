@@ -342,17 +342,12 @@ std::optional<ProcessObserver::Command> ProcessObserver::ConsumeCommand(const wx
 
 void ProcessObserver::Observe() {
     if (!frame_ || dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
-    // Close must not destroy the observer while its final ACK is still pending.
-    if (closePending_) {
-        Publish();
-        if (!publishPending_) {
-            closePending_ = false;
-            frame_->Close();
-        }
-        return;
-    }
     const wxString path = observation_ + "/command";
-    if (wxFileExists(path)) {
+    if (closePending_) {
+        // A reader can deny the final snapshot's replacement. Keep the frame
+        // and its observer timer alive until that Close acknowledgement exists.
+        Publish();
+    } else if (wxFileExists(path)) {
         const auto command = ConsumeCommand(path);
         if (!command) return;
         commandPending_ = false;
@@ -366,15 +361,10 @@ void ProcessObserver::Observe() {
         // Restart can defer frame destruction until the next idle event.
         // Publish refreshes its menus, which must stop once shutdown begins.
         if (!frame_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+        closePending_ = operation == "close";
         Publish();
         WXNOTE_TRACE("observer.ack", "\ttarget=%p\trequest=%llu\tok=%d", static_cast<void*>(frame_),
                      DiagnosticRequest(sequence_), result_ == "ok");
-        if (operation == "close") {
-            if (publishPending_)
-                closePending_ = true;
-            else
-                frame_->Close();
-        }
     } else {
         using enum Scintilla::Message;
         commandPending_ = false;
@@ -385,5 +375,9 @@ void ProcessObserver::Observe() {
             (frame_->IsShown() && !frame_->IsIconized()) != lastShown_ || frame_->GetSize() != lastFrameSize_ ||
             frame_->InitialWindowPositionPending() != lastInitialWindowPositionPending_)
             Publish();
+    }
+    if (closePending_ && !publishPending_) {
+        closePending_ = false;
+        frame_->Close();
     }
 }

@@ -14,6 +14,7 @@
 #include <stdexcept>
 #ifdef __WXMSW__
 #include <io.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -324,6 +325,60 @@ private:
         CheckEditorState();
         std::puts("PASS: observer recovers from failed publication and malformed command packets");
     }
+    void OnObservedClose(wxCloseEvent& event) {
+        ++closeEvents_;
+        closeAcknowledged_ = Sequence("sequence\t5\n");
+        // Keep the same native frame alive to verify the pending Close is not
+        // delivered again after a real close handler vetoes it.
+        event.Veto();
+    }
+    void CheckCloseAcknowledgement() {
+        const auto& root = directory_.Path();
+        const auto previousState = TestFiles::Bytes(root / "state");
+        frame_->Bind(wxEVT_CLOSE_WINDOW, &ObserverApp::OnObservedClose, this);
+#ifdef __WXMSW__
+        // Match an ordinary state reader: allow reads and writes, but deny the
+        // DELETE sharing that MoveFileExW needs to replace this snapshot.
+        const auto raw = CreateFileW((root / "state").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(raw != INVALID_HANDLE_VALUE, "hold the published observation against native replacement");
+        std::unique_ptr<void, decltype(&CloseHandle)> publicationLock(raw, &CloseHandle);
+#else
+        const auto blockedPublication = root / "state.tmp";
+        Require(std::filesystem::create_directory(blockedPublication),
+                "block publication of the Close acknowledgement");
+#endif
+        const auto diagnostic = root / "close-publication-failure.log";
+        CapturedStderr capture(diagnostic);
+        const auto pending = root / "pending";
+        TestFiles::WriteBytes(pending, "5\nclose\n\n");
+        std::filesystem::rename(pending, root / "command");
+        Await(
+            [&root, &diagnostic] {
+                return !std::filesystem::exists(root / "command") &&
+                       TestFiles::Bytes(diagnostic).contains("sequence=5 result=ok ");
+            },
+            "observer consumes Close and attempts its obstructed acknowledgement");
+        Require(TestFiles::Bytes(root / "state") == previousState && Sequence("sequence\t4\n"),
+                "failed Close publication retains the preceding complete acknowledgement");
+        Require(closeEvents_ == 0, "Close must wait for its successful acknowledgement before reaching the frame");
+#ifdef __WXMSW__
+        Require(CloseHandle(publicationLock.release()) != 0, "release the published observation's native read handle");
+#else
+        Require(std::filesystem::remove(blockedPublication), "remove the owned Close publication obstruction");
+#endif
+        Await([this] { return closeEvents_ != 0; }, "Close resumes after its acknowledgement can be published");
+        Require(closeEvents_ == 1 && closeAcknowledged_,
+                "the native close handler sees its successful acknowledgement");
+        Require(TestFiles::Bytes(root / "state").contains("result\tok\n"),
+                "recovered Close acknowledgement retains the successful command result");
+        Command(6);
+        Await([this] { return Sequence("sequence\t6\n"); }, "observer accepts the next command after Close is vetoed");
+        Require(closeEvents_ == 1, "the acknowledged Close is delivered exactly once even when its handler vetoes it");
+        Require(capture.Restore(), "restore stderr after observing Close publication failure and recovery");
+        CheckEditorState();
+        std::puts("PASS: Close waits for publication recovery and reaches its native handler exactly once");
+    }
     void Check() {
         Await([this] { return frame_->IsActive() == active_ && frame_->GetSize() == size_; },
               "native remapping restores the unchanged active frame geometry");
@@ -334,6 +389,7 @@ private:
                 "actual native command succeeds without editing the document");
         std::puts("PASS: native unchanged-state observer acknowledgement");
         CheckFailureRecovery();
+        CheckCloseAcknowledgement();
     }
     TestFiles::TemporaryRoot directory_;
     SettingsStore settings_{TestFiles::Filename(directory_.Path() / "settings.ini")};
@@ -343,6 +399,8 @@ private:
     wxSize size_;
     bool active_ = false;
     bool waitingForInitialState_ = false;
+    int closeEvents_ = 0;
+    bool closeAcknowledged_ = false;
     std::chrono::steady_clock::time_point initialDeadline_;
     int result_ = 1;
 };
