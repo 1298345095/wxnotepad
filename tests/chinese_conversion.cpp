@@ -254,9 +254,12 @@ void NativeAnsi(EditorFrame* frame, std::string_view capability) {
     Progress(std::string(capability) + " native ANSI selected");
     const auto encoding = frame->DocumentEncoding();
     const auto identity = frame->DocumentPath();
-    if (encoding == FileEncoding::Gbk || encoding == FileEncoding::Utf8) {
+    if (encoding == FileEncoding::Gbk || encoding == FileEncoding::Gb18030 || encoding == FileEncoding::Utf8) {
         for (const auto& fields : FileFixtures(capability)) {
-            if (fields[2] != (encoding == FileEncoding::Gbk ? "gbk" : "utf8-nobom")) continue;
+            const auto format = encoding == FileEncoding::Utf8      ? "utf8-nobom"
+                                : encoding == FileEncoding::Gb18030 ? "gb18030"
+                                                                    : "gbk";
+            if (fields[2] != format) continue;
             const auto before = Unhex(fields[6]);
             Progress(std::format("{} native ANSI {} baseline", capability, fields[1]));
             TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
@@ -275,15 +278,31 @@ void NativeAnsi(EditorFrame* frame, std::string_view capability) {
                                              "native ANSI Redo saves original mapped bytes"});
         }
     } else {
-        // Hosted Western ANSI cannot represent these Chinese outputs. Exercise
-        // the existing loss boundary without inventing representable bytes.
-        for (const int command : {40213, 40214}) {
-            const char* before = command == 40213 ? "漢" : "汉";
-            const char* after = command == 40213 ? "汉" : "漢";
-            TestEditor::ResetStream(editor, before, 0, 3);
-            NativeSearch::Command(frame, Menu(frame, command));
-            Require(TestEditor::Text(editor) == after, "native ANSI conversion retains the original Unicode result");
-            if (encoding == FileEncoding::Windows1252 || encoding == FileEncoding::Dos437) {
+        // Independent standard-codec literals for the two original mapped
+        // glyphs: CP932 漢=8abf, CP949 漢=f9d3, Big5 漢=ba7e. The other
+        // delivered native ANSI codecs cannot represent either Chinese glyph.
+        const auto expectedBytes = [encoding](bool traditional) -> std::pair<std::string, bool> {
+            switch (encoding) {
+            case FileEncoding::Windows932:
+                return traditional ? std::pair{Unhex("8abf"), false} : std::pair{std::string("?"), true};
+            case FileEncoding::Windows949:
+                return traditional ? std::pair{Unhex("f9d3"), false} : std::pair{std::string("?"), true};
+            case FileEncoding::Big5:
+                return traditional ? std::pair{Unhex("ba7e"), false} : std::pair{std::string("?"), true};
+            case FileEncoding::Windows1252:
+            case FileEncoding::Dos437:
+            case FileEncoding::Windows1250:
+            case FileEncoding::Windows1251:
+            case FileEncoding::Iso8859_1:
+            case FileEncoding::Iso8859_15:
+                return {"?", true};
+            default:
+                throw TestEditor::Failure("native ANSI codec has independent Chinese byte expectations");
+            }
+        };
+        const auto save = [&](bool traditional) {
+            const auto [expected, loss] = expectedBytes(traditional);
+            if (loss) {
                 const auto disk = TestFiles::Bytes(path);
                 bool asked = false;
                 Require(frame->Save([&asked] {
@@ -292,10 +311,28 @@ void NativeAnsi(EditorFrame* frame, std::string_view capability) {
                              }).status == SaveStatus::Cancelled &&
                             asked && TestFiles::Bytes(path) == disk && editor->Send(GetModify),
                         "unrepresentable native ANSI conversion retains loss cancellation");
-                Require(frame->Save([] { return EncodingLossChoice::Replace; }).status == SaveStatus::Saved &&
-                            TestFiles::Bytes(path) == "?" && TestEditor::Text(editor) == after,
-                        "explicit native ANSI replacement retains converted Chinese body");
             }
+            bool asked = false;
+            Require(frame->Save([&asked] {
+                             asked = true;
+                             return EncodingLossChoice::Replace;
+                         }).status == SaveStatus::Saved &&
+                        asked == loss && TestFiles::Bytes(path) == expected,
+                    "native ANSI saves independent mapped bytes with the existing loss decision");
+        };
+        for (const int command : {40213, 40214}) {
+            const char* before = command == 40213 ? "漢" : "汉";
+            const char* after = command == 40213 ? "汉" : "漢";
+            TestEditor::ResetStream(editor, before, 0, 3);
+            NativeSearch::Command(frame, Menu(frame, command));
+            Require(TestEditor::Text(editor) == after, "native ANSI conversion retains the original Unicode result");
+            save(command == 40214);
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before, "native ANSI Undo restores original Chinese glyph");
+            save(command == 40213);
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "native ANSI Redo restores converted Chinese glyph");
+            save(command == 40214);
         }
     }
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
