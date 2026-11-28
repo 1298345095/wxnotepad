@@ -220,6 +220,7 @@ private:
     void ChooseUILanguage(uint16_t language);
     bool LaunchWindow(bool currentFile);
     bool HandleCommandKey(const wxKeyEvent& event);
+    void ModifyNumber(bool increase);
     bool HandleInsertionKey(const wxKeyEvent& event);
     bool HandleCaseConversionKey(const wxKeyEvent& event);
     bool HandleTabConversionKey(const wxKeyEvent& event);

@@ -72,6 +72,7 @@ add_library(editor_runtime STATIC
     src/editor/strip_characters.cpp
     src/editor/tab_conversion.cpp
     src/editor/number_radix.cpp
+    src/editor/modify_number.cpp
     src/editor/occurrence_marking.cpp
     src/editor/auto_insertion.cpp
     src/editor/typing_assistance.cpp

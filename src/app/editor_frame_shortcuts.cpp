@@ -6,6 +6,7 @@
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
+#include <wx/msgdlg.h>
 #include <wx/translation.h>
 #include "app/search_shortcuts.h"
 #include "editor/platform/custom_case.h"
@@ -16,6 +17,17 @@ void EditorFrame::OnSearchKey(wxKeyEvent& event) {
 }
 
 bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
+    if (event.GetModifiers() == (wxMOD_CONTROL | wxMOD_ALT)) {
+        const int key = event.GetKeyCode();
+        if (key == '=' || key == WXK_ADD || key == WXK_NUMPAD_ADD) {
+            ModifyNumber(true);
+            return true;
+        }
+        if (key == '-' || key == WXK_SUBTRACT || key == WXK_NUMPAD_SUBTRACT) {
+            ModifyNumber(false);
+            return true;
+        }
+    }
     if (event.GetModifiers() == (wxMOD_CONTROL | wxMOD_SHIFT)) {
         if (event.GetKeyCode() == 'P') {
             DefaultWindowPosition();
@@ -55,6 +67,12 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
         return true;
     }
     return HandleSearchKey(event) || HandleNavigationKey(event) || HandleViewKey(event) || HandleDocumentKey(event);
+}
+
+void EditorFrame::ModifyNumber(bool increase) {
+    if (!editor_->ModifyNumber(increase))
+        wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
+                     wxOK | wxICON_WARNING, this);
 }
 
 bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
