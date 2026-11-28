@@ -1,6 +1,7 @@
 #include "app/new_window.h"
 #include <utility>
 #include "app/editor_frame.h"
+#include "app/dialogs/document_dialogs.h"
 #include "app/native_launch.h"
 #include "app/window_routing.h"
 #include "editor/editor_control.h"
@@ -9,9 +10,7 @@
 #include <wx/toplevel.h>
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
-#include <wx/file.h>
 #include <wx/filename.h>
-#include <wx/log.h>
 #include <limits>
 #include <cstdint>
 #include <array>
@@ -65,23 +64,9 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         bool load = true;
         auto source = request.source;
         if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
-            load = wxMessageBox(
-                       // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname received by IPC.
-                       wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), request.startup),
-                       // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
-                       _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, this) == wxYES;
-            if (load) {
-                const wxLogNull quiet;
-                wxFile file;
-                load = file.Create(request.startup, false) && file.Close();
-                if (load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
-                    if (const auto native = NativeEncodingChoice()) source = *native;
-                }
-                if (!load)
-                    // TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.
-                    wxMessageBox(_("Could not create the file."),
-                                 // TRANSLATORS: wxnotepad title for failure to load or create the requested file.
-                                 _("Could not open file"), wxOK | wxICON_ERROR, this);
+            load = ConfirmCreateMissingFile(this, request.startup) == MissingFileResult::Created;
+            if (load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
+                if (const auto native = NativeEncodingChoice()) source = *native;
             }
         }
         if (load) {
@@ -159,7 +144,7 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
 }
 
 bool EditorFrame::LaunchWindow(bool currentFile) {
-    wxRect normal(wxPoint(0, 0), normalWindowSize_);
+    wxRect normal(wxPoint(0, 0), normalWindowPosition_.normal.GetSize());
 #ifdef __WXMSW__
     // Original Notepad4::GetRelaunchParameters(NewWindow | EmptyWindow).
     constexpr int CascadeOffsetPixels = 10;

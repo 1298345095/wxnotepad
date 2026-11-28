@@ -270,21 +270,15 @@ void FileLifecycle(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Menu(frame, "Change History Marker");
     const auto rows = LoadHistoryFixture(BOOKMARK_HISTORY_FILES);
-    const auto decode = [](const std::string& hex) {
-        std::string bytes;
-        for (size_t i = 0; i < hex.size(); i += 2)
-            bytes += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
-        return bytes;
-    };
     const auto path = TestFiles::TemporaryDirectory("bookmark-history-utf16.txt");
     const auto filename = TestFiles::Filename(path);
     Require(rows.size() == 10, "all original file transitions were captured");
-    TestFiles::WriteBytes(path, decode(rows[0][7]));
+    TestFiles::WriteBytes(path, TestFiles::Unhex(rows[0][7]));
     size_t row = 0;
     const auto check = [&](const char* name) {
         Require(row < rows.size() && rows[row][0] == name, "original file transition order matches");
         const auto& expected = rows[row++];
-        Require(NativeSearch::Text(editor) == decode(expected[1]),
+        Require(NativeSearch::Text(editor) == TestFiles::Unhex(expected[1]),
                 "file operation text agrees with original UTF-16 fixture");
         CheckHistoryState(editor, expected, name);
         std::ostringstream markers;
@@ -293,7 +287,7 @@ void FileLifecycle(EditorFrame* frame) {
             markers << (editor->Send(Message::MarkerGet, line) & 0x1E00001);
         }
         Require(markers.str() == expected[6], "native file operation marker locations agree with original");
-        Require(TestFiles::Bytes(path) == decode(expected[7]),
+        Require(TestFiles::Bytes(path) == TestFiles::Unhex(expected[7]),
                 "independently read UTF-16LE BOM disk bytes agree with original");
     };
     {
@@ -312,7 +306,7 @@ void FileLifecycle(EditorFrame* frame) {
     check("undo-save");
     NativeKeys::Shortcut(frame, 'Y', true);
     check("redo-save");
-    TestFiles::WriteBytes(path, decode(rows[6][7]));
+    TestFiles::WriteBytes(path, TestFiles::Unhex(rows[6][7]));
     Require(frame->Open(filename).status == OpenStatus::Opened, "application same-path reload succeeds");
     check("native-reloaded");
     editor->Send(Message::InsertText, 0, reinterpret_cast<intptr_t>("x"));

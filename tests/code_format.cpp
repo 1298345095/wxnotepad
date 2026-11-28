@@ -22,10 +22,7 @@ constexpr std::array referenceLanguages = {
 constexpr std::array names = {"Css", "Scss", "Less", "Hss", "JavaScript", "Jsx", "TypeScript", "Tsx", "Json"};
 std::string Unhex(const std::string& value) {
     if (value == "-") return {};
-    std::string result;
-    for (size_t index = 0; index < value.size(); index += 2)
-        result += static_cast<char>(std::stoul(value.substr(index, 2), nullptr, 16));
-    return result;
+    return TestFiles::Unhex(value);
 }
 void Choose(EditorFrame* frame, SyntaxLanguage language) {
     const auto label = LanguageName(language);

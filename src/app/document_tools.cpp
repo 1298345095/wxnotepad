@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <utility>
 #ifdef __WXMSW__
+#include "app/shell_link.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -143,19 +144,7 @@ private:
 wxString DocumentArgument(wxString path) {
     // OpenWithDlg resolves a document shortcut before handing it to the program.
     if (wxFileName(path).GetExt().CmpNoCase("lnk") != 0) return path;
-    IShellLinkW* link = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) return path;
-    IPersistFile* persistent = nullptr;
-    if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&persistent)))) {
-        if (SUCCEEDED(persistent->Load(path.wc_str(), STGM_READ))) {
-            wchar_t target[32768]{};
-            if (SUCCEEDED(link->GetPath(target, static_cast<int>(std::size(target)), nullptr, SLGP_RAWPATH)) &&
-                target[0])
-                path = target;
-        }
-        persistent->Release();
-    }
-    link->Release();
+    if (const auto target = ShellLinks::ReadTarget(path, SLGP_RAWPATH)) return *target;
     return path;
 }
 wxString QuoteArgument(const wxString& argument) {

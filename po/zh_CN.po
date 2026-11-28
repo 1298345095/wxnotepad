@@ -52,8 +52,7 @@ msgid "\"%s\" is read only. Save to a different file?"
 msgstr "“%s”是只读的。是否保存到另一个文件？"
 
 #. TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
-#. TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname received by IPC.
-#: src/app/editor_frame_favorites.cpp src/app/main.cpp src/app/new_window.cpp
+#: src/app/dialogs/document_dialogs.cpp
 #, c-format
 msgid ""
 "\"%s\" not found.\n"
@@ -1673,7 +1672,7 @@ msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr "无法创建收藏。请检查名称和目录权限。"
 
 #. TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.
-#: src/app/editor_frame_favorites.cpp src/app/main.cpp src/app/new_window.cpp
+#: src/app/dialogs/document_dialogs.cpp
 msgid "Could not create the file."
 msgstr "无法创建文件。"
 
@@ -1705,14 +1704,13 @@ msgstr "无法加载桌面应用程序条目。"
 msgid "Could not open document with program"
 msgstr "无法使用所选程序打开文档"
 
-#. TRANSLATORS: wxnotepad title for failure to load the requested file.
 #. TRANSLATORS: wxnotepad title for failure to load or create the requested file.
 #. TRANSLATORS: wxnotepad title for failure to load the requested file.
-#. TRANSLATORS: wxnotepad title for failure to load or create the requested file.
 #. TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
-#: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
-#: src/app/editor_frame_favorites.cpp src/app/editor_frame_file_watching.cpp
-#: src/app/main.cpp src/app/new_window.cpp
+#: src/app/dialogs/document_dialogs.cpp src/app/editor_frame.cpp
+#: src/app/editor_frame_commands.cpp src/app/editor_frame_favorites.cpp
+#: src/app/editor_frame_file_watching.cpp src/app/main.cpp
+#: src/app/new_window.cpp
 msgid "Could not open file"
 msgstr "无法打开文件"
 
@@ -1832,7 +1830,7 @@ msgid "Could not write the complete file. Check free space and access permission
 msgstr "无法完整写入文件。请检查可用空间和访问权限。"
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
-#: src/app/editor_frame_favorites.cpp src/app/main.cpp src/app/new_window.cpp
+#: src/app/dialogs/document_dialogs.cpp
 msgid "Create file?"
 msgstr "创建文件？"
 

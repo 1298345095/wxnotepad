@@ -22,7 +22,6 @@ from localization_package import (
     menu_id,
     settings,
 )
-from resource_process import wait_state
 from startup_options_process import start, unreadable
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
@@ -42,11 +41,7 @@ def children(root, count):
         for folder in folders:
             if folder.name in seen:
                 continue
-            app = Process.__new__(Process)
-            app.folder = folder
-            app.sequence = 0
-            app.process = Child(int(folder.name))
-            app.state = wait_state(folder, app.process, lambda state: state["shown"] == "1")
+            app = Process.attach(folder, Child(int(folder.name)), lambda state: state["shown"] == "1")
             result.append(app)
             seen.add(folder.name)
             deadline = time.monotonic() + 15
@@ -461,11 +456,7 @@ def partial_failures(executable, root, directory_only=False):
                     assert peer.wait(timeout=10) == 0
                     assert not (observed / str(peer.pid) / "state").exists()
                 else:
-                    bad_app = Process.__new__(Process)
-                    bad_app.folder = observed / str(peer.pid)
-                    bad_app.sequence = 0
-                    bad_app.process = peer
-                    bad_app.state = wait_state(bad_app.folder, peer, lambda state: state["shown"] == "1")
+                    bad_app = Process.attach(observed / str(peer.pid), peer, lambda state: state["shown"] == "1")
                     assert bad_app.state["length"] == "0" and bad_app.state["dirty"] == "0"
                     assert bad_app.state["document_path"] == (str(bad) if choice == "yes" else "")
                     assert bad_app.state["read_only"] == ("1" if choice == "yes" else "0")

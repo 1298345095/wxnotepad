@@ -250,12 +250,7 @@ void AutomaticSniffedFamilies(EditorFrame* frame) {
                 "automatic current-family Save As retains effective dialect/options/settings and exact bytes");
     }
 }
-std::string Unhex(const std::string& hex) {
-    std::string bytes;
-    for (size_t index = 0; index < hex.size(); index += 2)
-        bytes += static_cast<char>(std::stoi(hex.substr(index, 2), nullptr, 16));
-    return bytes;
-}
+using TestFiles::Unhex;
 void OriginalOracle(EditorFrame* frame) {
     std::ifstream input(std::filesystem::path(MARKUP_REFERENCE));
     Require(input.is_open(), "independently captured original style/fold fixture must open");

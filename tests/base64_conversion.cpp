@@ -51,12 +51,7 @@ void Backspace(EditorFrame* frame) {
     NativeCompletion::Key(frame->Editor(), GDK_KEY_BackSpace);
 #endif
 }
-std::string Unhex(const std::string& value) {
-    std::string result;
-    for (size_t index = 0; index < value.size(); index += 2)
-        result += static_cast<char>(std::stoul(value.substr(index, 2), nullptr, 16));
-    return result;
-}
+using TestFiles::Unhex;
 struct State {
     std::string bytes;
     intptr_t anchor, caret;

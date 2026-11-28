@@ -12,7 +12,6 @@
 #include "diagnostics/trace.h"
 #include <wx/wx.h>
 #include <wx/filename.h>
-#include <wx/file.h>
 #include <wx/stdpaths.h>
 #include <memory>
 #include <limits>
@@ -376,36 +375,20 @@ public:
                 else
                     skipLoad = true;
             } else if (!path.FileExists()) {
-                const int choice = wxMessageBox(
-                    // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
-                    wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), path.GetFullPath()),
-                    // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
-                    _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, frame);
-                if (choice == wxCANCEL) {
+                const auto result = ConfirmCreateMissingFile(frame, path.GetFullPath());
+                if (result == MissingFileResult::Cancelled) {
                     frame->Destroy();
                     startupExitCode_ = 0;
                     return true;
                 }
-                skipLoad = choice != wxYES;
-                if (!skipLoad) {
-                    bool created;
-                    {
-                        const wxLogNull quiet;
-                        wxFile file;
-                        created = file.Create(path.GetFullPath(), false) && file.Close();
-                    }
-                    if (!created) {
-                        // TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.
-                        wxMessageBox(_("Could not create the file."),
-                                     // TRANSLATORS: wxnotepad title for failure to load or create the requested file.
-                                     _("Could not open file"), wxOK | wxICON_ERROR, frame);
-                        skipLoad = true;
-                    } else if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)) {
-                        // Original FileLoad's Create branch initializes ANSI
-                        // directly; an existing empty file goes through recoding.
-                        if (const auto native = NativeEncodingChoice()) options.source = *native;
-                    }
-                }
+                skipLoad = result != MissingFileResult::Created;
+                // Original FileLoad's Create branch initializes ANSI
+                // directly; an existing empty file goes through recoding.
+                if (const auto native =
+                        !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)
+                            ? NativeEncodingChoice()
+                            : std::nullopt)
+                    options.source = *native;
             }
         }
         bool opened = false;

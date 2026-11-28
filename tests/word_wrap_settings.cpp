@@ -3,6 +3,7 @@
 #include "native_key_helpers.h"
 #include "native_fold_helpers.h"
 #include "settings/settings_store.h"
+#include "file_helpers.h"
 #include <wx/choice.h>
 #include <wx/display.h>
 #include <wx/ffile.h>
@@ -368,9 +369,7 @@ void OriginalReference(EditorFrame* frame, const wxString& input) {
         Require(static_cast<bool>(reference), "original capture row contains every observed field");
         Require(samples.contains(sample), "original reference row identifies an input sample");
         hex = samples.at(sample);
-        std::string text;
-        for (size_t offset = 0; offset < hex.size(); offset += 2)
-            text += static_cast<char>(std::stoi(hex.substr(offset, 2), nullptr, 16));
+        const auto text = TestFiles::Unhex(hex);
         TestEditor::ResetStream(editor, text.c_str(), 6, 1, Scintilla::EndOfLine::CrLf);
         editor->Send(SetCodePage, Scintilla::CpUtf8);
         editor->Send(SetLexer, 1); // Original Null lexer; explicit fold levels below.

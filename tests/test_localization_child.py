@@ -125,6 +125,29 @@ class ObservedStartupLifecycle(unittest.TestCase):
         self.assertIsNotNone(app.process.poll())
         self.assertTrue(app.log.closed)
 
+    def test_attach_observes_existing_child_and_keeps_it_until_explicit_stop(self):
+        child = self.spawn()
+        folder = self.directory / "attached"
+        folder.mkdir()
+        (folder / "state").write_text("shown\t1\nbackend\tGdkWaylandDisplay\nactive\t0\n", encoding="utf-8")
+        app = localization_package.Process.attach(folder, child, lambda state: state["shown"] == "1")
+        self.assertIs(app.process, child)
+        self.assertIsNone(child.poll())
+        self.assertEqual(app.state["active"], "0", "Attachment keeps the caller's readiness predicate")
+        app.stop()
+        self.assertIsNotNone(child.poll())
+
+    def test_failed_attach_keeps_live_child_for_callers_failure_capture(self):
+        child = self.spawn()
+        expected = AssertionError("controlled attached observation failure")
+        with mock.patch.object(localization_package, "wait_state", side_effect=expected):
+            with self.assertRaises(AssertionError) as caught:
+                localization_package.Process.attach(self.directory, child, lambda state: state["shown"] == "1")
+        self.assertIs(caught.exception, expected)
+        context = localization_package.observation_context(self.directory, child)
+        self.assertEqual(context["pid"], child.pid)
+        self.assertIsNone(context["returncode"], "The caller retains live evidence before its existing cleanup")
+
     def test_cleanup_error_does_not_replace_initial_observation_error_or_leave_log_open(self):
         expected = AssertionError("controlled initial observation failure")
         launch, observe = self.constructor({"side_effect": expected})

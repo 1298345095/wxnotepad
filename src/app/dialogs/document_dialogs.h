@@ -25,6 +25,9 @@ public:
     std::optional<wxString> Choose();
 };
 
+enum class MissingFileResult { Created, Declined, Cancelled, Failed };
+MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path);
+
 std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& title, SyntaxLanguage currentLanguage,
                                              const wxString& path, const SaveFileLocation& initial = {},
                                              const wxString& favorites = {}, const SyntaxExtensions& extensions = {});

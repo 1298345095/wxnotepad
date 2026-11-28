@@ -6,26 +6,13 @@
 #include <cerrno>
 #include <filesystem>
 #ifdef __WXMSW__
+#include "app/shell_link.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <shobjidl.h>
 #else
 #include <unistd.h>
 #endif
-
-namespace {
-#ifdef __WXMSW__
-class FavoriteShellLink final {
-public:
-    FavoriteShellLink() { CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)); }
-    ~FavoriteShellLink() {
-        if (link) link->Release();
-    }
-    IShellLinkW* link = nullptr;
-};
-#endif
-} // namespace
 
 wxString FileFavorites::Directory(const wxString& configured) {
     if (!configured.empty()) return configured;
@@ -72,15 +59,7 @@ wxString FileFavorites::Add(const wxString& directory, const wxString& name, con
         return _("Could not create the favorite. Check the name and directory permissions.");
     }
     CloseHandle(reserved);
-    FavoriteShellLink shell;
-    IPersistFile* file = nullptr;
-    bool saved = false;
-    if (shell.link && SUCCEEDED(shell.link->SetPath(target.wc_str())) &&
-        SUCCEEDED(shell.link->QueryInterface(IID_PPV_ARGS(&file)))) {
-        saved = SUCCEEDED(file->Save(destination.wc_str(), TRUE));
-        file->Release();
-    }
-    if (saved) return {};
+    if (ShellLinks::Save(destination, target)) return {};
     DeleteFileW(destination.wc_str());
 #else
     const auto destination = wxFileName(directory, name).GetFullPath();
@@ -93,16 +72,9 @@ wxString FileFavorites::Add(const wxString& directory, const wxString& name, con
 std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
 #ifdef __WXMSW__
     if (wxFileName(entry).GetExt().CmpNoCase("lnk") == 0) {
-        FavoriteShellLink shell;
-        IPersistFile* file = nullptr;
-        if (!shell.link || FAILED(shell.link->QueryInterface(IID_PPV_ARGS(&file)))) return {};
-        const HRESULT loaded = file->Load(entry.wc_str(), STGM_READ);
-        file->Release();
-        if (FAILED(loaded)) return {};
-        constexpr size_t WindowsPathCapacity = 32768;
-        wchar_t target[WindowsPathCapacity]{};
-        if (FAILED(shell.link->GetPath(target, static_cast<int>(std::size(target)), nullptr, 0)) || !*target) return {};
-        wxFileName targetPath(ExpandWindowsEnvironment(target));
+        const auto target = ShellLinks::ReadTarget(entry, 0);
+        if (!target) return {};
+        wxFileName targetPath(ExpandWindowsEnvironment(*target));
         targetPath.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE, wxFileName(entry).GetPath());
         const wxString resolved = targetPath.GetFullPath();
         return resolved;

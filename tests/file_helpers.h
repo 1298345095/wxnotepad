@@ -55,6 +55,12 @@ inline std::filesystem::path Utf8Path(std::string_view text) {
     // Runtime narrow inputs are UTF-8, independent of the Windows ANSI code page.
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
+inline std::string Unhex(std::string_view hex) {
+    std::string bytes;
+    for (size_t index = 0; index < hex.size(); index += 2)
+        bytes += static_cast<char>(std::stoul(std::string(hex.substr(index, 2)), nullptr, 16));
+    return bytes;
+}
 inline std::string Bytes(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) throw std::runtime_error("saved file must exist");

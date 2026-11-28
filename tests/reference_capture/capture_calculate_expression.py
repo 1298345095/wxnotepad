@@ -10,12 +10,10 @@ import json
 import os
 import shutil
 import sys
-import threading
-import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-from original_host import CALLBACK, Original, user
+from original_host import Original, user
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
 DESKTOP_OBJECT_ACCESS = 0x1FF
@@ -59,27 +57,9 @@ def invoke(app, rectangle=False):
     if not rectangle:
         app.command(CALCULATE)
         return []
-    worker = threading.Thread(target=app.command, args=(CALCULATE,))
-    worker.start()
-    dialogs = []
-    deadline = time.monotonic() + 5
-    while worker.is_alive() and time.monotonic() < deadline:
-
-        def window(hwnd, _):
-            pid = w.DWORD()
-            user.GetWindowThreadProcessId(hwnd, c.byref(pid))
-            kind = c.create_unicode_buffer(100)
-            user.GetClassNameW(hwnd, kind, 100)
-            if pid.value == app.process.pid and kind.value == "#32770" and hwnd not in dialogs:
-                dialogs.append(hwnd)
-                user.PostMessageW(hwnd, WM_CLOSE, 0, 0)
-            return True
-
-        user.EnumDesktopWindows(desktop, CALLBACK(window), 0)
-        time.sleep(0.01)
-    worker.join(timeout=1)
-    assert not worker.is_alive(), "owned rectangular-selection warning completed"
-    return dialogs
+    return app.command_dialogs(
+        CALCULATE, desktop, lambda hwnd: (WM_CLOSE, 0, 0), "owned rectangular-selection warning completed"
+    )
 
 
 try:

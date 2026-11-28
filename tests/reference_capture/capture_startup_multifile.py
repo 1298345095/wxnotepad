@@ -18,10 +18,7 @@ BM_CLICK = 0xF5
 DESKTOP_OBJECT_ACCESS = 0x1FF
 IDM_VIEW_REUSEWINDOW = 40423
 IDM_VIEW_SINGLEFILEINSTANCE = 40040
-MEM_COMMIT_RESERVE = 0x3000
-PAGE_READWRITE = 4
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-PROCESS_VM_OPERATION_READ_WRITE = 0x38
 SYNCHRONIZE = 0x100000
 
 
@@ -52,10 +49,7 @@ def attach(hwnd, editor, pid):
     app.process.handle = kernel.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     assert app.process.handle
     assert user.WaitForInputIdle(app.process.handle, 15000) == 0
-    app.handle = kernel.OpenProcess(PROCESS_VM_OPERATION_READ_WRITE, False, pid)
-    assert app.handle
-    app.memory = kernel.VirtualAllocEx(app.handle, None, 1048576, MEM_COMMIT_RESERVE, PAGE_READWRITE)
-    assert app.memory
+    app.open_editor_memory()
     return app
 
 

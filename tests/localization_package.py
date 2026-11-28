@@ -167,6 +167,16 @@ class Process(Application):
                 error.add_note(f"Startup failure cleanup: {cleanup_error!r}")
             raise
 
+    @classmethod
+    def attach(cls, folder, process, predicate):
+        """Observe an existing child; its caller owns discovery and failure cleanup."""
+        app = cls.__new__(cls)
+        app.folder = folder
+        app.sequence = 0
+        app.process = process
+        app.state = wait_state(folder, process, predicate)
+        return app
+
     def begin(self, operation, source=""):
         self.sequence += 1
         command(self.folder, f"{self.sequence}\n{operation}\n{source}\n")
@@ -274,20 +284,15 @@ def wait_child(root, previous=()):
     while time.monotonic() < deadline:
         for path in root.iterdir():
             if path.name not in previous and path.name.isdigit() and (path / "state").exists():
-                app = Process.__new__(Process)
-                app.folder = path
-                app.sequence = 0
-                app.process = Child(int(path.name))
                 # Match Process startup: the first Wayland snapshot can precede
                 # the native decoration/layout configuration.
-                app.state = wait_state(
+                return Process.attach(
                     path,
-                    app.process,
+                    Child(int(path.name)),
                     lambda state: (
                         state["sequence"] == "0" and (state["backend"] != "GdkWaylandDisplay" or state["active"] == "1")
                     ),
                 )
-                return app
         time.sleep(0.01)
     raise AssertionError("Restart/New Window did not produce an observed independent child")
 

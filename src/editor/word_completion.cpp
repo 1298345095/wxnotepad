@@ -3,6 +3,7 @@
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
 #include "editor/completion_candidates.h"
+#include "editor/default_word_character.h"
 #include "editor/editor_control.h"
 #include "editor/completion_styles.h"
 #include <ScintillaTypes.h>
@@ -110,11 +111,6 @@ class Collector final {
         return static_cast<unsigned char>(Call(Message::GetStyleIndexAt, position));
     }
     bool IsDocWordChar(unsigned ch) const { return CompletionStyleContains(styles_.wordCharacters, ch); }
-    static bool IsDefaultWordChar(unsigned ch) {
-        static constexpr std::array<uint32_t, 8> mask = {0,           0x03ff0000U, 0x87fffffeU, 0x07fffffeU,
-                                                         0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU};
-        return CompletionStyleContains(mask, ch);
-    }
     bool IsRawStringStyle(unsigned style) const { return CompletionStyleContains(styles_.rawStrings, style); }
     bool IsCommentStyle(unsigned style) const { return CompletionStyleContains(styles_.comments, style); }
     bool IsAutoCompletionWordCharacter(unsigned ch) {
@@ -216,7 +212,7 @@ class Collector final {
         }
         if (wordEnd == before) return wordEnd;
 
-        while (wordEnd < iDocLen && (chNext < 0x80 && !IsDefaultWordChar(chNext))) {
+        while (wordEnd < iDocLen && (chNext < 0x80 && !IsDefaultWordCharacter(chNext))) {
             wordEnd += width;
             chNext = Call(GetCharacterAndWidth, wordEnd, &width);
             if (!IsAutoCompletionWordCharacter(chNext)) {
@@ -333,7 +329,7 @@ class Collector final {
         pFind[0] = prefix;
         memcpy(pFind.data() + (prefix ? 1 : 0), pRoot, iRootLen);
         unsigned findFlag = (bIgnoreCase ? SCFIND_NONE : SCFIND_MATCHCASE) | SCFIND_MATCH_TO_WORD_END;
-        if (IsDefaultWordChar(static_cast<uint8_t>(pRoot[0]))) {
+        if (IsDefaultWordCharacter(static_cast<uint8_t>(pRoot[0]))) {
             findFlag |= SCFIND_WORDSTART;
         }
 

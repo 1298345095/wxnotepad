@@ -70,6 +70,11 @@ def main():
         )
         if args.scenario != "normal":
             scenarios.append("maximized")
+            fullscreen_skip = folder / "fullscreen-skip.txt"
+            if fullscreen_skip.exists():
+                print("SKIP: " + fullscreen_skip.read_text(encoding="utf-8"), flush=True)
+            else:
+                scenarios.append("maximized-fullscreen")
         for scenario in scenarios:
             assert (folder / f"{scenario}-child.txt").read_bytes() == b"independent child"
         assert (folder / "parent.txt").read_text(encoding="utf-16") == "parent document"

@@ -20,12 +20,7 @@ struct ControlFixture {
     std::string bytes;
     int originalCommand;
 };
-std::string Unhex(const std::string& hex) {
-    std::string bytes;
-    for (size_t index = 0; index < hex.size(); index += 2)
-        bytes += static_cast<char>(std::stoul(hex.substr(index, 2), nullptr, 16));
-    return bytes;
-}
+using TestFiles::Unhex;
 std::vector<std::string> Fields(const std::string& line) {
     std::istringstream input(line);
     std::vector<std::string> values;

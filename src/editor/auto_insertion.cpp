@@ -1,25 +1,21 @@
 #include "editor/editor_control.h"
+#include "editor/default_word_character.h"
 #include <SciLexer.h>
 #include <optional>
 
 namespace {
 enum AutoInsertCharacter { Parenthesis, Brace, SquareBracket, AngleBracket, DoubleQuote, SingleQuote, Backtick, Comma };
-// Original EditAutoC.cpp::DefaultWordCharSet; GetCharAt returns an unsigned byte.
-bool DefaultWordCharacter(unsigned ch) {
-    return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' ||
-           (ch >= 128 && ch <= 255);
-}
 bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, int previous, int style) {
     if ((style == 0 && styles.lexer == SCLEX_VISUALBASIC) ||
         (style != 0 &&
          (style == styles.noneSingleQuotedStyle || (styles.lexer == SCLEX_HTML && style == SCE_HB_DEFAULT))))
         return false;
-    if (!DefaultWordCharacter(previous))
+    if (!IsDefaultWordCharacter(previous))
         return styles.lexer != SCLEX_RUST && styles.lexer != SCLEX_REBOL && styles.lexer != SCLEX_VERILOG;
     if (!styles.characterPrefix) return false;
     const int previous2 = static_cast<int>(
         editor.Send(Scintilla::Message::GetCharAt, editor.Send(Scintilla::Message::GetCurrentPos) - 3));
-    if (!DefaultWordCharacter(previous2)) return CompletionStyleContains(styles.characterPrefixes, previous);
+    if (!IsDefaultWordCharacter(previous2)) return CompletionStyleContains(styles.characterPrefixes, previous);
     if (styles.lexer == SCLEX_CPP) return previous2 == 'u' && previous == '8';
     return styles.lexer == SCLEX_PYTHON && (previous | 32) != (previous2 | 32) &&
            CompletionStyleContains(styles.characterPrefixes, previous) &&

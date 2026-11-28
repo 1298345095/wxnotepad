@@ -10,11 +10,15 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import time
 from ctypes import wintypes as w
 from pathlib import Path
 
 from original_host import CALLBACK, Original
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from native_windows import read_unicode_clipboard  # noqa: E402 -- Share independent native transport.
 
 
 def main():
@@ -32,12 +36,6 @@ def main():
     user.CreateDesktopW.argtypes = [w.LPCWSTR, w.LPCWSTR, c.c_void_p, w.DWORD, w.DWORD, c.c_void_p]
     user.CreateDesktopW.restype = w.HANDLE
     user.CloseDesktop.argtypes = [w.HANDLE]
-    user.OpenClipboard.argtypes = [w.HWND]
-    user.GetClipboardData.argtypes = [w.UINT]
-    user.GetClipboardData.restype = w.HANDLE
-    kernel.GlobalLock.argtypes = [w.HANDLE]
-    kernel.GlobalLock.restype = c.c_void_p
-    kernel.GlobalUnlock.argtypes = [w.HANDLE]
     desktop_name = f"wxnotepad-character-info-{os.getpid()}"
     desktop = user.CreateDesktopW(desktop_name, None, None, 0, 0x1FF, None)
     assert desktop
@@ -52,18 +50,7 @@ def main():
 
     def info():
         original.command(40399)
-        assert user.OpenClipboard(None)
-        try:
-            memory = user.GetClipboardData(13)
-            assert memory
-            pointer = kernel.GlobalLock(memory)
-            assert pointer
-            try:
-                return c.wstring_at(pointer)
-            finally:
-                kernel.GlobalUnlock(memory)
-        finally:
-            user.CloseClipboard()
+        return read_unicode_clipboard(user, kernel)
 
     try:
         for name, text in [
