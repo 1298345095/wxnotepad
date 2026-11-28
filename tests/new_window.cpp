@@ -17,6 +17,7 @@
 #include <fstream>
 #include <chrono>
 #include <memory>
+#include <optional>
 #ifdef __WXMSW__
 #include <windows.h>
 #elif defined(__WXGTK__)
@@ -77,7 +78,7 @@ private:
 };
 void Child(EditorFrame* frame) {
     const auto scenario = Scenario();
-    const bool maximized = scenario == "maximized";
+    const bool maximized = scenario == "maximized" || scenario == "maximized-fullscreen";
     Wait([frame, maximized] { return frame->IsMaximized() == maximized; }, "child must inherit maximized state");
     Require(frame->DocumentPath().empty(), "child must have no document identity");
     Require(frame->GetTitle() == "Untitled - wxnotepad", "child must be Untitled");
@@ -135,6 +136,31 @@ bool SkipUnsupportedMaximize(EditorFrame* frame, const wxString& scenario) {
     return true;
 }
 #endif
+
+void LaunchChild(EditorFrame* frame, const wxString& scenario, int item, bool accelerator) {
+    wxSetEnv("WXNOTEPAD_NEW_WINDOW_CASE", scenario);
+    wxYield();
+    if (accelerator)
+        NativeKeys::Shortcut(frame, 'N', false, true);
+    else
+        NativeSearch::Command(frame, item);
+    const auto marker = Directory() / (scenario.ToStdString() + "-ready");
+    long childPid = 0;
+    Wait(
+        [&marker, &childPid] {
+            long candidate = 0;
+            char newline = 0;
+            std::ifstream ready(marker);
+            if (!(ready >> candidate) || !ready.get(newline) || newline != '\n' || candidate <= 0) return false;
+            childPid = candidate;
+            return true;
+        },
+        "a real blank child must finish its independent save");
+    Require(childPid != wxGetProcessId(), "child must be a separate process");
+    Wait([&childPid] { return !wxProcess::Exists(static_cast<int>(childPid)); },
+         "child must close while parent remains running");
+}
+
 int Parent(EditorFrame* frame) {
     wxString mode;
     wxGetEnv("WXNOTEPAD_NEW_WINDOW_TEST_MODE", &mode);
@@ -164,7 +190,6 @@ int Parent(EditorFrame* frame) {
 #ifdef __WXGTK__
         if (SkipUnsupportedMaximize(frame, scenario)) return 77;
 #endif
-        wxSetEnv("WXNOTEPAD_NEW_WINDOW_CASE", scenario);
         NormalSizeTransition normalSize(*frame);
         frame->SetSize(100, 100, 640, 480);
         Wait([&normalSize] { return normalSize.Ready(); }, "parent must receive normal size before relaunch");
@@ -182,26 +207,53 @@ int Parent(EditorFrame* frame) {
             frame->Maximize();
             Wait([frame] { return frame->IsMaximized(); }, "parent must maximize before relaunch");
         }
-        wxYield();
-        if (scenario == "accelerator" || scenario == "maximized")
-            NativeKeys::Shortcut(frame, 'N', false, true);
-        else
-            NativeSearch::Command(frame, item);
-        const auto marker = Directory() / (scenario.ToStdString() + "-ready");
-        long childPid = 0;
-        Wait(
-            [&marker, &childPid] {
-                long candidate = 0;
-                char newline = 0;
-                std::ifstream ready(marker);
-                if (!(ready >> candidate) || !ready.get(newline) || newline != '\n' || candidate <= 0) return false;
-                childPid = candidate;
-                return true;
-            },
-            "a real blank child must finish its independent save");
-        Require(childPid != wxGetProcessId(), "child must be a separate process");
-        Wait([&childPid] { return !wxProcess::Exists(static_cast<int>(childPid)); },
-             "child must close while parent remains running");
+        LaunchChild(frame, scenario, item, scenario == "accelerator" || scenario == "maximized");
+        if (scenario == "maximized") {
+#ifdef __WXGTK__
+            auto* screen = gtk_widget_get_screen(GTK_WIDGET(frame->GetHandle()));
+            if (GDK_IS_X11_DISPLAY(gdk_screen_get_display(screen)) &&
+                !gdk_x11_screen_supports_net_wm_hint(screen,
+                                                     gdk_atom_intern_static_string("_NET_WM_STATE_FULLSCREEN"))) {
+                std::ofstream(Directory() / "fullscreen-skip.txt")
+                    << "X11 window manager does not advertise fullscreen; "
+                       "the original maximized New Window scenario passed.\n";
+                continue;
+            }
+#endif
+            const auto nativeFullScreen = [frame] {
+#ifdef __WXMSW__
+                // The native fullscreen adapter removes the frame's resize border.
+                return !(GetWindowLongW(static_cast<HWND>(frame->GetHandle()), GWL_STYLE) & WS_THICKFRAME);
+#elif defined(__WXGTK__)
+                auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+                return (gdk_window_get_state(window) & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+#else
+                return frame->IsFullScreen();
+#endif
+            };
+            Require(!nativeFullScreen(), "maximized parent starts outside native fullscreen");
+            NativeKeys::Shortcut(frame, WXK_F11, false);
+            Wait(nativeFullScreen, "maximized parent enters native fullscreen before relaunch");
+            NativeKeys::Shortcut(frame, WXK_F11, false);
+            Wait(
+                [&] {
+                    if (nativeFullScreen() || !frame->IsMaximized()) return false;
+#ifdef __WXMSW__
+                    return IsZoomed(static_cast<HWND>(frame->GetHandle())) != FALSE;
+#elif defined(__WXGTK__)
+                    auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+                    return (gdk_window_get_state(window) & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+#else
+                    return true;
+#endif
+                },
+                "parent restores native maximized state after fullscreen");
+            const auto presented = std::make_shared<std::optional<bool>>();
+            NativeKeys::AfterPresentation(frame, [presented](bool ready) { *presented = ready; });
+            Wait([presented] { return presented->has_value(); }, "restored parent completes native presentation");
+            Require(**presented, "restored maximized parent reaches native presentation");
+            LaunchChild(frame, "maximized-fullscreen", item, true);
+        }
     }
     Require(TestEditor::Text(frame) == before && frame->DocumentPath() == path &&
                 frame->DocumentEncoding() == encoding && frame->DocumentHasBom() == bom &&

@@ -1,6 +1,7 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
+#include "text/utf16_prefix.h"
 #include <wx/filename.h>
 #include <wx/msgdlg.h>
 #include <wx/stdpaths.h>
@@ -20,19 +21,7 @@ wxString FormatSelectionCommand(const wxString& commandTemplate, const wxString&
     return command;
 #else
     const auto formatted = wxString::Format(commandTemplate, selected);
-    wxString command;
-    size_t units = 0;
-    for (const wxUniChar character : formatted) {
-        if (units == OriginalFormatLimit) break;
-        const size_t count = character.GetValue() >= 0x10000 ? 2 : 1;
-        if (units + count > OriginalFormatLimit) {
-            command += wxUniChar(0xfffd);
-            break;
-        }
-        command += character;
-        units += count;
-    }
-    return command;
+    return Utf16::Prefix(formatted, OriginalFormatLimit);
 #endif
 }
 } // namespace

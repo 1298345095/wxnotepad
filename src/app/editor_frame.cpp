@@ -75,7 +75,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     : wxFrame(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
               wxSize(900, 600)),
       editor_(new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption)),
-      settings_(settings), launchWorkingDirectory_(wxGetCwd()), normalWindowSize_(GetSize()),
+      settings_(settings), launchWorkingDirectory_(wxGetCwd()), normalWindowPosition_{GetRect()},
       alwaysOnTopOverride_(alwaysOnTopOverride), indentation_(settings ? settings->values : defaults_),
       wordWrap_(*editor_),
       document_(*editor_, settings ? settings->values.encoding : EncodingOptions{},
@@ -115,7 +115,6 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 #ifdef __WXGTK__
         if (initialWindowRectangle_ && initialWindowRectangle_->requested) ApplyInitialWindowRectangle(false);
 #endif
-        if (!FullScreenActive() && !IsMaximized() && !IsIconized()) normalWindowSize_ = GetSize();
         CaptureNormalWindowPosition();
         ApplyPendingWindowPosition();
         event.Skip();
@@ -370,7 +369,6 @@ void EditorFrame::SetFullScreen(bool active) {
         ::SetWindowPos(window, nullptr, 0, 0, 0, 0,
                        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         fullScreenPlacement_.reset();
-        if (!IsMaximized() && !IsIconized()) normalWindowSize_ = GetSize();
     }
 #else
 #ifdef __WXGTK__

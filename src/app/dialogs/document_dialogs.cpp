@@ -6,8 +6,11 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
+#include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/listbox.h>
+#include <wx/log.h>
+#include <wx/msgdlg.h>
 #include <wx/radiobox.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -67,6 +70,28 @@ OpenFileDialog::OpenFileDialog(wxWindow* parent, SyntaxLanguage current, const w
 std::optional<wxString> OpenFileDialog::Choose() {
     if (ShowModal() != wxID_OK) return std::nullopt;
     return GetPath();
+}
+
+MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path) {
+    const int choice = wxMessageBox(
+        // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
+        wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), path),
+        // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
+        _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, parent);
+    if (choice == wxCANCEL) return MissingFileResult::Cancelled;
+    if (choice != wxYES) return MissingFileResult::Declined;
+    bool created;
+    {
+        const wxLogNull quiet;
+        wxFile file;
+        created = file.Create(path, false) && file.Close();
+    }
+    if (created) return MissingFileResult::Created;
+    // TRANSLATORS: New wxnotepad file-creation failure in the original IDS_ASK_CREATE workflow.
+    wxMessageBox(_("Could not create the file."),
+                 // TRANSLATORS: wxnotepad title for failure to load or create the requested file.
+                 _("Could not open file"), wxOK | wxICON_ERROR, parent);
+    return MissingFileResult::Failed;
 }
 
 std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& title, SyntaxLanguage currentLanguage,

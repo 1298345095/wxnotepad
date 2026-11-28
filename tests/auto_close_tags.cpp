@@ -52,18 +52,12 @@ void State(EditorControl* editor, const AutoCloseTagsReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
-std::string BytesFromHex(std::string_view hex) {
-    std::string bytes;
-    for (size_t position = 0; position < hex.size(); position += 2)
-        bytes += static_cast<char>(std::stoi(std::string(hex.substr(position, 2)), nullptr, 16));
-    return bytes;
-}
 void EncodedFile(EditorFrame* frame, size_t index) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const auto& item = AutoCloseTagsEncodingReference::cases[index];
     const auto path = TestFiles::TemporaryDirectory(item.language == SyntaxLanguage::Html ? "tags.html" : "tags.xml");
-    const auto before = BytesFromHex(item.beforeBytes);
+    const auto before = TestFiles::Unhex(item.beforeBytes);
     TestFiles::WriteBytes(path, before);
     DocumentSession document(*editor);
     if (document.Load(DocumentLoad::Open{TestFiles::Filename(path), item.encoding}).status != OpenStatus::Opened)
@@ -75,7 +69,7 @@ void EncodedFile(EditorFrame* frame, size_t index) {
     State(editor, item.after);
     if (document.Encoding() != item.encoding || document.HasBom() != item.bom || editor->Send(GetEOLMode) != item.eol)
         throw std::runtime_error("tag closure preserves encoding, BOM and EOL metadata");
-    if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != BytesFromHex(item.saved))
+    if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != TestFiles::Unhex(item.saved))
         throw std::runtime_error("tag closure saves exact original encoded bytes");
 }
 void OriginalCase(EditorFrame* frame, size_t index) {

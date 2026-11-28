@@ -77,7 +77,6 @@ private:
     EditorControl* editor_;
     SettingsStore* settings_;
     const wxString launchWorkingDirectory_;
-    wxSize normalWindowSize_;
     WindowPosition normalWindowPosition_;
     bool pendingMaximize_ = false;
     std::optional<wxRect> pendingDefaultPosition_;

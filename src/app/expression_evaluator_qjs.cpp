@@ -1,4 +1,5 @@
 #include "app/expression_evaluator.h"
+#include "text/utf16_prefix.h"
 #include <quickjs.h>
 #include <wx/translation.h>
 #include <algorithm>
@@ -140,18 +141,7 @@ ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resul
     const wxString prefix = "with(Math){\n";
     const auto wrapped = prefix + expression + "}";
     constexpr size_t OriginalSourceUtf16Limit = 1024;
-    wxString originalSource;
-    size_t sourceUnits = 0;
-    for (const wxUniChar character : wrapped) {
-        if (sourceUnits == OriginalSourceUtf16Limit) break;
-        const size_t units = character.GetValue() >= 0x10000 ? 2 : 1;
-        if (sourceUnits + units > OriginalSourceUtf16Limit) {
-            originalSource += wxUniChar(0xfffd);
-            break;
-        }
-        originalSource += character;
-        sourceUnits += units;
-    }
+    const auto originalSource = Utf16::Prefix(wrapped, OriginalSourceUtf16Limit);
     const auto source = originalSource.utf8_string();
     const auto selectedSource =
         (originalSource.length() < wrapped.length() ? originalSource.Mid(prefix.length()) : expression).utf8_string();

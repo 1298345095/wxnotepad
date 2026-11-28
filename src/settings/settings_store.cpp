@@ -1,6 +1,7 @@
 #include "settings/settings_store.h"
 #include "settings/environment_expansion.h"
 #include "settings/style_profile_io.h"
+#include "text/utf16_prefix.h"
 #include <utility>
 #include "search/search_limits.h"
 #include "settings/recent_files.h"
@@ -69,19 +70,7 @@ wxString ParseOriginalIniString(wxString value, size_t maxUtf16Units) {
         ((value.StartsWith("\"") && value.EndsWith("\"")) || (value.StartsWith("'") && value.EndsWith("'"))))
         value = value.Mid(1, value.length() - 2);
     // IniGetString's original WCHAR buffers reserve one UTF-16 unit for NUL.
-    wxString truncated;
-    size_t units = 0;
-    for (const wxUniChar character : value) {
-        if (units == maxUtf16Units) break;
-        const size_t count = character.GetValue() >= 0x10000 ? 2 : 1;
-        if (units + count > maxUtf16Units) {
-            truncated += wxUniChar(0xfffd);
-            break;
-        }
-        truncated += character;
-        units += count;
-    }
-    return truncated;
+    return Utf16::Prefix(value, maxUtf16Units);
 }
 } // namespace
 
