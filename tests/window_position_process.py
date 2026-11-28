@@ -16,10 +16,10 @@ from ctypes import wintypes as w
 from pathlib import Path
 
 from localization_package import Process, _retain_startup_failure, bundle_application, menu_id, menus, read_settings
+from native_windows import read_unicode_clipboard
 from resource_process import wait_state
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
-CF_UNICODETEXT = 13
 CSIDL_LOCAL_APPDATA = 0x1C
 MONITOR_DEFAULTTONEAREST = 2
 SPI_GETWORKAREA = 0x30
@@ -94,21 +94,7 @@ def prepare_geometry(app):
 def native_clipboard():
     if sys.platform == "win32":
         user, kernel = c.WinDLL("user32"), c.WinDLL("kernel32")
-        user.GetClipboardData.restype = w.HANDLE
-        kernel.GlobalLock.argtypes = [w.HANDLE]
-        kernel.GlobalLock.restype = w.LPVOID
-        kernel.GlobalUnlock.argtypes = [w.HANDLE]
-        assert user.OpenClipboard(None)
-        try:
-            handle = user.GetClipboardData(CF_UNICODETEXT)
-            pointer = kernel.GlobalLock(handle)
-            assert pointer
-            try:
-                return c.wstring_at(pointer)
-            finally:
-                kernel.GlobalUnlock(handle)
-        finally:
-            user.CloseClipboard()
+        return read_unicode_clipboard(user, kernel)
     gtk, glib, clipboard = gtk_clipboard()
     gtk.gtk_clipboard_wait_for_text.argtypes = [c.c_void_p]
     gtk.gtk_clipboard_wait_for_text.restype = c.c_void_p

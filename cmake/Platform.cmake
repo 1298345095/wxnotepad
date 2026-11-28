@@ -15,6 +15,7 @@ if(WIN32)
     target_link_libraries(editor_runtime PRIVATE imm32 shlwapi ole32 gdi32)
     target_sources(app_shell PRIVATE src/app/explorer_selections.cpp)
     target_sources(app_shell PRIVATE src/app/expression_evaluator_msw.cpp)
+    target_sources(app_shell PRIVATE src/app/shell_link.cpp)
     target_link_libraries(app_shell PRIVATE shell32 ole32 oleaut32 uuid comdlg32 propsys)
 endif()
 

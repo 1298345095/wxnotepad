@@ -10,12 +10,10 @@ import json
 import os
 import shutil
 import sys
-import threading
-import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-from original_host import CALLBACK, Original, user
+from original_host import Original, user
 
 exe, output = map(Path, sys.argv[1:3])
 output.mkdir(parents=True, exist_ok=True)
@@ -46,26 +44,12 @@ def invoke(original, command, rectangle=False):
     if not rectangle:
         original.command(command)
         return 0
-    worker = threading.Thread(target=original.command, args=(command,))
-    worker.start()
-    dialogs = []
-    deadline = time.monotonic() + 5
-    while worker.is_alive() and time.monotonic() < deadline:
-
-        def window(hwnd, _):
-            pid = w.DWORD()
-            user.GetWindowThreadProcessId(hwnd, c.byref(pid))
-            name = c.create_unicode_buffer(100)
-            user.GetClassNameW(hwnd, name, 100)
-            if pid.value == original.process.pid and name.value == "#32770" and hwnd not in dialogs:
-                dialogs.append(hwnd)
-                user.PostMessageW(hwnd, 0x111, 1, 0)  # Original MsgBoxWarn uses MessageBoxEx (IDOK).
-            return True
-
-        user.EnumDesktopWindows(desktop, CALLBACK(window), 0)
-        time.sleep(0.01)
-    worker.join(timeout=1)
-    assert not worker.is_alive(), "owned rectangular-selection notification completed"
+    dialogs = original.command_dialogs(
+        command,
+        desktop,
+        lambda hwnd: (0x111, 1, 0),  # Original MsgBoxWarn uses MessageBoxEx (IDOK).
+        "owned rectangular-selection notification completed",
+    )
     return len(dialogs)
 
 

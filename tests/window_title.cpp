@@ -92,12 +92,7 @@ void Modes(EditorFrame* frame) {
     Menu(frame, "File Name and Directory");
     wxFileName::Rmdir(root, wxPATH_RMDIR_RECURSIVE);
 }
-std::string Unhex(const std::string& value) {
-    std::string result;
-    for (size_t index = 0; index < value.size(); index += 2)
-        result += static_cast<char>(std::stoul(value.substr(index, 2), nullptr, 16));
-    return result;
-}
+using TestFiles::Unhex;
 auto State(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();

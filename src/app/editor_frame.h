@@ -1,5 +1,6 @@
 #pragma once
 #include <wx/cmndata.h>
+#include <wx/filefn.h>
 
 #include <wx/frame.h>
 #include <array>
@@ -76,9 +77,8 @@ public:
 private:
     EditorControl* editor_;
     SettingsStore* settings_;
-    const wxString launchWorkingDirectory_;
-    wxSize normalWindowSize_;
-    WindowPosition normalWindowPosition_;
+    const wxString launchWorkingDirectory_ = wxGetCwd();
+    WindowPosition normalWindowPosition_{GetRect()};
     bool pendingMaximize_ = false;
     std::optional<wxRect> pendingDefaultPosition_;
 #ifdef __WXGTK__

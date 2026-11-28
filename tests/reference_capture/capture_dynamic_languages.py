@@ -5,8 +5,6 @@ import ctypes as c
 import hashlib
 import json
 import shutil
-import threading
-import time
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -122,33 +120,9 @@ def command(app, identifier, rectangle):
     if not rectangle:
         app.command(identifier)
         return 0
-    worker = threading.Thread(target=app.command, args=(identifier,))
-    worker.start()
-    dialogs = []
-    deadline = time.monotonic() + 5
-    while worker.is_alive() and time.monotonic() < deadline:
-
-        def window(hwnd, _):
-            pid = w.DWORD()
-            user.GetWindowThreadProcessId(hwnd, c.byref(pid))
-            name = c.create_unicode_buffer(100)
-            user.GetClassNameW(hwnd, name, 100)
-            button = user.GetDlgItem(hwnd, 1) or user.GetDlgItem(hwnd, 2)
-            if (
-                pid.value == app.process.pid
-                and name.value == "#32770"
-                and hwnd not in dialogs
-                and user.IsWindowVisible(hwnd)
-                and button
-            ):
-                dialogs.append(hwnd)
-                user.PostMessageW(hwnd, 0x111, user.GetDlgCtrlID(button), 0)
-            return True
-
-        user.EnumDesktopWindows(desktop, host.CALLBACK(window), 0)
-        time.sleep(0.01)
-    worker.join(timeout=1)
-    assert not worker.is_alive(), "original rectangle command completed"
+    dialogs = app.command_dialogs(
+        identifier, desktop, host.visible_dialog_button, "original rectangle command completed"
+    )
     return len(dialogs)
 
 

@@ -5,8 +5,6 @@
 #include "app/desktop_launch.h"
 #include "settings/settings_store.h"
 #include <wx/filefn.h>
-#include <wx/file.h>
-#include <wx/log.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
@@ -50,23 +48,10 @@ void EditorFrame::OpenFileFavorites() {
     auto& preferences = settings_ ? settings_->values : defaults_;
     auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory);
     if (!selected) return;
-    if (!wxFileExists(*selected) && !wxDirExists(*selected)) {
-        const auto choice =
-            wxMessageBox(wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), *selected),
-                         _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, this);
-        // Approved defect fix: original Cancel exits; keep this window/document.
-        if (choice != wxYES) return;
-        bool created;
-        {
-            const wxLogNull quiet;
-            wxFile file;
-            created = file.Create(*selected, false) && file.Close();
-        }
-        if (!created) {
-            wxMessageBox(_("Could not create the file."), _("Could not open file"), wxOK | wxICON_ERROR, this);
-            return;
-        }
-    }
+    // Approved defect fix: original Cancel exits; keep this window/document.
+    if (!wxFileExists(*selected) && !wxDirExists(*selected) &&
+        ConfirmCreateMissingFile(this, *selected) != MissingFileResult::Created)
+        return;
     if (wxDirExists(*selected)) {
         OpenFileDialog dialog(this, document_.Language(), document_.Path(), preferences.favoriteSchemes,
                               preferences.schemeExtensions);

@@ -1,6 +1,7 @@
 """Observe the original application's owned editor through its public messages."""
 
 import ctypes as c
+import threading
 import time
 from ctypes import wintypes as w
 
@@ -22,6 +23,14 @@ kernel.CloseHandle.argtypes = [w.HANDLE]
 CALLBACK = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 user.EnumDesktopWindows.argtypes = [w.HANDLE, CALLBACK, w.LPARAM]
 user.WaitForInputIdle.argtypes = [w.HANDLE, w.DWORD]
+
+
+def visible_dialog_button(hwnd):
+    """Keep the original language captures' visible OK/Cancel button policy."""
+    button = user.GetDlgItem(hwnd, 1) or user.GetDlgItem(hwnd, 2)
+    if user.IsWindowVisible(hwnd) and button:
+        return 0x111, user.GetDlgCtrlID(button), 0
+    return None
 
 
 class Original:
@@ -53,6 +62,9 @@ class Original:
             time.sleep(0.03)
         assert self.editor, "owned original editor appeared"
         assert user.WaitForInputIdle(self.process.handle, 15000) == 0, "original startup finished before observation"
+        self.open_editor_memory()
+
+    def open_editor_memory(self):
         self.handle = kernel.OpenProcess(0x38, False, self.process.pid)
         assert self.handle
         self.memory = kernel.VirtualAllocEx(self.handle, None, 1048576, 0x3000, 4)
@@ -63,6 +75,32 @@ class Original:
 
     def command(self, identifier):
         user.SendMessageW(self.hwnd, 0x111, identifier, 0)
+
+    def command_dialogs(self, identifier, desktop, response, failure_message):
+        """Run an original command with the captures' five-second modal budget."""
+        worker = threading.Thread(target=self.command, args=(identifier,))
+        worker.start()
+        dialogs = []
+        deadline = time.monotonic() + 5
+        while worker.is_alive() and time.monotonic() < deadline:
+
+            def window(hwnd, _):
+                pid = w.DWORD()
+                user.GetWindowThreadProcessId(hwnd, c.byref(pid))
+                name = c.create_unicode_buffer(100)
+                user.GetClassNameW(hwnd, name, 100)
+                if pid.value == self.process.pid and name.value == "#32770" and hwnd not in dialogs:
+                    message = response(hwnd)
+                    if message is not None:
+                        dialogs.append(hwnd)
+                        user.PostMessageW(hwnd, *message)
+                return True
+
+            user.EnumDesktopWindows(desktop, CALLBACK(window), 0)
+            time.sleep(0.01)
+        worker.join(timeout=1)
+        assert not worker.is_alive(), failure_message
+        return dialogs
 
     def put(self, data):
         assert len(data) < 1048576

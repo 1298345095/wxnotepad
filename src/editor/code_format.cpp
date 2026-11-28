@@ -1,6 +1,7 @@
 // Adapted from Notepad4 89b8b36 Bridge.cpp: AddStyleSeparator, CodePretty and
 // EditFormatCode. Original BSD 3-Clause notice: licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/default_word_character.h"
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
@@ -10,10 +11,6 @@
 #include <string_view>
 
 namespace {
-// Original EditAutoC.cpp::DefaultWordCharSet (all bytes >= 128 are word bytes).
-constexpr bool WordCharacter(unsigned ch) noexcept {
-    return ch >= 128 || (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_';
-}
 enum {
     SpaceOption_None = 0,
     SpaceOption_IndentAfter = 1,
@@ -43,8 +40,8 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
         }
     }
     // var name; return .5; CSS property: 1 #1 .5 --name;
-    if (WordCharacter(chPrev)) {
-        if (WordCharacter(ch) || (ch == '-' && syntax.lexer == SCLEX_CSS)) {
+    if (IsDefaultWordCharacter(chPrev)) {
+        if (IsDefaultWordCharacter(ch) || (ch == '-' && syntax.lexer == SCLEX_CSS)) {
             // TODO: improve CSS An+B when B is negative, https://www.w3.org/TR/css-syntax-3/#anb-microsyntax
             return SpaceOption_SpaceBefore;
         }

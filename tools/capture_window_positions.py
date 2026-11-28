@@ -7,6 +7,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from ctypes import wintypes as w
@@ -14,8 +15,10 @@ from pathlib import Path
 
 from original_windows import find_frames
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+from native_windows import read_unicode_clipboard  # noqa: E402 -- Share independent native transport.
+
 # Pinned Notepad4/Scintilla and native platform protocol values.
-CF_UNICODETEXT = 13
 CMD_COPYWINPOS = 40581
 CMD_DEFAULTWINPOS = 40582
 IDM_VIEW_CLEARWINPOS = 40045
@@ -92,11 +95,6 @@ def main():
     user.GetMenu.restype = w.HMENU
     user.GetMenuState.argtypes = [w.HMENU, w.UINT, w.UINT]
     user.OpenClipboard.argtypes = [w.HWND]
-    user.GetClipboardData.argtypes = [w.UINT]
-    user.GetClipboardData.restype = w.HANDLE
-    kernel.GlobalLock.argtypes = [w.HANDLE]
-    kernel.GlobalLock.restype = w.LPVOID
-    kernel.GlobalUnlock.argtypes = [w.HANDLE]
     process = subprocess.Popen([str(executable), "/n", "/pos", "100,120,640,480,0"])
     records = []
 
@@ -157,16 +155,7 @@ def main():
         time.sleep(0.1)
 
     def clipboard():
-        assert user.OpenClipboard(frame)
-        try:
-            data = user.GetClipboardData(CF_UNICODETEXT)
-            pointer = kernel.GlobalLock(data)
-            assert pointer
-            value = c.wstring_at(pointer)
-            kernel.GlobalUnlock(data)
-            return value
-        finally:
-            user.CloseClipboard()
+        return read_unicode_clipboard(user, kernel, frame)
 
     try:
         frames = find_frames(user, process, callback)

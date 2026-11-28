@@ -153,12 +153,7 @@ inline void NativeFiles(EditorFrame* frame, std::span<const SchemeFixture> schem
                 "native Save As offers current language filter and retains saved bytes");
     }
 }
-inline std::string Unhex(std::string_view hex) {
-    std::string bytes;
-    for (size_t index = 0; index < hex.size(); index += 2)
-        bytes += static_cast<char>(std::stoi(std::string(hex.substr(index, 2)), nullptr, 16));
-    return bytes;
-}
+using TestFiles::Unhex;
 template <class OpenFixture, class PaintDocument>
 size_t OriginalStyleFoldStates(EditorFrame* frame, const std::filesystem::path& reference, OpenFixture openFixture,
                                PaintDocument paintDocument, const char* styleMessage, const char* foldMessage) {

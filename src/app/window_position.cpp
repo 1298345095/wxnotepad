@@ -244,7 +244,6 @@ void EditorFrame::RememberInitialWindowPosition(bool maximized) {
     normalWindowPosition_.normal = GetRect();
 #endif
     normalWindowPosition_.maximized = maximized;
-    normalWindowSize_ = GetSize();
     pendingMaximize_ = maximized;
 }
 
@@ -254,7 +253,6 @@ void EditorFrame::CaptureNormalWindowPosition() {
         normalWindowPosition_.normal = initialWindowRectangle_->rectangle;
         normalWindowPosition_.coordinates = true;
         normalWindowPosition_.screen = RectangleDisplay(normalWindowPosition_.normal).GetGeometry().GetSize();
-        normalWindowSize_ = normalWindowPosition_.normal.GetSize();
         return;
     }
     if (FullScreenActive() || IsIconized()) return;
@@ -270,19 +268,19 @@ void EditorFrame::CaptureNormalWindowPosition() {
 #endif
     normalWindowPosition_.coordinates = HasGlobalWindowCoordinates();
     normalWindowPosition_.screen = wxDisplay(this).GetGeometry().GetSize();
+    auto normal = normalWindowPosition_.normal;
 #ifdef __WXMSW__
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     const auto window = static_cast<HWND>(GetHandle());
     if (!::GetWindowPlacement(window, &placement)) return;
     const auto& rect = placement.rcNormalPosition;
-    normalWindowPosition_.normal = wxRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    normal = wxRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     normalWindowPosition_.maximized = ::IsZoomed(window) || (placement.flags & WPF_RESTORETOMAXIMIZED);
 #else
     normalWindowPosition_.maximized = IsMaximized();
-    if (!IsMaximized()) normalWindowPosition_.normal = GetRect();
+    if (!IsMaximized()) normal = GetRect();
 #endif
-    if (normalWindowPosition_.normal.width <= 0 || normalWindowPosition_.normal.height <= 0)
-        normalWindowPosition_.normal = wxRect(GetPosition(), normalWindowSize_);
+    if (normal.width > 0 && normal.height > 0) normalWindowPosition_.normal = normal;
 }
 
 void EditorFrame::RestoreWindowPosition() {
@@ -311,7 +309,6 @@ void EditorFrame::RestoreWindowPosition() {
         SetSize(DefaultRectangle(wxDisplay(primary).GetClientArea()));
         CaptureNormalWindowPosition();
     }
-    normalWindowSize_ = normalWindowPosition_.normal.GetSize();
 }
 
 void EditorFrame::DefaultWindowPosition() {

@@ -50,12 +50,7 @@ void BasicShebang(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "#!/usr/bin/env A\nB",
             "unsupported syntax inserts the original generic prefix without an appended EOL");
 }
-std::string Unhex(const std::string& value) {
-    std::string bytes;
-    for (size_t offset = 0; offset < value.size(); offset += 2)
-        bytes += static_cast<char>(std::stoi(value.substr(offset, 2), nullptr, 16));
-    return bytes;
-}
+using TestFiles::Unhex;
 std::vector<std::string> Fields(const std::string& row) {
     std::istringstream stream(row);
     std::vector<std::string> fields;

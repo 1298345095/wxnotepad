@@ -1,4 +1,5 @@
 #include "editor/completion_styles.h"
+#include "editor/default_word_character.h"
 #include <SciLexer.h>
 CompletionStyles CompletionStylesFor(const SyntaxDefinition& definition) {
     using enum SyntaxLanguage;
@@ -15,8 +16,7 @@ CompletionStyles CompletionStylesFor(const SyntaxDefinition& definition) {
     result.characterLiteralStyle = original.characterLiteralStyle;
     result.noneSingleQuotedStyle = original.noneSingleQuotedStyle;
     result.characterPrefix = (original.lexerAttributes & (1U << 9)) != 0;
-    result.wordCharacters = {0x00000000U, 0x03ff0000U, 0x87fffffeU, 0x07fffffeU,
-                             0xffffffffU, 0xffffffffU, 0xffffffffU, 0xffffffffU};
+    result.wordCharacters = DefaultWordCharacterMask;
     // Original pinned generated cache cases. Keep masks independent of display styles.
     switch (definition.language) {
     case Ruby:
