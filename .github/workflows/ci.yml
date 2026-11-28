@@ -1,71 +1,68 @@
 name: CI
-run-name: Diagnostic X11 position replay of main 6528efef
+run-name: Diagnostic X11 same-session suffix and actual peers
 on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   position-replay:
-    name: Diagnostic replay (not acceptance)
+    name: Diagnostic shared-session replay (not acceptance)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
-      - name: Install native replay tools
+      - name: Set up exact CI native dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Set up matching compiler cache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - name: Build only application and the native suffix target
         shell: bash
+        env:
+          CXXFLAGS: '-g1'
         run: |
           set -euo pipefail
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            libgtk-3-dev xvfb xauth x11-utils x11-xserver-utils dbus-x11 openbox \
-            fonts-dejavu-core fonts-noto-cjk python3-gi gir1.2-atspi-2.0 at-spi2-core xdotool
-          sudo install -d -o "$(id -u)" -g "$(id -g)" /opt/wxnotepad-file-workflows-test
-      - name: Download exact main application
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-linux-x64-6528efefb9c2d50209212e3f629e4067a187aced-attempt-1
-          run-id: 46146897870
-          github-token: ${{ github.token }}
-          path: .ci/main-package
-      - name: Download original native peer
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: evidence-linux-x64-6528efefb9c2d50209212e3f629e4067a187aced-attempt-1
-          run-id: 46146897870
-          github-token: ${{ github.token }}
-          path: .ci/main-evidence
-      - name: Replay unchanged containment assertion
+          mkdir -p .ci/reports
+          python -X utf8 .github/scripts/ci.py configure --compiler-cache
+          cmake --build .ci/build/cmake --target wxnotepad always_on_top clipboard_peer --parallel "$(nproc)"
+          python -X utf8 .github/scripts/ci.py bundle
+      - name: Replay exact suffix with original concurrent cases
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p .ci/position-results
-          peer=$(find .ci/main-evidence -type f -path '*/cmake/clipboard_peer' -print -quit)
-          test -n "$peer"
-          cp "$peer" .ci/main-package/clipboard_peer
-          chmod +x .ci/main-package/wxnotepad .ci/main-package/clipboard_peer
           for attempt in 1 2 3; do
-            python3 .github/scripts/x11_position_pair.py pair \
-              "$GITHUB_WORKSPACE/.ci/main-package" "$GITHUB_WORKSPACE/.ci/position-results/pair-$attempt" \
-              > ".ci/position-results/pair-$attempt.log" 2>&1 || {
-                cat ".ci/position-results/pair-$attempt.log"
-                cat ".ci/position-results/pair-$attempt/position.log"
-                tail -n 30 ".ci/position-results/pair-$attempt/topmost.log"
-                tail -n 30 ".ci/position-results/pair-$attempt/calculation.log"
+            python3 .github/scripts/x11_position_pair.py suffix \
+              "$GITHUB_WORKSPACE/.ci/artifact" "$GITHUB_WORKSPACE/.ci/position-results/suffix-$attempt" \
+              > ".ci/position-results/suffix-$attempt.log" 2>&1 || {
+                cat ".ci/position-results/suffix-$attempt.log"
+                cat ".ci/position-results/suffix-$attempt/position.log"
+                tail -n 30 ".ci/position-results/suffix-$attempt/topmost.log"
+                tail -n 30 ".ci/position-results/suffix-$attempt/calculation.log"
                 exit 1
               }
-            cat ".ci/position-results/pair-$attempt.log"
+            cat ".ci/position-results/suffix-$attempt.log"
           done
       - name: Retain original failure and geometry samples
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: diagnostic-main-x11-position-${{ github.sha }}
-          path: .ci/position-results
+          path: |
+            .ci/position-results
+            .ci/reports
           include-hidden-files: true
           if-no-files-found: warn

@@ -53,7 +53,7 @@ def checked_within(app):
 fixture.within_work_area = checked_within
 
 if len(sys.argv) > 3 and sys.argv[3] == "full":
-    sys.argv = [str(source / "tests/window_position_process.py"), str(executable)]
+    sys.argv = [str(source / "tests/window_position_process.py"), str(executable), *sys.argv[4:]]
     fixture.main()
     raise SystemExit(0)
 

@@ -39,7 +39,7 @@ if MODE in ("topmost", "calculation"):
     phase(f"{MODE}-finish")
     raise SystemExit(0)
 
-assert MODE == "pair"
+assert MODE in ("pair", "suffix")
 processes = []
 logs = []
 
@@ -59,6 +59,8 @@ def start(name, command, budget):
         "x11",
         *command,
     ]
+    if name == "position" and MODE == "suffix":
+        private = command  # ci.py supplies the original private display/session.
     process = subprocess.Popen(private, stdout=log, stderr=subprocess.STDOUT)
     processes.append((name, process, time.monotonic(), budget))
     phase(f"launched-{name}")
@@ -68,23 +70,41 @@ try:
     # Actual ordinary-CI order: installed topmost starts about 5s before the
     # position case; calculation starts about 2s before it. Each has a private
     # display and D-Bus, as in the independent concurrent CI shards.
-    start("topmost", [sys.executable, __file__, "topmost", str(PACKAGE), str(REPORT)], 120)
-    time.sleep(3)
-    start("calculation", [sys.executable, __file__, "calculation", str(PACKAGE), str(REPORT)], 180)
-    time.sleep(2)
-    start(
-        "position",
-        [
-            sys.executable,
-            str(ROOT / "tests/managed_x11_session.py"),
-            sys.executable,
-            str(ROOT / ".github/scripts/x11_position_probe.py"),
-            str(ROOT),
-            str(PACKAGE / "wxnotepad"),
-            "full",
-        ],
-        90,
-    )
+    if MODE == "suffix":
+        start(
+            "position",
+            [
+                sys.executable,
+                str(ROOT / ".github/scripts/ci.py"),
+                "test", "--backend", "x11", "--jobs", "1",
+                "--tests",
+                "^(original_always_on_top_1028|native_managed_x11_readiness|packaged_code_format_localization|original_window_position_process)$",
+                "--report-dir", str(REPORT / "suffix"),
+            ],
+            330,
+        )
+        time.sleep(2)
+        start("topmost", [sys.executable, __file__, "topmost", str(PACKAGE), str(REPORT)], 120)
+        time.sleep(3)
+        start("calculation", [sys.executable, __file__, "calculation", str(PACKAGE), str(REPORT)], 180)
+    else:
+        start("topmost", [sys.executable, __file__, "topmost", str(PACKAGE), str(REPORT)], 120)
+        time.sleep(3)
+        start("calculation", [sys.executable, __file__, "calculation", str(PACKAGE), str(REPORT)], 180)
+        time.sleep(2)
+        start(
+            "position",
+            [
+                sys.executable,
+                str(ROOT / "tests/managed_x11_session.py"),
+                sys.executable,
+                str(ROOT / ".github/scripts/x11_position_probe.py"),
+                str(ROOT),
+                str(PACKAGE / "wxnotepad"),
+                "full",
+            ],
+            90,
+        )
     results = {}
     for name, process, began, budget in reversed(processes):
         results[name] = process.wait(timeout=max(0, budget - (time.monotonic() - began)))

@@ -47,7 +47,8 @@ add_test(NAME original_window_position COMMAND "${Python3_EXECUTABLE}"
 set_tests_properties(original_window_position PROPERTIES TIMEOUT 60)
 add_test(NAME original_window_position_process COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_process.py" "$<TARGET_FILE:wxnotepad>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/x11_position_probe.py" "${CMAKE_CURRENT_SOURCE_DIR}"
+    "$<TARGET_FILE:wxnotepad>" full
     --cmake-dir "${CMAKE_BINARY_DIR}")
 set_tests_properties(original_window_position_process PROPERTIES TIMEOUT 90)
 add_test(NAME original_window_position_displays COMMAND "${Python3_EXECUTABLE}"
