@@ -5,6 +5,7 @@
 #include "encoded_file_helpers.h"
 #include "calculate_expression_reference.h"
 #include "calculate_expression_encoding_reference.h"
+#include "editor/platform/native_encoding.h"
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <stdexcept>
@@ -65,8 +66,7 @@ void SelectionModes(EditorFrame* frame, int id) {
             "selection text uses document order even when the main selection is the first range");
     std::puts("PASS: original read-only, rectangle and main/multiple selection semantics");
 }
-#ifndef __WXMSW__
-void ErrorPlacement(EditorFrame* frame, int id) {
+void ErrorPlacement(EditorFrame* frame, int id, bool nativeDefaultEncoding = false) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     struct Placement {
@@ -75,6 +75,7 @@ void ErrorPlacement(EditorFrame* frame, int id) {
         intptr_t secondStart;
         intptr_t secondEnd;
         const char* separator;
+        intptr_t nativeErrorStart = -1;
     };
     // The independent QuickJS reference identifies foo as the failing token.
     // Calibrate the real notification surface at that literal document token,
@@ -83,7 +84,7 @@ void ErrorPlacement(EditorFrame* frame, int id) {
                                    {"1+ skip foo", 2, 8, 11, "\n"},
                                    {"\"中文\"; foo", 9, 10, 13, "\n"},
                                    {"\"😀\"; foo", 7, 8, 11, "\n"},
-                                   {"\"中\";\u2028 foo", 9, 10, 13, "\n"}};
+                                   {"\"中\";\u2028 foo", 9, 10, 13, "\n", 6}};
     const auto popup = [editor] {
         auto* window = wxWindow::FindWindowByName("Color CallTip", editor);
         Require(window && window->IsShown(), "real native error notification is shown");
@@ -97,12 +98,17 @@ void ErrorPlacement(EditorFrame* frame, int id) {
             editor->Send(AddSelection, scene.secondEnd, scene.secondStart);
             editor->Send(SetMainSelection, mainFirst ? 0 : 1);
             NativeSearch::DispatchEvents(frame);
-            constexpr const char* ErrorText = "foo is not defined";
-            editor->Send(ShowNotification, static_cast<uintptr_t>(scene.secondStart) << 2,
-                         reinterpret_cast<intptr_t>(ErrorText));
+            // The preserved native ANSI boundary can replace U+2028 with '?'.
+            // That transformed source has a syntax error at the separator.
+            const bool substitutedSeparator =
+                nativeDefaultEncoding && scene.nativeErrorStart >= 0 && NativeDefaultEncodingBytes("\u2028") == "?";
+            const auto errorStart = substitutedSeparator ? scene.nativeErrorStart : scene.secondStart;
+            const auto* errorText = substitutedSeparator ? "unexpected token in expression: '?'" : "foo is not defined";
+            editor->Send(ShowNotification, static_cast<uintptr_t>(errorStart) << 2,
+                         reinterpret_cast<intptr_t>(errorText));
             NativeSearch::DispatchEvents(frame);
             const auto expected = popup();
-            editor->Send(ShowNotification, 0, reinterpret_cast<intptr_t>(ErrorText));
+            editor->Send(ShowNotification, 0, reinterpret_cast<intptr_t>(errorText));
             NativeSearch::DispatchEvents(frame);
             Require(popup() != expected, "native popup calibration distinguishes actual source positions");
             NativeSearch::Command(frame, id);
@@ -121,7 +127,6 @@ void ErrorPlacement(EditorFrame* frame, int id) {
     editor->Send(CallTipCancel);
     std::puts("PASS: real native error placement through default/custom selection separators and both main ranges");
 }
-#endif
 void EncodedFiles(EditorFrame* frame, int id) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -148,6 +153,7 @@ void EncodedFiles(EditorFrame* frame, int id) {
 #ifdef __WXMSW__
     Require(frame->NewDocument(), "new empty native ANSI document");
     Require(frame->SelectEncoding(*NativeEncodingChoice()), "choose actual native ANSI encoding on empty document");
+    ErrorPlacement(frame, id, true);
     const auto codePage = GetACP();
     const bool capturedAnsi = codePage == 936 || codePage == 1252 || codePage == CP_UTF8;
     const std::string expression = capturedAnsi ? R"("\ud83d\ude00")" : R"("A")";
@@ -265,9 +271,7 @@ public:
                 std::puts(
                     "PASS: independent original JavaScript/Math, types, objects, fresh state, errors and Undo/Redo");
                 SelectionModes(frame, id);
-#ifndef __WXMSW__
                 ErrorPlacement(frame, id);
-#endif
                 std::string originalLongExpression;
                 for (int term = 0; term < 550; ++term)
                     originalLongExpression += "1+";

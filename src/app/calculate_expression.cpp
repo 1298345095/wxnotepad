@@ -5,21 +5,47 @@
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 // Adapted from Notepad4 89b8b36 Bridge.cpp::EditCalculateExpr.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
-intptr_t ErrorPosition(EditorControl& editor, [[maybe_unused]] intptr_t start, const ExpressionEvaluation& result) {
+intptr_t NativeErrorPosition(EditorControl& editor, const std::vector<std::pair<intptr_t, intptr_t>>& ranges,
+                             const std::string& separator, size_t sourceOffset) {
     using Scintilla::Message;
-#ifdef __WXMSW__
-    auto position = start;
-    if (result.line)
-        position = editor.Send(Message::PositionFromLine, editor.Send(Message::LineFromPosition, start) + result.line);
-    // Retain the original system engine's UTF-16-column/byte-position handling.
-    return position + static_cast<intptr_t>(result.column);
-#else
+    const auto raw = editor.RawNativeBytes();
+    std::string preceding;
+    auto target = ranges.front().first;
+    for (size_t index = 0; index < ranges.size(); ++index) {
+        const auto [first, last] = ranges[index];
+        const auto length = static_cast<size_t>(last - first);
+        const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, first, last - first));
+        const auto text = length ? std::string_view(bytes, length) : std::string_view{};
+        for (auto position = first;; position = std::min(editor.Send(Message::PositionAfter, position), last)) {
+            auto prefix = preceding + NativeBytesFromRanges(text.substr(0, position - first), first, *raw);
+            std::replace(prefix.begin(), prefix.end(), '\0', ' ');
+            const auto evaluatedBytes = NativeDefaultEncodingUnicode(prefix).size();
+            if (evaluatedBytes <= sourceOffset) {
+                target = position;
+            } else {
+                // An incomplete native character may shrink when its next byte
+                // arrives. Pass one full UTF-8 character before ending the scan.
+                constexpr size_t MaximumUtf8CharacterBytes = 4;
+                if (evaluatedBytes - sourceOffset > MaximumUtf8CharacterBytes) return target;
+            }
+            if (position == last) break;
+        }
+        preceding += NativeBytesFromRanges(text, first, *raw);
+        if (index + 1 < ranges.size()) preceding += separator;
+    }
+    return target;
+}
+
+intptr_t ErrorPosition(EditorControl& editor, const ExpressionEvaluation& result, bool nativeDefaultEncoding) {
+    using Scintilla::Message;
     // GetSelText concatenates sorted selections, regardless of the main range.
     // Map the engine's source-byte offset through that same public boundary.
     std::vector<std::pair<intptr_t, intptr_t>> ranges;
@@ -29,11 +55,17 @@ intptr_t ErrorPosition(EditorControl& editor, [[maybe_unused]] intptr_t start, c
                             editor.Send(Message::GetSelectionNEnd, selection));
     }
     std::ranges::sort(ranges);
-    auto separatorBytes = static_cast<size_t>(editor.Send(Message::GetCopySeparator));
-    if (!separatorBytes) {
+    const auto separatorBytes = static_cast<size_t>(editor.Send(Message::GetCopySeparator));
+    std::string separator;
+    if (separatorBytes) {
+        separator.resize(separatorBytes + 1);
+        editor.Send(Message::GetCopySeparator, 0, reinterpret_cast<intptr_t>(separator.data()));
+        separator.resize(separatorBytes);
+    } else {
         const auto eol = static_cast<Scintilla::EndOfLine>(editor.Send(Message::GetEOLMode));
-        separatorBytes = eol == Scintilla::EndOfLine::CrLf ? 2 : 1;
+        separator = eol == Scintilla::EndOfLine::CrLf ? "\r\n" : eol == Scintilla::EndOfLine::Cr ? "\r" : "\n";
     }
+    if (nativeDefaultEncoding) return NativeErrorPosition(editor, ranges, separator, result.sourceOffset);
     auto offset = result.sourceOffset;
     auto position = ranges.front().first;
     auto target = position;
@@ -46,11 +78,11 @@ intptr_t ErrorPosition(EditorControl& editor, [[maybe_unused]] intptr_t start, c
             break;
         }
         offset -= length;
-        if (offset < separatorBytes) {
+        if (offset < separator.size()) {
             target = last;
             break;
         }
-        offset -= separatorBytes;
+        offset -= separator.size();
     }
     // Only real selected UTF-8 character boundaries can anchor the popup.
     while (position < target) {
@@ -59,7 +91,6 @@ intptr_t ErrorPosition(EditorControl& editor, [[maybe_unused]] intptr_t start, c
         position = next;
     }
     return position;
-#endif
 }
 } // namespace
 
@@ -89,10 +120,9 @@ void EditorFrame::CalculateExpression() {
         result.text = NativeDefaultEncodingText(result.text);
         result.error = NativeDefaultEncodingText(result.error);
     }
-    const auto start = editor_->Send(Message::GetSelectionStart);
     const auto end = editor_->Send(Message::GetSelectionEnd);
     if (!result.error.empty()) {
-        const auto position = ErrorPosition(*editor_, start, result);
+        const auto position = ErrorPosition(*editor_, result, document_.IsDefaultEncoding());
         const auto error = result.error.utf8_string();
         editor_->Send(Message::ShowNotification, static_cast<uintptr_t>(position) << 2,
                       reinterpret_cast<intptr_t>(error.c_str()));

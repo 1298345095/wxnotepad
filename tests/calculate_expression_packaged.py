@@ -28,9 +28,8 @@ def main():
         .read_text(encoding="utf-8")
         .splitlines()
     ]
-    if args.executable.suffix != ".exe":
-        # User-approved newer Linux syntax, preserving exact BigInt decimal output.
-        samples += [("1n+2n", " 3"), ("9007199254740993n", " 9007199254740993"), ("({a:1})?.a", " 1")]
+    # Shared QuickJS syntax, preserving exact BigInt decimal output on both platforms.
+    samples += [("1n+2n", " 3"), ("9007199254740993n", " 9007199254740993"), ("({a:1})?.a", " 1")]
     with tempfile.TemporaryDirectory(prefix="wxnotepad-calculation-package-") as temporary:
         root = Path(temporary)
         executable = bundle_application(
@@ -109,21 +108,20 @@ def main():
             finally:
                 app.stop()
         notice = executable.parent / "licenses/vcpkg/quickjs-ng/copyright"
-        if executable.suffix != ".exe":
-            assert notice.is_file(), "Packaged static engine keeps complete dependency notices"
-            shutil.copy2(notice, args.evidence / "quickjs-ng-copyright.txt")
-            for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
-                assert notice.with_name(record).is_file(), "Packaged engine keeps actual dependency package records"
-            build_record = json.loads((executable.parent / "build.json").read_text(encoding="utf-8"))
-            engine = dict(build_record["expression_engine"])
-            digest = engine.pop("package_record_sha256")
-            assert engine == {
-                "name": "quickjs-ng",
-                "version": "0.16.2#1",
-                "license": "MIT AND Unicode-3.0",
-                "linkage": "static",
-            }, build_record
-            assert digest == hashlib.sha256(notice.with_name("vcpkg.spdx.json").read_bytes()).hexdigest()
+        assert notice.is_file(), "Packaged static engine keeps complete dependency notices"
+        shutil.copy2(notice, args.evidence / "quickjs-ng-copyright.txt")
+        for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
+            assert notice.with_name(record).is_file(), "Packaged engine keeps actual dependency package records"
+        build_record = json.loads((executable.parent / "build.json").read_text(encoding="utf-8"))
+        engine = dict(build_record["expression_engine"])
+        digest = engine.pop("package_record_sha256")
+        assert engine == {
+            "name": "quickjs-ng",
+            "version": "0.16.2#2",
+            "license": "MIT AND Unicode-3.0",
+            "linkage": "static",
+        }, build_record
+        assert digest == hashlib.sha256(notice.with_name("vcpkg.spdx.json").read_bytes()).hexdigest()
     print("PASS: packaged English/Simplified/Traditional expressions, result selection, saved bytes and Undo/Redo")
 
 

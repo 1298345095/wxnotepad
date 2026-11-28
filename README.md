@@ -322,8 +322,9 @@ for triggers, cached dependencies, downloadable builds and retained evidence.
 For opt-in native input, clipboard and shutdown tracing, see
 [native diagnostics](docs/diagnostics.md). Ordinary builds exclude tracing.
 
-Prerequisites: Git, Python 3.14+, CMake 3.25+, an x64 C++23 compiler, and wxWidgets
-**3.3.4#1** from vcpkg. CI uses MSVC and GCC 15. On Linux use Ubuntu 26.04+ and
+Prerequisites: Git, Python 3.14+, CMake 3.25+, an x64 C++23 compiler, wxWidgets
+**3.3.4#1** and QuickJS-ng **0.16.2#2** from vcpkg. CI uses MSVC and GCC 15.
+On Linux use Ubuntu 26.04+ and
 GTK3 with `gtk+-3.0`, `wayland-egl` and `wayland-cursor` development packages,
 Ninja, and a working desktop. Keep WSL sources and builds on its Linux filesystem.
 The SDK capability test compiles and runs C++23 `std::print` and `std::println`,
@@ -338,7 +339,8 @@ vcpkg install --triplet x64-windows-static-md --host-triplet x64-windows-static-
 vcpkg install --triplet x64-linux --host-triplet x64-linux --overlay-ports=.github/ports --x-install-root=/home/ctrls/vcpkg/installed
 ```
 
-The overlays select GNU gettext 0.23.2 and the project's wxWidgets/GTK recipes.
+The overlays select GNU gettext 0.23.2, QuickJS-ng 0.16.2#2 and the project's
+wxWidgets/GTK recipes.
 Windows uses static third-party libraries with the dynamic Microsoft C/C++
 runtime (`/MD`, or `/MDd` for Debug); `tools/build.py` selects
 `x64-windows-static-md`. Linux also links wxWidgets, GTK and application
