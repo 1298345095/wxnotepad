@@ -19,6 +19,7 @@ output path as documented in the corresponding observation:
 - [Selection search and custom actions](../../docs/observations/selection-actions.md)
 - [Search continuation](../../docs/observations/search-continuation.md)
 - [Manual Save Backup](../../docs/observations/save-backup.md)
+- [Fullwidth, halfwidth and Japanese kana](../../docs/observations/width-kana.md)
 - [Word wrap settings and DPI](../../docs/observations/word-wrap-settings.md)
 - [TOML/YAML/CMake schemes and operations](../../docs/observations/syntax-config-languages.md)
 

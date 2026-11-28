@@ -325,6 +325,10 @@ msgid "&Ensure consistent line endings when saving."
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr ""
+
+#: src/app/editor_frame_commands.cpp
 msgid "&Favorite Schemes..."
 msgstr ""
 
@@ -2027,6 +2031,10 @@ msgstr ""
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_BACKSLASH_ESCAPE checkbox; backslash means the literal '\\'.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Escape with backslash."
+msgstr ""
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp

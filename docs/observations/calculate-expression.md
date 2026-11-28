@@ -80,3 +80,59 @@ selection observations and Undo/Redo. The registered focused cases are
 
 The Linux bundle includes the full MIT/Unicode-3.0 notices, actual vcpkg SPDX
 package/source records, and an `expression_engine` record in `build.json`.
+
+## Evaluate JS Expression
+
+Tools → Web Tools → Evaluate JS Expression is the original `CMD_EVALUATE_JS_EXPR`
+entry point, after Compress/Pretty and their separator. English, Simplified
+Chinese and Traditional Chinese use the original captions, with no shortcut.
+It shares Calculate's conversion, insertion, selection, history, encoding and
+clipboard behavior. Each invocation still creates a fresh engine state.
+
+This command evaluates the selected source directly. `Math.sqrt(81)` returns
+`9`; bare `sqrt(81)` and `PI` report an error. `var PI=7;PI` returns `7`, whereas
+Calculate retains `3.14159265358979312` from the Math scope. Raw source has no
+Math-wrapper line or `wsprintfW` length limit: the independently captured
+1101-character sum returns `551` in raw mode and errors in Calculate. Both modes
+retain the original result-capacity boundary: 3071 UTF-16 output units fit a
+short selection's buffer; 3072 produce no insertion or history. Embedded NUL
+and empty results keep the same original conversion boundary.
+
+Windows uses the existing system ActiveScript engine and preserves its approved
+column/byte-position quirk. Raw errors subtract no generated wrapper line.
+Linux uses the existing static QuickJS-ng 0.16.2#1 engine and maps raw error
+offsets through the actual selected ranges and copy separator. The approved
+engine wording, syntax and Date differences above apply to both commands.
+No engine adaptation from #298 is required.
+
+Independent original captures for both commands and the raw encoding supplement
+are retained in
+`F:/wxnotepad-evidence/native-parity-implementation-2026-11-28/300/`:
+`original-evaluate-02/`, `original-calculate-01/`, and
+`original-evaluate-encoding-01/`. Each records the original executable hash,
+actual document/selection/history observations and saved file bytes.
+`evaluate_expression_reference.h` and `.tsv` contain 54 non-Date raw observations
+from that capture; long-source and capacity cases retain explicit native and
+packaged checks. `original_calculate_expression` exercises both commands through
+the native public editor seam. `packaged_calculate_expression` retains the frozen
+Calculate replay, and `packaged_evaluate_expression` runs the raw replay through
+the actual packaged English, Simplified and Traditional menus and files,
+including exact portable configuration preservation.
+
+The exact implementation candidate `b29c39af0f4b0fa9bf795aa2e66c53513d36f8ac`
+passed all three focused cases on 2026-11-28. Windows used the baseline system
+engine; private Linux X11 and Wayland used the matching static QuickJS-ng
+`0.16.2#1` SDK. The native case exercises both entry points, and both packaged
+cases exercise English, Simplified Chinese and Traditional Chinese.
+
+| Backend | Native both commands | Packaged Calculate | Packaged Evaluate JS |
+| --- | ---: | ---: | ---: |
+| Windows | 9.75 s | 42.03 s | 27.89 s |
+| Private X11 | 13.31 s | 30.71 s | 20.40 s |
+| Private Wayland | 3.00 s | 22.59 s | 15.99 s |
+
+Each canonical test wrapper returned zero, retaining the original 60-second
+native and 180-second packaged guards. Receipts are in `300/green-windows/`,
+`300/linux-x11-01/` and `300/linux-wayland-01/` under the evidence root above.
+The Linux receipts name the exact source build and private display session;
+the packaged observations retain actual saved bytes, history and configuration.

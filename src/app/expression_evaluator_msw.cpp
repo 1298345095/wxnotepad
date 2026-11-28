@@ -12,6 +12,7 @@ namespace {
 class ScriptSite final : public IActiveScriptSite {
 public:
     ExpressionEvaluation result;
+    size_t wrapperLines = 0;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** output) override {
         *output = nullptr;
         if (id != IID_IUnknown && id != IID_IActiveScriptSite) return E_NOINTERFACE;
@@ -41,7 +42,7 @@ public:
             ULONG line = 0;
             LONG column = 0;
             error->GetSourcePosition(nullptr, &line, &column);
-            result.line = line > 1 ? line - 1 : 0;
+            result.line = line > wrapperLines ? line - wrapperLines : 0;
             result.column = static_cast<size_t>(std::max<LONG>(0, column));
         }
         SysFreeString(information.bstrDescription);
@@ -52,7 +53,7 @@ public:
 };
 } // namespace
 
-ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters) {
+ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters, ExpressionScope scope) {
     using Microsoft::WRL::ComPtr;
     constexpr CLSID Chakra{0x1b7cd997, 0xe5ff, 0x4932, {0xa7, 0xa6, 0x2a, 0x9e, 0x63, 0x6d, 0xa3, 0x85}};
     ComPtr<IActiveScript> engine;
@@ -63,14 +64,19 @@ ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resul
             return {};
     }
     ScriptSite site;
+    site.wrapperLines = scope == ExpressionScope::Math ? 1 : 0;
     ComPtr<IActiveScriptParse> parser;
     if (SUCCEEDED(engine->SetScriptSite(&site)) && SUCCEEDED(engine.As(&parser)) && SUCCEEDED(parser->InitNew())) {
         constexpr size_t OriginalScriptPadding = 1024;
         std::vector<wchar_t> source(expression.length() + OriginalScriptPadding);
-        wsprintfW(source.data(), L"with(Math){\n%s}", expression.wc_str());
+        const wchar_t* script = expression.wc_str();
+        if (scope == ExpressionScope::Math) {
+            wsprintfW(source.data(), L"with(Math){\n%s}", expression.wc_str());
+            script = source.data();
+        }
         VARIANT value{};
-        const auto parsed = parser->ParseScriptText(source.data(), nullptr, nullptr, nullptr, 0, 0,
-                                                    SCRIPTTEXT_ISEXPRESSION, &value, nullptr);
+        const auto parsed =
+            parser->ParseScriptText(script, nullptr, nullptr, nullptr, 0, 0, SCRIPTTEXT_ISEXPRESSION, &value, nullptr);
         if (SUCCEEDED(parsed)) {
             if (value.vt == VT_DISPATCH && value.pdispVal) {
                 wchar_t* method = const_cast<wchar_t*>(L"toString");
