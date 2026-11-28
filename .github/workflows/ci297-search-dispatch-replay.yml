@@ -19,7 +19,7 @@ jobs:
     env:
       PYTHONUTF8: '1'
       SCCACHE_DISABLE: '1'
-      FIXED_REVISION: 10ea76274b30caad6a380f6d64b837f2c0f8f7b2
+      FIXED_REVISION: b1c9618179a0502ca2bd1b439642f5a909a387d7
       BASELINE_REVISION: f758435a17f42c787aad09e10c2172f1e6caabb1
     steps:
       - name: Checkout the exact fix and regression
