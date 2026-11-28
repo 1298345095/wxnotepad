@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import json
 import struct
 import sys
 import tempfile
@@ -93,7 +94,18 @@ def external_theme(fixture):
         original = dict(app.state)
         app.begin("menu", str(theme_id(app.state, "en", True)))
         title = "Could not change color mode"
-        window = fixture.dialogs.wait(app.process, title)
+        try:
+            window = fixture.dialogs.wait(app.process, title)
+        except AssertionError:
+            observed = [
+                {"title": fixture.dialogs.title(window), "texts": fixture.dialogs.texts(window)}
+                for window in fixture.dialogs.windows(app.process)
+            ]
+            (fixture.logs / "native-refusal-dialogs.json").write_text(json.dumps(observed, indent=2), encoding="utf-8")
+            for window in fixture.dialogs.windows(app.process):
+                if fixture.dialogs.title(window) == "Error":
+                    fixture.dialogs.answer(app.process, "ok", "Error", window=window)
+            raise
         assert "The current desktop appearance prevents changing the color mode." in fixture.dialogs.texts(window)
         fixture.dialogs.answer(app.process, "ok", title, window=window)
         app.finish()
