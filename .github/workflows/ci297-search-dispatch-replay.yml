@@ -1,0 +1,161 @@
+name: CI 297 X11 search dispatch replay
+
+on:
+  push:
+    branches: [codex/ci297-search-dispatch-validation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci297-search-dispatch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: X11 coverage search dispatch red and green
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_DISABLE: '1'
+      FIXED_REVISION: 10ea76274b30caad6a380f6d64b837f2c0f8f7b2
+      BASELINE_REVISION: f758435a17f42c787aad09e10c2172f1e6caabb1
+    steps:
+      - name: Checkout the exact fix and regression
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.FIXED_REVISION }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Configure with the failing job's GCC coverage instrumentation
+        run: python -X utf8 .github/scripts/ci.py configure --coverage
+      - name: Reproduce unbounded dispatch and verify finite dispatch
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          from xml.etree import ElementTree
+
+          sys.path.insert(0, str(Path('.github/scripts').resolve()))
+          import ci
+
+          fixed_revision = os.environ['FIXED_REVISION']
+          baseline_revision = os.environ['BASELINE_REVISION']
+          actual_revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if actual_revision != fixed_revision:
+              raise SystemExit(f'Checkout mismatch: {actual_revision} != {fixed_revision}')
+          source_path = 'tests/native_search_helpers.h'
+          fixed_source = subprocess.check_output(['git', 'show', f'{fixed_revision}:{source_path}'])
+          baseline_source = subprocess.check_output(['git', 'show', f'{baseline_revision}:{source_path}'])
+          regression_path = ci.ROOT / 'tests/search_seeding.cpp'
+          regression_hash = hashlib.sha256(regression_path.read_bytes()).hexdigest()
+          test_name = 'original_find_query_seeding'
+          entered = 'stage=boundary SetSel complete; Replace begin'
+          returned = 'stage=boundary Replace complete; query validation begin'
+          completed = 'stage=selection limits complete'
+          success = 'PASS: literal punctuation/backslash and exact UTF-8 selection-length boundary'
+          report_root = ci.REPORTS / 'search-dispatch-replay'
+          report_root.mkdir(parents=True, exist_ok=False)
+          summary = {
+              'fixed_revision': fixed_revision,
+              'baseline_revision': baseline_revision,
+              'test_name': test_name,
+              'coverage': True,
+              'regression_sha256': regression_hash,
+              'helper_sha256': {
+                  'red': hashlib.sha256(baseline_source).hexdigest(),
+                  'green': hashlib.sha256(fixed_source).hexdigest(),
+              },
+              'results': {},
+              'success': False,
+          }
+
+          def publish():
+              (report_root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+
+          def replay(phase, source):
+              (ci.ROOT / source_path).write_bytes(source)
+              if hashlib.sha256(regression_path.read_bytes()).hexdigest() != regression_hash:
+                  raise RuntimeError('The regression fixture must be identical in both phases')
+              ci.run(ci.cmake_command([
+                  '--build', ci.BUILD / 'coverage-cmake', '--config', 'Release',
+                  '--parallel', str(os.cpu_count() or 1), '--target', 'search_seeding',
+              ]), report_root / f'{phase}-build.log')
+              reports = report_root / phase
+              code = ci.run([
+                  sys.executable, '-X', 'utf8', ci.ROOT / '.github/scripts/ci.py',
+                  'test', '--backend', 'x11', '--cmake-dir', ci.BUILD / 'coverage-cmake',
+                  '--tests', f'^{test_name}$', '--jobs', '1', '--report-dir', reports,
+              ], report_root / f'{phase}-command.log', check=False)
+              junit_paths = list((reports / 'x11').glob('shard-*/tests.xml'))
+              if len(junit_paths) != 1:
+                  raise RuntimeError(f'{phase}: expected one retained JUnit report: {junit_paths}')
+              cases = list(ElementTree.parse(junit_paths[0]).iter('testcase'))
+              if len(cases) != 1 or cases[0].get('name') != test_name:
+                  raise RuntimeError(f'{phase}: unexpected test selection')
+              case = cases[0]
+              output = case.findtext('system-out', default='')
+              failures = list(case.findall('failure'))
+              skipped = list(case.findall('skipped'))
+              errors = list(case.findall('error'))
+              summary['results'][phase] = {
+                  'exit_code': code,
+                  'junit': str(junit_paths[0].relative_to(ci.ROOT)),
+                  'case': case.attrib,
+                  'failures': [item.attrib for item in failures],
+                  'entered_replace': entered in output,
+                  'returned_from_replace': returned in output,
+                  'completed_assertions': completed in output and success in output,
+              }
+              publish()
+              if skipped or errors or case.get('status') in {'notrun', 'disabled'}:
+                  raise RuntimeError(f'{phase}: selected regression did not execute')
+              if phase == 'red':
+                  # This regression deliberately keeps one GTK source pending.
+                  # Require the unchanged 60-second CTest guard at the exact
+                  # native command boundary; any other failure is invalid.
+                  if (code == 0 or len(failures) != 1
+                      or failures[0].get('message') != 'Timeout'
+                      or entered not in output or returned in output
+                      or float(case.get('time', '0')) < 60):
+                      raise RuntimeError('Red phase did not reproduce the exact unbounded-dispatch timeout')
+              elif code != 0 or failures or returned not in output or completed not in output or success not in output:
+                  raise RuntimeError('Green phase did not complete every original boundary assertion')
+              print(f'PASS: {phase} {test_name}: {summary["results"][phase]}', flush=True)
+
+          publish()
+          try:
+              replay('red', baseline_source)
+              replay('green', fixed_source)
+              summary['success'] = True
+          finally:
+              (ci.ROOT / source_path).write_bytes(fixed_source)
+              publish()
+          PY
+      - name: Preserve exact before and after evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci297-search-dispatch-${{ env.FIXED_REVISION }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            .ci/build/coverage-cmake/Testing/Temporary/
+            .ci/build/coverage-cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/coverage-cmake/compile_commands.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
