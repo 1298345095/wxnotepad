@@ -15,6 +15,7 @@
 #elif defined(__WXGTK__)
 #include <gdk/gdkx.h>
 #include <gtk/gtk.h>
+#include <X11/Xatom.h>
 #endif
 
 namespace {
@@ -132,7 +133,10 @@ void EditorFrame::DoSetSize(int x, int y, int width, int height, int sizeFlags) 
         return;
     if ((sizeFlags & wxSIZE_ALLOW_MINUS_ONE) || x != wxDefaultCoord) target.x = x;
     if ((sizeFlags & wxSIZE_ALLOW_MINUS_ONE) || y != wxDefaultCoord) target.y = y;
-    target.SetSize(GetSize());
+    // wxGTK can still report its pre-map minimum size here. Retain the
+    // explicit outer dimensions, and leave unspecified dimensions unchanged.
+    if (width > 0) target.width = width;
+    if (height > 0) target.height = height;
     initialWindowRectangle_ = InitialWindowRectangle{target, sizeFlags};
     CaptureNormalWindowPosition();
 }
@@ -168,15 +172,32 @@ void EditorFrame::ApplyInitialWindowRectangle(bool configured) {
     }
     if (initialWindowRectangle_->requested) return;
     initialWindowRectangle_->requested = true;
-    int clientWidth = 0, clientHeight = 0;
-    gdk_window_get_geometry(window, nullptr, nullptr, &clientWidth, &clientHeight);
+    // Read the WM's decoration extents directly. Subtracting two geometry
+    // snapshots during mapping can mix different configure generations.
+    auto* display = GDK_WINDOW_XDISPLAY(window);
+    const auto xid = GDK_WINDOW_XID(window);
+    const int scale = gdk_window_get_scale_factor(window);
+    Atom type = None;
+    int format = 0;
+    unsigned long count = 0, remaining = 0;
+    unsigned char* data = nullptr;
+    const int status = XGetWindowProperty(display, xid, XInternAtom(display, "_NET_FRAME_EXTENTS", False), 0, 4,
+                                          False, XA_CARDINAL, &type, &format, &count, &remaining, &data);
+    int decorationWidth = std::max(0, outer.width - attributes.width / scale);
+    int decorationHeight = std::max(0, outer.height - attributes.height / scale);
+    if (status == Success && type == XA_CARDINAL && format == 32 && count == 4 && remaining == 0 && data) {
+        const auto* extents = reinterpret_cast<const unsigned long*>(data);
+        decorationWidth = static_cast<int>((extents[0] + extents[1]) / scale);
+        decorationHeight = static_cast<int>((extents[2] + extents[3]) / scale);
+    }
+    if (data) XFree(data);
     wxFrame::DoSetSize(target.x, target.y, target.width, target.height,
                        initialWindowRectangle_->sizeFlags | wxSIZE_ALLOW_MINUS_ONE);
     // wxGTK skips native geometry requests when its cache already matches.
     // Issue this one post-map request using the actual native decoration size.
     gtk_window_move(GTK_WINDOW(widget), target.x, target.y);
-    gtk_window_resize(GTK_WINDOW(widget), std::max(1, target.width - (outer.width - clientWidth)),
-                      std::max(1, target.height - (outer.height - clientHeight)));
+    gtk_window_resize(GTK_WINDOW(widget), std::max(1, target.width - decorationWidth),
+                      std::max(1, target.height - decorationHeight));
 }
 #endif
 

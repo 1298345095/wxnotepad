@@ -342,6 +342,15 @@ std::optional<ProcessObserver::Command> ProcessObserver::ConsumeCommand(const wx
 
 void ProcessObserver::Observe() {
     if (!frame_ || dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+    // Close must not destroy the observer while its final ACK is still pending.
+    if (closePending_) {
+        Publish();
+        if (!publishPending_) {
+            closePending_ = false;
+            frame_->Close();
+        }
+        return;
+    }
     const wxString path = observation_ + "/command";
     if (wxFileExists(path)) {
         const auto command = ConsumeCommand(path);
@@ -360,7 +369,12 @@ void ProcessObserver::Observe() {
         Publish();
         WXNOTE_TRACE("observer.ack", "\ttarget=%p\trequest=%llu\tok=%d", static_cast<void*>(frame_),
                      DiagnosticRequest(sequence_), result_ == "ok");
-        if (operation == "close") frame_->Close();
+        if (operation == "close") {
+            if (publishPending_)
+                closePending_ = true;
+            else
+                frame_->Close();
+        }
     } else {
         using enum Scintilla::Message;
         commandPending_ = false;
