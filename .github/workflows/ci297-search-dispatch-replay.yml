@@ -108,13 +108,19 @@ jobs:
               if len(cases) != 1 or cases[0].get('name') != test_name:
                   raise RuntimeError(f'{phase}: unexpected test selection')
               case = cases[0]
-              output = case.findtext('system-out', default='')
+              output_log = junit_paths[0].parent / 'Testing/Temporary/LastTest.log'
+              # CTest truncates successful JUnit output to 1024 bytes. Keep
+              # JUnit as the result oracle and inspect its full retained log.
+              output = output_log.read_text(encoding='utf-8')
+              if f'Test: {test_name}\n' not in output:
+                  raise RuntimeError(f'{phase}: full output does not match the selected test')
               failures = list(case.findall('failure'))
               skipped = list(case.findall('skipped'))
               errors = list(case.findall('error'))
               summary['results'][phase] = {
                   'exit_code': code,
                   'junit': str(junit_paths[0].relative_to(ci.ROOT)),
+                  'output_log': str(output_log.relative_to(ci.ROOT)),
                   'case': case.attrib,
                   'failures': [item.attrib for item in failures],
                   'entered_replace': entered in output,
