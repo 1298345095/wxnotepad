@@ -150,10 +150,12 @@ void EncodedFiles(EditorFrame* frame, int id) {
                                          "Redo and Save restore result encoded bytes"});
     }
     std::puts("PASS: all ten delivered encodings, Unicode results, BOM/EOL and saved Undo/Redo bytes");
-#ifdef __WXMSW__
-    Require(frame->NewDocument(), "new empty native ANSI document");
-    Require(frame->SelectEncoding(*NativeEncodingChoice()), "choose actual native ANSI encoding on empty document");
+    Require(frame->NewDocument(), "new empty native-default document");
+    const auto native = NativeEncodingChoice();
+    Require(native.has_value(), "validation locale has a supported native-default encoding");
+    Require(frame->SelectEncoding(*native), "choose actual native-default encoding on empty document");
     ErrorPlacement(frame, id, true);
+#ifdef __WXMSW__
     const auto codePage = GetACP();
     const bool capturedAnsi = codePage == 936 || codePage == 1252 || codePage == CP_UTF8;
     const std::string expression = capturedAnsi ? R"("\ud83d\ude00")" : R"("A")";
