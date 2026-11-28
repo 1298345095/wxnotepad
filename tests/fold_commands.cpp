@@ -170,7 +170,7 @@ void Replay(EditorFrame* frame, bool shortcuts) {
         RunCommand(frame, action, shortcuts);
         CompareState(*editor, expected, name + " " + action + " #" + std::to_string(++transitions));
     }
-    Require(fixtures == 7 && transitions == 78, "complete captured fold fixtures were replayed");
+    Require(fixtures == 9 && transitions == 134, "complete captured fold fixtures were replayed");
     std::println("PASS: {:d} original fold transitions through native {}", transitions,
                  shortcuts ? "shortcuts" : "menus");
 }

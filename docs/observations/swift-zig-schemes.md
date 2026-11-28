@@ -35,6 +35,10 @@ record manual/automatic completion, pairing, Enter indentation, line/block
 comments, read-only protection and rectangular-selection feedback, including
 exact bytes, selection and Undo/Redo states.
 
+The existing native fold-command replay also retains all 78 previous transitions
+and adds 56 independent Swift/Zig observations: Default, All, Current Block,
+Current Level and numeric levels 1–10, each collapsing and expanding.
+
 Original F12/default/favorite observations confirm the S/T/Z groups and favorite
 order Swift, Zig, Java. Independent native Open/Save filter observations retain
 that same favorite order, with the established omission of the undelivered
