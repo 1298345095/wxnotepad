@@ -3,6 +3,7 @@
 import argparse
 import ctypes as c
 import ctypes.util
+import json
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as w
 from pathlib import Path
 
-from localization_package import Process, bundle_application, menu_id, menus, read_settings
+from localization_package import Process, _retain_startup_failure, bundle_application, menu_id, menus, read_settings
 from resource_process import wait_state
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
@@ -23,6 +24,7 @@ CSIDL_LOCAL_APPDATA = 0x1C
 MONITOR_DEFAULTTONEAREST = 2
 SPI_GETWORKAREA = 0x30
 CLIPBOARD_PEER_TIMEOUT_SECONDS = 5
+FAILURE_QUERY_TIMEOUT_SECONDS = 2
 
 CAPTIONS = {
     1033: ("Sticky Window Position", "Clear Position History", "Window Position", "Save Settings Now"),
@@ -204,10 +206,72 @@ def native_work_area(app):
 def within_work_area(app):
     x, y, width, height = native_rectangle(app)
     left, top, right, bottom = native_work_area(app)
-    assert left <= x and top <= y and x + width <= right and y + height <= bottom, (
-        (x, y, width, height),
-        (left, top, right, bottom),
-    )
+    try:
+        assert left <= x and top <= y and x + width <= right and y + height <= bottom, (
+            (x, y, width, height),
+            (left, top, right, bottom),
+        )
+    except AssertionError as error:
+        retain_position_failure(error, app)
+        raise
+
+
+def retain_position_failure(error, app):
+    """Retain X11 evidence after the original assertion, before owned-app cleanup."""
+    destination = os.environ.get("WXNOTEPAD_DISPLAY_LOG_DIR")
+    if not destination or app.state.get("backend") != "GdkX11Display":
+        return
+    try:
+        report = Path(destination) / f"window-position-{app.process.pid}"
+        report.mkdir(parents=True, exist_ok=True)
+        (report / "geometry-failure.json").write_text(
+            json.dumps({"assertion": error.args, "observed_state": app.state}, indent=2), encoding="utf-8"
+        )
+        _retain_startup_failure(error, report, [(app.folder, app.process)], Path(app.log.name))
+        identity = app.state["frame_x11_window"]
+        queries = {
+            "window-properties": [
+                "xprop",
+                "-id",
+                identity,
+                "WM_NORMAL_HINTS",
+                "WM_HINTS",
+                "_NET_FRAME_EXTENTS",
+                "_NET_WM_STATE",
+                "_NET_WM_PID",
+                "_GTK_FRAME_EXTENTS",
+            ],
+            "window-tree": ["xwininfo", "-id", identity, "-stats", "-tree"],
+            "root-properties": [
+                "xprop",
+                "-root",
+                "_NET_WORKAREA",
+                "_NET_CURRENT_DESKTOP",
+                "_NET_DESKTOP_GEOMETRY",
+                "_NET_DESKTOP_VIEWPORT",
+                "_NET_SUPPORTING_WM_CHECK",
+                "_NET_CLIENT_LIST_STACKING",
+            ],
+            "monitors": ["xrandr", "--listmonitors"],
+            "display": ["xrandr", "--current"],
+        }
+        for name, arguments in queries.items():
+            try:
+                with (report / f"{name}.log").open("wb") as output:
+                    result = subprocess.run(
+                        arguments,
+                        stdout=output,
+                        stderr=subprocess.STDOUT,
+                        timeout=FAILURE_QUERY_TIMEOUT_SECONDS,
+                        check=False,
+                    )
+                if result.returncode:
+                    error.add_note(f"Window-position {name} query exited {result.returncode}")
+            except Exception as capture_error:
+                error.add_note(f"Window-position {name} capture: {capture_error!r}")
+        error.add_note(f"Window-position failure evidence: {report}")
+    except Exception as capture_error:
+        error.add_note(f"Window-position failure capture: {capture_error!r}")
 
 
 def secondary_windows_positions():
