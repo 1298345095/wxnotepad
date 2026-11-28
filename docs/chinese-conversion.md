@@ -68,6 +68,15 @@ code page, EOL and read-only state for forward, reverse, empty, read-only,
 multiple and rectangular selections. Both Windows capability paths remain
 separate; Linux checks the original fallback rows under the approved policy.
 
+`tests/reference_capture/capture_chinese_files.py` captures the original mapped
+bodies used by `tests/chinese_files_reference.tsv`. Standard Python codecs
+independently encode the expected UTF-8, UTF-16LE/BE, GBK, GB18030 and Big5 file
+bytes, including explicit Big5 loss replacements. The application fixture checks
+actual disk bytes, BOM/EOL and encoding identity, loss cancellation/replacement,
+native ANSI identity, Undo/Redo and clipboard text plus opaque formats. The
+packaged fixture repeats both commands in English, Simplified and Traditional
+UI before and after restart, using the selected platform's frozen capability.
+
 The constant table's payload is 38,456 bytes. It is compiled into the Linux
 application; Windows uses system APIs and does not include the table.
 Source size, executable/package deltas and runtime measurements are retained in
