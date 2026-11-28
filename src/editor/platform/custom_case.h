@@ -17,6 +17,8 @@ inline constexpr int Sentence = 40209;
 inline constexpr int Title = 40210;
 inline constexpr int Fullwidth = 40211;
 inline constexpr int Halfwidth = 40212;
+inline constexpr int SimplifiedChinese = 40213;
+inline constexpr int TraditionalChinese = 40214;
 inline constexpr int Hiragana = 40215;
 inline constexpr int Katakana = 40216;
 } // namespace CustomCaseCommand

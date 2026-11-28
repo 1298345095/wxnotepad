@@ -17,12 +17,19 @@ void EditorFrame::AppendTransliterationCommands(wxMenu* tools) {
                    wxTRANSLATE("Convert selected halfwidth text to fullwidth."), CustomCaseCommand::Fullwidth},
         Conversion{wxTRANSLATE("Fullwidth Form to H&alfwidth"),
                    wxTRANSLATE("Convert selected fullwidth text to halfwidth."), CustomCaseCommand::Halfwidth},
+        Conversion{wxTRANSLATE("Chinese Traditional to &Simplified"),
+                   wxTRANSLATE("Convert selected traditional Chinese to simplified Chinese."),
+                   CustomCaseCommand::SimplifiedChinese},
+        Conversion{wxTRANSLATE("Chinese Simplified to &Traditional"),
+                   wxTRANSLATE("Convert selected simplified Chinese to traditional Chinese."),
+                   CustomCaseCommand::TraditionalChinese},
         Conversion{wxTRANSLATE("Japanese Katakana to &Hiragana"),
                    wxTRANSLATE("Convert selected Japanese katakana to hiragana."), CustomCaseCommand::Hiragana},
         Conversion{wxTRANSLATE("Japanese Hiragana to &Katakana"),
                    wxTRANSLATE("Convert selected Japanese hiragana to katakana."), CustomCaseCommand::Katakana}};
     for (const auto& command : commands) {
-        if (command.mapping == CustomCaseCommand::Hiragana) transliteration->AppendSeparator();
+        if (command.mapping == CustomCaseCommand::SimplifiedChinese || command.mapping == CustomCaseCommand::Hiragana)
+            transliteration->AppendSeparator();
         const int id = wxWindow::NewControlId();
         transliteration->Append(id, wxGetTranslation(command.label), wxGetTranslation(command.help));
         Bind(

@@ -74,6 +74,7 @@ add_library(editor_runtime STATIC
     src/editor/strip_characters.cpp
     src/editor/tab_conversion.cpp
     src/editor/number_radix.cpp
+    src/editor/modify_number.cpp
     src/editor/occurrence_marking.cpp
     src/editor/auto_insertion.cpp
     src/editor/typing_assistance.cpp
@@ -89,6 +90,7 @@ add_library(editor_runtime STATIC
     src/syntax/syntax_detection.cpp
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
+    src/editor/platform/chinese_conversion.cpp
     src/editor/platform/width_kana.cpp
     src/editor/platform/character_hex.cpp
     src/editor/platform/escape_text.cpp

@@ -279,12 +279,24 @@ bool EditorFrame::MSWTranslateMessage(WXMSG* message) {
     const bool keyDown = message->message == WM_KEYDOWN || message->message == WM_SYSKEYDOWN;
     const auto handle = static_cast<HWND>(GetHandle());
     const bool interceptedKey = message->wParam == VK_F11 || message->wParam == VK_ESCAPE || message->wParam == VK_F9 ||
-                                message->wParam == 'P' || message->wParam == 'K';
+                                message->wParam == 'P' || message->wParam == 'K' || message->wParam == VK_OEM_PLUS ||
+                                message->wParam == VK_OEM_MINUS || message->wParam == VK_ADD ||
+                                message->wParam == VK_SUBTRACT;
     if (keyDown && interceptedKey && (message->hwnd == handle || ::IsChild(handle, message->hwnd))) {
         const int modifiers = (::GetKeyState(VK_CONTROL) < 0 ? wxMOD_CONTROL : 0) |
                               (::GetKeyState(VK_MENU) < 0 ? wxMOD_ALT : 0) |
                               (::GetKeyState(VK_SHIFT) < 0 ? wxMOD_SHIFT : 0) |
                               ((::GetKeyState(VK_LWIN) < 0 || ::GetKeyState(VK_RWIN) < 0) ? wxMOD_META : 0);
+        if (modifiers == (wxMOD_CONTROL | wxMOD_ALT)) {
+            if (message->wParam == VK_OEM_PLUS || message->wParam == VK_ADD) {
+                ModifyNumber(true);
+                return true;
+            }
+            if (message->wParam == VK_OEM_MINUS || message->wParam == VK_SUBTRACT) {
+                ModifyNumber(false);
+                return true;
+            }
+        }
         if (modifiers == (wxMOD_CONTROL | wxMOD_SHIFT)) {
             if (message->wParam == 'P') {
                 DefaultWindowPosition();

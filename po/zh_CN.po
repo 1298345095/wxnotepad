@@ -5089,6 +5089,21 @@ msgstr "当前桌面外观阻止切换颜色模式。"
 msgid "Could not change color mode"
 msgstr "无法切换颜色模式"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Traditional to &Simplified"
+msgstr "中文繁体转简体(&S)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Simplified to &Traditional"
+msgstr "中文简体转繁体(&T)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected traditional Chinese to simplified Chinese."
+msgstr "将选中的繁体中文转换为简体中文。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected simplified Chinese to traditional Chinese."
+msgstr "将选中的简体中文转换为繁体中文。"
 #. Original width/kana Tools conversion.
 #: src/app/editor_frame_transliteration.cpp
 msgid "Text &Transliteration"
