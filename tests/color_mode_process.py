@@ -24,7 +24,11 @@ def capture(fixture, app, name):
 
 def basic(fixture):
     # An existing INI with omitted StyleTheme is a legacy Light preference.
-    fixture.config.write_text("[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
+    # Use the application's canonical UTF-16/BOM/CRLF file format so closing
+    # the child exercises preference persistence without first normalizing LF.
+    fixture.config.write_text(
+        "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16", newline="\r\n"
+    )
     document = fixture.directory / "color-mode.cpp"
     original = b"\xef\xbb\xbfint main() {\r\n  // color modes\r\n}\r\n"
     document.write_bytes(original)
@@ -84,7 +88,9 @@ def basic(fixture):
 
 
 def external_theme(fixture):
-    fixture.config.write_text("[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
+    fixture.config.write_text(
+        "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16", newline="\r\n"
+    )
     document = fixture.directory / "forced-theme.cpp"
     document.write_bytes(b"int main() {}\r\n")
     before = fixture.config.read_bytes()
@@ -93,9 +99,13 @@ def external_theme(fixture):
         checked(app, "en", False)
         original = dict(app.state)
         app.begin("menu", str(theme_id(app.state, "en", True)))
-        title = "Could not change color mode"
+        # GTK exposes the native error alert's accessible name as "Error";
+        # the exact application-owned body remains the feedback oracle.
+        title = "Could not change color mode" if sys.platform == "win32" else "Error"
         try:
-            window = fixture.dialogs.wait(app.process, title)
+            window = fixture.dialogs.wait(
+                app.process, title, message="The current desktop appearance prevents changing the color mode."
+            )
         except AssertionError:
             observed = [
                 {"title": fixture.dialogs.title(window), "texts": fixture.dialogs.texts(window)}
