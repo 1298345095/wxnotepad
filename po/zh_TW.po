@@ -5253,6 +5253,51 @@ msgstr "m4"
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
 
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Text &Transliteration"
+msgstr "文字轉譯(&T)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Halfwidth Form to Full&width"
+msgstr "半形轉全形(&W)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Fullwidth Form to H&alfwidth"
+msgstr "全形轉半形(&A)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Katakana to &Hiragana"
+msgstr "日語片假名轉平假名(&H)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Hiragana to &Katakana"
+msgstr "日語平假名轉片假名(&K)"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected halfwidth text to fullwidth."
+msgstr "將所選半形文字轉換為全形。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected fullwidth text to halfwidth."
+msgstr "將所選全形文字轉換為半形。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese katakana to hiragana."
+msgstr "將所選日語片假名轉換為平假名。"
+
+#. Original width/kana Tools conversion.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese hiragana to katakana."
+msgstr "將所選日語平假名轉換為片假名。"
+
 #. Original Swift scheme title.
 msgid "Swift Source"
 msgstr "Swift 原始碼"
