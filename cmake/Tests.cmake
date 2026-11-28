@@ -68,3 +68,12 @@ add_test(NAME packaged_evaluate_expression COMMAND "${Python3_EXECUTABLE}" -X ut
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/calculate_expression_packaged.py" "$<TARGET_FILE:wxnotepad>"
     --cmake "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/evaluation-package" --evaluate)
 set_tests_properties(packaged_evaluate_expression PROPERTIES TIMEOUT 180)
+
+add_editor_test(chinese_conversion original_chinese_conversion 60)
+target_compile_definitions(chinese_conversion PRIVATE
+    "CHINESE_STATE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_reference.tsv\""
+    "CHINESE_FILE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_files_reference.tsv\"")
+add_test(NAME packaged_chinese_conversion COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_conversion_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/chinese-conversion-package")
+set_tests_properties(packaged_chinese_conversion PROPERTIES TIMEOUT 180)
