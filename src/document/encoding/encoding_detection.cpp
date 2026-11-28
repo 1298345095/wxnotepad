@@ -61,6 +61,10 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Dos437, 437, "DOS-437", "CP437"},
     {FileEncoding::Windows932, 932, "Shift-JIS (CP932)", "CP932"},
     {FileEncoding::Windows949, 949, "Windows-949 (UHC)", "CP949"},
+    {FileEncoding::Windows1250, 1250, "Windows-1250", "CP1250"},
+    {FileEncoding::Windows1251, 1251, "Windows-1251", "CP1251"},
+    {FileEncoding::Iso8859_1, 28591, "ISO 8859-1", "CP28591"},
+    {FileEncoding::Iso8859_15, 28605, "ISO 8859-15", "CP28605"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -165,7 +169,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     // Windows accepts every byte in these single-byte repertoires. In
     // particular iconv rejects CP1252's five C1 mappings and may not expose the
     // numeric ISO-8859-1 converter name used before the original alias rewrite.
-    if (page == 1252 || page == 437 || page == 28591) return true;
+    if (page == 1250 || page == 1251 || page == 1252 || page == 437 || page == 28591 || page == 28605) return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)

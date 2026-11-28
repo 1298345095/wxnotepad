@@ -5335,3 +5335,29 @@ msgstr "協定"
 
 msgid "Delimited String"
 msgstr "分隔字串"
+
+#. Original encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Central and Eastern European"
+msgstr "中歐和東歐"
+
+#. Original encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Cyrillic"
+msgstr "西里爾語"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (Windows-1250)"
+msgstr "Latin-2 (Windows-1250)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1251"
+msgstr "Windows-1251"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-1 (ISO 8859-1)"
+msgstr "Latin-1 (ISO 8859-1)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-9 (ISO 8859-15)"
+msgstr "Latin-9 (ISO 8859-15)"

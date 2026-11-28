@@ -112,8 +112,8 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
-    constexpr std::array choices = {Utf8, Utf16Le,     Gbk,    Utf16Be,    Gb18030,
-                                    Big5, Windows1252, Dos437, Windows932, Windows949};
+    constexpr std::array choices = {Utf8,   Utf16Le,    Gbk,        Utf16Be,     Gb18030,     Big5,      Windows1252,
+                                    Dos437, Windows932, Windows949, Windows1250, Windows1251, Iso8859_1, Iso8859_15};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -189,6 +189,15 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto western = tree->AppendItem(root, _("Western European"));
     add(western, _("Latin-1 (Windows-1252)"), EncodingChoice(FileEncoding::Windows1252));
     add(western, _("OEM United States (DOS-437)"), EncodingChoice(FileEncoding::Dos437));
+    // TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
+    add(western, _("Latin-1 (ISO 8859-1)"), EncodingChoice(FileEncoding::Iso8859_1));
+    add(western, _("Latin-9 (ISO 8859-15)"), EncodingChoice(FileEncoding::Iso8859_15));
+    // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
+    const auto central = tree->AppendItem(root, _("Central and Eastern European"));
+    add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));
+    // TRANSLATORS: Original IDS_ENCODINGGROUP_CYRILLIC, encoding-selection category.
+    const auto cyrillic = tree->AppendItem(root, _("Cyrillic"));
+    add(cyrillic, _("Windows-1251"), EncodingChoice(FileEncoding::Windows1251));
     tree->ExpandAll();
     contents->Add(tree, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(DialogPaddingDip));
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL,

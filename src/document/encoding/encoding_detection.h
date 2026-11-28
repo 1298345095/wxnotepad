@@ -5,7 +5,22 @@
 #include <string_view>
 #include <wx/string.h>
 
-enum class FileEncoding { Utf8, Utf16Le, Gbk, Utf16Be, Gb18030, Big5, Windows1252, Dos437, Windows932, Windows949 };
+enum class FileEncoding {
+    Utf8,
+    Utf16Le,
+    Gbk,
+    Utf16Be,
+    Gb18030,
+    Big5,
+    Windows1252,
+    Dos437,
+    Windows932,
+    Windows949,
+    Windows1250,
+    Windows1251,
+    Iso8859_1,
+    Iso8859_15
+};
 struct FileEncodingInfo {
     FileEncoding encoding;
     unsigned codePage;

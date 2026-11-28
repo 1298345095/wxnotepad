@@ -60,7 +60,7 @@ Scintilla::EndOfLine SelectEol(const LineEndingCounts& counts, Scintilla::EndOfL
 LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     using enum FileEncoding;
     if (encoding == Gbk) return EncodeGbk(bytes);
-    if (encoding == Windows1252 || encoding == Dos437) return EncodeSingleByte(bytes, encoding);
+    if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == Windows932 || encoding == Windows949) return EncodeJapaneseKorean(bytes, encoding);
     return EncodeChinese(bytes, encoding);
 }
@@ -112,7 +112,7 @@ std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncod
                                                     bool nativeDefault, const NativeByteRanges& raw,
                                                     const EncodingLossDecision& decideLoss) {
     using enum FileEncoding;
-    if (encoding == Gbk || encoding == Windows1252 || encoding == Dos437 || encoding == Gb18030 || encoding == Big5 ||
+    if (encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
         encoding == Windows932 || encoding == Windows949) {
         const bool validUtf8 = IsUtf8(bytes);
         if (!validUtf8 && !nativeDefault)
@@ -197,7 +197,7 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
         const auto decoded = DecodeGbk(bytes);
         if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
         bytes = *decoded;
-    } else if (loaded.encoding == Windows1252 || loaded.encoding == Dos437) {
+    } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
     } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949) {
         const auto decoded = DecodeJapaneseKorean(bytes, loaded.encoding);
