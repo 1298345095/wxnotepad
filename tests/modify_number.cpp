@@ -202,7 +202,8 @@ void SavedBytes(EditorFrame* frame) {
     std::vector<TestFiles::EncodedFixture> fixtures;
     for (const auto encoding :
          {FileEncoding::Utf8, FileEncoding::Gbk, FileEncoding::Gb18030, FileEncoding::Big5, FileEncoding::Windows1252,
-          FileEncoding::Dos437, FileEncoding::Windows932, FileEncoding::Windows949})
+          FileEncoding::Dos437, FileEncoding::Windows932, FileEncoding::Windows949, FileEncoding::Windows1250,
+          FileEncoding::Windows1251, FileEncoding::Iso8859_1, FileEncoding::Iso8859_15})
         fixtures.push_back({FindFileEncodingInfo(encoding).observationName, encoding, before, after});
     using namespace std::literals;
     fixtures.push_back({"utf16le", FileEncoding::Utf16Le,
@@ -242,7 +243,7 @@ void SavedBytes(EditorFrame* frame) {
                                          "Redo and Save restore incremented encoded bytes"});
     }
     std::filesystem::remove_all(directory);
-    std::puts("PASS: all ten delivered encoding kinds retain exact saved bytes and mixed EOLs through Undo/Redo");
+    std::puts("PASS: all delivered encoding kinds retain exact saved bytes and mixed EOLs through Undo/Redo");
 }
 class ModifyNumberApp final : public wxApp {
 public:
