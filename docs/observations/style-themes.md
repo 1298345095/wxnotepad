@@ -33,6 +33,19 @@ captures. It never enables or disables a system theme. Opaque high-contrast
 selection uses the core's Base layer so the highlight stays beneath glyphs;
 ordinary profiles retain the original translucent OverText selection.
 
+On GTK, the native error alert is exposed to accessibility as `Error` even
+though the application supplies its caption. The body explicitly says the
+current desktop appearance prevents changing the color mode; the preference
+and effective profile remain unchanged. Acceptance checks that exact body and
+prior state. There is one native alert; no log suppression is needed.
+
+The existing INI writer uses UTF-16 with a BOM and CRLF. Closing a child with
+Save Settings On Exit disabled still performs the existing SaveSettings flag
+lifecycle, which normalizes an LF-only input to CRLF. A retained Linux before/
+after comparison changed only four line endings, with no preference or setting
+change. The New Window fixture now starts in the canonical format and retains
+its full byte-equality assertion.
+
 The sections below document the preserved original profile behavior and its
 reference evidence.
 
