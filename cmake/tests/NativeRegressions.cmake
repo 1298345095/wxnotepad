@@ -809,3 +809,21 @@ if(UNIX)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_readiness.py")
     set_tests_properties(native_managed_x11_readiness PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif()
+
+add_editor_test(single_byte_encoding original_single_byte_encoding 90)
+target_compile_definitions(single_byte_encoding PRIVATE
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_303\"")
+add_test(NAME original_single_byte_native_keys COMMAND single_byte_encoding)
+set_tests_properties(original_single_byte_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_single_byte_localized_${language} COMMAND single_byte_encoding)
+    set_tests_properties(original_single_byte_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+add_dependencies(single_byte_encoding wxnotepad_catalogs)
+add_test(NAME original_single_byte_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/single-byte-process")
+set_tests_properties(original_single_byte_process PROPERTIES TIMEOUT 90)
