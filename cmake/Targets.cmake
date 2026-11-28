@@ -170,6 +170,7 @@ add_library(app_shell STATIC
     src/app/file_change_monitor.cpp
     src/app/editor_frame_file_watching.cpp
     src/app/editor_frame_commands.cpp
+    src/app/editor_frame_transliteration.cpp
     src/app/editor_frame_edit_commands.cpp
     src/app/editor_frame_view_commands.cpp
     src/app/editor_frame_settings_commands.cpp

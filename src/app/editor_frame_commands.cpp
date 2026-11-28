@@ -152,6 +152,7 @@ wxMenu* EditorFrame::CreateToolsMenu() {
             id);
     }
     tools->AppendSubMenu(base64, _("&Base64"));
+    AppendTransliterationCommands(tools);
     auto* web = new wxMenu;
     AppendCodeFormatting(web);
     // TRANSLATORS: Original Tools/Web Tools submenu.

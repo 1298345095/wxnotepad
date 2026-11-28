@@ -41,6 +41,7 @@ def run(executable, output):
             ("mixed-kana", "ひらがな カタカナ ｶﾀｶﾅ ゃゅょっぁぃぅぇぉゎゕゖ ャュョッァィゥェォヮヵヶ ヽヾゝゞー ゟヿ"),
             ("preserve", "中文 體简 한글 ﾡﾢ ㄱㄲ ᄀᄁ é e\u0301 Å①Ⅳﬃ ©®±￥￦¢£¬¯¦¥₩ 〜～😀𐀀\n\r\n"),
             ("composition", "é Á Ǻ Ａ́ ẹ́ ẹ́ 가 각 각 𝐀𝐚 𝟡 K Å\r\n"),
+            ("rectangle-lines", "ｶﾞＡか\nﾊﾟＢは"),
             ("nul-leading", "\0Aｶﾞカ"),
             ("nul-prefix-unchanged", "中\0Aｶﾞカ"),
             ("nul-prefix-changed", "aｶﾞか\0Aカ"),
@@ -110,11 +111,11 @@ def run(executable, output):
                     stream.write(f"{row['command']}\t{row['name']}\t{row['before']['hex']}\t{row['after']['hex']}\n")
         with (output / "width-kana-states.tsv").open("w", encoding="utf-8", newline="\n") as stream:
             stream.write(
-                "# command name shape before_hex; after/undo/redo: hex anchor caret modified undo redo selections main mode codepage eol readonly\n"
+                "# command name shape; before/after/undo/redo: hex anchor caret modified undo redo selections main mode codepage eol readonly\n"
             )
             for row in rows:
-                fields = [str(row["command"]), row["name"], row["shape"], row["before"]["hex"]]
-                for key in ("after", "undo", "redo"):
+                fields = [str(row["command"]), row["name"], row["shape"]]
+                for key in ("before", "after", "undo", "redo"):
                     fields += [str(value) for value in row[key].values()]
                 fields += [str(value) for pair in row["selections"] for value in pair]
                 stream.write("\t".join(fields) + "\n")
