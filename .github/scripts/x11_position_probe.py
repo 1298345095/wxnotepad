@@ -17,9 +17,18 @@ import window_position_process as fixture
 original_within = fixture.within_work_area
 
 
+def query(*arguments):
+    try:
+        return subprocess.check_output(arguments, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"unavailable: {error!r}"
+
+
 def geometry(app, label):
     return {
         "label": label,
+        "monotonic": time.monotonic(),
+        "pid": app.process.pid,
         "native": fixture.native_rectangle(app),
         "work": fixture.native_work_area(app),
         "state": {
@@ -28,10 +37,12 @@ def geometry(app, label):
             if key.startswith(("frame_", "normal_", "initial_"))
             or key in ("dpi", "backend", "sequence", "maximized", "shown", "active")
         },
-        "hints": subprocess.check_output(
-            ["xprop", "-id", app.state["frame_x11_window"], "WM_NORMAL_HINTS", "_NET_FRAME_EXTENTS"],
-            text=True,
+        "hints": query(
+            "xprop", "-id", app.state["frame_x11_window"], "WM_NORMAL_HINTS", "_NET_FRAME_EXTENTS", "_NET_WM_PID"
         ),
+        "root": query("xprop", "-root", "_NET_WORKAREA", "_NET_SUPPORTING_WM_CHECK", "_NET_CLIENT_LIST_STACKING"),
+        "monitors": query("xrandr", "--listmonitors"),
+        "tree": query("xwininfo", "-root", "-tree"),
     }
 
 
@@ -39,6 +50,7 @@ def checked_within(app):
     try:
         original_within(app)
     except AssertionError as failure:
+        print(f"Original assertion: {failure!r}", flush=True)
         try:
             print(json.dumps(geometry(app, "original-failure"), indent=2), flush=True)
             for delay in (0.05, 0.15, 0.3):

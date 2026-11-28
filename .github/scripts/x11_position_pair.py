@@ -1,6 +1,7 @@
 """Diagnostic replay of the two actual peers active at main's geometry failure."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHARD_BATCH_TIMEOUT_SECONDS = 1200
 MODE, PACKAGE, REPORT = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
 REPORT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / "tests"))
@@ -39,7 +41,7 @@ if MODE in ("topmost", "calculation"):
     phase(f"{MODE}-finish")
     raise SystemExit(0)
 
-assert MODE in ("pair", "suffix")
+assert MODE in ("pair", "suffix", "history")
 processes = []
 logs = []
 
@@ -59,7 +61,7 @@ def start(name, command, budget):
         "x11",
         *command,
     ]
-    if name == "position" and MODE == "suffix":
+    if name == "position" and MODE in ("suffix", "history"):
         private = command  # ci.py supplies the original private display/session.
     process = subprocess.Popen(private, stdout=log, stderr=subprocess.STDOUT)
     processes.append((name, process, time.monotonic(), budget))
@@ -70,7 +72,40 @@ try:
     # Actual ordinary-CI order: installed topmost starts about 5s before the
     # position case; calculation starts about 2s before it. Each has a private
     # display and D-Bus, as in the independent concurrent CI shards.
-    if MODE == "suffix":
+    if MODE == "history":
+        plan = json.loads((ROOT / ".github/scripts/main_x11_shard_plan.json").read_text(encoding="utf-8"))
+        names = next(shard["tests"] for shard in plan if shard["shard"] == 4)
+        names = names[: names.index("original_window_position_process") + 1]
+        expression = "^(" + "|".join(re.escape(name) for name in names) + ")$"
+        start(
+            "position",
+            [
+                sys.executable, str(ROOT / ".github/scripts/ci.py"),
+                "test", "--backend", "x11", "--jobs", "1", "--tests", expression,
+                "--report-dir", str(REPORT / "history"),
+            ],
+            SHARD_BATCH_TIMEOUT_SECONDS,
+        )
+        # Keep every original preceding case in the actual failed shard. Start
+        # the concurrent peers at the real native-topmost milestone near its end.
+        milestone = re.compile(r"(?:^|\n)\s*Start\s+\d+: original_always_on_top_1028(?:\s|$)")
+        deadline = time.monotonic() + SHARD_BATCH_TIMEOUT_SECONDS
+        with (REPORT / "position.log").open(encoding="utf-8", errors="replace") as stream:
+            tail = ""
+            while True:
+                tail = (tail + stream.read())[-8192:]
+                if milestone.search(tail):
+                    phase("actual-shard-native-topmost-milestone")
+                    break
+                if processes[0][1].poll() is not None:
+                    raise RuntimeError("Original shard exited before its native-topmost milestone")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Original shard did not reach its milestone in the diagnostic batch budget")
+                time.sleep(0.05)
+        start("topmost", [sys.executable, __file__, "topmost", str(PACKAGE), str(REPORT)], 120)
+        time.sleep(3)
+        start("calculation", [sys.executable, __file__, "calculation", str(PACKAGE), str(REPORT)], 180)
+    elif MODE == "suffix":
         start(
             "position",
             [

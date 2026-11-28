@@ -1,5 +1,5 @@
 name: CI
-run-name: Diagnostic X11 same-session suffix and actual peers
+run-name: Diagnostic exact main X11 shard history and actual peers
 on:
   workflow_dispatch:
 permissions:
@@ -8,7 +8,7 @@ jobs:
   position-replay:
     name: Diagnostic shared-session replay (not acceptance)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       PYTHONUTF8: '1'
       SCCACHE_GHA_ENABLED: 'true'
@@ -29,7 +29,7 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         with:
           version: v0.19.0
-      - name: Build only application and the native suffix target
+      - name: Restore cached native test programs
         shell: bash
         env:
           CXXFLAGS: '-g1'
@@ -37,25 +37,23 @@ jobs:
           set -euo pipefail
           mkdir -p .ci/reports
           python -X utf8 .github/scripts/ci.py configure --compiler-cache
-          cmake --build .ci/build/cmake --target wxnotepad always_on_top clipboard_peer --parallel "$(nproc)"
+          python -X utf8 .github/scripts/ci.py build
           python -X utf8 .github/scripts/ci.py bundle
-      - name: Replay exact suffix with original concurrent cases
+      - name: Replay the original failed shard and original concurrent cases
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p .ci/position-results
-          for attempt in 1 2 3; do
-            python3 .github/scripts/x11_position_pair.py suffix \
-              "$GITHUB_WORKSPACE/.ci/artifact" "$GITHUB_WORKSPACE/.ci/position-results/suffix-$attempt" \
-              > ".ci/position-results/suffix-$attempt.log" 2>&1 || {
-                cat ".ci/position-results/suffix-$attempt.log"
-                cat ".ci/position-results/suffix-$attempt/position.log"
-                tail -n 30 ".ci/position-results/suffix-$attempt/topmost.log"
-                tail -n 30 ".ci/position-results/suffix-$attempt/calculation.log"
-                exit 1
-              }
-            cat ".ci/position-results/suffix-$attempt.log"
-          done
+          python3 .github/scripts/x11_position_pair.py history \
+            "$GITHUB_WORKSPACE/.ci/artifact" "$GITHUB_WORKSPACE/.ci/position-results/history" \
+            > ".ci/position-results/history.log" 2>&1 || {
+              cat ".ci/position-results/history.log"
+              tail -n 400 ".ci/position-results/history/position.log"
+              tail -n 30 ".ci/position-results/history/topmost.log" || true
+              tail -n 30 ".ci/position-results/history/calculation.log" || true
+              exit 1
+            }
+          cat ".ci/position-results/history.log"
       - name: Retain original failure and geometry samples
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
