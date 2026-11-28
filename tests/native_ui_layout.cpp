@@ -19,14 +19,45 @@ namespace {
 void Require(bool value, const char* message) {
     if (!value) throw TestEditor::Failure(message);
 }
-void AwaitNativeSize(const wxDialog& dialog) {
+void AwaitNativeSize(wxDialog& dialog, int minimumWidth) {
     // GTK delivers the window manager's resize acknowledgement asynchronously.
-    // Observe the fitted height before starting the next Find/Replace switch.
+    // Confirm the real client allocation before starting the next resize or switch.
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     const auto requested = dialog.GetSize();
-    while (dialog.GetSize().y != dialog.GetMinSize().y && std::chrono::steady_clock::now() < deadline) {
-        wxYield();
+    const auto ready = [&] {
+        const auto size = dialog.GetSize();
+        if (size.y != dialog.GetMinSize().y || size.x < minimumWidth) return false;
+#ifdef __WXGTK__
+        auto* widget = dialog.GetConnectWidget();
+        auto* native = gtk_widget_get_window(widget);
+        const auto client = dialog.GetClientSize();
+        return native &&
+               wxSize(gtk_widget_get_allocated_width(widget), gtk_widget_get_allocated_height(widget)) == client &&
+               wxSize(gdk_window_get_width(native), gdk_window_get_height(native)) == client;
+#else
+        return true;
+#endif
+    };
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+        NativeSearch::DispatchEvents(&dialog);
         wxMilliSleep(1);
+    }
+    if (!ready()) {
+        const auto observed = dialog.GetSize();
+        const auto client = dialog.GetClientSize();
+        std::cerr << "Native size acknowledgement failed: requested=" << requested.x << ',' << requested.y
+                  << " minimum=" << minimumWidth << ',' << dialog.GetMinSize().y << " observed=" << observed.x << ','
+                  << observed.y << " client=" << client.x << ',' << client.y;
+#ifdef __WXGTK__
+        auto* widget = dialog.GetConnectWidget();
+        auto* native = gtk_widget_get_window(widget);
+        std::cerr << " allocation=" << gtk_widget_get_allocated_width(widget) << ','
+                  << gtk_widget_get_allocated_height(widget)
+                  << " native=" << (native ? gdk_window_get_width(native) : -1) << ','
+                  << (native ? gdk_window_get_height(native) : -1);
+#endif
+        std::cerr << '\n';
+        throw TestEditor::Failure("native dialog size must acknowledge its requested layout within the deadline");
     }
     if (requested != dialog.GetSize())
         std::cout << "Native size acknowledgement: " << requested.x << ',' << requested.y << " -> "
@@ -50,7 +81,7 @@ void ReplacementLayout(EditorFrame* frame) {
         Require(input->IsShown() == replace && label->IsShown() == replace,
                 "replacement controls follow the current Find/Replace mode");
         Require((dialog->GetWindowStyleFlag() & wxRESIZE_BORDER) != 0, "Find and Replace have a native sizing border");
-        AwaitNativeSize(*dialog);
+        AwaitNativeSize(*dialog, retainedWidth);
         const auto minimum = dialog->GetMinSize();
         Require(dialog->GetMaxSize().y == minimum.y && dialog->GetSize().y == minimum.y && dialog->GetMaxSize().x == -1,
                 "search dialogs allow horizontal dragging and lock their fitted height");
@@ -70,8 +101,10 @@ void ReplacementLayout(EditorFrame* frame) {
         const int inputWidth = query->GetSize().x;
         const int buttonX = next->GetPosition().x;
         const int delta = dialog->FromDIP(60);
-        dialog->SetSize(dialog->GetSize() + wxSize(delta, 0));
+        const auto expandedSize = dialog->GetSize() + wxSize(delta, 0);
+        dialog->SetSize(expandedSize);
         dialog->Layout();
+        AwaitNativeSize(*dialog, expandedSize.x);
         Require(query->GetSize().x == inputWidth + delta && next->GetPosition().x == buttonX + delta,
                 "horizontal expansion grows inputs and moves the entire action column by the same amount");
         retainedWidth = dialog->GetSize().x;
