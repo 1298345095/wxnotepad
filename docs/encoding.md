@@ -3,7 +3,8 @@
 File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
-BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1252, DOS-437, CP932 and CP949 in their original catalog groups and
+BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250/1251/1252,
+DOS-437, CP932, CP949, ISO-8859-1 and ISO-8859-15 in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
 codec for a disk reload.
@@ -57,7 +58,8 @@ take effect on the next Open/reload through the decision order below.
 ## Automatic source detection
 
 The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
-CP54936 (GB18030), CP950 (Big5), Windows-1252 and DOS-437, with
+CP54936 (GB18030), CP950 (Big5), Windows-1250/1251/1252, DOS-437,
+ISO-8859-1 and ISO-8859-15, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
 `EditDetermineEncoding` decision order. Explicit Open As is authoritative.
@@ -125,7 +127,8 @@ the selected codec and BOM; the #59 legacy-loss and #60 reopen rules remain in
 the same session flow.
 
 File > Reload > With Encoding (F8) offers UTF-8, UTF-16LE, UTF-16BE, GBK,
-GB18030, Big5, Windows-1252, DOS-437, Windows-932 and Windows-949 as explicit
+GB18030, Big5, Windows-1252, DOS-437, Windows-932, Windows-949, Windows-1250,
+Windows-1251, ISO-8859-1 and ISO-8859-15 as explicit
 source codecs. Its initial selection normalizes loaded BOM variants to their
 source codec; a native ANSI identity starts without an explicit source choice.
 A native OEM identity also starts without an explicit source choice.
@@ -235,9 +238,9 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | Group | Unmigrated encodings / code pages |
 | --- | --- |
 | Unicode | UTF-7 (65000) |
-| Windows | 1250–1251, 1253–1258, 874 |
+| Windows | 1253–1258, 874 |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
-| ISO | 28591–28600, 28603–28606, Arabic logical 38596, Hebrew logical 38598 |
+| ISO | 28592–28600, 28603–28604, 28606, Arabic logical 38596, Hebrew logical 38598 |
 | KOI8 | 20866, 21866 |
 | OEM | 850, 858, 852, 720, 864, 775, 855, 866, 863, 737, 869, 862, 861, 865, 860, 857 |
 | Macintosh | 10000, 10029, 10004, 10008, 10002, 10082, 10007, 10006, 10005, 10079, 10001, 10003, 10021, 10081, 10010, 10017 |
@@ -249,6 +252,36 @@ only when the resulting codec is migrated. UTF-32 is outside this pinned
 original catalog.
 
 ## Single-byte conversion and warnings
+
+Windows-1250, Windows-1251, ISO-8859-1 and ISO-8859-15 retain their original
+numeric settings identities 1250, 1251, 28591 and 28605, catalog aliases and
+declaration precedence. Explicit ISO-8859-1 uses its complete ISO byte mapping,
+including U+0080–U+009F. A sniffed ISO-8859-1/latin1 declaration still selects
+Windows-1252 according to the original rule. Explicit command-line source
+selection and numeric default settings preserve the ISO identity. ISO-8859-15
+uses the original Latin-9 repertoire, with Euro at A4. Supporting the codecs
+does not add new character-set guesses.
+
+The existing single-byte converter supplies these repertoires. The original
+all-256 application captures in `tests/fixtures/encoding_303` and independent
+glibc comparison establish only six additional compatibility mappings:
+CP1250 bytes 81, 83, 88, 90 and 98 and CP1251 byte 98 map to their same-valued
+C1 controls. All 256 original input bytes round-trip in each of the four
+encodings. Save inverts that repertoire and preserves the existing
+no-best-fit loss warning and substitution per UTF-16 unit. Native ANSI remains
+a separate format identity with its existing conversion/history rules.
+Manual and periodic backups retain the original UTF-8 editor-buffer boundary
+for explicit encodings, while ordinary Save, Save As, Save Copy and Restart
+use the selected file codec.
+
+New Window and Restart retain the original relaunch rules. When a Unicode
+current encoding was selected after an explicit legacy source, the child
+automatically detects the disk source again and then applies that Unicode
+current encoding; it does not replay the parent's earlier `-e` argument.
+For example, with default CP1252, a CP1250 source containing bytes 8A E8
+opens as Šč in the parent, while selecting UTF-8 and opening a new window
+loads those disk bytes as Šè before applying UTF-8. The parent text, format,
+selection, history and original disk bytes remain unchanged by the handoff.
 
 Windows-1252 and DOS-437 retain the original numeric settings identities 1252
 and 437, aliases and declaration precedence. A sniffed ISO-8859-1 declaration
