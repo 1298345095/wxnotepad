@@ -95,7 +95,6 @@ public:
         frame->Show();
         NativeKeys::AfterPresentation(frame, [this, frame, signal, hook](bool ready) {
             try {
-                Require(ready, "owned frame is presented after the native geometry change");
                 Require(changedGeometry, "native resize occurs between the startup geometry observations");
                 Require(!geometryFailure, geometryFailure ? geometryFailure : "native geometry is available");
                 GdkRectangle native{};
@@ -105,6 +104,7 @@ public:
                                        actual.height);
                 Require(actual == Expected && frame->GetRect() == Expected,
                         "startup preserves the requested outer rectangle across independent native resizes");
+                Require(ready, "owned frame is presented after the native geometry change");
                 std::puts("PASS: native resizing cannot be mistaken for window decorations");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
