@@ -196,8 +196,9 @@ void CheckMenu(EditorFrame* frame) {
            "Undo Redo Remember Selection", "Line Selection Mode"});
     Order(Submenu(Submenu(bar->GetMenu(5), "Select and Edit Options"), "Line Selection Mode"),
           {"None", "Visual Studio", "Old Visual Studio", "Normal"});
-    Order(bar->GetMenu(6), {"Save Before Running Tools", "Restart", "Open in New Window", "Execute Document",
-                            "Open Document With...", "Run Command...", "Action on Selection", "Base64", "Web Tools"});
+    Order(bar->GetMenu(6),
+          {"Save Before Running Tools", "Restart", "Open in New Window", "Execute Document", "Open Document With...",
+           "Run Command...", "Action on Selection", "Base64", "Text Transliteration", "Web Tools"});
     Groups(bar->GetMenu(6), {"Save Before Running Tools", "Restart", "Execute Document", "Action on Selection"});
     // Notepad4.rc 89b8b36: calculation separates open-target and search actions.
     auto* selection = Submenu(bar->GetMenu(6), "Action on Selection");
@@ -206,6 +207,12 @@ void CheckMenu(EditorFrame* frame) {
            "Search with Bing", "Search on Wikipedia", "Custom Action 1", "Custom Action 2"});
     Groups(selection,
            {"Open File, Folder, Link, etc.", "Calculate Expression", "Search with Google", "Custom Action 1"});
+    auto* transliteration = Submenu(bar->GetMenu(6), "Text Transliteration");
+    Order(transliteration,
+          {"Halfwidth Form to Fullwidth", "Fullwidth Form to Halfwidth", "Chinese Traditional to Simplified",
+           "Chinese Simplified to Traditional", "Japanese Katakana to Hiragana", "Japanese Hiragana to Katakana"});
+    Groups(transliteration,
+           {"Halfwidth Form to Fullwidth", "Chinese Traditional to Simplified", "Japanese Katakana to Hiragana"});
     Order(Submenu(bar->GetMenu(6), "Web Tools"),
           {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty", "Evaluate JS Expression"});
     auto* schemes = bar->GetMenu(4);
