@@ -4,6 +4,7 @@
 #include "editor_test_helpers.h"
 #include "app/editor_frame.h"
 #include "native_dialog_helpers.h"
+#include "native_presentation_helpers.h"
 #include "diagnostics/trace.h"
 #include <wx/wx.h>
 #include <wx/button.h>
@@ -192,11 +193,26 @@ inline void ActivateCommand(EditorFrame* frame, int id) {
 #endif
 }
 inline void Command(EditorFrame* frame, int id) {
+#ifdef __WXGTK__
+    NativePresentation::ShownWindows presentation(
+        frame, !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))));
+#endif
     // Opening a native menu refreshes command enablement before dispatch. Do
     // the same when sending a command directly to this test's owned frame.
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     ActivateCommand(frame, id);
+#ifdef __WXGTK__
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+#endif
     DispatchEvents(frame);
+#ifdef __WXGTK__
+    while (!presentation.Complete() && std::chrono::steady_clock::now() < deadline) {
+        DispatchEvents(frame);
+        wxMilliSleep(10);
+    }
+    if (!presentation.Complete())
+        throw std::runtime_error("native menu command must finish mapping its owned shown windows");
+#endif
 }
 inline void RevealAllFolds(EditorFrame* frame) {
     using enum Scintilla::Message;
