@@ -90,6 +90,15 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
     std::ifstream stream{std::filesystem::path(CHINESE_STATE_REFERENCE)};
     Require(stream.good(), "independent Chinese state reference is available");
     auto* editor = frame->Editor();
+#ifdef __WXGTK__
+    // Keep the frozen rectangle's Latin/CJK column grid independent of GTK's
+    // proportional default font and separately selected CJK fallback face.
+    auto fonts = editor->Fonts();
+    fonts.codeStyle = fonts.textStyle = "font:Noto Sans Mono CJK SC; size:12";
+    editor->SetFontSettings(fonts);
+    ApplyFontSettings(*editor, SyntaxLanguage::PlainText);
+    editor->Send(StyleClearAll);
+#endif
     int count = 0;
     for (std::string line; std::getline(stream, line);) {
         if (line.empty() || line.starts_with('#')) continue;

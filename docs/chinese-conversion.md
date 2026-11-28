@@ -37,8 +37,8 @@ retaining nonidentity mappings. Reference host: Windows 11 build 26200.9457,
 user locale zh-SG, captured 2026-11-28. The complete capture metadata and
 independent original outputs are retained under
 `F:/wxnotepad-evidence/native-parity-implementation-2026-11-28/302/` for this run.
-The generated table contains 2,619 Traditional→Simplified mappings and 2,188
-Simplified→Traditional mappings: 4,807 pairs, each two 32-bit integers.
+The generated table contains 2,619 Traditional→Simplified mappings and 2,191
+Simplified→Traditional mappings: 4,810 pairs, each two 32-bit integers.
 
 No Windows implementation or proprietary dictionary file was copied. This is
 the factual API-output capture approach already used by `windows_case_data.h`.
@@ -77,7 +77,7 @@ native ANSI identity, Undo/Redo and clipboard text plus opaque formats. The
 packaged fixture repeats both commands in English, Simplified and Traditional
 UI before and after restart, using the selected platform's frozen capability.
 
-The constant table's payload is 38,456 bytes. It is compiled into the Linux
+The constant table's payload is 38,480 bytes. It is compiled into the Linux
 application; Windows uses system APIs and does not include the table.
 Source size, executable/package deltas and runtime measurements are retained in
 the #302 implementation evidence alongside the actual built artifacts.

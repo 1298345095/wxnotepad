@@ -90,14 +90,20 @@ std::string NlsChinese(std::string_view text, bool simplified) {
     const auto mappings = simplified ? std::span<const ChineseNlsData::Mapping>(ChineseNlsData::Simplified)
                                      : std::span<const ChineseNlsData::Mapping>(ChineseNlsData::Traditional);
     std::string output;
+    bool beforeNull = true;
+    bool changedPrefix = false;
     for (size_t position = 0; position < text.size();) {
         const auto scalar = WindowsUtf8::ReadScalar(text.substr(position));
         const auto found = std::ranges::lower_bound(mappings, scalar.value, {}, &ChineseNlsData::Mapping::source);
         const auto mapped = found != mappings.end() && found->source == scalar.value ? found->target : scalar.value;
+        if (scalar.value == 0) beforeNull = false;
+        if (beforeNull && mapped != scalar.value) changedPrefix = true;
         WindowsUtf8::AppendScalar(output, mapped);
         position += scalar.consumed;
     }
-    return output;
+    // The original compares decoded UTF-16 prefixes. An overlapping selection
+    // can pass a partial UTF-8 scalar; decoding it alone is not a mapping edit.
+    return changedPrefix ? output : std::string(text);
 #endif
 }
 } // namespace
