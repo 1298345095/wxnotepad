@@ -5253,6 +5253,30 @@ msgstr "m4"
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Color Mode"
+msgstr "色彩模式(&C)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&System"
+msgstr "跟隨系統(&S)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Light"
+msgstr "淺色(&L)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Dark"
+msgstr "深色(&D)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "The current desktop appearance prevents changing the color mode."
+msgstr "目前桌面外觀阻止切換色彩模式。"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Could not change color mode"
+msgstr "無法切換色彩模式"
+
 #: src/app/editor_frame_transliteration.cpp
 msgid "Chinese Traditional to &Simplified"
 msgstr "中文繁體轉簡體(&S)"

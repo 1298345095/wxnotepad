@@ -43,6 +43,7 @@ wxFont DefaultStyleFont(const FontSettings& settings, bool code);
 wxFont StyleFont(const FontSettings& settings, const wxString& style, bool code, bool globalBase = false);
 wxColour DefaultStyleForeground(const FontSettings& settings, bool code);
 wxColour StyleSystemColour(wxSystemColour colour);
+bool SystemHighContrast();
 wxString MergeChosenFont(const wxString& style, const wxFont& font);
 void ApplyFontSettings(EditorControl& editor, SyntaxLanguage language);
 wxString StyleProperty(const wxString& style, const wxString& key);

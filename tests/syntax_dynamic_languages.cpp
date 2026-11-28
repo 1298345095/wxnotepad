@@ -137,12 +137,12 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
                                                                             : SCE_TCL_NUMBER;
         Require(editor->Send(StyleGetFore, numberStyle) == 0x0000ff,
                 "Default theme retains the pinned original number color");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
+        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Dark"));
         Require(editor->Send(StyleGetFore, numberStyle) == 0x4c4cf8 &&
                     editor->Send(StyleGetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default)) ==
                         font,
                 "Dark uses the distributed original number color and inherits the code font");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Default"));
+        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Light"));
 
         TestLanguages::ScriptSchemeHistory(frame, fixture, Paint);
         TabDialog::Show(frame, [](wxDialog* dialog) {

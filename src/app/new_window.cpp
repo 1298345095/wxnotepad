@@ -164,7 +164,13 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
     const wxString executable = wxStandardPaths::Get().GetExecutablePath();
     const wxString position = wxString::Format("%d,%d,%d,%d,%d", normal.GetX(), normal.GetY(), normal.GetWidth(),
                                                normal.GetHeight(), IsMaximized());
-    std::vector<wxString> arguments{executable, "-n", "--window-position", position};
+    std::vector<wxString> arguments{
+        executable,
+        "-n",
+        "--window-position",
+        position,
+        "--startup-color-mode",
+        wxString::Format("%d", std::to_underlying((settings_ ? settings_->values : defaults_).colorMode))};
     if (currentFile && !document_.Path().empty()) {
         if (editor_->Send(Scintilla::Message::GetReadOnly)) arguments.emplace_back("--read-only");
         arguments.emplace_back("--startup-encoding");

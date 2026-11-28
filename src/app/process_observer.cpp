@@ -6,6 +6,7 @@
 #include "diagnostics/print.h"
 #include "diagnostics/trace.h"
 #include <wx/app.h>
+#include <wx/settings.h>
 #include <wx/ffile.h>
 #include <wx/textfile.h>
 #include <wx/menu.h>
@@ -272,6 +273,10 @@ void ProcessObserver::Publish() {
                                  frame_->GetToolBar()->IsShown());
     for (int field = 0; field < StatusField::Count; ++field)
         contents += wxString::Format("status.%d.text\t", field) + frame_->GetStatusBar()->GetStatusText(field) + "\n";
+    contents += wxString::Format("native_dark\t%d\n", wxSystemSettings::GetAppearance().IsDark());
+    contents += wxString::Format("native_window_foreground\t%u\nnative_window_background\t%u\n",
+                                 static_cast<unsigned>(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB()),
+                                 static_cast<unsigned>(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetRGB()));
     const auto* menuBar = frame_->GetMenuBar();
     for (size_t index = 0; index < menuBar->GetMenuCount(); ++index) {
         contents += wxString::Format("menu_top.%zu.label\t", index) + menuBar->GetMenuLabel(index) + "\n";

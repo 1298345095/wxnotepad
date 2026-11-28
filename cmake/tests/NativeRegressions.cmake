@@ -398,6 +398,32 @@ add_test(NAME original_batch_powershell_autohotkey_process COMMAND "${Python3_EX
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/script-languages-process")
 set_tests_properties(original_batch_powershell_autohotkey_process PROPERTIES TIMEOUT 180)
 
+add_test(NAME packaged_color_modes COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-modes")
+set_tests_properties(packaged_color_modes PROPERTIES TIMEOUT 180)
+if(UNIX AND NOT APPLE)
+    add_test(NAME packaged_color_mode_external_theme COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-external-theme"
+        --scenario external-theme)
+    set_tests_properties(packaged_color_mode_external_theme PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_startup_refusal COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-startup-refusal"
+        --scenario startup-refusal)
+    set_tests_properties(packaged_color_mode_startup_refusal PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_gtk_high_contrast COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-gtk-high-contrast"
+        --scenario gtk-high-contrast)
+    set_tests_properties(packaged_color_mode_gtk_high_contrast PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_portal COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_portal.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-portal")
+    set_tests_properties(packaged_color_mode_portal PROPERTIES TIMEOUT 180)
+endif()
+
 add_test(NAME packaged_style_theme_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/style_theme_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/style-theme-portable"

@@ -59,8 +59,12 @@ wxString ConfigurationPath() {
         if (wxFileExists(source)) wxCopyFile(source, path, false);
     }
     if (!wxFileExists(path) || wxFileName(path).GetSize() < 2) {
+        const bool newConfiguration = !wxFileExists(path);
         wxFFile output(path, "wb");
-        if (output.IsOpened()) output.Write(wxString(wxUniChar(0xFEFF)) + "[Notepad4]\r\n", wxMBConvUTF16LE());
+        if (output.IsOpened()) {
+            const auto initial = newConfiguration ? "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n" : "[Notepad4]\r\n";
+            output.Write(wxString(wxUniChar(0xFEFF)) + initial, wxMBConvUTF16LE());
+        }
     }
     return path;
 }
@@ -283,6 +287,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     }
     const auto theme = static_cast<StyleTheme>(std::clamp(document_.ReadInt("StyleTheme", 0, "Styles"), 0, 1));
     values.fonts = LoadStyleProfile(theme);
+    const int legacyMode = wxFileExists(path) ? (theme == StyleTheme::Dark ? 2 : 1) : 0;
+    values.colorMode =
+        static_cast<ColorMode>(std::clamp(document_.ReadInt("ColorMode", legacyMode, "wxnotepad"), 0, 2));
     loadedFonts_ = values.fonts;
     for (const auto& scheme : SyntaxCatalog()) {
         if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
@@ -455,6 +462,8 @@ bool SettingsStore::Save(bool explicitSave) {
         if (!SaveStyleProfile()) return false;
         WriteExtensions();
         document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
+        document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {},
+                              "wxnotepad", true);
         document_.WriteInt("AutoSaveOption", values.autoSave.flags, defaults.autoSave.flags);
         document_.WriteInt("AutoSavePeriod", static_cast<int32_t>(values.autoSave.periodMilliseconds),
                            defaults.autoSave.periodMilliseconds);
