@@ -1,0 +1,97 @@
+name: CI 297 search dialog diagnostics
+on:
+  push:
+    branches: [codex/ci297-search-dialog-diagnostics]
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_DISABLE: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 10ea76274b30caad6a380f6d64b837f2c0f8f7b2
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.14'
+      - uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Add observations without changing dispatch or assertions
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('tests/search_seeding.cpp')
+          source = path.read_text()
+          helper = '''
+          void ReportDialog(const char* stage, wxDialog* dialog, wxTextCtrl* query) {
+              auto* widget = GTK_WIDGET(dialog->GetHandle());
+              std::println(stderr, "DIALOG stage={} shown={} gtk_visible={} gtk_mapped={} query_chars={} prefix={} clipboard_local={}",
+                  stage, dialog->IsShown(), gtk_widget_get_visible(widget), gtk_widget_get_mapped(widget),
+                  query->GetLastPosition(), query->GetRange(0, 40).ToStdString(wxConvUTF8),
+                  wxTheClipboard->GTKGetDataObject(GDK_SELECTION_CLIPBOARD) != nullptr);
+          }
+          '''
+          source = source.replace('void SelectionLimits(', helper + '\nvoid SelectionLimits(', 1)
+          for stage in [
+              'boundary Replace complete; query validation begin',
+              'boundary query validated; Cancel begin',
+              'boundary Cancel complete',
+              'fallback clipboard gesture complete; Open begin',
+              'fallback clipboard Close complete',
+              'over-limit Replace begin',
+              'over-limit Replace complete; query and focus validation begin',
+          ]:
+              old = f'ReportStage("{stage}");'
+              assert source.count(old) == 1, stage
+              source = source.replace(old, old + f'\n    ReportDialog("{stage}", dialog, query);')
+          old = 'wxTheClipboard->SetData(new wxTextDataObject("clipboard fallback"));'
+          assert source.count(old) == 1
+          source = source.replace(old, 'Require(wxTheClipboard->SetData(new wxTextDataObject("clipboard fallback")), "diagnostic: fallback clipboard publication must succeed");')
+          old = 'auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);'
+          assert source.count(old) == 1
+          source = source.replace(old, old + '''
+                  g_signal_connect(dialog->GetHandle(), "event-after", G_CALLBACK(+[](GtkWidget*, GdkEvent* event, gpointer data) {
+                      if (event->type == GDK_MAP || event->type == GDK_UNMAP) {
+                          auto* dialog = static_cast<wxDialog*>(data);
+                          std::println(stderr, "DIALOG native_event={} shown={}", static_cast<int>(event->type), dialog->IsShown());
+                      }
+                  }), dialog);
+          ''')
+          path.write_text(source)
+          path = Path('src/app/dialogs/find_replace_dialog.cpp')
+          source = '#include <cstdio>\n' + path.read_text()
+          old = 'const bool firstTime = !IsShown() || replace_ != replace;'
+          assert source.count(old) == 1
+          source = source.replace(old, old + '\n    std::fprintf(stderr, "PRESENT shown=%d firstTime=%d replace=%d toggle=%d\\n", IsShown(), firstTime, replace, toggle);')
+          old = 'const bool selected = !text.empty();'
+          assert source.count(old) == 1
+          source = source.replace(old, old + '\n    std::fprintf(stderr, "SEED selection=%lld selected=%d firstTime=%d options=%d opened=%d\\n", static_cast<long long>(length), selected, firstTime, selectionOptions_, wxTheClipboard->IsOpened());')
+          old = 'if (wxTheClipboard->IsSupported(wxDF_UNICODETEXT) && wxTheClipboard->GetData(data)) {'
+          assert source.count(old) == 1
+          source = source.replace(old, '''const bool supported = wxTheClipboard->IsSupported(wxDF_UNICODETEXT);
+                  const bool received = supported && wxTheClipboard->GetData(data);
+                  std::fprintf(stderr, "SEED clipboard supported=%d received=%d chars=%zu\\n", supported, received, data.GetText().length());
+                  if (received) {''')
+          path.write_text(source)
+          PY
+      - name: Configure coverage and build the exact failed test
+        shell: bash
+        run: |
+          python -X utf8 .github/scripts/ci.py configure --coverage
+          cmake --build .ci/build/coverage-cmake --parallel 4 --target search_seeding
+      - name: Diagnose the native fallback assertion
+        run: python -X utf8 .github/scripts/ci.py test --backend x11 --cmake-dir .ci/build/coverage-cmake --tests '^original_find_query_seeding$' --jobs 1 --report-dir .ci/reports/dialog-diagnostics
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: search-dialog-native-diagnostics
+          path: .ci/reports/
+          include-hidden-files: true
+          retention-days: 14
