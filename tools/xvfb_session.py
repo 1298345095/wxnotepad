@@ -10,10 +10,28 @@ from pathlib import Path
 
 SCREEN_GEOMETRY = "1600x1000x24"
 PRIMARY_DISPLAY = 0
+SYSTEM_XKB_KEYPAD = Path("/usr/share/X11/xkb/symbols/keypad")
 
 
 def authorize(path, display, cookie):
     subprocess.run(["xauth", "-f", path, "source", "-"], input=f"add :{display} . {cookie}\n", text=True, check=True)
+
+
+def configure_keypad(directory, environment):
+    # Weston compiles its keymap from XKB rules, so it needs the same symbols
+    # overlay as Xvfb. Keep all key types and the remaining symbols unchanged.
+    overlay = directory / "xkb"
+    symbols = overlay / "symbols"
+    symbols.mkdir(parents=True)
+    keypad = SYSTEM_XKB_KEYPAD.read_text(encoding="utf-8")
+    keypad = keypad.replace("XF86_Prev_VMode", "KP_Subtract").replace("XF86_Next_VMode", "KP_Add")
+    (symbols / "keypad").write_text(keypad, encoding="utf-8")
+    mapping = subprocess.check_output(["setxkbmap", "-print"], env=environment)
+    subprocess.run(
+        ["xkbcomp", "-w", "0", f"-I{overlay}", "-", environment["DISPLAY"]], input=mapping, env=environment, check=True
+    )
+    inherited = environment.get("XKB_CONFIG_EXTRA_PATH")
+    environment["XKB_CONFIG_EXTRA_PATH"] = str(overlay) + (os.pathsep + inherited if inherited else "")
 
 
 @contextmanager
@@ -91,10 +109,8 @@ def main():
                 display = servers.enter_context(display_server(authority, log))
             authorize(authority, display, cookie)
             environment = dict(os.environ, DISPLAY=f":{display}", XAUTHORITY=str(authority))
-            # The default XKB map consumes Ctrl+Alt+keypad +/- as video-mode
-            # actions before native clients receive a key press. Preserve the
-            # current layout while disabling server shortcuts on our display.
-            subprocess.run(["setxkbmap", "-option", "srvrkeys:none"], env=environment, check=True)
+            # Replace only keypad video-mode symbols on this owned display.
+            configure_keypad(Path(temporary), environment)
             result = subprocess.run(command, env=environment)
             return result.returncode if result.returncode >= 0 else 128 - result.returncode
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONCURRENT_SESSIONS = 40  # The overlapping X11/Wayland startup that reproduced the failure.
-NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdotool", "xev", "setxkbmap")
+NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdotool", "xev", "setxkbmap", "xkbcomp")
 
 
 @unittest.skipUnless(
@@ -23,7 +23,13 @@ NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdoto
 class PrivateXvfb(unittest.TestCase):
     def test_ctrl_alt_keypad_presses_reach_native_client_with_either_num_lock_state(self):
         probe = textwrap.dedent("""\
-            import re, subprocess
+            import os, re, subprocess
+            configured = subprocess.check_output(["xkbcomp", "-xkb", os.environ["DISPLAY"], "-"], text=True)
+            mapping = subprocess.check_output(["setxkbmap", "-option", "", "-print"], text=True)
+            original = subprocess.check_output(["xkbcomp", "-w", "0", "-xkb", "-", "-"], input=mapping, text=True)
+            def other_keys(keymap):
+                return re.sub(r"key\\s+<(KPAD|KPSU)>\\s*\\{[^}]*\\};", "", keymap)
+            assert other_keys(configured) == other_keys(original), "non-keypad XKB types, symbols and actions changed"
             with subprocess.Popen(
                 ["xev", "-event", "keyboard", "-name", "wxnotepad keypad probe"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

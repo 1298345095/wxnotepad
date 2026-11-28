@@ -40,13 +40,14 @@ build. Standalone resource measurements remain serial. Windows uses one desktop
 and clipboard, and runs its full registered suite serially on the hosted VM: the four tests
 excluded on the development machine's shared desktop are not silently excluded.
 
-After authenticating its allocated display, the session adds the XKB
-`srvrkeys:none` option while retaining the current keyboard layout. This disables
-X server shortcuts that consume Ctrl+Alt+keypad +/- as video-mode actions before
-applications receive the native key press. It applies to that private display,
-including the X11 input feeding nested Weston. The native client regression
-checks both keypad key presses with Ctrl+Alt and Num Lock off/on. The GUI
-dependency profile explicitly installs `x11-xkb-utils` for `setxkbmap`.
+After authenticating its allocated display, the session replaces the two XKB
+keypad video-mode symbols with ordinary keypad Add/Subtract symbols. A temporary
+symbols overlay applies the same mapping to Xvfb and nested Weston. All existing
+key types and other symbols remain, including function-key handling that preserves
+Shift for GTK accelerators on Wayland. The native client regression checks both
+keypad presses with Ctrl+Alt and Num Lock off/on, and compares the rest of the
+compiled keymap with the original. The GUI dependency profile explicitly installs
+`x11-xkb-utils` for `setxkbmap` and `xkbcomp`.
 
 The path-text clipboard fixture seeds distinct owned shaped bytes before each
 Copy command. Every command must replace that offer with the original literal
