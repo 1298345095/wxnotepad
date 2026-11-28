@@ -561,7 +561,7 @@ def bundle(cmake_dir, executable, output_root, *, report_dir=None):
         target = destination / "licenses/vcpkg" / notice.parent.name
         target.mkdir(parents=True, exist_ok=True)
         shutil.copy2(notice, target / "copyright")
-        if not windows and notice.parent.name == "quickjs-ng":
+        if notice.parent.name == "quickjs-ng":
             # The statically linked expression engine carries its actual SDK
             # package/source records as well as both complete license notices.
             for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
@@ -571,7 +571,7 @@ def bundle(cmake_dir, executable, output_root, *, report_dir=None):
         ["git", "rev-parse", "HEAD"], cwd=source_root, text=True
     ).strip()
     source["triplet"] = triplet
-    if not windows and cache.get("qjs_DIR"):
+    if cache.get("qjs_DIR"):
         engine_record = destination / "licenses/vcpkg/quickjs-ng/vcpkg.spdx.json"
         engine = json.loads(engine_record.read_text(encoding="utf-8"))["packages"][0]
         source["expression_engine"] = {

@@ -15,15 +15,16 @@ original warning. Read-only selections keep the command enabled: Scintilla block
 insertion but the original command still selects the intended result range.
 Evaluation does not use the clipboard. Each command creates a fresh engine state.
 
-Windows preserves the original engine sequence: system Chakra ActiveScript, then
-the `JavaScript` ProgID fallback. It invokes object `toString()` and formats the
-VARIANT through system `propsys!VariantToString`. Native ANSI documents retain
-the existing original native-code-page conversion boundary. File encodings,
-BOMs, EOL metadata and document save points use the existing document commands.
+Windows and Linux use the same statically linked QuickJS-ng engine and invoke
+object `toString()` before converting the result. Windows no longer depends on
+the original Chakra ActiveScript/`JavaScript` ProgID sequence or its VARIANT
+conversion. Native ANSI documents retain the existing original native-code-page
+conversion boundary. File encodings, BOMs, EOL metadata and document save points
+use the existing document commands.
 The original-supported primitive `Symbol("x")` result converts to `Symbol(x)`
-on both engines through its explicit `toString()` method.
+through its explicit `toString()` method.
 
-Linux statically links QuickJS-ng 0.16.2, overlay port revision 1, without
+Both platforms statically link QuickJS-ng 0.16.2, overlay port revision 2, without
 its optional I/O modules or command-line programs. The CMake target must be a
 static library. Existing shared system runtimes remain the runtime boundary.
 The original Windows Automation numeric conversion is retained: its 15-digit
@@ -36,27 +37,35 @@ Number, Math, unary operations, variables and object results; positive NaN print
 expression-text inference. Thirty-six independent original system samples match
 the patched installed library; see the overlay's README and patch provenance.
 The original null-terminated result insertion also stops at embedded NULs. The
-original `wsprintfW` Math wrapper has a 1024 UTF-16-unit source limit; Linux
+original `wsprintfW` Math wrapper has a 1024 UTF-16-unit source limit; wxnotepad
 retains that same limit and rejects the independently captured over-limit sample
 without changing the document. This retains an original limit, rather than
 substituting a smaller expression language.
 
 On 2026-11-27 the user approved two Linux engine differences: localized timezone
 display-name suffixes in Date strings and engine-specific error wording.
-The user subsequently approved newer QuickJS syntax on Linux: `1n+2n` produces
-exact decimal `3`, and `({a:1})?.a` produces `1`; original Windows Chakra rejects
-these syntaxes. BigInt output uses decimal text directly, including values beyond
-the exact floating-point integer range, and obeys the existing result capacity.
+The user subsequently approved newer QuickJS syntax on Linux. On 2026-11-28 the
+user requested Windows adopt the same engine, extending these engine differences
+to Windows: `1n+2n` produces exact decimal `3`, and `({a:1})?.a` produces `1`;
+original Windows Chakra rejects these syntaxes. BigInt output uses decimal text
+directly, including values beyond the exact floating-point integer range, and
+obeys the existing result capacity.
 For the same America/Los_Angeles zone, original `new Date(0)` returned
 `Wed Dec 31 1969 16:00:00 GMT-0800 (太平洋标准时间)` while QuickJS returned
 `Wed Dec 31 1969 16:00:00 GMT-0800`. Error notifications retain the original text
 and document. Generated Math-wrapper offsets are removed. QuickJS columns count
-UTF-8 bytes; Linux notification anchors remain inside the selected source on valid
+UTF-8 bytes; notification anchors remain inside the selected source on valid
 UTF-8 boundaries. Runtime source tokens may differ: `throw new Error("owned error")`
-points at `throw` in Chakra and the Error constructor in QuickJS. Windows retains
-the original UTF-16-column/byte-position handling, including its Unicode quirk.
-For concatenated selections, Linux maps the engine's source-byte offset through
-the sorted document ranges and the actual default/custom copy separator, so a
+points at `throw` in Chakra and the Error constructor in QuickJS. Windows now
+uses the shared source mapping instead of the original UTF-16-column/byte-position
+handling and its Unicode quirk.
+Native ANSI error anchors account for the actual code-page substitution before
+mapping back to the original source. For example, replacing an emoji with `??`
+does not shift a later error away from its document token. An unrepresentable
+U+2028 still becomes `?` at the retained original ANSI conversion boundary, so
+its syntax error points at that separator rather than a later identifier.
+For concatenated selections, both platforms map the engine's source-byte offset
+through the sorted document ranges and the actual default/custom copy separator, so a
 failure in a later range points to that selected token even when another range
 is main. Native popup-coordinate regressions calibrate the existing notification
 surface at independently known source tokens, including gaps, CJK, supplementary
@@ -78,5 +87,5 @@ Chinese and Traditional Chinese through the actual app's public menus, files,
 selection observations and Undo/Redo. The registered focused cases are
 `original_calculate_expression` and `packaged_calculate_expression`.
 
-The Linux bundle includes the full MIT/Unicode-3.0 notices, actual vcpkg SPDX
+Both platform bundles include the full MIT/Unicode-3.0 notices, actual vcpkg SPDX
 package/source records, and an `expression_engine` record in `build.json`.

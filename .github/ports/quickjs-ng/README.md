@@ -2,8 +2,10 @@
 
 Recipe/source pin: vcpkg baseline `d186940b2f0c4e8e5b4ff804af57d2a26fbfa091`,
 QuickJS-ng tag `v0.16.2`, upstream archive SHA-512 retained in `portfile.cmake`.
-Port revision 1 adds `original-nan.patch`; application linkage remains static and
-the optional libc modules remain disabled in the manifest.
+Port revision 1 adds `original-nan.patch`; revision 2 enables Windows and uses
+standard C `nanf`/`copysignf` to construct the same negative NaN under MSVC and GCC.
+Application linkage remains static, the Windows CRT remains dynamic, and the
+optional libc modules remain disabled in the manifest.
 
 The pinned Windows original system engine creates negative quiet NaNs. Its
 propsys formatter preserves NaN signs (`-1.#IND` vs `1.#QNAN`), so merely printing

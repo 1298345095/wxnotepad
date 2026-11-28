@@ -6,7 +6,7 @@
  #include <math.h>
 +/* Match the original system engine canonical negative quiet NaN. */
 +#undef NAN
-+#define NAN (-__builtin_nanf(""))
++#define NAN (copysignf(nanf(""), -1.0f))
  
  #include "cutils.h"
  #include "list.h"

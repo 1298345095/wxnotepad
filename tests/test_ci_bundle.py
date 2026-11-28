@@ -94,6 +94,35 @@ class DistributionBundle(unittest.TestCase):
         record = self.check_contents("wxnotepad.exe", self.triplet)
         self.assertNotIn("unstripped_executable_sha256", record)
 
+    def test_windows_bundle_retains_static_expression_engine_records(self):
+        executable = self.directory / "wxnotepad.exe"
+        executable.write_bytes(b"owned executable fixture")
+        engine = self.installed / self.triplet / "share/quickjs-ng"
+        engine.mkdir(parents=True)
+        (engine / "copyright").write_bytes(b"MIT and Unicode license fixture")
+        package = (
+            b'{"packages":[{"name":"quickjs-ng","versionInfo":"0.16.2","licenseConcluded":"MIT AND Unicode-3.0"}]}'
+        )
+        resources = b'{"documentNamespace":"owned engine source fixture"}'
+        (engine / "vcpkg.spdx.json").write_bytes(package)
+        (engine / "vcpkg-spdx-resources.json").write_bytes(resources)
+        with (self.cmake / "CMakeCache.txt").open("a", encoding="utf-8") as output:
+            output.write(f"qjs_DIR:PATH={engine}\n")
+        CI.bundle(self.cmake, executable, self.work)
+        retained = self.work / "artifact/licenses/vcpkg/quickjs-ng"
+        self.assertEqual((retained / "vcpkg.spdx.json").read_bytes(), package)
+        self.assertEqual((retained / "vcpkg-spdx-resources.json").read_bytes(), resources)
+        self.assertEqual(
+            self.check_contents("wxnotepad.exe", self.triplet)["expression_engine"],
+            {
+                "name": "quickjs-ng",
+                "version": "0.16.2",
+                "license": "MIT AND Unicode-3.0",
+                "linkage": "static",
+                "package_record_sha256": hashlib.sha256(package).hexdigest(),
+            },
+        )
+
     @unittest.skipUnless(
         sys.platform == "linux" and all(shutil.which(tool) for tool in ("g++", "objcopy", "strip", "readelf", "ldd")),
         "Requires the Linux native binary tools",
