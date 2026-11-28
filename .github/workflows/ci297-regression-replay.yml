@@ -1,0 +1,231 @@
+name: CI 297 native regression replay
+
+on:
+  push:
+    branches: [codex/ci297-regression-validation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci297-regression-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            name: Windows Close acknowledgement red and green
+            artifact: windows
+          - os: ubuntu-26.04
+            name: X11 geometry red and green
+            artifact: x11
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+      FIXED_REVISION: f758435a17f42c787aad09e10c2172f1e6caabb1
+      BASELINE_REVISION: 0f1c4eaa9b861075609efbc5fe413f9474d350e7
+    steps:
+      - name: Checkout the exact proposed fix and regressions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.FIXED_REVISION }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Set up compiler cache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - name: Configure the proposed regression tests
+        shell: bash
+        env:
+          CXXFLAGS: ${{ runner.os == 'Linux' && '-g1' || '' }}
+        run: python -X utf8 .github/scripts/ci.py configure --compiler-cache
+      - name: Prepare the original Windows display conditions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $testDisplayWidth = 1920
+          $testDisplayHeight = 1080
+          Set-DisplayResolution -Width $testDisplayWidth -Height $testDisplayHeight -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bounds | ConvertTo-Json | Tee-Object -FilePath .ci/reports/windows-display.json
+          if ($bounds.Width -lt $testDisplayWidth -or $bounds.Height -lt $testDisplayHeight) {
+            throw "Native test display is $($bounds.Width)x$($bounds.Height); expected at least ${testDisplayWidth}x${testDisplayHeight}."
+          }
+      - name: Prepare Windows native foreground activation
+        id: windows_foreground
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py prepare --state-file .ci/reports/windows-foreground.json
+      - name: Require the original defect, then verify the fix
+        shell: bash
+        run: |
+          python -X utf8 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          from xml.etree import ElementTree
+
+          sys.path.insert(0, str(Path('.github/scripts').resolve()))
+          import ci
+
+          fixed_revision = os.environ['FIXED_REVISION']
+          baseline_revision = os.environ['BASELINE_REVISION']
+          actual_revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if actual_revision != fixed_revision:
+              raise SystemExit(f'Checkout mismatch: {actual_revision} != {fixed_revision}')
+          source_paths = [
+              'src/app/process_observer.cpp',
+              'src/app/process_observer.h',
+              'src/app/window_position.cpp',
+          ]
+          fixed_sources = {
+              path: subprocess.check_output(['git', 'show', f'{fixed_revision}:{path}'])
+              for path in source_paths
+          }
+          baseline_sources = {
+              path: subprocess.check_output(['git', 'show', f'{baseline_revision}:{path}'])
+              for path in source_paths
+          }
+          windows = sys.platform == 'win32'
+          backend = 'windows' if windows else 'x11'
+          test_name = (
+              'native_observer_unchanged_acknowledgement' if windows else 'native_window_position_geometry'
+          )
+          failure_line = (
+              'FAIL: Close must wait for its successful acknowledgement before reaching the frame'
+              if windows else
+              'FAIL: startup preserves the requested outer rectangle across independent native resizes'
+          )
+          success_line = (
+              'PASS: Close waits for publication recovery and reaches its native handler exactly once'
+              if windows else
+              'PASS: native resizing cannot be mistaken for window decorations'
+          )
+          targets = ['observer_acknowledgement']
+          if not windows:
+              targets.append('window_position_geometry')
+          report_root = ci.REPORTS / 'regression-replay'
+          report_root.mkdir(parents=True, exist_ok=False)
+          summary = {
+              'fixed_revision': fixed_revision,
+              'baseline_revision': baseline_revision,
+              'backend': backend,
+              'test_name': test_name,
+              'targets': targets,
+              'source_sha256': {
+                  phase: {path: hashlib.sha256(content).hexdigest() for path, content in sources.items()}
+                  for phase, sources in [('red', baseline_sources), ('green', fixed_sources)]
+              },
+              'results': {},
+              'success': False,
+          }
+
+          def publish():
+              (report_root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+
+          def replace_sources(sources):
+              for path, content in sources.items():
+                  (ci.ROOT / path).write_bytes(content)
+
+          def replay(phase, sources):
+              replace_sources(sources)
+              # Build failure propagates directly; only a completed named test
+              # with the exact expected assertion can establish the red phase.
+              ci.run(
+                  ci.cmake_command([
+                      '--build', ci.BUILD / 'cmake', '--config', 'Release',
+                      '--parallel', str(os.cpu_count() or 1), '--target', *targets,
+                  ]),
+                  report_root / f'{phase}-build.log',
+              )
+              reports = report_root / phase
+              code = ci.run([
+                  sys.executable, '-X', 'utf8', ci.ROOT / '.github/scripts/ci.py',
+                  'test', '--backend', backend, '--cmake-dir', ci.BUILD / 'cmake',
+                  '--tests', f'^{test_name}$', '--jobs', '1', '--report-dir', reports,
+              ], report_root / f'{phase}-command.log', check=False)
+              junit_paths = (
+                  [reports / 'windows-tests.xml'] if windows
+                  else list((reports / 'x11').glob('shard-*/tests.xml'))
+              )
+              if len(junit_paths) != 1 or not junit_paths[0].is_file():
+                  raise RuntimeError(f'{phase}: expected one retained JUnit result, got {junit_paths}')
+              root = ElementTree.parse(junit_paths[0]).getroot()
+              cases = list(root.iter('testcase'))
+              if len(cases) != 1 or cases[0].get('name') != test_name:
+                  raise RuntimeError(f'{phase}: unexpected test selection: {[case.attrib for case in cases]}')
+              case = cases[0]
+              output = case.findtext('system-out', default='')
+              failures = list(case.findall('failure'))
+              skipped = list(case.findall('skipped'))
+              errors = list(case.findall('error'))
+              summary['results'][phase] = {
+                  'exit_code': code,
+                  'junit': str(junit_paths[0].relative_to(ci.ROOT)),
+                  'case': case.attrib,
+                  'failure_count': len(failures),
+                  'skipped_count': len(skipped),
+                  'error_count': len(errors),
+                  'expected_output': failure_line if phase == 'red' else success_line,
+              }
+              publish()
+              if skipped or errors or case.get('status') in {'notrun', 'disabled'}:
+                  raise RuntimeError(f'{phase}: selected regression must execute normally without skipping')
+              if phase == 'red':
+                  if code == 0 or len(failures) != 1 or failure_line not in output:
+                      raise RuntimeError(f'Red phase did not reproduce the expected assertion: {failure_line}')
+                  failure_text = ' '.join(ElementTree.tostring(item, encoding='unicode') for item in failures)
+                  if 'timeout' in failure_text.lower() or '***Timeout' in output:
+                      raise RuntimeError('A timeout cannot establish the expected regression assertion')
+              elif code != 0 or failures or success_line not in output:
+                  raise RuntimeError('Green phase did not pass the selected regression and its success assertion')
+              print(f'PASS: {phase} {test_name}: {summary["results"][phase]}', flush=True)
+
+          publish()
+          try:
+              replay('red', baseline_sources)
+              replay('green', fixed_sources)
+              summary['success'] = True
+          finally:
+              replace_sources(fixed_sources)
+              publish()
+          PY
+      - name: Restore Windows native foreground activation
+        if: ${{ always() && runner.os == 'Windows' && steps.windows_foreground.outcome != 'skipped' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py restore --state-file .ci/reports/windows-foreground.json
+      - name: Preserve regression replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci297-regression-${{ matrix.artifact }}-${{ env.FIXED_REVISION }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            .ci/build/cmake/Testing/Temporary/
+            .ci/build/cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/cmake/compile_commands.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
