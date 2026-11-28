@@ -229,6 +229,15 @@ msgstr "CSS 樣式表(&H)"
 msgid "&Calculate Expression"
 msgstr "計算運算式(&C)"
 
+# Original CMD_EVALUATE_JS_EXPR.
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr "計算 JS 運算式(&E)"
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
+msgstr "直接計算選取的 JavaScript 運算式。"
+
 # Original Notepad4 zh-Hant: IDD_INFOBOX/IDCANCEL; adapted where needed.
 #: src/app/editor_frame.cpp
 msgid "&Cancel"

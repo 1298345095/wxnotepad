@@ -192,6 +192,15 @@ msgstr "CSS 样式表(&H)"
 msgid "&Calculate Expression"
 msgstr "计算表达式(&C)"
 
+# Original CMD_EVALUATE_JS_EXPR.
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr "计算 JS 表达式(&E)"
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
+msgstr "直接计算选中的 JavaScript 表达式。"
+
 #: src/app/editor_frame.cpp
 msgid "&Cancel"
 msgstr "取消(&C)"
