@@ -196,7 +196,7 @@ inline void Command(EditorFrame* frame, int id) {
     // the same when sending a command directly to this test's owned frame.
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     ActivateCommand(frame, id);
-    wxYield();
+    DispatchEvents(frame);
 }
 inline void RevealAllFolds(EditorFrame* frame) {
     using enum Scintilla::Message;
