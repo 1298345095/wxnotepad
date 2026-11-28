@@ -1,7 +1,7 @@
 # Style profiles and unified color modes
 
-Issue #305 deliberately improves the original application behavior: Settings ¡ú
-Appearance ¡ú Color Mode has System, Light and Dark, controlling native chrome
+Issue #305 deliberately improves the original application behavior: Settings â†’
+Appearance â†’ Color Mode has System, Light and Dark, controlling native chrome
 and the editor together. Scheme selection and Ctrl+F12 style customization retain
 the original workflows. The original two profile identities and files remain in
 use; System selects an effective profile and does not introduce another file.
@@ -21,6 +21,17 @@ can prevent native changes; a rejected command reports the failure and retains
 the effective mode. Native title bars and operating-system dialogs remain
 subject to the platform's appearance support. High contrast uses temporary
 system colors for editor readability and does not modify either user profile.
+
+`tests/color_mode_process.py` checks the relocated application's native/editor
+modes, persisted preference, unsaved New Window inheritance and document bytes.
+Its `external-theme` scenario checks a real GTK_THEME refusal and unchanged
+preference. The Windows `high-contrast` scenario is a manual VM check: first
+select Night Sky manually, then run it through the documented `ci.py probe`
+entry point with `--prebuilt-package --scenario high-contrast`. It checks GDI
+and Direct2D body colors and actual selected glyph contrast in owned topmost
+captures. It never enables or disables a system theme. Opaque high-contrast
+selection uses the core's Base layer so the highlight stays beneath glyphs;
+ordinary profiles retain the original translucent OverText selection.
 
 The sections below document the preserved original profile behavior and its
 reference evidence.
