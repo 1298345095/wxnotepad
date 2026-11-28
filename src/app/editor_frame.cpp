@@ -125,10 +125,8 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
         event.Skip();
     });
     appliedNativeColorMode_ = SystemHighContrast() ? ColorMode::System : preferences.colorMode;
-    const auto nativeMode = appliedNativeColorMode_ == ColorMode::System ? wxApp::Appearance::System
-                            : appliedNativeColorMode_ == ColorMode::Dark ? wxApp::Appearance::Dark
-                                                                         : wxApp::Appearance::Light;
-    const bool appearanceApplied = wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Ok;
+    const bool appearanceApplied =
+        wxTheApp->SetAppearance(NativeAppearance(appliedNativeColorMode_)) == wxApp::AppearanceResult::Ok;
     const bool nativeDark = wxSystemSettings::GetAppearance().IsDark();
     colorModeUnavailable_ =
         !appearanceApplied && !SystemHighContrast() &&

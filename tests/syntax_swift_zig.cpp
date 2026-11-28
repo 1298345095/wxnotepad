@@ -106,12 +106,16 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
         const auto numberStyle = fixture.lexer == SCLEX_SWIFT ? SCE_SWIFT_NUMBER : SCE_ZIG_NUMBER;
         Require(editor->Send(StyleGetFore, numberStyle) == 0x0000ff,
                 "Default theme retains the pinned original number color");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
+        const auto dark = frame->GetMenuBar()->FindMenuItem("Settings", "Dark");
+        Require(dark != wxNOT_FOUND, "Settings Appearance Color Mode Dark command exists");
+        TestSyntax::Command(frame, dark);
         Require(editor->Send(StyleGetFore, numberStyle) == 0x4c4cf8 &&
                     editor->Send(StyleGetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default)) ==
                         font,
                 "Dark uses the distributed original number color and inherits the code font");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Default"));
+        const auto light = frame->GetMenuBar()->FindMenuItem("Settings", "Light");
+        Require(light != wxNOT_FOUND, "Settings Appearance Color Mode Light command exists");
+        TestSyntax::Command(frame, light);
 
         TestLanguages::ScriptSchemeHistory(frame, fixture, Paint);
         TabDialog::Show(frame, [](wxDialog* dialog) {

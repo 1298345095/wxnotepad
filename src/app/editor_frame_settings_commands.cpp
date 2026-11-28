@@ -508,6 +508,12 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
     view->AppendSubMenu(appearance, _("Appea&rance"));
 }
 
+wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
+    return mode == ColorMode::System ? wxApp::Appearance::System
+           : mode == ColorMode::Dark ? wxApp::Appearance::Dark
+                                     : wxApp::Appearance::Light;
+}
+
 void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
     auto* modes = new wxMenu;
     for (const auto& [mode, label] :
@@ -521,10 +527,8 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
                 auto& preferences = settings_ ? settings_->values : defaults_;
                 if (preferences.colorMode == mode && !colorModeUnavailable_) return;
                 const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
-                const auto nativeMode = effectiveNativeMode == ColorMode::System ? wxApp::Appearance::System
-                                        : effectiveNativeMode == ColorMode::Dark ? wxApp::Appearance::Dark
-                                                                                 : wxApp::Appearance::Light;
-                if (wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Failure) {
+                if (wxTheApp->SetAppearance(NativeAppearance(effectiveNativeMode)) ==
+                    wxApp::AppearanceResult::Failure) {
                     UpdateWindowUI(wxUPDATE_UI_RECURSE);
                     ReportColorModeFailure();
                     return;
@@ -555,10 +559,7 @@ void EditorFrame::RefreshColorMode() {
     const bool contrast = SystemHighContrast();
     const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
     if (!colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {
-        const auto nativeMode = desiredNativeMode == ColorMode::System ? wxApp::Appearance::System
-                                : desiredNativeMode == ColorMode::Dark ? wxApp::Appearance::Dark
-                                                                       : wxApp::Appearance::Light;
-        if (wxTheApp->SetAppearance(nativeMode) == wxApp::AppearanceResult::Ok) {
+        if (wxTheApp->SetAppearance(NativeAppearance(desiredNativeMode)) == wxApp::AppearanceResult::Ok) {
             appliedNativeColorMode_ = desiredNativeMode;
         } else if (!contrast &&
                    (preferences.colorMode == ColorMode::System ||
