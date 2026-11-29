@@ -981,3 +981,5 @@ foreach(group RANGE 0 5)
 endforeach()
 
 add_editor_test(all_scheme_comments original_all_scheme_comments 60)
+
+add_editor_test(assembly_comment_preferences original_assembly_comment_preferences 60)
