@@ -1,7 +1,6 @@
 #include "syntax/syntax_detection.h"
 #include "diagnostics/print.h"
 #include "syntax_language_test_helpers.h"
-#include "native_paint_helpers.h"
 #include "native_renderer_helpers.h"
 #include "settings/settings_store.h"
 #include "native_dialog_helpers.h"
@@ -14,24 +13,9 @@
 namespace {
 using Scintilla::Message;
 using TestLanguages::Choose;
+using TestLanguages::PaintScript;
 using TestLanguages::Require;
 
-void Paint(EditorFrame* frame) {
-    auto* editor = frame->Editor();
-    NativePaint::Complete(editor);
-    const auto length = editor->Send(Message::GetLength);
-    if (editor->Send(Message::GetEndStyled) < length) {
-        // The 21-line Ruby fixture can extend below the Windows viewport at
-        // high DPI. Scroll its final byte into view to receive real native
-        // incremental styling, then restore the original viewport and selection.
-        const auto firstLine = editor->Send(Message::GetFirstVisibleLine);
-        editor->Send(Message::ScrollRange, length, length);
-        NativePaint::Complete(editor);
-        editor->Send(Message::SetFirstVisibleLine, firstLine);
-        NativePaint::Complete(editor);
-    }
-    Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
-}
 std::array<TestLanguages::SchemeFixture, 3> Schemes() {
     return {{{"Ruby Script", LanguageForPath("sample.rb"), SCLEX_RUBY, "rb",
               "module Sample\n  class Item\n    def run\n      puts 'hello'\n    end\n  end\nend\n", "#", nullptr,
@@ -110,12 +94,12 @@ void OriginalOracle(EditorFrame* frame) {
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
                     "independent original script fixture opens");
         },
-        Paint, "every original script style byte matches", "every original script fold level matches");
+        PaintScript, "every original script style byte matches", "every original script fold level matches");
     Require(rows == 24, "six complete/incomplete script fixtures each replay edit, Undo and Redo");
 }
 void Operations(EditorFrame* frame) {
-    const auto rows =
-        TestLanguages::OriginalScriptOperations(frame, std::filesystem::path(DYNAMIC_OPERATIONS_REFERENCE), Paint);
+    const auto rows = TestLanguages::OriginalScriptOperations(
+        frame, std::filesystem::path(DYNAMIC_OPERATIONS_REFERENCE), PaintScript);
     Require(rows == 44, "all independent script completion, insertion, comment and protection operations run");
 }
 void Workflows(EditorFrame* frame, SettingsStore& settings) {
@@ -128,7 +112,7 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
         const auto path = TestFiles::TemporaryDirectory(std::string("workflow.") + fixture.extension);
         TestFiles::WriteBytes(path, fixture.text);
         Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "script workflow opens");
-        Paint(frame);
+        PaintScript(frame);
         Require(editor->Send(GetTabWidth) == 7 && editor->Send(GetIndent) == 3 && !editor->Send(GetUseTabs),
                 "scripts inherit global tab settings");
         TestLanguages::ResumeHighlighting(frame, fixture, path, font);
@@ -144,7 +128,7 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
                 "Dark uses the distributed original number color and inherits the code font");
         TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Light"));
 
-        TestLanguages::ScriptSchemeHistory(frame, fixture, Paint);
+        TestLanguages::ScriptSchemeHistory(frame, fixture, PaintScript);
         TabDialog::Show(frame, [](wxDialog* dialog) {
             Require(TabDialog::Option(dialog, "Use Global Tab Settings")->GetValue(),
                     "original dynamic schemes inherit global tab settings by default");

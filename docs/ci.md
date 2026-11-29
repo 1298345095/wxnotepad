@@ -457,6 +457,13 @@ source scope. C++ fixtures remain in `sonar.sources` because CFamily does not
 analyze files classified through `sonar.tests`. Generated language-scheme tables
 retain their existing duplication exclusions and remain analyzed.
 
+Frozen original observations use the same duplication-only exclusion: the exact
+`tests/modify_number_fixtures.h` and `tests/evaluate_expression_reference.h` paths
+join the existing insertion/tag observation headers. Their repeated state rows
+are independent captured data, retained unchanged for native command and history
+comparisons. Capture tools, test drivers and shared test helpers still participate
+in duplication analysis; the 3% new-code limit is unchanged.
+
 The `tests/` tree is excluded from coverage metrics, including C++ fixtures that
 CFamily requires in source scope. Those fixtures still receive code analysis.
 Application and developer-tool sources remain subject to the configured coverage

@@ -8,6 +8,7 @@
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "native_completion_helpers.h"
+#include "native_paint_helpers.h"
 #include "native_key_helpers.h"
 #include "native_tree_input.h"
 #include "settings/settings_store.h"
@@ -26,6 +27,22 @@ namespace TestLanguages {
 using Scintilla::Message;
 inline void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
+}
+inline void PaintScript(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    NativePaint::Complete(editor);
+    const auto length = editor->Send(Message::GetLength);
+    if (editor->Send(Message::GetEndStyled) < length) {
+        // A source fixture can extend below the Windows viewport at high DPI.
+        // Scroll its final byte into view for real native incremental styling,
+        // then restore the original viewport and selection.
+        const auto firstLine = editor->Send(Message::GetFirstVisibleLine);
+        editor->Send(Message::ScrollRange, length, length);
+        NativePaint::Complete(editor);
+        editor->Send(Message::SetFirstVisibleLine, firstLine);
+        NativePaint::Complete(editor);
+    }
+    Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
 }
 inline void Choose(EditorFrame* frame, const char* name) {
     const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);

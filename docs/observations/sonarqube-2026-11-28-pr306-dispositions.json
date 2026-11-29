@@ -1,0 +1,382 @@
+{
+  "projectKey": "1298345095_wxnotepad",
+  "pullRequest": "306",
+  "reviewedRevision": "0224bee835431e1e8abc1237915f1f788000ed83",
+  "policy": "Issue-specific source-to-sink and CLI-contract review. Preserve developer-selected paths, literal process arguments, frozen observations and regression diagnostics.",
+  "reviewedSourceHashes": {
+    "tools/capture_modify_number.py": "5d219586e8b43302a3e35fc98f27cc27646ff680011f79a8198fc4406d45d6a4",
+    "tools/original_windows.py": "9e75303ec18fdbbc9f60cb1d8e76baf57c688b41abfc6a4e2eecf852e1fbc47e",
+    "tests/width_kana.cpp": "d9045bb91624bdb2146379274ff1a46481259d645610830c279087d3a0882228",
+    "tests/width_kana_reference.tsv": "e78c22937225977a6dfcce0e2f625df61facbae4ed4a6f13cbf43e95ff3cd911",
+    "tests/width_kana_states.tsv": "02faf92f84187dc66d62c95f14518c18df8d74996dff8e16dcc2361b0bda06e6",
+    "cmake/tests/NativeRegressions.cmake": "4fd90be335015cf221b1c773ef3daecfb2f372ce0415d8a74bb6cfcbe9f3c006"
+  },
+  "dispositions": [
+    {
+      "key": "AaIlJTbuaqLzH6o7Xit3",
+      "rule": "pythonsecurity:S8707",
+      "file": "tools/capture_modify_number.py",
+      "line": 406,
+      "proofLocations": [
+        "tools/capture_modify_number.py:330-406",
+        "tools/capture_modify_number.py:534-535"
+      ],
+      "sinkArguments": [
+        "path: optional third positional CLI argument, explicitly selecting the output header",
+        "rows: generated C++ observations, used only as file contents"
+      ],
+      "rationale": "main passes the optional third positional argument directly to write_reference_header. That function builds C++ fixture contents from captured states and writes the explicitly selected header with Path(path).write_text. Captured document text is escaped as a string literal and never selects a filename. This is a local offline exporter running with the invoking developer's authority and has no protected-root or privilege-delegation interface. Restricting this destination to cwd would change the established sibling-capture export contract.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIehd7diM8SkrKA8T1s",
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIeheSwiM8SkrKA8T1w",
+        "tests/test_tool_cli_boundaries.py:85-112"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "5d219586e8b43302a3e35fc98f27cc27646ff680011f79a8198fc4406d45d6a4",
+      "sinkSourceExcerpt": "    rows.extend([\"}};\", \"}\", \"\"])\n    Path(path).write_text(\"\\n\".join(rows), encoding=\"utf-8\")\n\n"
+    },
+    {
+      "key": "AaIlJTbuaqLzH6o7Xit2",
+      "rule": "pythonsecurity:S8707",
+      "file": "tools/capture_modify_number.py",
+      "line": 429,
+      "proofLocations": [
+        "tools/capture_modify_number.py:428-429"
+      ],
+      "sinkArguments": [
+        "output: Path(sys.argv[2]), the explicitly selected capture directory"
+      ],
+      "rationale": "Path(sys.argv[2]) is the developer-selected capture directory. mkdir(parents=True, exist_ok=True) creates that exact directory before the original process is launched or its state is read. No captured/editor input contributes path segments. The local tool intentionally supports caller-selected external destinations and runs with caller permissions, with no restricted output root or privilege boundary.",
+      "precedent": [
+        "docs/observations/sonarqube-README.md: CLI finding review",
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIehd7diM8SkrKA8T1s"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "5d219586e8b43302a3e35fc98f27cc27646ff680011f79a8198fc4406d45d6a4",
+      "sinkSourceExcerpt": "    output = Path(sys.argv[2])\n    output.mkdir(parents=True, exist_ok=True)\n    with tempfile.TemporaryDirectory(prefix=\"modify-number-original-\") as temp:\n        path = Path(temp) / \"fixture.txt\""
+    },
+    {
+      "key": "AaIlJTbuaqLzH6o7Xit1",
+      "rule": "pythonsecurity:S8701",
+      "file": "tools/capture_modify_number.py",
+      "line": 434,
+      "proofLocations": [
+        "tools/capture_modify_number.py:430-435",
+        "tools/original_windows.py:8-30",
+        "docs/observations/modify-number.md:3-9"
+      ],
+      "sinkArguments": [
+        "sys.argv[1]: intentionally selected local original Notepad4 executable",
+        "'/n': fixed original-app switch",
+        "str(path): owned TemporaryDirectory/fixture.txt path"
+      ],
+      "rationale": "The first positional argument intentionally selects the local original Notepad4 executable. subprocess.Popen receives the three-element argv list [sys.argv[1], \"/n\", str(path)] with shell execution disabled by default. The second element is a literal switch; path is the owned TemporaryDirectory/fixture.txt created by the tool. There is no command-string interpolation, shell invocation, splitting of captured data or elevated/remote execution boundary. Choosing the local original executable is the capture capability itself.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIeheX1iM8SkrKA8T2B",
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIeheXNiM8SkrKA8T19",
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIehd7diM8SkrKA8T1s"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "5d219586e8b43302a3e35fc98f27cc27646ff680011f79a8198fc4406d45d6a4",
+      "sinkSourceExcerpt": "        path.write_text(\"\\ufeff\" + startup_text, encoding=\"utf-8\")\n        process = subprocess.Popen([sys.argv[1], \"/n\", str(path)])\n        frame, editor = find_editor_windows(user, process, callback)\n        handle = kernel.OpenProcess(0x38, False, process.pid)"
+    },
+    {
+      "key": "AaIlJTbuaqLzH6o7Xit4",
+      "rule": "pythonsecurity:S8707",
+      "file": "tools/capture_modify_number.py",
+      "line": 544,
+      "proofLocations": [
+        "tools/capture_modify_number.py:428-429",
+        "tools/capture_modify_number.py:537-553"
+      ],
+      "sinkArguments": [
+        "output: explicitly selected capture directory",
+        "original-fixtures.json: fixed filename",
+        "results: captured observations serialized into JSON contents"
+      ],
+      "rationale": "The write target is the fixed literal filename original-fixtures.json under output, the capture directory explicitly selected by the invoking developer. Original window text and command results enter json.dumps as data only; no captured value constructs the directory or filename. The finally block preserves observations for successful and failed capture attempts under that same explicit destination. The tool has the caller's filesystem authority and no protected-root contract.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-27-pr293-dispositions.json: AaIehd7diM8SkrKA8T1s (the same fixed-filename capture write in tools/capture_number_radix.py)"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "5d219586e8b43302a3e35fc98f27cc27646ff680011f79a8198fc4406d45d6a4",
+      "sinkSourceExcerpt": "            process.wait(timeout=10)\n            (output / \"original-fixtures.json\").write_text(\n                json.dumps(\n                    {\"revision\": \"89b8b36e0ee2c23f73be922315f17261ccfbbe1a\", \"fixtures\": results},"
+    },
+    {
+      "key": "AaIlJTaFaqLzH6o7Xitu",
+      "rule": "cppsecurity:S5145",
+      "file": "tests/width_kana.cpp",
+      "line": 43,
+      "fixturePaths": [
+        "tests/width_kana_reference.tsv"
+      ],
+      "proofLocations": [
+        "cmake/tests/NativeRegressions.cmake:873-876",
+        "tests/width_kana.cpp:23-44",
+        "tests/width_kana_reference.tsv"
+      ],
+      "sinkArguments": [
+        "command: integer extracted from the captured reference row",
+        "name: whitespace-delimited fixture token from the versioned reference TSV"
+      ],
+      "rationale": "CMake defines WIDTH_KANA_REFERENCE as the repository tests/width_kana_reference.tsv path. OriginalFixtures reads that frozen reference, skips comments and extracts command/name/inputHex/outputHex using whitespace-delimited operator>>. The literal format \"command={} fixture={}\" receives only an integer command and the versioned fixture-name token. Neither decoded input/output text nor application document content enters the diagnostic. Inspection of all 48 source rows checked 48 fixture-name values, 12 fixed labels and no control characters. This is a regression comparison of repository metadata, with no untrusted application log-input path.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-23-pr262-dispositions.json: AaII2xEWduG13fD1uAO6 (same repository TSV token plus fixed/numeric diagnostic metadata in tests/url_conversion.cpp)",
+        "docs/observations/sonarqube-README.md: Diagnostic failure coverage and analysis follow-up"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "d9045bb91624bdb2146379274ff1a46481259d645610830c279087d3a0882228",
+      "sinkSourceExcerpt": "        if (TestEditor::Text(editor) != after) {\n            std::println(stderr, \"command={} fixture={}\", command, name);\n            throw TestEditor::Failure(\"width/kana output matches independently captured original bytes\");\n        }",
+      "fixtureValidation": [
+        {
+          "path": "tests/width_kana_reference.tsv",
+          "dataRows": 48,
+          "checkedFields": [
+            1
+          ],
+          "checkedValues": 48,
+          "fixtureNames": [
+            "ascii",
+            "composition",
+            "fullwidth",
+            "half-kana",
+            "mixed-kana",
+            "nul-leading",
+            "nul-prefix-changed",
+            "nul-prefix-unchanged",
+            "preserve",
+            "rectangle-lines",
+            "unchanged",
+            "voicing"
+          ],
+          "shapes": [],
+          "controlCharacterFindings": [],
+          "validation": "Read reviewedRevision bytes, omit comment rows, split TSV fields, and inspect every logged metadata character for ASCII control bytes (U+0000..U+001F and U+007F).",
+          "sha256": "e78c22937225977a6dfcce0e2f625df61facbae4ed4a6f13cbf43e95ff3cd911"
+        }
+      ],
+      "buildDefinitionSha256": "4fd90be335015cf221b1c773ef3daecfb2f372ce0415d8a74bb6cfcbe9f3c006"
+    },
+    {
+      "key": "AaIlJTaFaqLzH6o7Xitv",
+      "rule": "cppsecurity:S5145",
+      "file": "tests/width_kana.cpp",
+      "line": 82,
+      "fixturePaths": [
+        "tests/width_kana_states.tsv"
+      ],
+      "proofLocations": [
+        "cmake/tests/NativeRegressions.cmake:873-876",
+        "tests/width_kana.cpp:76-83",
+        "tests/width_kana.cpp:94-153",
+        "tests/width_kana_states.tsv"
+      ],
+      "sinkArguments": [
+        "context: decimal command + literal separators + versioned name/shape tokens + literal before/after/undo/redo suffix"
+      ],
+      "rationale": "RequireState is private to this test translation unit. Its context comes only from OriginalSelectionStates: decimal std::to_string(command), literal separators, name/shape read with operator>> from the fixed repository WIDTH_KANA_STATES TSV, and one of the literal /before, /after, /undo or /redo suffixes. The failure line uses the constant format \"{}: document bytes differ\"; neither actual nor expected document bytes are logged. Inspection of all 288 source rows checked 576 name/shape fields, 12 names and 6 shapes with no control characters. This is repository fixture metadata rather than untrusted application log input.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-23-pr262-dispositions.json: AaII2xEWduG13fD1uAO6 and related repository-fixture diagnostic dispositions",
+        "docs/observations/sonarqube-README.md: Diagnostic failure coverage and analysis follow-up"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "d9045bb91624bdb2146379274ff1a46481259d645610830c279087d3a0882228",
+      "sinkSourceExcerpt": "    if (TestEditor::Text(editor) != expected.text) {\n        std::println(stderr, \"{}: document bytes differ\", context);\n        throw TestEditor::Failure(\"selection conversion matches literal original state bytes\");\n    }",
+      "fixtureValidation": [
+        {
+          "path": "tests/width_kana_states.tsv",
+          "dataRows": 288,
+          "checkedFields": [
+            1,
+            2
+          ],
+          "checkedValues": 576,
+          "fixtureNames": [
+            "ascii",
+            "composition",
+            "fullwidth",
+            "half-kana",
+            "mixed-kana",
+            "nul-leading",
+            "nul-prefix-changed",
+            "nul-prefix-unchanged",
+            "preserve",
+            "rectangle-lines",
+            "unchanged",
+            "voicing"
+          ],
+          "shapes": [
+            "empty",
+            "forward",
+            "multiple",
+            "readonly",
+            "rectangle",
+            "reverse"
+          ],
+          "controlCharacterFindings": [],
+          "validation": "Read reviewedRevision bytes, omit comment rows, split TSV fields, and inspect every logged metadata character for ASCII control bytes (U+0000..U+001F and U+007F).",
+          "sha256": "02faf92f84187dc66d62c95f14518c18df8d74996dff8e16dcc2361b0bda06e6"
+        }
+      ],
+      "buildDefinitionSha256": "4fd90be335015cf221b1c773ef3daecfb2f372ce0415d8a74bb6cfcbe9f3c006"
+    },
+    {
+      "key": "AaIlJTaFaqLzH6o7Xitw",
+      "rule": "cppsecurity:S5145",
+      "file": "tests/width_kana.cpp",
+      "line": 88,
+      "fixturePaths": [
+        "tests/width_kana_states.tsv"
+      ],
+      "proofLocations": [
+        "cmake/tests/NativeRegressions.cmake:873-876",
+        "tests/width_kana.cpp:76-91",
+        "tests/width_kana.cpp:94-153",
+        "tests/width_kana_states.tsv"
+      ],
+      "sinkArguments": [
+        "context: decimal command + literal separators + versioned name/shape tokens + literal stage suffix",
+        "index: size_t index into the fixed state-message array",
+        "actual: integer Scintilla state observation",
+        "expected.values[index]: integer state field from the frozen reference row"
+      ],
+      "rationale": "This sink uses the same private RequireState context constructed from fixed repository TSV metadata and literal stage suffixes. The remaining arguments are the size_t state-field index, integer Scintilla observation and integer expected value from the captured table, formatted through a constant std::println string. Decoded original/application document text is not printed. All 576 name/shape fields in the 288 frozen rows were inspected and contain no control characters. The diagnostic preserves the independently captured comparison and does not expose an untrusted application log-input route.",
+      "precedent": [
+        "docs/observations/sonarqube-2026-11-23-pr262-dispositions.json: repository TSV metadata and numeric-observation diagnostic dispositions",
+        "docs/observations/sonarqube-README.md: Diagnostic failure coverage and analysis follow-up"
+      ],
+      "resolution": "FALSE_POSITIVE",
+      "sourceSha256": "d9045bb91624bdb2146379274ff1a46481259d645610830c279087d3a0882228",
+      "sinkSourceExcerpt": "        if (actual != expected.values[index]) {\n            std::println(stderr, \"{}: state field {} actual={} expected={}\", context, index, actual,\n                         expected.values[index]);\n            throw TestEditor::Failure(\"selection conversion matches original endpoints, history and format state\");",
+      "fixtureValidation": [
+        {
+          "path": "tests/width_kana_states.tsv",
+          "dataRows": 288,
+          "checkedFields": [
+            1,
+            2
+          ],
+          "checkedValues": 576,
+          "fixtureNames": [
+            "ascii",
+            "composition",
+            "fullwidth",
+            "half-kana",
+            "mixed-kana",
+            "nul-leading",
+            "nul-prefix-changed",
+            "nul-prefix-unchanged",
+            "preserve",
+            "rectangle-lines",
+            "unchanged",
+            "voicing"
+          ],
+          "shapes": [
+            "empty",
+            "forward",
+            "multiple",
+            "readonly",
+            "rectangle",
+            "reverse"
+          ],
+          "controlCharacterFindings": [],
+          "validation": "Read reviewedRevision bytes, omit comment rows, split TSV fields, and inspect every logged metadata character for ASCII control bytes (U+0000..U+001F and U+007F).",
+          "sha256": "02faf92f84187dc66d62c95f14518c18df8d74996dff8e16dcc2361b0bda06e6"
+        }
+      ],
+      "buildDefinitionSha256": "4fd90be335015cf221b1c773ef3daecfb2f372ce0415d8a74bb6cfcbe9f3c006"
+    }
+  ],
+  "verification": {
+    "reviewedFindings": 7,
+    "reviewedPythonCliFindings": 4,
+    "reviewedCppFixtureDiagnostics": 3,
+    "fixtureDataRows": 336,
+    "fixtureMetadataValues": 624,
+    "fixtureControlCharacterFindings": 0,
+    "remoteTransitions": [
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTbuaqLzH6o7Xit3",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTbuaqLzH6o7Xit2",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTbuaqLzH6o7Xit1",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTbuaqLzH6o7Xit4",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTaFaqLzH6o7Xitu",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTaFaqLzH6o7Xitv",
+        "newStatus": "falsepositive"
+      },
+      {
+        "success": true,
+        "message": "The issue status was successfully changed.",
+        "issueKey": "AaIlJTaFaqLzH6o7Xitw",
+        "newStatus": "falsepositive"
+      }
+    ],
+    "remoteReadback": {
+      "filter": "FALSE_POSITIVE",
+      "total": 7,
+      "issues": [
+        {
+          "key": "AaIlJTbuaqLzH6o7Xit3",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTbuaqLzH6o7Xit2",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTbuaqLzH6o7Xit1",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTbuaqLzH6o7Xit4",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTaFaqLzH6o7Xitv",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTaFaqLzH6o7Xitw",
+          "status": "RESOLVED"
+        },
+        {
+          "key": "AaIlJTaFaqLzH6o7Xitu",
+          "status": "RESOLVED"
+        }
+      ]
+    },
+    "securityGateReadback": {
+      "metricKey": "new_security_rating",
+      "status": "OK",
+      "errorThreshold": "1",
+      "actualValue": "1"
+    }
+  }
+}

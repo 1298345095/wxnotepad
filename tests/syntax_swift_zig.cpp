@@ -14,24 +14,9 @@
 namespace {
 using Scintilla::Message;
 using TestLanguages::Choose;
+using TestLanguages::PaintScript;
 using TestLanguages::Require;
 
-void Paint(EditorFrame* frame) {
-    auto* editor = frame->Editor();
-    NativePaint::Complete(editor);
-    const auto length = editor->Send(Message::GetLength);
-    if (editor->Send(Message::GetEndStyled) < length) {
-        // The source fixture can extend below the Windows viewport at
-        // high DPI. Scroll its final byte into view to receive real native
-        // incremental styling, then restore the original viewport and selection.
-        const auto firstLine = editor->Send(Message::GetFirstVisibleLine);
-        editor->Send(Message::ScrollRange, length, length);
-        NativePaint::Complete(editor);
-        editor->Send(Message::SetFirstVisibleLine, firstLine);
-        NativePaint::Complete(editor);
-    }
-    Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
-}
 std::array<TestLanguages::SchemeFixture, 2> Schemes() {
     return {{{"Swift Source", LanguageForPath("sample.swift"), SCLEX_SWIFT, "swift",
               R"(struct Sample {
@@ -81,12 +66,12 @@ void OriginalOracle(EditorFrame* frame) {
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
                     "independent original script fixture opens");
         },
-        Paint, "every original script style byte matches", "every original script fold level matches");
+        PaintScript, "every original script style byte matches", "every original script fold level matches");
     Require(rows == 16, "four complete/incomplete source fixtures each replay edit, Undo and Redo");
 }
 void Operations(EditorFrame* frame) {
-    const auto rows =
-        TestLanguages::OriginalScriptOperations(frame, std::filesystem::path(SWIFT_ZIG_OPERATIONS_REFERENCE), Paint);
+    const auto rows = TestLanguages::OriginalScriptOperations(
+        frame, std::filesystem::path(SWIFT_ZIG_OPERATIONS_REFERENCE), PaintScript);
     Require(rows == 34, "all independent script completion, insertion, comment and protection operations run");
 }
 void Workflows(EditorFrame* frame, SettingsStore& settings) {
@@ -99,7 +84,7 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
         const auto path = TestFiles::TemporaryDirectory(std::string("workflow.") + fixture.extension);
         TestFiles::WriteBytes(path, fixture.text);
         Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "script workflow opens");
-        Paint(frame);
+        PaintScript(frame);
         Require(editor->Send(GetTabWidth) == 7 && editor->Send(GetIndent) == 3 && !editor->Send(GetUseTabs),
                 "scripts inherit global tab settings");
         TestLanguages::ResumeHighlighting(frame, fixture, path, font);
@@ -117,7 +102,7 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
         Require(light != wxNOT_FOUND, "Settings Appearance Color Mode Light command exists");
         TestSyntax::Command(frame, light);
 
-        TestLanguages::ScriptSchemeHistory(frame, fixture, Paint);
+        TestLanguages::ScriptSchemeHistory(frame, fixture, PaintScript);
         TabDialog::Show(frame, [](wxDialog* dialog) {
             Require(TabDialog::Option(dialog, "Use Global Tab Settings")->GetValue(),
                     "original source schemes inherit global tab settings by default");
@@ -176,7 +161,7 @@ void SchemeSwitches(EditorFrame* frame) {
                 "Plain Text does not retain Swift/Zig keyword lists");
         Choose(frame, "C/C++");
         TestEditor::ResetStream(editor, "comptime\n", 0, 0);
-        Paint(frame);
+        PaintScript(frame);
         Require(editor->Send(GetStyleIndexAt, 0) == SCE_C_IDENTIFIER,
                 "returning to an existing lexer does not retain Zig keywords");
         Choose(frame, "Automatic");
