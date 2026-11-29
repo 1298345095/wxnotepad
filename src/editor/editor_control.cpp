@@ -226,6 +226,11 @@ EditorControl::~EditorControl() {
     SetDropTarget(nullptr);
 }
 
+void EditorControl::Refresh(bool eraseBackground, const wxRect* rect) {
+    if (core_) core_->RequestDamage(rect);
+    wxControl::Refresh(eraseBackground, rect);
+}
+
 void EditorControl::FlushPendingUIUpdate() {
     core_->FlushPendingUIUpdate();
 }

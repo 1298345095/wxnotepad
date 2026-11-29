@@ -49,6 +49,22 @@ deadline. Each group checks 80 style/fold states and its exact operation count.
 `tests/test_all_schemes_reference.py` also checks complete identity/sample/stage
 coverage, original byte edits, all style/fold/line-state lengths and fixture hashes.
 
+The all-scheme driver issues the same public `SCI_DELETERANGE` as the capture.
+Moving the caret first would add a fold-highlight margin repaint absent from
+that capture. Before requesting an observation repaint it acknowledges the
+document revision's actual pending native paint. This preserves the original
+partial-damage styling boundary. The production host retains requested damage
+even when GTK broadens its paint clip, while drawing every native damaged pixel.
+Its high-priority core work queue is separate from background styling/wrapping.
+
+CoffeeScript's original lexer leaves `GetEndStyled` one byte before EOF for
+these newline-terminated inputs: 51 for a 52-byte complete sample, and 50 after
+its one-byte edit. Both natural original paint and `SCI_COLOURISE` retain this
+extent, while every captured style byte and fold remains stable. The new driver
+therefore acknowledges real paints and compares all bytes/folds/line states;
+it does not apply the older shared helper's full-extent assumption. That shared
+helper and its existing callers retain their checks.
+
 Recreate the frozen data with the repository's existing local Python environment:
 
 ```text

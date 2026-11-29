@@ -9,6 +9,33 @@ namespace {
 using Scintilla::Message;
 using TestLanguages::Require;
 
+class PendingPaint final : public wxEvtHandler {
+public:
+    explicit PendingPaint(EditorControl* editor) : editor_(editor) { editor_->PushEventHandler(this); }
+    ~PendingPaint() override { editor_->PopEventHandler(false); }
+    bool ProcessEvent(wxEvent& event) override {
+        const bool handled = wxEvtHandler::ProcessEvent(event);
+        if (event.GetEventType() == wxEVT_PAINT) paintedRevision_ = editor_->DocumentRevision();
+        return handled;
+    }
+    void Complete(EditorFrame* frame) {
+        // Preserve the edit's queued partial damage before an observation
+        // helper requests a full repaint. This is the original native flow.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (paintedRevision_ != editor_->DocumentRevision() && std::chrono::steady_clock::now() < deadline) {
+            editor_->Update();
+            wxYield();
+            if (paintedRevision_ != editor_->DocumentRevision()) wxMilliSleep(1);
+        }
+        Require(paintedRevision_ == editor_->DocumentRevision(), "pending original edit damage is painted");
+        NativePaint::Complete(frame->Editor());
+    }
+
+private:
+    EditorControl* editor_;
+    std::optional<uint64_t> paintedRevision_;
+};
+
 void OpenOriginalFixture(EditorFrame* frame, const std::string& name, const std::string& text) {
     const auto first = name.find('|');
     const auto last = name.rfind('|');
@@ -27,6 +54,58 @@ void OpenOriginalFixture(EditorFrame* frame, const std::string& name, const std:
     TestLanguages::Choose(frame, label.c_str());
     Require(frame->Editor()->Send(Message::GetLexer) == definition->lexer,
             "explicit original scheme installs its dedicated lexer");
+}
+
+size_t OriginalStates(EditorFrame* frame, const std::filesystem::path& reference, PendingPaint& paint) {
+    std::ifstream input(reference);
+    Require(input.is_open(), "independently captured original style/fold fixture opens");
+    auto* editor = frame->Editor();
+    std::string line;
+    size_t rows = 0;
+    while (std::getline(input, line)) {
+        if (line.empty() || line.front() == '#') continue;
+        std::istringstream row(line);
+        std::array<std::string, 7> fields;
+        for (auto& field : fields)
+            std::getline(row, field, '\t');
+        const auto& name = fields[0];
+        const auto& state = fields[1];
+        const auto text = TestLanguages::Unhex(fields[3]);
+        if (state == "base") {
+            editor->Send(Message::SetSavePoint);
+            OpenOriginalFixture(frame, name, text);
+        } else if (state == "edit") {
+            // The capture uses this public byte edit directly. An extra Goto
+            // would invalidate the fold-highlight margin before the edit.
+            editor->Send(Message::DeleteRange, std::stoul(fields[2]), 1);
+        } else {
+            TestSyntax::Command(frame, state == "undo" ? wxID_UNDO : wxID_REDO);
+        }
+        paint.Complete(frame);
+        Require(TestEditor::Text(editor) == text, "incremental edit/Undo/Redo bytes match the original");
+        const auto styles = TestLanguages::Unhex(fields[4]);
+        Require(styles.size() == text.size(), "original styles cover every UTF-8 byte");
+        TestLanguages::OriginalStyleBytes(editor, styles, name, state, "every independent original style byte matches");
+        for (const auto& [column, message] :
+             {std::pair{size_t{5}, Message::GetFoldLevel}, std::pair{size_t{6}, Message::GetLineState}}) {
+            std::istringstream values(fields[column]);
+            size_t index = 0;
+            while (std::getline(values, line, ',')) {
+                const auto expected = std::stol(line);
+                const auto actual = editor->Send(message, index);
+                if (actual != expected) {
+                    std::println(stderr, "fixture={} state={} line={} column={} expected={} actual={}", name, state,
+                                 index, column, expected, actual);
+                    throw TestEditor::Failure("every independent original fold level and line state matches");
+                }
+                ++index;
+            }
+            Require(index == static_cast<size_t>(editor->Send(Message::GetLineCount)),
+                    "original folds and line states cover the whole document");
+        }
+        ++rows;
+    }
+    return rows;
 }
 
 class AllSchemesApp final : public wxApp {
@@ -54,16 +133,14 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame, group](bool presented) {
             try {
                 Require(presented, "owned original-language replay frame is presented");
+                PendingPaint pending(frame->Editor());
                 const auto directory = std::filesystem::path(ALL_SCHEMES_REFERENCE_DIR);
                 const auto suffix = std::to_string(group) + ".tsv";
-                const auto styles = TestLanguages::OriginalStyleFoldStates(
-                    frame, directory / ("all_schemes_styles_" + suffix),
-                    [frame](const auto& name, const auto& text) { OpenOriginalFixture(frame, name, text); },
-                    TestLanguages::PaintScript, "every independent original style byte matches",
-                    "every independent original fold level matches");
+                const auto styles = OriginalStates(frame, directory / ("all_schemes_styles_" + suffix), pending);
                 Require(styles == 80, "ten schemes replay complete/incomplete syntax and edit/Undo/Redo");
                 const auto operations = TestLanguages::OriginalScriptOperations(
-                    frame, directory / ("all_schemes_operations_" + suffix), TestLanguages::PaintScript);
+                    frame, directory / ("all_schemes_operations_" + suffix),
+                    [](EditorFrame* target) { NativePaint::Complete(target->Editor()); });
                 constexpr std::array<size_t, GroupCount> OperationCounts = {104, 102, 105, 107, 107, 119};
                 Require(operations == OperationCounts[group],
                         "all original completion/insertion/indent/comment operations replay");

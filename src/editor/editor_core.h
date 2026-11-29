@@ -39,6 +39,7 @@ public:
     std::string NativeBytesAfter(intptr_t position);
     void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
+    void RequestDamage(const wxRect* rect) noexcept;
     void Draw(wxDC& dc);
     Scintilla::Position FormatPrintRange(const Scintilla::Internal::PrintSurface& printer, bool draw,
                                          Scintilla::CharacterRangeFull range, Scintilla::Rectangle area);
@@ -121,6 +122,8 @@ private:
     void FineTickerStart(TickReason reason, int millis, int) noexcept override;
     void FineTickerCancel(TickReason reason) noexcept override;
     bool SetIdle(bool on) noexcept override;
+    void QueueIdleWork(Scintilla::Internal::WorkItems items, Sci::Position upTo = 0) noexcept override;
+    void IdleWork() override;
     void SetMouseCapture(bool on) noexcept override;
     bool HaveMouseCapture() const noexcept override;
     void UpdateBaseElements() noexcept override;
@@ -138,4 +141,8 @@ private:
     mutable bool selectionCountDirty_ = true;
     mutable bool braceStyleChanged_ = false;
     mutable bool scrollWidthDirty_ = true;
+    std::optional<wxRect> requestedDamage_;
+    wxEvtHandler workEvents_;
+    bool workScheduled_ = false;
+    bool workFinalising_ = false;
 };
