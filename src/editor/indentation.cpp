@@ -1,5 +1,8 @@
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
+#include "editor/ascii_character.h"
+#include "editor/generated/completion_constants.h"
+#include <cstring>
 #include <utility>
 #include <ScintillaTypes.h>
 #include <SciLexer.h>
@@ -37,22 +40,15 @@ void AppendClosingLine(EditorControl& editor, intptr_t line, bool delimiter, std
     }
 }
 
-// Pinned EditAutoC.cpp::EditKeywordIndent, NP2LEX_MAKEFILE/RUBY branches. The original
-// compares the first case-sensitive alphabetic word, bounded by its 16-byte buffer.
-std::string_view KeywordEnd(int lexer, std::string_view head) {
-    constexpr size_t MaximumKeywordLength = 15;
-    const auto length =
-        std::min(head.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"), MaximumKeywordLength);
-    const auto word = head.substr(0, length);
-    if (lexer == SCLEX_RUBY) {
-        if (word == "if" || word == "do" || word == "while" || word == "for") return "end";
-        return {};
-    }
-    if (word == "if") return "endif";
-    if (word == "define") return "endef";
-    if (word == "for") return "endfor";
-    return {};
+// Original keyword indentation uses the selected dialect and its folding list.
+enum AutoIndentType { AutoIndentType_None, AutoIndentType_IndentOnly, AutoIndentType_IndentAndClose };
+bool ContainsAsciiIgnoringCase(std::string_view text, std::string_view needle) {
+    return std::search(text.begin(), text.end(), needle.begin(), needle.end(),
+                       [](unsigned char left, unsigned char right) {
+                           return Ascii::Lower(left) == Ascii::Lower(right);
+                       }) != text.end();
 }
+#include "editor/generated/keyword_indentation.h"
 
 void AdjustKeywordIndent(EditorControl& editor, intptr_t line, bool& indent, std::string_view& keywordEnd) {
     if (!indent || (editor.Send(Message::GetFoldLevel, line) & std::to_underlying(Scintilla::FoldLevel::HeaderFlag)))
@@ -82,7 +78,7 @@ void EditorControl::IndentLines(bool forwards) {
 
 // Adapted from Notepad4 EditAutoC.cpp::EditAutoIndent, pinned 89b8b36.
 // Copyright and license: licenses/Notepad4.txt. Delimiter/colon/comment rules
-// are scheme independent; Makefile and Ruby also have the original keyword/fold path.
+// are scheme independent; keyword/fold rules use the selected original scheme.
 void TypingAssistance::IndentNewLine() {
     using Scintilla::Message;
     const auto position = editor_.Send(Message::GetCurrentPos);
@@ -108,11 +104,13 @@ void TypingAssistance::IndentNewLine() {
     std::string insertion = previous.substr(0, first);
     const auto leading = static_cast<intptr_t>(insertion.size());
     std::string_view keywordEnd;
-    if (!indent && (styles_.lexer == SCLEX_MAKEFILE || styles_.lexer == SCLEX_RUBY) && first < contentLength &&
+    if (!indent && styles_.autoIndentWordStyle != 0 && first < contentLength &&
         editor_.Send(Message::GetStyleIndexAt, previousStart + leading) == styles_.autoIndentWordStyle) {
-        keywordEnd = KeywordEnd(styles_.lexer, std::string_view(previous).substr(first, contentLength - first));
-        indent = !keywordEnd.empty();
-        AdjustKeywordIndent(editor_, line, indent, keywordEnd);
+        AutoIndentType type;
+        const char* end = EditKeywordIndent(SyntaxFor(styles_.language), previous.c_str() + first, &type);
+        if (end) keywordEnd = end;
+        indent = type != AutoIndentType_None;
+        if (type == AutoIndentType_IndentAndClose && end) AdjustKeywordIndent(editor_, line, indent, keywordEnd);
     }
     auto caret = position + leading;
     if (indent) {

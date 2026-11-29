@@ -6,6 +6,7 @@
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
 #include "editor/completion_styles.h"
+#include "editor/generated/completion_constants.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
 #include <ScintillaStructures.h>
@@ -122,7 +123,7 @@ class Collector final {
     }
     const NP2_KEYWORDS* ExtraWords() const {
         using enum SyntaxLanguage;
-        if (definition_.lexer == SCLEX_CPP) return &kwDoxyDoc;
+        if (definition_.original.schemeId == OriginalScheme_CPP) return &kwDoxyDoc;
         if (definition_.language == Xsd) return &kwXmlSchema;
         if (definition_.language == Xslt) return &kwXmlStylesheet;
         if (definition_.language == Plist) return &kwPList;
@@ -361,14 +362,14 @@ class Collector final {
             for (const auto& group : groups)
                 if (!(group.attributes & SyntaxKeywordAttribute::NoAutoComp)) words.AddKeywords(group.text);
         };
-        add(definition_.keywords);
+        if (definition_.lexer != SCLEX_PHPSCRIPT) add(definition_.keywords);
         if (const auto* extra = ExtraWords();
             extra && !(definition_.lexer == SCLEX_CPP && !IsCppCommentStyle(currentStyle)))
             for (const char* group : *extra)
                 words.AddKeywords(group);
         if (SyntaxSettingsLanguage(definition_.language) == SyntaxLanguage::TypeScript)
             add(SyntaxFor(SyntaxLanguage::JavaScript).keywords);
-        if (definition_.lexer == SCLEX_HTML) {
+        if (definition_.lexer == SCLEX_HTML || definition_.lexer == SCLEX_PHPSCRIPT) {
             if (currentStyle >= SCE_PHP_DEFAULT)
                 add(phpLists);
             else if (currentStyle >= css_style(SCE_CSS_DEFAULT))
@@ -378,7 +379,8 @@ class Collector final {
             else if (currentStyle >= SCE_HB_DEFAULT)
                 add(vbsLists);
         }
-        if (definition_.lexer == SCLEX_JAVASCRIPT || definition_.lexer == SCLEX_MARKDOWN) {
+        if (definition_.lexer == SCLEX_PHPSCRIPT || definition_.lexer == SCLEX_JAVASCRIPT ||
+            definition_.lexer == SCLEX_MARKDOWN) {
             const auto& html = SyntaxFor(SyntaxLanguage::Html);
             for (const auto index : {0, 7, 8})
                 AddList(words, html, index);
@@ -386,230 +388,7 @@ class Collector final {
     }
     enum AddWordResult { AddWordResult_None, AddWordResult_Finish, AddWordResult_IgnoreLexer };
 
-    AddWordResult AddCssSpecialWord(CompletionCandidates& words, int currentStyle, int previousStyle, int ch,
-                                    int previous) {
-        if (definition_.lexer == SCLEX_HTML) {
-            currentStyle -= css_style(SCE_CSS_DEFAULT);
-            previousStyle -= css_style(SCE_CSS_DEFAULT);
-        }
-        if (ch == '@' && currentStyle == SCE_CSS_DEFAULT) {
-            words.AddKeywords(cssKeywords[1]);
-            return AddWordResult_IgnoreLexer;
-        }
-        if (ch == ':' && (currentStyle == SCE_CSS_DEFAULT || currentStyle == SCE_CSS_OPERATOR)) {
-            if (previous == ':') {
-                words.AddKeywords(cssKeywords[3]);
-                return AddWordResult_IgnoreLexer;
-            }
-            if (previousStyle != SCE_CSS_PROPERTY && previousStyle != SCE_CSS_UNKNOWN_PROPERTY) {
-                words.AddKeywords(cssKeywords[2]);
-                return AddWordResult_IgnoreLexer;
-            }
-        }
-        if ((ch == '$' || ch == '@' || ch == '#') && IsDocWordChar(ch)) return AddWordResult_IgnoreLexer;
-        return AddWordResult_None;
-    }
-    AddWordResult AddJavaScriptSpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
-        currentStyle -= js_style(SCE_JS_DEFAULT);
-        if (ch == '@' && currentStyle >= SCE_JS_COMMENTLINE && currentStyle <= SCE_JS_TASKMARKER) {
-            AddList(words, SyntaxFor(SyntaxLanguage::JavaScript), 10);
-            return AddWordResult_Finish;
-        }
-        if ((ch == '$' || ch == '@' || ch == '#') && IsDocWordChar(ch)) return AddWordResult_IgnoreLexer;
-        return AddWordResult_None;
-    }
-    AddWordResult AddCppSpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
-        if (IsCppCommentStyle(currentStyle) && (ch == '@' || ch == '\\')) {
-            for (const char* group : kwDoxyDoc)
-                words.AddKeywords(group);
-            return AddWordResult_Finish;
-        }
-        if (currentStyle == SCE_C_DEFAULT) {
-            if (ch == '#') {
-                AddList(words, definition_, 2);
-                return AddWordResult_Finish;
-            }
-            if (ch == '@') {
-                AddList(words, definition_, 3);
-                return AddWordResult_IgnoreLexer;
-            }
-        }
-        return AddWordResult_None;
-    }
-
-    AddWordResult AddJavaScriptCommentWord(CompletionCandidates& words, int currentStyle, int ch) {
-        using enum SyntaxLanguage;
-        if (const auto scheme = SyntaxSettingsLanguage(definition_.language);
-            (ch == '@' || (ch == '<' && scheme == TypeScript)) && currentStyle >= SCE_JS_COMMENTLINE &&
-            currentStyle <= SCE_JS_TASKMARKER) {
-            AddList(words, definition_, 10);
-            if (scheme != JavaScript) AddList(words, SyntaxFor(JavaScript), 10);
-            return AddWordResult_Finish;
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddMarkupTagWords(CompletionCandidates& words, int ch, int previous) {
-        if (ch != '<' && !(previous == '<' && ch == '/')) return AddWordResult_None;
-        if (definition_.lexer == SCLEX_MARKDOWN) {
-            AddList(words, SyntaxFor(SyntaxLanguage::Html), 0);
-        } else {
-            AddList(words, definition_, 0);
-            if (const auto* extra = ExtraWords()) words.AddKeywords((*extra)[0]);
-        }
-        return AddWordResult_IgnoreLexer;
-    }
-    AddWordResult AddJavaSpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
-        // Pinned EditLexer.h keyword indexes, used by EditAutoC.cpp's original
-        // annotation, documentation and preprocessor completion cases.
-        constexpr size_t JavaAnnotation = 7;
-        constexpr size_t JavaDoc = 9;
-        if (ch == '@') {
-            if (currentStyle == SCE_JAVA_DEFAULT) {
-                AddList(words, definition_, JavaAnnotation);
-                return AddWordResult_IgnoreLexer;
-            }
-            if (currentStyle >= SCE_JAVA_COMMENTBLOCKDOC && currentStyle <= SCE_JAVA_TASKMARKER) {
-                AddList(words, definition_, JavaDoc);
-                return AddWordResult_Finish;
-            }
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddCSharpSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
-        constexpr size_t CSharpPreprocessor = 3;
-        constexpr size_t CSharpDoc = 10;
-        if (ch == '#' && currentStyle == SCE_CSHARP_DEFAULT) {
-            AddList(words, definition_, CSharpPreprocessor);
-            return AddWordResult_Finish;
-        }
-        if ((ch == '<' || (previous == '<' && ch == '/')) && currentStyle > SCE_CSHARP_DEFAULT &&
-            currentStyle < SCE_CSHARP_TASKMARKER) {
-            AddList(words, definition_, CSharpDoc);
-            return AddWordResult_Finish;
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddKotlinSpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
-        constexpr size_t KotlinAnnotation = 6;
-        constexpr size_t KotlinDoc = 8;
-        if (ch == '@') {
-            if (currentStyle == SCE_KOTLIN_DEFAULT) {
-                AddList(words, definition_, KotlinAnnotation);
-                return AddWordResult_IgnoreLexer;
-            }
-            if (currentStyle >= SCE_KOTLIN_COMMENTLINE && currentStyle <= SCE_KOTLIN_TASKMARKER) {
-                AddList(words, definition_, KotlinDoc);
-                return AddWordResult_Finish;
-            }
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddAutoHotkeySpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
-        if (ch == '#' && currentStyle == SCE_AHK_DEFAULT) {
-            constexpr size_t AutoHotkeyDirective = 1;
-            AddList(words, definition_, AutoHotkeyDirective);
-            return AddWordResult_Finish;
-        }
-        if (ch == '@' && (currentStyle == SCE_AHK_COMMENTLINE || currentStyle == SCE_AHK_COMMENTBLOCK)) {
-            constexpr size_t AutoHotkeyCompilerDirective = 2;
-            AddList(words, definition_, AutoHotkeyCompilerDirective);
-            return AddWordResult_Finish;
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddScriptSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
-        switch (definition_.lexer) {
-        case SCLEX_AUTOHOTKEY:
-            return AddAutoHotkeySpecialWord(words, currentStyle, ch);
-        case SCLEX_SWIFT:
-            if ((ch == '@' || ch == '#') && currentStyle == SCE_SWIFT_DEFAULT) {
-                constexpr size_t SwiftDirective = 1;
-                constexpr size_t SwiftAttribute = 2;
-                AddList(words, definition_, ch == '#' ? SwiftDirective : SwiftAttribute);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        case SCLEX_ZIG:
-            if (ch == '@' && currentStyle == SCE_ZIG_DEFAULT) {
-                constexpr size_t ZigBuiltinFunction = 2;
-                AddList(words, definition_, ZigBuiltinFunction);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        case SCLEX_RUBY:
-            if (ch == '$') {
-                constexpr size_t RubyPredefinedVariable = 4;
-                AddList(words, definition_, RubyPredefinedVariable);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        case SCLEX_PERL:
-            if (ch == '$' || ch == '@' || (previous == '$' && ch == '^')) {
-                constexpr size_t PerlVariable = 2;
-                AddList(words, definition_, PerlVariable);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        case SCLEX_POWERSHELL:
-            if (ch == '$' || ch == '@') {
-                constexpr size_t PowerShellPredefinedVariable = 4;
-                AddList(words, definition_, PowerShellPredefinedVariable);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        case SCLEX_BASH:
-            if (ch == '$') {
-                AddList(words, definition_, 2);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        default:
-            break;
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AddSchemeSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
-        switch (definition_.lexer) {
-        case SCLEX_JAVA:
-            return AddJavaSpecialWord(words, currentStyle, ch);
-        case SCLEX_CSHARP:
-            return AddCSharpSpecialWord(words, currentStyle, ch, previous);
-        case SCLEX_KOTLIN:
-            return AddKotlinSpecialWord(words, currentStyle, ch);
-        case SCLEX_CPP:
-            return AddCppSpecialWord(words, currentStyle, ch);
-        case SCLEX_HTML:
-        case SCLEX_MARKDOWN:
-            return AddMarkupTagWords(words, ch, previous);
-        case SCLEX_JAVASCRIPT:
-            return AddJavaScriptCommentWord(words, currentStyle, ch);
-        case SCLEX_PYTHON:
-            if (ch == '@' && currentStyle == SCE_PY_DEFAULT) {
-                AddList(words, definition_, 7);
-                return AddWordResult_IgnoreLexer;
-            }
-            break;
-        default:
-            return AddScriptSpecialWord(words, currentStyle, ch, previous);
-        }
-        return AddWordResult_None;
-    }
-    AddWordResult AutoC_AddSpecWord(CompletionCandidates& words, int currentStyle, int previousStyle, int ch,
-                                    int previous) {
-        if ((ch == '\\' || (previous == '\\' && (ch == '^' || ch == ':'))) && settings_.latexInputMethod)
-            words.AddKeywords(ch == ':' ? EmojiInputSequenceString : LaTeXInputSequenceString);
-        if (definition_.lexer == SCLEX_CSS ||
-            (definition_.lexer == SCLEX_HTML && currentStyle >= css_style(SCE_CSS_DEFAULT) &&
-             currentStyle < SCE_PHP_DEFAULT))
-            return AddCssSpecialWord(words, currentStyle, previousStyle, ch, previous);
-        if (definition_.lexer == SCLEX_HTML && currentStyle >= js_style(SCE_JS_DEFAULT) &&
-            currentStyle < css_style(SCE_CSS_DEFAULT))
-            return AddJavaScriptSpecialWord(words, currentStyle, ch);
-        if (const auto result = AddSchemeSpecialWord(words, currentStyle, ch, previous); result != AddWordResult_None)
-            return result;
-        if ((ch == '$' || ch == '@' || ch == '#') && IsDocWordChar(ch)) return AddWordResult_IgnoreLexer;
-        return AddWordResult_None;
-    }
+#include "editor/generated/special_completion.h"
 
     Sci_Position FindWordStart(Sci_Position iCurrentPos, Sci_Position iLineStartPos) {
         // word before current position
