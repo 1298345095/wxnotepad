@@ -21,6 +21,7 @@
 #include <fstream>
 #include <stdexcept>
 #include "file_helpers.h"
+#include "all_scheme_workflow_helpers.h"
 
 namespace {
 using Scintilla::Message;
@@ -37,9 +38,8 @@ using FavoriteBatch = std::vector<SyntaxLanguage>;
 const std::vector<FavoriteBatch>& FavoriteBatches() {
     static const auto batches = [] {
         std::vector<FavoriteBatch> result;
-        for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language == SyntaxLanguage::PlainText ||
-                SyntaxSettingsLanguage(definition.language) != definition.language)
+        for (const auto& definition : AllSchemeWorkflows::Bases) {
+            if (definition.language == SyntaxLanguage::PlainText || definition.language == SyntaxLanguage::SecondText)
                 continue;
             if (result.empty() || result.back().size() == SyntaxSchemeLimits::FavoriteCount) result.emplace_back();
             result.back().push_back(definition.language);
@@ -118,6 +118,8 @@ private:
         std::vector<wxString> expected{current_};
         if (current_ != LanguageName(SyntaxLanguage::PlainText))
             expected.push_back(LanguageName(SyntaxLanguage::PlainText));
+        if (current_ != LanguageName(SyntaxLanguage::SecondText))
+            expected.push_back(LanguageName(SyntaxLanguage::SecondText));
         for (const auto language : favorites_) {
             const auto caption = FilterCaption(language);
             if (caption != current_) expected.push_back(caption);
@@ -216,6 +218,7 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
             if (SyntaxSettingsLanguage(definition.language) != definition.language ||
                 std::ranges::find(currentCovered, definition.language) != currentCovered.end() ||
                 (definition.language != SyntaxLanguage::PlainText &&
+                 definition.language != SyntaxLanguage::SecondText &&
                  std::ranges::find(batch, definition.language) == batch.end()))
                 continue;
             const auto label = LanguageName(definition.language).utf8_string();
@@ -249,10 +252,12 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
         if (SyntaxSettingsLanguage(definition.language) != definition.language) continue;
         Require(std::ranges::find(currentCovered, definition.language) != currentCovered.end(),
                 "current-filter batches retain every delivered base scheme");
-        if (definition.language != SyntaxLanguage::PlainText)
+        if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText)
             Require(std::ranges::find(favoriteCovered, definition.language) != favoriteCovered.end(),
                     "favorite-filter batches retain every delivered non-text base scheme");
     }
+    Require(currentCovered.size() == AllSchemeWorkflows::Bases.size() && favoriteCovered.size() == 87,
+            "all 89 original bases and 87 favorite-eligible bases retain real native filter reachability");
     std::println("PASS: {:d} current schemes and {:d} explicit favorites retain native filters, bytes and history",
                  currentCovered.size(), favoriteCovered.size());
 }
