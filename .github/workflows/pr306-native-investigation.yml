@@ -1,4 +1,4 @@
-name: PR 306 native investigation
+name: PR 306 traced input investigation
 
 on:
   push:
@@ -8,61 +8,53 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr306-native-investigation-${{ github.ref }}
+  group: pr306-native-investigation-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   investigate:
-    name: Replay original CI prefix / ${{ matrix.backend }}
+    name: Repeat X11 search with traced Python input
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - backend: wayland
-            cmake_dir: .ci/build/cmake
-            configure_args: --compiler-cache
-            debug_env: WXNOTEPAD_DEBUG_DND=1
-            coverage: false
-          - backend: x11
-            cmake_dir: .ci/build/coverage-cmake
-            configure_args: --coverage
-            debug_env: WXNOTEPAD_PR306_RELEASE_DEBUG=1
-            coverage: true
     env:
       PYTHONUTF8: '1'
-      SCCACHE_GHA_ENABLED: 'true'
-      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+      WXNOTEPAD_COVERAGE_ROOT: ${{ github.workspace }}
+      COVERAGE_FILE: ${{ github.workspace }}/.ci/reports/coverage/.coverage
+      SCCACHE_DISABLE: '1'
+      WXNOTEPAD_PR306_RELEASE_DEBUG: '1'
+      PR306_REPORT_DIR: ${{ github.workspace }}/.ci/reports/pr306-traced-input-x11-${{ github.run_id }}-attempt-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.14'
+      - name: Install fixed coverage test dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/reports/coverage
+          python -m venv .ci/coverage-venv
+          .ci/coverage-venv/bin/python -m pip install --disable-pip-version-check \
+            -r .github/requirements-coverage.txt 2>&1 | tee .ci/reports/coverage/dependency.log
       - name: Set up dependencies
         uses: ./.github/actions/dependencies
         with:
           profile: gui
-      - name: Set up compiler cache
-        if: ${{ !matrix.coverage }}
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: v0.19.0
       - name: Configure matching native build
-        env:
-          CXXFLAGS: '-g1'
-        run: python -X utf8 .github/scripts/ci.py configure ${{ matrix.configure_args }}
-      - name: Build all registered prefix targets and their dependencies
+        run: .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py configure --coverage
+      - name: Build instrumented search test and clipboard peer
         id: build
         shell: bash
         run: |
           set -euo pipefail
-          cmake --build '${{ matrix.cmake_dir }}' --config Release --parallel \
-            2>&1 | tee .ci/reports/pr306-native-build.log
+          cmake --build .ci/build/coverage-cmake --config Release --parallel \
+            --target search_continuation clipboard_peer \
+            2>&1 | tee .ci/reports/pr306-traced-input-build.log
       - name: Enable native timeout evidence
         shell: bash
         run: |
@@ -70,32 +62,80 @@ jobs:
           command -v gdb
           mkdir -p .ci/reports/cores
           sudo sysctl -w "kernel.core_pattern=$PWD/.ci/reports/cores/core.%p.%E"
-      - name: Replay the original four-shard prefix up to three times
+      - name: Repeat original search with traced Python input
+        id: repeat
         shell: bash
         run: |
           set -euo pipefail
           ulimit -c unlimited
-          env '${{ matrix.debug_env }}' python -X utf8 .github/scripts/pr306_native_prefix.py \
-            --backend '${{ matrix.backend }}' --cmake-dir '${{ matrix.cmake_dir }}' \
-            --runs 3 \
-            --report-dir '.ci/reports/pr306-prefix-${{ matrix.backend }}-${{ github.run_attempt }}'
+          .ci/coverage-venv/bin/python -m coverage run .github/scripts/pr306_native_investigation.py \
+            --backend x11 --cmake-dir .ci/build/coverage-cmake \
+            --test original_search_continuation --workers 4 --runs 20 --coverage \
+            --report-dir "$PR306_REPORT_DIR"
+      - name: Verify actual input driver coverage records
+        if: ${{ !cancelled() && (steps.repeat.outcome == 'success' || steps.repeat.outcome == 'failure') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          .ci/coverage-venv/bin/python - <<'PY'
+          import ast
+          import json
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          root = Path(os.environ["WXNOTEPAD_COVERAGE_ROOT"])
+          records = []
+          for path in sorted((root / ".ci/reports/coverage").glob(".coverage.*")):
+              connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+              try:
+                  metadata = dict(connection.execute("SELECT key, value FROM meta"))
+                  argv = ast.literal_eval(metadata.get("sys_argv", "[]"))
+                  if not argv or Path(argv[0]).name != "clipboard_isolated.py":
+                      continue
+                  if argv[1:3] != ["x11", "ctest"] or "original_search_continuation" not in " ".join(argv):
+                      continue
+                  arcs = connection.execute(
+                      "SELECT COUNT(*) FROM arc JOIN file ON file.id = arc.file_id "
+                      "WHERE file.path LIKE '%/tools/clipboard_isolated.py'"
+                  ).fetchone()[0]
+                  records.append({
+                      "database": str(path.relative_to(root)),
+                      "coverage_version": metadata.get("version"),
+                      "sys_argv": argv,
+                      "driver_branch_arcs": arcs,
+                  })
+              finally:
+                  connection.close()
+          verified = bool(records) and all(
+              item["coverage_version"] == "7.17.2" and item["driver_branch_arcs"] > 0
+              for item in records
+          )
+          evidence = {"verified": verified, "driver_processes": len(records), "records": records}
+          report = root / ".ci/reports/pr306-traced-input-python-coverage.json"
+          report.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps({**evidence, "records": records[:4]}, indent=2), flush=True)
+          print(f"Complete driver coverage evidence: {report}", flush=True)
+          if not verified:
+              raise SystemExit("The actual X11 input driver did not retain measured branch arcs")
+          PY
       - name: Collect native crash evidence
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: python -X utf8 .github/scripts/collect_cores.py
+        run: .ci/coverage-venv/bin/python -m coverage run .github/scripts/collect_cores.py
       - name: Preserve investigation logs, profiles and unstripped executables
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: pr306-native-${{ matrix.backend }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: pr306-traced-input-x11-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .ci/reports/
-            ${{ matrix.cmake_dir }}/stream_drag
-            ${{ matrix.cmake_dir }}/search_continuation
-            ${{ matrix.cmake_dir }}/clipboard_peer
-            ${{ matrix.cmake_dir }}/Testing/Temporary/
-            ${{ matrix.cmake_dir }}/CMakeFiles/CMakeConfigureLog.yaml
-            ${{ matrix.cmake_dir }}/compile_commands.json
-            ${{ matrix.cmake_dir }}/CMakeCache.txt
+            .ci/build/coverage-cmake/search_continuation
+            .ci/build/coverage-cmake/clipboard_peer
+            .ci/build/coverage-cmake/Testing/Temporary/
+            .ci/build/coverage-cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/coverage-cmake/**/*.gcno
+            .ci/build/coverage-cmake/compile_commands.json
+            .ci/build/coverage-cmake/CMakeCache.txt
             .ci/build/original-core/wxnotepad-source.json
             vcpkg.json
           include-hidden-files: true
