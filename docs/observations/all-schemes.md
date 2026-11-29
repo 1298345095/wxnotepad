@@ -56,6 +56,8 @@ document revision's actual pending native paint. This preserves the original
 partial-damage styling boundary. The production host retains requested damage
 even when GTK broadens its paint clip, while drawing every native damaged pixel.
 Its high-priority core work queue is separate from background styling/wrapping.
+Background work uses the original 10-millisecond low-priority timer, so a lexer
+that retains an EOF remainder does not spin through immediate idle requests.
 
 CoffeeScript's original lexer leaves `GetEndStyled` one byte before EOF for
 these newline-terminated inputs: 51 for a 52-byte complete sample, and 50 after
