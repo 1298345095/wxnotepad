@@ -13,26 +13,22 @@ concurrency:
 
 jobs:
   investigate:
-    name: Repeat ${{ matrix.test }} / ${{ matrix.backend }}
+    name: Replay original CI prefix / ${{ matrix.backend }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - backend: wayland
-            test: native_file_drop_overlap
-            target: stream_drag
             cmake_dir: .ci/build/cmake
             configure_args: --compiler-cache
-            repeat_args: ''
+            debug_env: WXNOTEPAD_DEBUG_DND=1
             coverage: false
           - backend: x11
-            test: original_search_continuation
-            target: search_continuation
             cmake_dir: .ci/build/coverage-cmake
             configure_args: --coverage
-            repeat_args: --coverage
+            debug_env: WXNOTEPAD_PR306_RELEASE_DEBUG=1
             coverage: true
     env:
       PYTHONUTF8: '1'
@@ -60,13 +56,12 @@ jobs:
         env:
           CXXFLAGS: '-g1'
         run: python -X utf8 .github/scripts/ci.py configure ${{ matrix.configure_args }}
-      - name: Build the registered case and native peer
+      - name: Build all registered prefix targets and their dependencies
         id: build
         shell: bash
         run: |
           set -euo pipefail
           cmake --build '${{ matrix.cmake_dir }}' --config Release --parallel \
-            --target '${{ matrix.target }}' clipboard_peer \
             2>&1 | tee .ci/reports/pr306-native-build.log
       - name: Enable native timeout evidence
         shell: bash
@@ -75,16 +70,15 @@ jobs:
           command -v gdb
           mkdir -p .ci/reports/cores
           sudo sysctl -w "kernel.core_pattern=$PWD/.ci/reports/cores/core.%p.%E"
-      - name: Repeat the observed failure in four private workers
+      - name: Replay the original four-shard prefix up to three times
         shell: bash
         run: |
           set -euo pipefail
           ulimit -c unlimited
-          python -X utf8 .github/scripts/pr306_native_investigation.py \
+          env '${{ matrix.debug_env }}' python -X utf8 .github/scripts/pr306_native_prefix.py \
             --backend '${{ matrix.backend }}' --cmake-dir '${{ matrix.cmake_dir }}' \
-            --test '${{ matrix.test }}' --workers 4 --runs 20 \
-            --report-dir '.ci/reports/pr306-native-${{ matrix.backend }}-${{ github.run_attempt }}' \
-            ${{ matrix.repeat_args }}
+            --runs 3 \
+            --report-dir '.ci/reports/pr306-prefix-${{ matrix.backend }}-${{ github.run_attempt }}'
       - name: Collect native crash evidence
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python -X utf8 .github/scripts/collect_cores.py
@@ -95,7 +89,8 @@ jobs:
           name: pr306-native-${{ matrix.backend }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .ci/reports/
-            ${{ matrix.cmake_dir }}/${{ matrix.target }}
+            ${{ matrix.cmake_dir }}/stream_drag
+            ${{ matrix.cmake_dir }}/search_continuation
             ${{ matrix.cmake_dir }}/clipboard_peer
             ${{ matrix.cmake_dir }}/Testing/Temporary/
             ${{ matrix.cmake_dir }}/CMakeFiles/CMakeConfigureLog.yaml

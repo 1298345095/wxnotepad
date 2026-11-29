@@ -1,4 +1,5 @@
 #include "editor/platform/gtk_drag_drop.h"
+#include "diagnostics/pr306_dnd_debug.h"
 
 #ifdef __WXGTK__
 #include <wx/window.h>
@@ -50,6 +51,9 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                          } else {
                              editor.callbacks_.clearFeedback();
                          }
+                         Pr306DndDebug::Log("editor.motion.status", widget, context,
+                                            "event_ms=%u x=%d y=%d offersFiles=%d requestedAction=%u", time, x, y,
+                                            OffersFiles(context), static_cast<unsigned int>(action));
                          gdk_drag_status(context, action, time);
                          return TRUE;
                      }),
@@ -60,22 +64,33 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                      this);
     g_signal_connect(
         widget, "drag-drop",
-        G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint, gint, guint time, gpointer value) -> gboolean {
+        G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint x, gint y, guint time, gpointer value) -> gboolean {
+            Pr306DndDebug::Log("editor.drop.enter", widget, context, "event_ms=%u x=%d y=%d offersFiles=%d",
+                               time, x, y, OffersFiles(context));
             auto& editor = *static_cast<GtkTextDragDrop*>(value);
             const auto target = Target(widget, context);
             if (!DragAction(context, editor.callbacks_.readOnly()) || target == GDK_NONE) {
                 editor.callbacks_.clearFeedback();
+                Pr306DndDebug::Log("editor.drop.reject", widget, context, "target=%p", static_cast<void*>(target));
                 gtk_drag_finish(context, FALSE, FALSE, time);
                 return TRUE;
             }
+            if (Pr306DndDebug::Enabled()) {
+                auto* name = gdk_atom_name(target);
+                Pr306DndDebug::Log("editor.get-data.call", widget, context, "mime=%s event_ms=%u",
+                                   name ? name : "<none>", time);
+                g_free(name);
+            }
             gtk_drag_get_data(widget, context, target, time);
+            Pr306DndDebug::Log("editor.get-data.return", widget, context, "event_ms=%u", time);
             return TRUE;
         }),
         this);
     g_signal_connect(widget, "drag-data-received",
-                     G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint,
+                     G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint,
                                     guint time, gpointer value) {
                          auto& editor = *static_cast<GtkTextDragDrop*>(value);
+                         Pr306DndDebug::Data("editor.data-received", widget, context, data);
                          editor.callbacks_.clearFeedback();
                          if (gtk_selection_data_get_target(data) == FileTarget()) {
                              auto** uris = gtk_selection_data_get_uris(data);
@@ -85,6 +100,8 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                              if (accepted) editor.callbacks_.dropFile(wxConvFileName->cMB2WX(filename));
                              g_free(filename);
                              g_strfreev(uris);
+                             Pr306DndDebug::Log("editor.finish.files", widget, context, "accepted=%d event_ms=%u",
+                                                accepted, time);
                              gtk_drag_finish(context, accepted, FALSE, time);
                              return;
                          }
@@ -99,6 +116,7 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                          g_free(text);
                          // Native GTK peers rely on the delete request after a successful
                          // move; the original core handles deletion for our own source.
+                         Pr306DndDebug::Log("editor.finish.text", widget, context, "accepted=%d event_ms=%u", accepted, time);
                          gtk_drag_finish(context, accepted, accepted && action == GDK_ACTION_MOVE, time);
                      }),
                      this);

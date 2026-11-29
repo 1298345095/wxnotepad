@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "diagnostics/print.h"
+#include "diagnostics/pr306_dnd_debug.h"
 #include "app/editor_frame.h"
 #include "file_helpers.h"
 #include "file_command_driver.h"
@@ -95,6 +96,9 @@ gboolean ObserveSourceAction(gpointer value) {
         const auto status = source.identity + wxString::Format(":target:%u", action);
         if (action != 0 && target == status) {
             PublishDragState(source.control + ".drag-action", status);
+            Pr306DndDebug::Log("source.action-ack", nullptr, source.context.get(),
+                               "phase=%s motionReceipt=%s actionReceipt=%s", phase.utf8_str().data(),
+                               target.utf8_str().data(), status.utf8_str().data());
             DiagnosticPrint::Print(stderr, "Native drag gesture={} observed=source-selected-action\n",
                                    status.utf8_str().data());
             return G_SOURCE_REMOVE;
@@ -111,23 +115,45 @@ void ObserveNativeDrags(wxString* control) {
         wxString phase;
         GdkDragContext* target;
         const char* event;
+        GtkWidget* originWidget = nullptr; // Address only after the emission hook returns.
+        guint eventTime = 0;
+        gint x = 0;
+        gint y = 0;
+        unsigned int debugId = 0;
     };
     static const auto queue = +[](const Observation& observation) {
+        static unsigned int debugSequence = 0;
         auto pending = std::make_unique<Observation>(
             observation.path, observation.phase,
             observation.target ? static_cast<GdkDragContext*>(g_object_ref(observation.target)) : nullptr,
-            observation.event);
+            observation.event, observation.originWidget, observation.eventTime, observation.x, observation.y,
+            ++debugSequence);
+        Pr306DndDebug::Log("ack.queued", observation.originWidget, observation.target,
+                           "id=%u kind=%s phase=%s event_ms=%u x=%d y=%d", pending->debugId, observation.event,
+                           observation.phase.utf8_str().data(), observation.eventTime, observation.x, observation.y);
         g_idle_add_full(
             G_PRIORITY_DEFAULT_IDLE,
             +[](gpointer value) -> gboolean {
                 const auto& observation = *static_cast<Observation*>(value);
                 // Commit the native start/status/grab cleanup before the
                 // independent input process can advance on this observation.
+                Pr306DndDebug::Log("ack.sync-begin", nullptr, observation.target,
+                                   "id=%u kind=%s queuedPhase=%s originWidget=%p event_ms=%u x=%d y=%d",
+                                   observation.debugId, observation.event, observation.phase.utf8_str().data(),
+                                   static_cast<void*>(observation.originWidget), observation.eventTime,
+                                   observation.x, observation.y);
                 gdk_display_sync(gdk_display_get_default());
+                Pr306DndDebug::Log("ack.sync-return", nullptr, observation.target,
+                                   "id=%u originWidget=%p", observation.debugId,
+                                   static_cast<void*>(observation.originWidget));
                 auto state = observation.phase;
                 if (observation.target)
                     state += wxString::Format(":%u", gdk_drag_context_get_selected_action(observation.target));
                 PublishDragState(observation.path, state);
+                Pr306DndDebug::Log("ack.published", nullptr, observation.target,
+                                   "id=%u kind=%s receipt=%s originWidget=%p", observation.debugId,
+                                   observation.event, state.utf8_str().data(),
+                                   static_cast<void*>(observation.originWidget));
                 DiagnosticPrint::Print(stderr, "Native drag gesture={} observed={}\n", state.utf8_str().data(),
                                        observation.event);
                 return G_SOURCE_REMOVE;
@@ -149,7 +175,9 @@ void ObserveNativeDrags(wxString* control) {
             if (phase.EndsWith(":start") && event->button == 1) {
                 DiagnosticPrint::Print(stderr, "Native drag gesture={} press-type={:d} at={:.0f},{:.0f}\n",
                                        phase.utf8_str().data(), static_cast<int>(event->type), event->x, event->y);
-                queue({control + ".drag-pressed", phase, nullptr, "button-press-processed"});
+                queue({control + ".drag-pressed", phase, nullptr, "button-press-processed",
+                       static_cast<GtkWidget*>(g_value_get_object(arguments)), event->time,
+                       static_cast<gint>(event->x), static_cast<gint>(event->y)});
             }
             return TRUE;
         },
@@ -160,8 +188,10 @@ void ObserveNativeDrags(wxString* control) {
             const auto& control = *static_cast<wxString*>(value);
             const auto phase = ReadDragState(control + ".drag-phase");
             if (!phase.EndsWith(":start")) return TRUE;
-            queue({control + ".drag-started", phase, nullptr, "source-started"});
             auto* context = static_cast<GdkDragContext*>(g_value_get_object(arguments + 1));
+            auto* widget = static_cast<GtkWidget*>(g_value_get_object(arguments));
+            Pr306DndDebug::Log("hook.begin", widget, context, "phase=%s", phase.utf8_str().data());
+            queue({control + ".drag-started", phase, nullptr, "source-started", widget});
             auto source = std::make_unique<SourceStatus>(
                 control, phase.BeforeLast(':'),
                 DragContextOwner(static_cast<GdkDragContext*>(g_object_ref(context)), &g_object_unref));
@@ -177,9 +207,15 @@ void ObserveNativeDrags(wxString* control) {
         +[](GSignalInvocationHint*, guint, const GValue* arguments, gpointer value) -> gboolean {
             const auto& control = *static_cast<wxString*>(value);
             const auto phase = ReadDragState(control + ".drag-phase");
+            auto* widget = static_cast<GtkWidget*>(g_value_get_object(arguments));
+            auto* context = static_cast<GdkDragContext*>(g_value_get_object(arguments + 1));
+            const auto x = g_value_get_int(arguments + 2);
+            const auto y = g_value_get_int(arguments + 3);
+            const auto time = g_value_get_uint(arguments + 4);
+            Pr306DndDebug::Log("hook.motion", widget, context, "phase=%s event_ms=%u x=%d y=%d",
+                               phase.utf8_str().data(), time, x, y);
             if (phase.EndsWith(":target"))
-                queue({control + ".drag-motion", phase, static_cast<GdkDragContext*>(g_value_get_object(arguments + 1)),
-                       "target-motion-processed"});
+                queue({control + ".drag-motion", phase, context, "target-motion-processed", widget, time, x, y});
             return TRUE;
         },
         control, nullptr);
@@ -201,6 +237,28 @@ void ObserveNativeDrags(wxString* control) {
             return TRUE;
         },
         control, nullptr);
+    if (Pr306DndDebug::Enabled()) {
+        g_signal_add_emission_hook(
+            g_signal_lookup("drag-drop", GTK_TYPE_WIDGET), 0,
+            +[](GSignalInvocationHint*, guint, const GValue* arguments, gpointer value) -> gboolean {
+                const auto phase = ReadDragState(*static_cast<wxString*>(value) + ".drag-phase");
+                Pr306DndDebug::Log("hook.drop", static_cast<GtkWidget*>(g_value_get_object(arguments)),
+                                   static_cast<GdkDragContext*>(g_value_get_object(arguments + 1)),
+                                   "phase=%s event_ms=%u x=%d y=%d", phase.utf8_str().data(),
+                                   g_value_get_uint(arguments + 4), g_value_get_int(arguments + 2),
+                                   g_value_get_int(arguments + 3));
+                return TRUE;
+            }, control, nullptr);
+        g_signal_add_emission_hook(
+            g_signal_lookup("drag-leave", GTK_TYPE_WIDGET), 0,
+            +[](GSignalInvocationHint*, guint, const GValue* arguments, gpointer value) -> gboolean {
+                const auto phase = ReadDragState(*static_cast<wxString*>(value) + ".drag-phase");
+                Pr306DndDebug::Log("hook.leave", static_cast<GtkWidget*>(g_value_get_object(arguments)),
+                                   static_cast<GdkDragContext*>(g_value_get_object(arguments + 1)),
+                                   "phase=%s event_ms=%u", phase.utf8_str().data(), g_value_get_uint(arguments + 2));
+                return TRUE;
+            }, control, nullptr);
+    }
     g_type_class_unref(widgetClass);
 }
 #endif
@@ -251,18 +309,40 @@ public:
                              peer.deleted_ = false;
                              peer.operation_ = static_cast<GdkDragAction>(0);
                              peer.GetSelection(&peer.sourceStart_, &peer.sourceEnd_);
+                             Pr306DndDebug::Log("peer.begin", peer.GetConnectWidget(), context,
+                                                "attempt=%u files=%zu", peer.sourceAttempts_, peer.files_.size());
+                             if (Pr306DndDebug::Enabled()) {
+                                 g_signal_connect(context, "action-changed",
+                                                  G_CALLBACK(+[](GdkDragContext* current, GdkDragAction action, gpointer) {
+                                                      Pr306DndDebug::Log("peer.action-changed", nullptr, current,
+                                                                         "notified=%u", static_cast<unsigned int>(action));
+                                                  }), nullptr);
+                                 g_signal_connect(context, "cancel",
+                                                  G_CALLBACK(+[](GdkDragContext* current, GdkDragCancelReason reason, gpointer) {
+                                                      Pr306DndDebug::Log("peer.cancel", nullptr, current,
+                                                                         "reason=%d", static_cast<int>(reason));
+                                                  }), nullptr);
+                                 g_signal_connect(context, "dnd-finished",
+                                                  G_CALLBACK(+[](GdkDragContext* current, gpointer) {
+                                                      Pr306DndDebug::Log("peer.dnd-finished", nullptr, current, "");
+                                                  }), nullptr);
+                             }
                              g_signal_connect(context, "drop-performed",
                                               G_CALLBACK(+[](GdkDragContext* context, guint, gpointer value) {
                                                   auto& peer = *static_cast<NativePeer*>(value);
                                                   peer.operation_ = gdk_drag_context_get_selected_action(context);
                                                   peer.sourceStage_ = "drop-performed";
+                                                  Pr306DndDebug::Log("peer.drop-performed", peer.GetConnectWidget(), context,
+                                                                     "operation=%u", static_cast<unsigned int>(peer.operation_));
                                               }),
                                               value);
                          }),
                          this);
         g_signal_connect(GetConnectWidget(), "drag-failed",
-                         G_CALLBACK(+[](GtkWidget*, GdkDragContext*, GtkDragResult result, gpointer value) -> gboolean {
+                         G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, GtkDragResult result, gpointer value) -> gboolean {
                              auto& peer = *static_cast<NativePeer*>(value);
+                             Pr306DndDebug::Log("peer.failed", widget, context, "result=%d previousStage=%s",
+                                                static_cast<int>(result), peer.sourceStage_);
                              peer.failed_ = true;
                              peer.failedResult_ = result;
                              peer.sourceStage_ = "failed";
@@ -316,8 +396,9 @@ public:
                          this);
         g_signal_connect(
             GetConnectWidget(), "drag-data-get",
-            G_CALLBACK(+[](GtkWidget* widget, GdkDragContext*, GtkSelectionData* data, guint, guint, gpointer value) {
+            G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, GtkSelectionData* data, guint, guint, gpointer value) {
                 auto& peer = *static_cast<NativePeer*>(value);
+                Pr306DndDebug::Data("peer.data-get.enter", widget, context, data);
                 if (peer.files_.empty()) return;
                 if (gtk_selection_data_get_target(data) == gdk_atom_intern_static_string("text/uri-list")) {
                     std::vector<NativeUri> ownedUris;
@@ -335,6 +416,7 @@ public:
                 } else {
                     gtk_selection_data_set_text(data, "file offer text fallback", -1);
                 }
+                Pr306DndDebug::Data("peer.data-get.ready", widget, context, data);
                 g_signal_stop_emission_by_name(widget, "drag-data-get");
             }),
             this);
@@ -968,6 +1050,10 @@ std::pair<wxPoint, wxPoint> ArrangeFileDropWindows(EditorFrame* frame, const Pee
     origins = WaylandOrigins(editor, peer.directory);
     Require(origins.second.x >= origins.first.x + editor->GetSize().x,
             "native file-drop windows must leave the editor and peer client visible");
+    Pr306DndDebug::Log("fixture.layout", editor->GetConnectWidget(), nullptr,
+                       "editorX=%d editorY=%d peerX=%d peerY=%d editorW=%d editorH=%d overlap=%s",
+                       origins.first.x, origins.first.y, origins.second.x, origins.second.y,
+                       editor->GetSize().x, editor->GetSize().y, overlap.utf8_str().data());
 #endif
     return origins;
 }

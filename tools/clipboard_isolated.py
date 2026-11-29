@@ -461,6 +461,20 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                     gesture = parts[8]
                     action = parts[9]
 
+                    def dnd_debug(event, **fields):
+                        if os.environ.get("WXNOTEPAD_DEBUG_DND") != "1":
+                            return
+                        details = " ".join(f"{name}={value}" for name, value in fields.items())
+                        print(
+                            f"[DEBUG-pr306-dnd] mono_us={time.monotonic_ns() // 1000} pid={os.getpid()} "
+                            f"event={event} gesture={gesture} {details}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+
+                    dnd_debug("driver.drag-request", source=f"{x1},{y1}", target=f"{x2},{y2}",
+                              modifier=modifier, expected_action=action, pause_ms=pause)
+
                     def wait_drag_state(suffix, phase):
                         response = Path(str(focus) + suffix)
                         expected = f"{gesture}:{phase}"
@@ -472,6 +486,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                                     f"must observe native phase {phase}"
                                 )
                             time.sleep(0.01)
+                        dnd_debug("driver.ack-observed", file=suffix, receipt=expected)
 
                     origin = (0, 0)
                     if backend == "wayland":
@@ -480,13 +495,17 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                         origin = (int(values["X"]), int(values["Y"]))
 
                     def move(x, y):
+                        dnd_debug("driver.motion.begin", output=f"{x},{y}", offset=f"{origin[0]},{origin[1]}")
                         xdo("mousemove", str(int(x) + origin[0]), str(int(y) + origin[1]))
+                        dnd_debug("driver.motion.return", output=f"{x},{y}")
 
                     key = {"ctrl": "Control_L", "shift": "Shift_L"}.get(modifier)
                     phase = Path(str(focus) + ".drag-phase")
                     pending = phase.with_suffix(".tmp")
                     move(x1, y1)
+                    dnd_debug("driver.press.begin")
                     xdo("mousedown", "1")
+                    dnd_debug("driver.press.return")
                     try:
                         wait_drag_state(".drag-pressed", "start")
                         move(int(x1) + 10, y1)
@@ -497,6 +516,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                             front("wxnotepad stream drag " + switch)
                         pending.write_text(f"{gesture}:target", encoding="utf-8")
                         pending.replace(phase)
+                        dnd_debug("driver.phase-published", phase="target")
                         move(x2, y2)
                         wait_drag_state(".drag-motion", f"target:{action}")
                         if action != "0":
@@ -511,13 +531,19 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                                 move(1500, 950)
                                 time.sleep(0.2)
                     finally:
+                        dnd_debug("driver.release.begin")
                         xdo("mouseup", "1")
+                        dnd_debug("driver.release.return")
                         if key:
+                            dnd_debug("driver.modifier-up.begin", key=key)
                             xdo("keyup", key)
+                            dnd_debug("driver.modifier-up.return", key=key)
                         pending.write_text(f"{gesture}:released", encoding="utf-8")
                         pending.replace(phase)
+                        dnd_debug("driver.phase-published", phase="released")
                     wait_drag_state(".drag-ended", "end")
                     acknowledge(focus)
+                    dnd_debug("driver.complete")
                 elif request.startswith(("focus:", FOCUS_UNTIL_PREFIX, FRONT_UNTIL_PREFIX)):
                     if request.startswith((FOCUS_UNTIL_PREFIX, FRONT_UNTIL_PREFIX)):
                         _, expiry, title = request.split(":", 2)

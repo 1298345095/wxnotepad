@@ -5,6 +5,7 @@
 #include <print>
 #include "native_focus_helpers.h"
 #include "native_trace_helpers.h"
+#include "native_release_debug.h"
 #include <wx/eventfilter.h>
 #include <wx/ffile.h>
 #include <wx/timer.h>
@@ -636,6 +637,9 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
     wxString focusFile;
     FocusEditor(frame, focusName, focusFile);
     bool received = false;
+#ifdef __WXGTK__
+    NativeReleaseDebug::Scope releaseDebug(frame, key, received);
+#endif
     const bool punctuation = key == '[' || key == ']' || key == ',' || key == '.';
     KeyReleaseObserver observer(key, received, releaseSignal, punctuation ? editor : nullptr);
     wxString request;
@@ -651,17 +655,22 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
     if (releaseDeadline) *releaseDeadline = keyDeadline;
 #ifdef __WXGTK__
     NativeSearch::OpeningShortcut openingShortcut(received, keyDeadline);
+    releaseDebug.BeginWait(keyDeadline);
 #endif
     while (!received && Clock::now() < keyDeadline) {
         // Let native priorities deliver the release before forcing idle work.
 #ifdef __WXGTK__
-        if (x11)
+        if (x11) {
+            const NativeReleaseDebug::Scope::Iteration observation(releaseDebug);
             NativeSearch::DispatchX11Iteration();
-        else
+        } else
 #endif
             NativeSearch::DispatchEvents(frame);
         wxMilliSleep(10);
     }
+#ifdef __WXGTK__
+    releaseDebug.EndWait();
+#endif
     if (!received) {
 #ifdef __WXGTK__
         ObserveShortcutReleaseFailure(frame, focusFile, request, key, received, observer.LastKeyEvent());
