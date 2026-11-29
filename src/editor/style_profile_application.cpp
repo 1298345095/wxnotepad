@@ -214,13 +214,20 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
             ApplyStyleText(editor, id, global("Link"), baseSize);
         InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
     }
-    if (lexer == SCLEX_HTML) {
+    if (lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT) {
         InstallTokens(editor, SyntaxLanguage::JavaScript, baseSize, SCE_STYLE_OFFSET_JS);
         InstallTokens(editor, SyntaxLanguage::Css, baseSize, SCE_STYLE_OFFSET_CSS);
+        // Pinned Styles.cpp copies the shared HTML prefix into the dedicated PHP lexer.
+        if (lexer == SCLEX_PHPSCRIPT) InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
+    }
+    if (lexer == SCLEX_REBOL) {
+        // Pinned Styles.cpp copies the complete global link style to URL/email tokens.
+        editor.Send(CopyStyles, std::to_underlying(Scintilla::StylesCommon::Link),
+                    SCE_REBOL_URL | (SCE_REBOL_EMAIL << 8));
     }
     ApplyChangeHistory(editor);
     editor.SetBookmarkMarginVisible(editor.BookmarkMarginVisible());
-    editor.ApplyStylePixelSettings();
+    editor.ApplyStylePixelSettings(language);
     ApplyLongLineColour(editor);
     ApplyHighContrast(editor);
 }

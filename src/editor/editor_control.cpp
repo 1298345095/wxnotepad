@@ -270,15 +270,21 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
              (static_cast<unsigned>(alpha) << 24U));
 }
 
-void EditorControl::ApplyStylePixelSettings() {
+void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> language) {
+    if (language) styleLanguage_ = language;
     constexpr int StrokeWidthHundredthsPerPixel = 100;
     const double scale = static_cast<double>(GetDPI().y * Send(Message::GetZoom)) /
                          (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale);
     const auto whitespace = Fonts().GlobalStyle("Whitespace");
     Send(Message::SetWhitespaceSize,
          std::max(1, static_cast<int>(std::lround(StyleInteger(whitespace, "size", 0) * scale))));
-    const int spacing = static_cast<int>(
-        std::lround(std::abs(StyleInteger(Fonts().GlobalStyle("Extra Line Spacing"), "size", 0)) * scale));
+    auto lineSpacing = Fonts().GlobalStyle("Extra Line Spacing");
+    if (styleLanguage_ == SyntaxLanguage::AnsiArt) {
+        for (const auto& style : SyntaxStyleDefinitions(SyntaxLanguage::AnsiArt))
+            if (wxString::FromUTF8(style.key) == "Extra Line Spacing")
+                lineSpacing = Fonts().TokenStyle(SyntaxLanguage::AnsiArt, style);
+    }
+    const int spacing = static_cast<int>(std::lround(std::abs(StyleInteger(lineSpacing, "size", 0)) * scale));
     Send(Message::SetExtraAscent, spacing - spacing / 2);
     Send(Message::SetExtraDescent, spacing / 2);
     for (auto id = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
