@@ -45,11 +45,15 @@ inline void PaintScript(EditorFrame* frame) {
     }
     Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
 }
-inline void Choose(EditorFrame* frame, const char* name) {
+using ScriptCommand = void (*)(EditorFrame*, int);
+inline void Choose(EditorFrame* frame, const char* name, ScriptCommand executeCommand) {
     const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
     Require(id != wxNOT_FOUND, "native Scheme menu must offer the delivered language");
-    TestSyntax::Command(frame, id);
+    executeCommand(frame, id);
     Require(frame->GetMenuBar()->IsChecked(id), "selected Scheme menu item must be checked");
+}
+inline void Choose(EditorFrame* frame, const char* name) {
+    Choose(frame, name, TestSyntax::Command);
 }
 struct SchemeFixture {
     const char* name;
@@ -310,7 +314,8 @@ public:
     int count = 0;
 };
 template <class PaintDocument>
-void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintDocument& paintDocument) {
+void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintDocument& paintDocument,
+                             ScriptCommand executeCommand = TestSyntax::Command) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     std::istringstream row(line);
@@ -329,7 +334,7 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
         std::getline(row, field, '\t');
     std::println(stderr, "script operation {:?} {:?} {:?}", fields[0], fields[1], fields[2]);
     editor->Send(AutoCCancel);
-    Choose(frame, fields[0].c_str());
+    Choose(frame, fields[0].c_str(), executeCommand);
     const auto before = TestLanguages::Unhex(fields[2]);
     const auto caret = std::stol(fields[InitialCaretColumn]);
     editor->Send(SetReadOnly, 0);
@@ -365,7 +370,7 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
         const bool enabled = fields[EnabledColumn] == "1";
         Require(frame->GetMenuBar()->IsEnabled(identifier) == enabled,
                 "original script commands retain their supported/unsupported native menu state");
-        if (enabled) TestSyntax::Command(frame, identifier);
+        if (enabled) executeCommand(frame, identifier);
     }
     Require(feedback.count == std::stoi(fields[NoticeColumn]), "original rectangular-selection feedback count");
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[4]), "original completion/typing bytes");
@@ -391,11 +396,11 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[8]), "original completion confirmation bytes");
     TestEditor::RequireSelection(editor, std::stol(fields[9]), std::stol(fields[10]), "original confirmed caret");
     editor->Send(AutoCCancel);
-    TestSyntax::Command(frame, wxID_UNDO);
+    executeCommand(frame, wxID_UNDO);
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[11]), "original single-step Undo bytes");
     TestEditor::RequireSelection(editor, std::stol(fields[UndoAnchorColumn]), std::stol(fields[UndoCaretColumn]),
                                  "original Undo caret/anchor");
-    TestSyntax::Command(frame, wxID_REDO);
+    executeCommand(frame, wxID_REDO);
     Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[12]), "original Redo bytes");
     TestEditor::RequireSelection(editor, std::stol(fields[RedoAnchorColumn]), std::stol(fields[RedoCaretColumn]),
                                  "original Redo caret/anchor");
@@ -404,8 +409,8 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
     editor->Send(SetSavePoint);
 }
 template <class PaintDocument>
-size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path& reference,
-                                PaintDocument paintDocument) {
+size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path& reference, PaintDocument paintDocument,
+                                ScriptCommand executeCommand = TestSyntax::Command) {
 #ifdef __WXGTK__
     // Completion needs acknowledged native focus, including when wx's logical
     // focus still names this editor after a scheme chooser has closed.
@@ -422,7 +427,7 @@ size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path&
     size_t rows = 0;
     while (std::getline(input, line)) {
         if (line.empty() || line.front() == '#') continue;
-        OriginalScriptOperation(frame, line, paintDocument);
+        OriginalScriptOperation(frame, line, paintDocument, executeCommand);
         ++rows;
     }
     return rows;

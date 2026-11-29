@@ -9,6 +9,12 @@ namespace {
 using Scintilla::Message;
 using TestLanguages::Require;
 
+void Command(EditorFrame* frame, int id) {
+    frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    NativeSearch::ActivateCommand(frame, id);
+    NativePaint::Complete(frame->Editor());
+}
+
 class PendingPaint final : public wxEvtHandler {
 public:
     explicit PendingPaint(EditorControl* editor) : editor_(editor) { editor_->PushEventHandler(this); }
@@ -51,7 +57,7 @@ void OpenOriginalFixture(EditorFrame* frame, const std::string& name, const std:
     TestFiles::WriteBytes(path, text);
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "original source sample opens");
     // Explicit selection is essential for .m/.r/.v/.fs and shared-lexer dialects.
-    TestLanguages::Choose(frame, label.c_str());
+    TestLanguages::Choose(frame, label.c_str(), Command);
     Require(frame->Editor()->Send(Message::GetLexer) == definition->lexer,
             "explicit original scheme installs its dedicated lexer");
 }
@@ -79,7 +85,7 @@ size_t OriginalStates(EditorFrame* frame, const std::filesystem::path& reference
             // would invalidate the fold-highlight margin before the edit.
             editor->Send(Message::DeleteRange, std::stoul(fields[2]), 1);
         } else {
-            TestSyntax::Command(frame, state == "undo" ? wxID_UNDO : wxID_REDO);
+            Command(frame, state == "undo" ? wxID_UNDO : wxID_REDO);
         }
         paint.Complete(frame);
         Require(TestEditor::Text(editor) == text, "incremental edit/Undo/Redo bytes match the original");
@@ -140,7 +146,7 @@ public:
                 Require(styles == 80, "ten schemes replay complete/incomplete syntax and edit/Undo/Redo");
                 const auto operations = TestLanguages::OriginalScriptOperations(
                     frame, directory / ("all_schemes_operations_" + suffix),
-                    [](EditorFrame* target) { NativePaint::Complete(target->Editor()); });
+                    [](EditorFrame* target) { NativePaint::Complete(target->Editor()); }, Command);
                 constexpr std::array<size_t, GroupCount> OperationCounts = {104, 102, 105, 107, 107, 119};
                 Require(operations == OperationCounts[group],
                         "all original completion/insertion/indent/comment operations replay");
