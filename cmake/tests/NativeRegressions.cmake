@@ -971,3 +971,11 @@ add_test(NAME packaged_chinese_conversion COMMAND "${Python3_EXECUTABLE}" -X utf
 set_tests_properties(packaged_chinese_conversion PROPERTIES TIMEOUT 180)
 
 add_editor_test(full_catalog_detection original_full_catalog_detection 30)
+
+add_gui_program(syntax_all_schemes tests/syntax_all_schemes.cpp app_shell)
+target_compile_definitions(syntax_all_schemes PRIVATE
+    "ALL_SCHEMES_REFERENCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data\"")
+foreach(group RANGE 0 5)
+    add_test(NAME original_all_schemes_${group} COMMAND syntax_all_schemes ${group})
+    set_tests_properties(original_all_schemes_${group} PROPERTIES TIMEOUT 60)
+endforeach()
