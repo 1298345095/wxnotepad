@@ -95,18 +95,19 @@ bool FullScreen(EditorFrame& frame) {
 }
 void MaximizedFullScreenHistory(EditorFrame& frame, const wxString& path, const wxString& section, bool coordinates) {
     frame.Maximize();
-    Await([&] { return frame.IsMaximized(); }, "owned window is maximized");
+    Await([&frame] { return frame.IsMaximized(); }, "owned window is maximized");
     Choose(frame, "Save Settings Now");
     SavedRectangle(path, {700, 510}, section, "after-maximize");
     if (coordinates) Require(Copy(frame).ends_with(",700,510,1"), "copy exports normal rectangle with maximized flag");
     NativeKeys::Shortcut(&frame, WXK_F11, false);
-    Await([&] { return FullScreen(frame); }, "owned maximized window enters actual native full-screen mode");
+    Await([&frame] { return FullScreen(frame); }, "owned maximized window enters actual native full-screen mode");
     Choose(frame, "Save Settings Now");
     SavedRectangle(path, {700, 510}, section, "in-fullscreen");
     if (coordinates)
         Require(Copy(frame).ends_with(",700,510,1"), "full-screen copy retains prior ordinary maximized flag");
     NativeKeys::Shortcut(&frame, WXK_ESCAPE, false);
-    Await([&] { return !FullScreen(frame) && frame.IsMaximized(); }, "full-screen exits to the native maximized state");
+    Await([&frame] { return !FullScreen(frame) && frame.IsMaximized(); },
+          "full-screen exits to the native maximized state");
     Choose(frame, "Save Settings Now");
     SavedRectangle(path, {700, 510}, section, "after-fullscreen-exit");
     IniDocument ini(path);
@@ -131,7 +132,7 @@ public:
                 Require(ready, "owned window is presented");
                 const auto section = PositionSection(*frame);
                 const bool coordinates = section != "wxnotepad Wayland Window";
-                Await([&] { return RectanglePresented(*frame, {100, 120, 640, 480}, coordinates); },
+                Await([frame, coordinates] { return RectanglePresented(*frame, {100, 120, 640, 480}, coordinates); },
                       "normal rectangle is presented");
                 Choose(*frame, "Sticky Window Position");
                 IniDocument ini(path_);
@@ -142,7 +143,7 @@ public:
                 Require(clear != wxNOT_FOUND && !frame->GetMenuBar()->IsEnabled(clear),
                         "history clearing is disabled while sticky is active");
                 frame->SetSize(160, 180, 700, 510);
-                Await([&] { return RectanglePresented(*frame, {160, 180, 700, 510}, coordinates); },
+                Await([frame, coordinates] { return RectanglePresented(*frame, {160, 180, 700, 510}, coordinates); },
                       "moved rectangle is presented");
                 Choose(*frame, "Save Settings Now");
                 SavedRectangle(path_, {640, 480}, section);
@@ -162,37 +163,42 @@ public:
                     Require(copied == "-pos 160,180,700,510,0", "X11 five-field clipboard literal");
 #endif
                     frame->Iconize();
-                    Await([&] { return frame->IsIconized(); }, "owned window is minimized");
+                    Await([frame] { return frame->IsIconized(); }, "owned window is minimized");
                     Choose(*frame, "Save Settings Now");
                     SavedRectangle(path_, {700, 510}, section);
                     frame->Iconize(false);
-                    Await([&] { return !frame->IsIconized(); }, "owned window is restored");
+                    Await([frame] { return !frame->IsIconized(); }, "owned window is restored");
                     NativeKeys::Shortcut(frame, WXK_F11, false);
                     Choose(*frame, "Save Settings Now");
                     SavedRectangle(path_, {700, 510}, section);
                     Require(Copy(*frame) == copied, "fullscreen exports the ordinary rectangle");
                     NativeKeys::Shortcut(frame, WXK_ESCAPE, false);
-                    Await([&] { return frame->GetSize() == wxSize(700, 510); }, "fullscreen restores normal geometry");
+                    Await([frame] { return frame->GetSize() == wxSize(700, 510); },
+                          "fullscreen restores normal geometry");
                     MaximizedFullScreenHistory(*frame, path_, section, true);
                     NativeKeys::Shortcut(frame, 'P', true, false, true);
                     const auto work = wxDisplay(frame).GetClientArea();
                     const int height = work.height - 32;
                     const int width = std::min(work.width - 32, height);
                     const wxRect right(work.x + work.width - width - 16, work.y + 16, width, height);
-                    Await([&] { return !frame->IsMaximized() && frame->GetRect() == right; },
+                    Await([frame, &right] { return !frame->IsMaximized() && frame->GetRect() == right; },
                           "default shortcut restores original right work-area rectangle from maximized");
                     NativeKeys::Shortcut(frame, 'P', true, false, true);
                     const wxRect left(work.x + 16, work.y + 16, width, height);
-                    Await([&] { return frame->GetRect() == left; },
+                    Await([frame, &left] { return frame->GetRect() == left; },
                           "default shortcut toggles to original left rectangle");
 #ifdef __WXGTK__
                     frame->Maximize();
-                    Await([&] { return frame->IsMaximized(); }, "owned default-position fixture is maximized");
+                    Await([frame] { return frame->IsMaximized(); }, "owned default-position fixture is maximized");
                     NativeKeys::Shortcut(frame, WXK_F11, false);
-                    Await([&] { return FullScreen(*frame); }, "maximized default-position fixture enters fullscreen");
+                    Await([frame] { return FullScreen(*frame); },
+                          "maximized default-position fixture enters fullscreen");
                     NativeKeys::Shortcut(frame, 'P', true, false, true);
-                    Await([&] { return !FullScreen(*frame) && !frame->IsMaximized() && frame->GetRect() == right; },
-                          "explicit default placement exits maximized fullscreen to the original normal rectangle");
+                    Await(
+                        [frame, &right] {
+                            return !FullScreen(*frame) && !frame->IsMaximized() && frame->GetRect() == right;
+                        },
+                        "explicit default placement exits maximized fullscreen to the original normal rectangle");
                     Choose(*frame, "Save Settings Now");
                     SavedRectangle(path_, right.GetSize(), section, "default-from-maximized-fullscreen");
                     Require(Copy(*frame) ==
@@ -223,13 +229,13 @@ public:
                         const auto work = display.GetClientArea();
                         frame->SetSize(work.x + 16, work.y + 16, std::min(640, work.width - 32),
                                        std::min(480, work.height - 32));
-                        Await([&] { return wxDisplay::GetFromWindow(frame) == static_cast<int>(index); },
+                        Await([frame, index] { return wxDisplay::GetFromWindow(frame) == static_cast<int>(index); },
                               "owned frame reaches the selected non-primary monitor");
                         NativeKeys::Shortcut(frame, 'P', true, false, true);
                         const int height = work.height - 32;
                         const int width = std::min(work.width - 32, height);
                         const wxRect expected(work.x + work.width - width - 16, work.y + 16, width, height);
-                        Await([&] { return frame->GetRect() == expected; },
+                        Await([frame, &expected] { return frame->GetRect() == expected; },
                               "default position uses the non-primary monitor work area in native units");
                         auto position = expected.GetPosition();
 #ifdef __WXMSW__

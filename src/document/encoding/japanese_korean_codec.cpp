@@ -69,7 +69,7 @@ std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEnco
         // Windows consumes malformed DBCS pairs together, retaining a NUL.
         const size_t width = dbcs && offset + 1 < bytes.size() && bytes[offset + 1] != '\0' ? 2 : 1;
         const auto piece = bytes.substr(offset, width);
-        if (const auto compatible = CompatibilityDecode(piece, japanese, strict))
+        if (const auto compatible = CompatibilityDecode(piece, japanese, strict); compatible.has_value())
             text += *compatible;
         else if (const auto converted = ToWide(converter, piece))
             text += *converted;

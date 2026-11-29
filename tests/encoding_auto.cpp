@@ -37,7 +37,7 @@ void CheckQuickReloadWithUtf8SystemAnsi() {
             "Quick ANSI retains native GBK identity when strict legacy recoding fails on a UTF-8 system");
     const auto valid = DetectQuickReloadEncoding("\x{d6}\x{d0}", QuickReloadEncoding::Ansi, {}, utf8WithGbk);
     Require(valid.encoding == FileEncoding::Gbk && !valid.bom && !valid.systemDefault && !valid.systemOem &&
-                !valid.nativeAnsiCodePage,
+                !valid.nativeAnsiCodePage.has_value(),
             "Quick ANSI adopts explicit GBK when strict legacy recoding succeeds on a UTF-8 system");
 #ifdef __WXMSW__
     NativeByteRanges raw;

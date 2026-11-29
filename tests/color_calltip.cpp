@@ -390,7 +390,7 @@ void CapturePreview(wxWindow* popup, const char* placement) {
     const auto filename =
         wxFileName(directory, wxString::Format("calltip-%s-%s-%d-dpi.png", renderer, placement, popup->GetDPI().x))
             .GetFullPath();
-    NativePaint::Observe(popup, [&](wxDC& dc) {
+    NativePaint::Observe(popup, [&size, &filename](wxDC& dc) {
         int width = size.x;
         int height = size.y;
 #ifdef __WXGTK__
@@ -665,7 +665,7 @@ void CheckColorEdit(EditorFrame* frame, size_t caseIndex, const ColorEditCase& e
     ChooseColor chooser(edit.initial, cancel, changed || cancel ? wxColour(205, 171, 239) : edit.initial,
                         edit.choice == ColorChoice::AcceptUppercase);
     ClickCallTip(VisibleCallTip(editor));
-    Require(WaitFor([&] { return chooser.completed; }) && chooser.matched,
+    Require(WaitFor([&chooser] { return chooser.completed; }) && chooser.matched,
             "click opens the native chooser with the original computed RGB");
     Require(NativeSearch::Text(editor) == edit.expected && bool(editor->Send(GetModify)) == changed &&
                 bool(editor->Send(CanUndo)) == changed && !editor->Send(CanRedo),

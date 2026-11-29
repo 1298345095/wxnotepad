@@ -79,120 +79,7 @@ public:
         frame->SetWindowStyleFlag(frame->GetWindowStyleFlag() | wxSTAY_ON_TOP);
         frame->ShowWithoutActivating();
         NativeKeys::AfterPresentation(frame, [this, frame, associations, caret, whitespace](bool ready) {
-            try {
-                Require(ready, "theme window is presented");
-                if (associations) {
-                    Associations(frame);
-                    result_ = 0;
-                    frame->Close();
-                    return;
-                }
-                if (caret) {
-                    Caret(frame);
-                    result_ = 0;
-                    frame->Close();
-                    return;
-                }
-                if (whitespace) {
-                    Whitespace(frame);
-                    result_ = 0;
-                    frame->Close();
-                    return;
-                }
-                auto* bar = frame->GetMenuBar();
-                const int dark = bar->FindMenuItem("Settings", "Dark");
-                const int light = bar->FindMenuItem("Settings", "Light");
-                Require(dark != wxNOT_FOUND && light != wxNOT_FOUND,
-                        "Settings Appearance Color Mode Light/Dark commands exist");
-                auto* editor = frame->Editor();
-                TestEditor::ResetStream(editor, "alpha beta\r\n", 8, 2);
-                editor->Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>("edited"));
-                editor->Send(Message::Undo);
-                editor->Send(Message::SetSel, 8, 2);
-                const auto bytes = TestEditor::Text(editor);
-                const auto encoding = frame->DocumentEncoding();
-#ifdef __WXMSW__
-                wxString gdi;
-                if (wxGetEnv("WXNOTEPAD_THEME_GDI", &gdi))
-                    NativeSearch::Command(frame, bar->FindMenuItem("Settings", "Legacy GDI"));
-#endif
-                NativeSearch::Command(frame, dark);
-                std::println("Dark: fore={:x} back={:x} checked={} theme={} code={} text={}",
-                             editor->Send(Message::StyleGetFore, DefaultStyle),
-                             editor->Send(Message::StyleGetBack, DefaultStyle), bar->IsChecked(dark),
-                             std::to_underlying(settings_->values.fonts.theme),
-                             settings_->values.fonts.codeStyle.ToStdString(),
-                             settings_->values.fonts.textStyle.ToStdString());
-                // Independent pinned doc/Notepad4 DarkTheme.ini global records.
-                Require(editor->Send(Message::StyleGetBack, DefaultStyle) == 0x1e1e1e &&
-                            editor->Send(Message::StyleGetFore, DefaultStyle) == 0xd4d4d4 && bar->IsChecked(dark),
-                        "Dark applies the original global palette and checked identity");
-                Pixels(frame, "dark", 0x1e1e1e);
-                NativeSearch::Command(frame, dark);
-                Require(editor->Send(Message::StyleGetBack, DefaultStyle) == 0x1e1e1e &&
-                            !wxFileExists(settings_->DarkProfilePath()),
-                        "selecting Dark again leaves the active style and missing user profile unchanged");
-                NativeSearch::Command(frame, light);
-#ifdef __WXMSW__
-                const auto defaultBackground = ::GetSysColor(COLOR_WINDOW);
-#else
-                constexpr unsigned defaultBackground = 0xffffff;
-#endif
-                std::println("Default: fore={:x} back={:x} nativeFore={:x} nativeBack={:x}",
-                             editor->Send(Message::StyleGetFore, DefaultStyle),
-                             editor->Send(Message::StyleGetBack, DefaultStyle),
-                             wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB(),
-                             wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetRGB());
-                Require(editor->Send(Message::StyleGetBack, DefaultStyle) == defaultBackground && bar->IsChecked(light),
-                        "Default restores its profile independently of system theme");
-                Pixels(frame, "default", defaultBackground);
-                Require(TestEditor::Text(editor) == bytes && frame->DocumentEncoding() == encoding &&
-                            editor->Send(Message::GetAnchor) == 8 && editor->Send(Message::GetCurrentPos) == 2 &&
-                            !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo) &&
-                            editor->Send(Message::CanRedo),
-                        "switching preserves document bytes, encoding, selection, save point and Redo");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
-                TestEditor::ResetStream(editor, "int main() {\r\n  // comment\r\n  return 0;\r\n}\r\n");
-                editor->Send(Message::Colourise, 0, -1);
-                editor->Send(Message::FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
-                Require(!editor->Send(Message::GetFoldExpanded, 0), "prepare a real collapsed C/C++ block");
-                const auto foldedBytes = TestEditor::Text(editor);
-                NativeSearch::Command(frame, dark);
-                Require(editor->Send(Message::StyleGetFore, SCE_C_COMMENT) == 0x608060 &&
-                            editor->Send(Message::StyleGetFore, SCE_C_COMMENTLINE) == 0x608060 &&
-                            editor->Send(Message::StyleGetBack, SCE_C_COMMENTLINE) == 0x1e1e1e,
-                        "original grouped comment styles inherit the Dark document background");
-                Require(!editor->Send(Message::GetFoldExpanded, 0) && TestEditor::Text(editor) == foldedBytes,
-                        "style-only theme reapplication preserves the collapsed block and its document bytes");
-                editor->SetFontSettings(QuotedProfile());
-                ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
-                Require(editor->Send(Message::StyleGetFore, SCE_C_COMMENTLINE) == 0x563412 &&
-                            editor->Send(Message::StyleGetFore, SCE_C_STRING) ==
-                                editor->Send(Message::StyleGetFore, DefaultStyle) &&
-                            editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1200,
-                        "original quoted style text renders its numeric prefixes and quoted empty inherits the base");
-                editor->SetFontSettings(settings_->values.fonts);
-                ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
-                Require(editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x1e1e1e &&
-                            editor->Send(Message::StyleGetFore, SCE_PY_COMMENTLINE) == 0x608060,
-                        "subsequent scheme changes retain Dark while using that scheme's original token defaults");
-                auto customized = editor->Fonts();
-                customized.codeStyle = "font:$(Code); fore:#123456; back:#456789";
-                customized.Scheme(SyntaxLanguage::Python).useCode = true;
-                editor->SetFontSettings(customized);
-                ApplySyntaxStyles(*editor, SyntaxLanguage::Python);
-                Require(editor->Send(Message::StyleGetFore, DefaultStyle) == 0x563412 &&
-                            editor->Send(Message::StyleGetBack, DefaultStyle) == 0x896745 &&
-                            editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x896745,
-                        "explicit custom colours override native fallbacks and remain inherited by token styles");
-                Pixels(frame, "custom", 0x896745);
-                result_ = 0;
-            } catch (const std::exception& error) {
-                std::println(stderr, "style themes: {}", error.what());
-            }
-            frame->SetWindowStyleFlag(frame->GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
-            frame->Close();
+            CheckPresentedTheme(frame, associations, caret, whitespace, ready);
         });
         return true;
     }
@@ -207,6 +94,121 @@ public:
     }
 
 private:
+    void CheckPresentedTheme(EditorFrame* frame, bool associations, bool caret, bool whitespace, bool ready) {
+        try {
+            Require(ready, "theme window is presented");
+            if (associations) {
+                Associations(frame);
+                result_ = 0;
+                frame->Close();
+                return;
+            }
+            if (caret) {
+                Caret(frame);
+                result_ = 0;
+                frame->Close();
+                return;
+            }
+            if (whitespace) {
+                Whitespace(frame);
+                result_ = 0;
+                frame->Close();
+                return;
+            }
+            auto* bar = frame->GetMenuBar();
+            const int dark = bar->FindMenuItem("Settings", "Dark");
+            const int light = bar->FindMenuItem("Settings", "Light");
+            Require(dark != wxNOT_FOUND && light != wxNOT_FOUND,
+                    "Settings Appearance Color Mode Light/Dark commands exist");
+            auto* editor = frame->Editor();
+            TestEditor::ResetStream(editor, "alpha beta\r\n", 8, 2);
+            editor->Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>("edited"));
+            editor->Send(Message::Undo);
+            editor->Send(Message::SetSel, 8, 2);
+            const auto bytes = TestEditor::Text(editor);
+            const auto encoding = frame->DocumentEncoding();
+#ifdef __WXMSW__
+            wxString gdi;
+            if (wxGetEnv("WXNOTEPAD_THEME_GDI", &gdi))
+                NativeSearch::Command(frame, bar->FindMenuItem("Settings", "Legacy GDI"));
+#endif
+            NativeSearch::Command(frame, dark);
+            std::println(
+                "Dark: fore={:x} back={:x} checked={} theme={} code={} text={}",
+                editor->Send(Message::StyleGetFore, DefaultStyle), editor->Send(Message::StyleGetBack, DefaultStyle),
+                bar->IsChecked(dark), std::to_underlying(settings_->values.fonts.theme),
+                settings_->values.fonts.codeStyle.ToStdString(), settings_->values.fonts.textStyle.ToStdString());
+            // Independent pinned doc/Notepad4 DarkTheme.ini global records.
+            Require(editor->Send(Message::StyleGetBack, DefaultStyle) == 0x1e1e1e &&
+                        editor->Send(Message::StyleGetFore, DefaultStyle) == 0xd4d4d4 && bar->IsChecked(dark),
+                    "Dark applies the original global palette and checked identity");
+            Pixels(frame, "dark", 0x1e1e1e);
+            NativeSearch::Command(frame, dark);
+            Require(editor->Send(Message::StyleGetBack, DefaultStyle) == 0x1e1e1e &&
+                        !wxFileExists(settings_->DarkProfilePath()),
+                    "selecting Dark again leaves the active style and missing user profile unchanged");
+            NativeSearch::Command(frame, light);
+#ifdef __WXMSW__
+            const auto defaultBackground = ::GetSysColor(COLOR_WINDOW);
+#else
+            constexpr unsigned defaultBackground = 0xffffff;
+#endif
+            std::println("Default: fore={:x} back={:x} nativeFore={:x} nativeBack={:x}",
+                         editor->Send(Message::StyleGetFore, DefaultStyle),
+                         editor->Send(Message::StyleGetBack, DefaultStyle),
+                         wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB(),
+                         wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetRGB());
+            Require(editor->Send(Message::StyleGetBack, DefaultStyle) == defaultBackground && bar->IsChecked(light),
+                    "Default restores its profile independently of system theme");
+            Pixels(frame, "default", defaultBackground);
+            Require(TestEditor::Text(editor) == bytes && frame->DocumentEncoding() == encoding &&
+                        editor->Send(Message::GetAnchor) == 8 && editor->Send(Message::GetCurrentPos) == 2 &&
+                        !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo) &&
+                        editor->Send(Message::CanRedo),
+                    "switching preserves document bytes, encoding, selection, save point and Redo");
+            NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+            TestEditor::ResetStream(editor, "int main() {\r\n  // comment\r\n  return 0;\r\n}\r\n");
+            editor->Send(Message::Colourise, 0, -1);
+            editor->Send(Message::FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+            Require(!editor->Send(Message::GetFoldExpanded, 0), "prepare a real collapsed C/C++ block");
+            const auto foldedBytes = TestEditor::Text(editor);
+            NativeSearch::Command(frame, dark);
+            Require(editor->Send(Message::StyleGetFore, SCE_C_COMMENT) == 0x608060 &&
+                        editor->Send(Message::StyleGetFore, SCE_C_COMMENTLINE) == 0x608060 &&
+                        editor->Send(Message::StyleGetBack, SCE_C_COMMENTLINE) == 0x1e1e1e,
+                    "original grouped comment styles inherit the Dark document background");
+            Require(!editor->Send(Message::GetFoldExpanded, 0) && TestEditor::Text(editor) == foldedBytes,
+                    "style-only theme reapplication preserves the collapsed block and its document bytes");
+            editor->SetFontSettings(QuotedProfile());
+            ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+            Require(editor->Send(Message::StyleGetFore, SCE_C_COMMENTLINE) == 0x563412 &&
+                        editor->Send(Message::StyleGetFore, SCE_C_STRING) ==
+                            editor->Send(Message::StyleGetFore, DefaultStyle) &&
+                        editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1200,
+                    "original quoted style text renders its numeric prefixes and quoted empty inherits the base");
+            editor->SetFontSettings(settings_->values.fonts);
+            ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+            NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+            Require(editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x1e1e1e &&
+                        editor->Send(Message::StyleGetFore, SCE_PY_COMMENTLINE) == 0x608060,
+                    "subsequent scheme changes retain Dark while using that scheme's original token defaults");
+            auto customized = editor->Fonts();
+            customized.codeStyle = "font:$(Code); fore:#123456; back:#456789";
+            customized.Scheme(SyntaxLanguage::Python).useCode = true;
+            editor->SetFontSettings(customized);
+            ApplySyntaxStyles(*editor, SyntaxLanguage::Python);
+            Require(editor->Send(Message::StyleGetFore, DefaultStyle) == 0x563412 &&
+                        editor->Send(Message::StyleGetBack, DefaultStyle) == 0x896745 &&
+                        editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x896745,
+                    "explicit custom colours override native fallbacks and remain inherited by token styles");
+            Pixels(frame, "custom", 0x896745);
+            result_ = 0;
+        } catch (const std::exception& error) {
+            std::println(stderr, "style themes: {}", error.what());
+        }
+        frame->SetWindowStyleFlag(frame->GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
+        frame->Close();
+    }
     void Whitespace(EditorFrame* frame) {
         auto* editor = frame->Editor();
         auto fonts = editor->Fonts();
@@ -262,25 +264,25 @@ private:
         settings_->values.favoriteSchemes = "32 1";
         Require(settings_->Save(true), "save original favorite ordering");
         SettingsStore pythonFirst(path_);
-        auto* favorite = new EditorFrame(&pythonFirst);
+        auto favorite = std::make_unique<EditorFrame>(&pythonFirst);
         Require(favorite->Open(sample).status == OpenStatus::Opened && favorite->Editor()->Send(Message::GetLexer) == 2,
                 "original Python-first favorites participate in extension ambiguity order");
-        delete favorite;
+        favorite.reset();
         settings_->values.favoriteSchemes = "1 32";
         Require(settings_->Save(true), "save original C/C++ favorite ordering");
         SettingsStore cppFirst(path_);
-        auto* stockFirst = new EditorFrame(&cppFirst);
+        auto stockFirst = std::make_unique<EditorFrame>(&cppFirst);
         Require(stockFirst->Open(sample).status == OpenStatus::Opened &&
                     stockFirst->Editor()->Send(Message::GetLexer) == 3,
                 "original C/C++-first favorites retain stock priority over Python's override");
-        delete stockFirst;
+        stockFirst.reset();
         settings_->values.schemeExtensions[SyntaxLanguage::Cpp] = "review";
         Require(settings_->Save(true), "save replacement extensions");
         SettingsStore replaced(path_);
-        auto* custom = new EditorFrame(&replaced);
+        auto custom = std::make_unique<EditorFrame>(&replaced);
         Require(custom->Open(sample).status == OpenStatus::Opened && custom->Editor()->Send(Message::GetLexer) == 2,
                 "C/C++'s replacement list removes its stock cpp association");
-        delete custom;
+        custom.reset();
     }
     FontSettings QuotedProfile() const {
         const auto path = wxFileName(directory_, "QuotedStyles.ini").GetFullPath();

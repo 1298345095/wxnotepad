@@ -50,6 +50,10 @@ public:
         Require(fs::create_directory(path_), "creates a private backup fixture directory");
     }
 
+    BackupFixtureRoot(const BackupFixtureRoot&) = delete;
+    BackupFixtureRoot& operator=(const BackupFixtureRoot&) = delete;
+    BackupFixtureRoot(BackupFixtureRoot&&) = delete;
+    BackupFixtureRoot& operator=(BackupFixtureRoot&&) = delete;
     ~BackupFixtureRoot() {
         std::error_code error;
         fs::remove_all(path_, error);
@@ -89,6 +93,11 @@ std::vector<fs::path> MatchingNames(const fs::path& directory, const fs::path& p
 
 class OwnedBackups {
 public:
+    OwnedBackups() = default;
+    OwnedBackups(const OwnedBackups&) = delete;
+    OwnedBackups& operator=(const OwnedBackups&) = delete;
+    OwnedBackups(OwnedBackups&&) = delete;
+    OwnedBackups& operator=(OwnedBackups&&) = delete;
     ~OwnedBackups() {
         std::error_code error;
         for (const auto& path : paths)

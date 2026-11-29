@@ -130,7 +130,8 @@ void ApplyStyle(EditorControl& editor, const FontSettings& settings, const wxStr
         const auto face = family.ToUTF8();
         editor.Send(Message::StyleSetFont, target, reinterpret_cast<intptr_t>(face.data()));
     }
-    if (const auto size = Size(style, base)) editor.Send(Message::StyleSetSizeFractional, target, *size);
+    if (const auto size = Size(style, base); size.has_value())
+        editor.Send(Message::StyleSetSizeFractional, target, *size);
     editor.Send(Message::StyleSetWeight, target,
                 Weight(style, static_cast<int>(editor.Send(Message::StyleGetWeight, target))));
     for (const auto& [attribute, message] : {std::pair{"italic", Message::StyleSetItalic},
@@ -141,9 +142,10 @@ void ApplyStyle(EditorControl& editor, const FontSettings& settings, const wxStr
         if (Attribute(style, attribute)) editor.Send(message, target, true);
     for (const auto& [attribute, message] :
          {std::pair{"fore", Message::StyleSetFore}, {"back", Message::StyleSetBack}}) {
-        if (const auto colour = Colour(Value(style, attribute))) editor.Send(message, target, *colour);
+        if (const auto colour = Colour(Value(style, attribute)); colour.has_value())
+            editor.Send(message, target, *colour);
     }
-    if (const auto charset = Integer(Value(style, "charset")))
+    if (const auto charset = Integer(Value(style, "charset")); charset.has_value())
         editor.Send(Message::StyleSetCharacterSet, target, *charset);
 }
 } // namespace

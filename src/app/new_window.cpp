@@ -65,9 +65,10 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         auto source = request.source;
         if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
             load = ConfirmCreateMissingFile(this, request.startup) == MissingFileResult::Created;
-            if (load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
-                if (const auto native = NativeEncodingChoice()) source = *native;
-            }
+            if (const auto native = load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)
+                                        ? NativeEncodingChoice()
+                                        : std::nullopt)
+                source = *native;
         }
         if (load) {
             const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,

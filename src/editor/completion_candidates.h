@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +48,7 @@ private:
     void AddBuffer(unsigned capacity);
     void AddWord(std::string_view word);
     void AddSubwords(std::string_view word);
+    void AddSubwordPrefixes(std::string_view word, size_t end, std::span<const unsigned> starts);
 
     std::string_view root_;
     bool ignoreCase_;

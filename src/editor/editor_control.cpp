@@ -732,7 +732,7 @@ void EditorControl::OnPaint(wxPaintEvent&) {
 }
 
 void EditorControl::OnIdle(wxIdleEvent& event) {
-    RunNativeEvent([&] { core_->OnIdle(event); });
+    RunNativeEvent([this, &event] { core_->OnIdle(event); });
 }
 
 void EditorControl::OnSize(wxSizeEvent& event) {

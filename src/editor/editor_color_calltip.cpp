@@ -98,7 +98,8 @@ void EditorControl::QueueColorCallTipEdit() {
     if (!Send(CallTipActive)) return;
     const auto range = std::exchange(colorCallTip_, std::nullopt);
     Send(CallTipCancel);
-    if (range) CallAfter([this, range = *range] { core_->RunNativeOperation([&] { EditColorCallTip(range); }); });
+    if (range)
+        CallAfter([this, range = *range] { core_->RunNativeOperation([this, range] { EditColorCallTip(range); }); });
 }
 
 void EditorControl::EditColorCallTip(ColorCallTipRange range) {

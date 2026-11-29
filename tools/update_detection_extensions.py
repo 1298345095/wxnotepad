@@ -8,6 +8,20 @@ from pathlib import Path
 from scheme_data import REVISION, read_pinned
 
 
+def read_lexer_extensions(source, files, ids, lexers, identities):
+    for file in files:
+        if not file.endswith(".cpp"):
+            continue
+        text = read_pinned(source, file).decode("utf-8-sig")
+        for name, body in re.findall(r"EDITLEXER\s+(lex\w+)\s*=\s*\{(.*?)\n\};", text, re.S):
+            identity = re.search(r"\bNP2LEX_\w+", body)
+            if identity:
+                identities[name] = ids[identity[0]] - ids["NP2LEX_TEXTFILE"]
+            extension = re.search(r'EDITLEXER_(?:HOLE|TEXT)\([^\n]*\),\s*L"([^"]*)"', body)
+            if extension:
+                lexers[name] = [item.strip().lower() for item in extension[1].split(";") if item.strip()]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -22,17 +36,7 @@ def main():
     identities = {}
     resources = read_pinned(args.source, "src/EditLexer.h")
     ids = {key.decode(): int(value) for key, value in re.findall(rb"#define\s+(NP2LEX_\w+)\s+(\d+)", resources)}
-    for file in files:
-        if not file.endswith(".cpp"):
-            continue
-        text = read_pinned(args.source, file).decode("utf-8-sig")
-        for name, body in re.findall(r"EDITLEXER\s+(lex\w+)\s*=\s*\{(.*?)\n\};", text, re.S):
-            identity = re.search(r"\bNP2LEX_\w+", body)
-            if identity:
-                identities[name] = ids[identity[0]] - ids["NP2LEX_TEXTFILE"]
-            extension = re.search(r'EDITLEXER_(?:HOLE|TEXT)\([^\n]*\),\s*L"([^"]*)"', body)
-            if extension:
-                lexers[name] = [item.strip().lower() for item in extension[1].split(";") if item.strip()]
+    read_lexer_extensions(args.source, files, ids, lexers, identities)
     associations = {}
     for name in names:
         for extension in lexers.get(name, []):

@@ -4,6 +4,7 @@
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
+#include <memory>
 #include <wx/translation.h>
 #include "app/command_ids.h"
 #include "app/search_shortcuts.h"
@@ -27,8 +28,8 @@
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
-wxMenu* EditorFrame::CreateEditMenu() {
-    auto* edit = new wxMenu;
+std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
+    auto edit = std::make_unique<wxMenu>();
     edit->Append(wxID_UNDO, _("&Undo\tCtrl+Z"));
     edit->Append(wxID_REDO, _("&Redo\tCtrl+Y"));
     edit->AppendSeparator();
@@ -79,8 +80,8 @@ wxMenu* EditorFrame::CreateEditMenu() {
     Bind(
         wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(EditorClipboard::HasData(*this)); },
         clearClipboard);
-    auto* clipboard = new wxMenu;
-    AppendFileNameCopyCommands(clipboard);
+    auto clipboard = std::make_unique<wxMenu>();
+    AppendFileNameCopyCommands(clipboard.get());
     clipboard->AppendSeparator();
     const int copyAll = wxWindow::NewControlId();
     clipboard->Append(copyAll, _("Copy &All\tAlt+A"));
@@ -115,30 +116,34 @@ wxMenu* EditorFrame::CreateEditMenu() {
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
         copyRtf);
-    AppendCopyWindowPosition(clipboard);
-    edit->AppendSubMenu(clipboard, _("Cop&y to Clipboard"));
+    AppendCopyWindowPosition(clipboard.get());
+    edit->AppendSubMenu(clipboard.get(), _("Cop&y to Clipboard"));
+    clipboard.release();
     edit->AppendSeparator();
-    AppendEditingCommands(edit);
+    AppendEditingCommands(edit.get());
     return edit;
 }
 
 void EditorFrame::AppendEditingCommands(wxMenu* edit) {
-    auto* selection = new wxMenu;
-    AppendSelectionCommands(selection);
-    edit->AppendSubMenu(selection, _("&Selection"));
+    auto selection = std::make_unique<wxMenu>();
+    AppendSelectionCommands(selection.get());
+    edit->AppendSubMenu(selection.get(), _("&Selection"));
+    selection.release();
     AppendEnclosureCommands(edit);
-    auto* lines = new wxMenu;
-    AppendLineCommands(lines);
-    edit->AppendSubMenu(lines, _("&Lines"));
+    auto lines = std::make_unique<wxMenu>();
+    AppendLineCommands(lines.get());
+    edit->AppendSubMenu(lines.get(), _("&Lines"));
+    lines.release();
     AppendConversionCommands(edit);
     AppendDateTimeCommands(edit);
-    auto* special = new wxMenu;
-    AppendSpecialCommands(special);
-    edit->AppendSubMenu(special, _("Spec&ial"));
+    auto special = std::make_unique<wxMenu>();
+    AppendSpecialCommands(special.get());
+    edit->AppendSubMenu(special.get(), _("Spec&ial"));
+    special.release();
 }
 
 void EditorFrame::AppendConversionCommands(wxMenu* edit) {
-    auto* conversion = new wxMenu;
+    auto conversion = std::make_unique<wxMenu>();
     for (const auto& [label, mapping] :
          {std::pair{wxTRANSLATE("&Upper Case\tCtrl+Shift+U"), CustomCaseCommand::Upper},
           std::pair{wxTRANSLATE("&Lower Case\tCtrl+U"), CustomCaseCommand::Lower},
@@ -227,11 +232,12 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
-    edit->AppendSubMenu(conversion, _("Con&vert"));
+    edit->AppendSubMenu(conversion.get(), _("Con&vert"));
+    conversion.release();
 }
 
 void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
-    auto* enclosure = new wxMenu;
+    auto enclosure = std::make_unique<wxMenu>();
     const int customEnclosure = wxWindow::NewControlId();
     enclosure->Append(customEnclosure, _("&With...\tAlt+Q"));
     const int encloseTag = wxWindow::NewControlId();
@@ -244,7 +250,7 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
         [this](wxCommandEvent&) { ShowEncloseSelectionDialog(this, *editor_, enclosureBefore_, enclosureAfter_); },
         customEnclosure);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, customEnclosure);
-    const auto addEnclosure = [this, enclosure](const wxString& label, const wxString& delimiter) {
+    const auto addEnclosure = [this, enclosure = enclosure.get()](const wxString& label, const wxString& delimiter) {
         const int id = wxWindow::NewControlId();
         enclosure->Append(id, label);
         Bind(
@@ -260,7 +266,8 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
     addEnclosure(_("Triple &Single Quotes\tCtrl+3"), "'''");
     addEnclosure(_("Triple &Double Quotes\tCtrl+6"), R"(""")");
     addEnclosure(_("Triple &Backticks\tCtrl+9"), "```");
-    edit->AppendSubMenu(enclosure, _("&Enclose Selection"));
+    edit->AppendSubMenu(enclosure.get(), _("&Enclose Selection"));
+    enclosure.release();
 }
 
 void EditorFrame::AppendCommentCommands(wxMenu* edit) {
@@ -270,11 +277,12 @@ void EditorFrame::AppendCommentCommands(wxMenu* edit) {
                                                                 editor_->Send(Scintilla::Message::GetCurrentPos))));
     };
     const int lineComment = wxWindow::NewControlId();
-    auto* lineCommentItem = new wxMenuItem(edit, lineComment, _("T&oggle Line Comment\tCtrl+/"));
+    auto lineCommentItem = std::make_unique<wxMenuItem>(edit, lineComment, _("T&oggle Line Comment\tCtrl+/"));
     lineCommentItem->AddExtraAccel(wxAcceleratorEntry(wxACCEL_CTRL, WXK_NUMPAD_DIVIDE, lineComment));
     lineCommentItem->AddExtraAccel(wxAcceleratorEntry(wxACCEL_CTRL, WXK_DIVIDE, lineComment));
     // wxMSW collects the item's extra accelerators when it is appended.
-    edit->Append(lineCommentItem);
+    edit->Append(lineCommentItem.get());
+    lineCommentItem.release();
     Bind(
         wxEVT_MENU,
         [this, comments](wxCommandEvent&) {
@@ -623,7 +631,7 @@ void EditorFrame::AppendNavigationCommands(wxMenu* edit) {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Search(true, true); }, selectNext);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Search(false, true); }, selectPrevious);
     edit->AppendSeparator();
-    auto* bookmarks = new wxMenu;
+    auto bookmarks = std::make_unique<wxMenu>();
     const int bookmarkToggle = wxWindow::NewControlId();
     const int bookmarkNext = wxWindow::NewControlId();
     const int bookmarkPrevious = wxWindow::NewControlId();
@@ -636,7 +644,8 @@ void EditorFrame::AppendNavigationCommands(wxMenu* edit) {
     bookmarks->AppendSeparator();
     bookmarks->Append(bookmarkSelect, _("&Select All\tAlt+F6"));
     bookmarks->Append(bookmarkClear, _("&Clear All\tAlt+F2"));
-    edit->AppendSubMenu(bookmarks, _("Boo&kmarks"));
+    edit->AppendSubMenu(bookmarks.get(), _("Boo&kmarks"));
+    bookmarks.release();
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->ToggleBookmark(); }, bookmarkToggle);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->GoToBookmark(true); }, bookmarkNext);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->GoToBookmark(false); }, bookmarkPrevious);
@@ -645,12 +654,12 @@ void EditorFrame::AppendNavigationCommands(wxMenu* edit) {
         wxEVT_MENU,
         [this](wxCommandEvent&) { editor_->Send(Scintilla::Message::MarkerDeleteAll, EditorMarker::Bookmark); },
         bookmarkClear);
-    auto* goTo = new wxMenu;
+    auto goTo = std::make_unique<wxMenu>();
     const int goToLine = std::to_underlying(AppCommand::GoToLine);
     goTo->Append(goToLine, _("&Goto Line...\tCtrl+G"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowGoToLineDialog(this, *editor_); }, goToLine);
     goTo->AppendSeparator();
-    const auto addBlock = [this, goTo](const wxString& label, BlockNavigation command) {
+    const auto addBlock = [this, goTo = goTo.get()](const wxString& label, BlockNavigation command) {
         const int id = wxWindow::NewControlId();
         goTo->Append(id, label);
         Bind(wxEVT_MENU, [this, command](wxCommandEvent&) { editor_->GoToBlock(command); }, id);
@@ -671,12 +680,13 @@ void EditorFrame::AppendNavigationCommands(wxMenu* edit) {
         goTo->Append(id, wxGetTranslation(label));
         Bind(wxEVT_MENU, [this, start](wxCommandEvent&) { editor_->FocusSelectionBoundary(start); }, id);
     }
-    edit->AppendSubMenu(goTo, _("&Goto"));
+    edit->AppendSubMenu(goTo.get(), _("&Goto"));
+    goTo.release();
 }
 
 void EditorFrame::AppendLineSelectionCommands(wxMenu* edit) {
     using enum LineSelectionMode;
-    auto* lineSelection = new wxMenu;
+    auto lineSelection = std::make_unique<wxMenu>();
     for (const auto& [label, mode] :
          {std::pair{wxTRANSLATE("&None"), None}, std::pair{wxTRANSLATE("&Visual Studio"), VisualStudio},
           std::pair{wxTRANSLATE("&Old Visual Studio"), OldVisualStudio}, std::pair{wxTRANSLATE("&Normal"), Normal}}) {
@@ -687,7 +697,8 @@ void EditorFrame::AppendLineSelectionCommands(wxMenu* edit) {
             wxEVT_UPDATE_UI,
             [this, mode](wxUpdateUIEvent& event) { event.Check(editor_->GetLineSelectionMode() == mode); }, id);
     }
-    edit->AppendSubMenu(lineSelection, _("Line Selection &Mode"));
+    edit->AppendSubMenu(lineSelection.get(), _("Line Selection &Mode"));
+    lineSelection.release();
 }
 
 void EditorFrame::InsertDateTime(bool shortDate) {
@@ -722,12 +733,13 @@ void EditorFrame::AppendFileNameCopyCommands(wxMenu* copy) {
 }
 
 void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
-    auto* insert = new wxMenu;
+    auto insert = std::make_unique<wxMenu>();
     const int completeWord = wxWindow::NewControlId();
-    auto* completionItem = new wxMenuItem(insert, completeWord, _("Complete &Word\tAlt+/"));
+    auto completionItem = std::make_unique<wxMenuItem>(insert.get(), completeWord, _("Complete &Word\tAlt+/"));
     completionItem->AddExtraAccel(wxAcceleratorEntry(wxACCEL_ALT, WXK_NUMPAD_DIVIDE, completeWord));
     completionItem->AddExtraAccel(wxAcceleratorEntry(wxACCEL_ALT, WXK_DIVIDE, completeWord));
-    insert->Append(completionItem);
+    insert->Append(completionItem.get());
+    completionItem.release();
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
@@ -748,7 +760,7 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
     insert->Append(guid, _("New &GUID"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->InsertGuid(); }, guid);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, guid);
-    auto* controls = new wxMenu;
+    auto controls = std::make_unique<wxMenu>();
     for (size_t index = 0; index < UnicodeControlInsertions.size(); ++index) {
         const int id = wxWindow::NewControlId();
         controls->Append(id, wxGetTranslation(wxString::FromUTF8(UnicodeControlInsertions[index].label)));
@@ -761,7 +773,8 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
             id);
         Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, id);
     }
-    insert->AppendSubMenu(controls, _("Unicode &Control Character"));
+    insert->AppendSubMenu(controls.get(), _("Unicode &Control Character"));
+    controls.release();
     insert->AppendSeparator();
     for (const auto& [label, part] :
          {std::pair{wxTRANSLATE("&File Name"), FileNamePart::BaseName},
@@ -773,21 +786,22 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
         Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, id);
     }
     insert->AppendSeparator();
-    auto* timestamps = new wxMenu;
+    auto timestamps = std::make_unique<wxMenu>();
     const auto add = [this](wxMenu* menu, const char* label, DateTimeInsertion command) {
         const int id = wxWindow::NewControlId();
         menu->Append(id, wxGetTranslation(label));
         Bind(wxEVT_MENU, [this, command](wxCommandEvent&) { editor_->InsertDateTime(command); }, id);
         Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, id);
     };
-    add(insert, wxTRANSLATE("Current &Date"), DateTimeInsertion::LocalDate);
-    add(insert, wxTRANSLATE("Current Date &Time"), DateTimeInsertion::LocalDateTime);
-    add(insert, wxTRANSLATE("&UTC Date Time"), DateTimeInsertion::UtcDateTime);
-    add(insert, wxTRANSLATE("Unix Timesta&mp"), DateTimeInsertion::UnixSeconds);
-    add(timestamps, wxTRANSLATE("&Millisecond (ms)"), DateTimeInsertion::UnixMilliseconds);
-    add(timestamps, wxTRANSLATE("Micro&second (us)"), DateTimeInsertion::UnixMicroseconds);
-    add(timestamps, wxTRANSLATE("&Nanosecond (ns)"), DateTimeInsertion::UnixNanoseconds);
-    insert->AppendSubMenu(timestamps, _("&Other Timestamps"));
+    add(insert.get(), wxTRANSLATE("Current &Date"), DateTimeInsertion::LocalDate);
+    add(insert.get(), wxTRANSLATE("Current Date &Time"), DateTimeInsertion::LocalDateTime);
+    add(insert.get(), wxTRANSLATE("&UTC Date Time"), DateTimeInsertion::UtcDateTime);
+    add(insert.get(), wxTRANSLATE("Unix Timesta&mp"), DateTimeInsertion::UnixSeconds);
+    add(timestamps.get(), wxTRANSLATE("&Millisecond (ms)"), DateTimeInsertion::UnixMilliseconds);
+    add(timestamps.get(), wxTRANSLATE("Micro&second (us)"), DateTimeInsertion::UnixMicroseconds);
+    add(timestamps.get(), wxTRANSLATE("&Nanosecond (ns)"), DateTimeInsertion::UnixNanoseconds);
+    insert->AppendSubMenu(timestamps.get(), _("&Other Timestamps"));
+    timestamps.release();
     for (const auto& [label, shortDate] : {std::pair{wxTRANSLATE("Time/Date (&Short Form)\tCtrl+F5"), true},
                                            std::pair{wxTRANSLATE("Time/Date (&Long Form)\tCtrl+Shift+F5"), false}}) {
         const int id = wxWindow::NewControlId();
@@ -806,7 +820,8 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
         wxEVT_MENU, [this](wxCommandEvent&) { editor_->InsertScriptShebangLine(SyntaxFor(document_.Language())); },
         shebang);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, shebang);
-    edit->AppendSubMenu(insert, _("I&nsert"));
+    edit->AppendSubMenu(insert.get(), _("I&nsert"));
+    insert.release();
 }
 
 void EditorFrame::InsertEncodingIdentifier() {
@@ -842,13 +857,13 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
             const auto payload = wxString::FromUTF8(technical);
             editor_->Send(Scintilla::Message::CopyText, technical.size(), reinterpret_cast<intptr_t>(technical.data()));
             wxDialog dialog(this, wxID_ANY, _("Character Info"));
-            auto* contents = new wxBoxSizer(wxVERTICAL);
+            auto contents = std::make_unique<wxBoxSizer>(wxVERTICAL);
             auto* information = new wxStaticText(&dialog, wxID_ANY, wxEmptyString);
             information->SetLabelText(payload);
             information->SetName("Character information");
             contents->Add(information, 0, wxALL, dialog.FromDIP(12));
             contents->Add(dialog.CreateSeparatedButtonSizer(wxOK), 0, wxEXPAND | wxALL, dialog.FromDIP(8));
-            DialogLayout::Fit(dialog, contents);
+            DialogLayout::Fit(dialog, std::move(contents));
             dialog.CentreOnParent();
             dialog.ShowModal();
         },
@@ -875,9 +890,9 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     }
 }
 
-wxMenu* EditorFrame::CreateSearchMenu() {
-    auto* search = new wxMenu;
-    AppendSearchCommands(search);
-    AppendNavigationCommands(search);
+std::unique_ptr<wxMenu> EditorFrame::CreateSearchMenu() {
+    auto search = std::make_unique<wxMenu>();
+    AppendSearchCommands(search.get());
+    AppendNavigationCommands(search.get());
     return search;
 }

@@ -15,10 +15,11 @@ bool ShowWordWrapSettingsDialog(wxWindow* parent, WordWrapOptions& options) {
     // Notepad4 89b8b36 Dialogs.cpp::WordWrapSettingsDlgProc option ordering and commit rules.
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
     wxDialog dialog(parent, wxID_ANY, _("Word Wrap Settings"));
-    auto* layout = new wxBoxSizer(wxVERTICAL);
-    auto* fields = new wxFlexGridSizer(2, dialog.FromDIP(8), dialog.FromDIP(12));
+    auto layout = std::make_unique<wxBoxSizer>(wxVERTICAL);
+    auto fields = std::make_unique<wxFlexGridSizer>(2, dialog.FromDIP(8), dialog.FromDIP(12));
     fields->AddGrowableCol(1);
-    const auto choice = [&](const wxString& label, const char* name, const wxArrayString& options, int selection) {
+    const auto choice = [&dialog, fields = fields.get()](const wxString& label, const char* name,
+                                                         const wxArrayString& options, int selection) {
         fields->Add(new wxStaticText(&dialog, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
         auto* control = new wxChoice(&dialog, wxID_ANY, wxDefaultPosition, wxDefaultSize, options);
         control->SetName(name);
@@ -42,7 +43,8 @@ bool ShowWordWrapSettingsDialog(wxWindow* parent, WordWrapOptions& options) {
     auto* mode = choice(_("Wrap &mode:"), "Wrap mode",
                         {_("No Wrap"), _("Word"), _("Character"), _("Whitespace"), _("Automatic")},
                         std::to_underlying(options.mode));
-    layout->Add(fields, 0, wxEXPAND | wxALL, dialog.FromDIP(12));
+    layout->Add(fields.get(), 0, wxEXPAND | wxALL, dialog.FromDIP(12));
+    fields.release();
     auto wrapped = std::make_unique<wxStaticBoxSizer>(wxVERTICAL, &dialog, _("For wrapped line"));
     auto* select = new wxCheckBox(wrapped->GetStaticBox(), wxID_ANY, _("Margin click selects visual &subline"));
     select->SetName("Wrap select subline");
@@ -54,7 +56,7 @@ bool ShowWordWrapSettingsDialog(wxWindow* parent, WordWrapOptions& options) {
     wrapped->Add(highlight, 0, wxLEFT | wxRIGHT | wxBOTTOM, dialog.FromDIP(DialogLayout::GapDip));
     layout->Add(wrapped.release(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, dialog.FromDIP(12));
     layout->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(12));
-    DialogLayout::Fit(dialog, layout);
+    DialogLayout::Fit(dialog, std::move(layout));
     dialog.CentreOnParent();
     if (dialog.ShowModal() != wxID_OK) return false;
     options.indent = static_cast<WrapContinuationIndent>(indent->GetSelection());

@@ -93,111 +93,165 @@ struct StartupOptions : WindowRequest {
         return true;
     }
 
-    bool Parse(int argc, const wxCmdLineArgsArray& argv, bool multipleFiles) {
-        int i = 1;
-        while (i < argc) {
-            const wxString argument(argv[i++]);
-            wxString option;
-            if (argument.StartsWith("--"))
-                option = argument.Mid(2);
-            else if (argument.StartsWith("-"))
-                option = argument.Mid(1);
+    void CollectFiles(int argc, const wxCmdLineArgsArray& argv, int& index) {
+        while (index < argc && files.size() < MaximumFiles)
+            files.emplace_back(argv[index++]);
+        if (!files.empty()) {
+            startup = files.front();
+            ordinaryFile = true;
+        }
+    }
+
+    void AppendPathArguments(int argc, const wxCmdLineArgsArray& argv, int& index) {
+        while (index < argc)
+            startup += " " + wxString(argv[index++]);
+    }
+
+    bool ParseSourceEncoding(const wxString& argument) {
+        const auto detected = MatchSourceEncoding(argument.utf8_string());
+        unsupportedSourceCodePage = detected.unsupportedCodePage;
+        if (unsupportedSourceCodePage.has_value()) return false;
+        source = detected.systemDefault ? DocumentLoad::SourceDecoding(DocumentLoad::NativeAnsiSource{})
+                 : detected.encoding    ? DocumentLoad::SourceDecoding(
+                                              EncodingChoice(*detected.encoding, detected.bom, false, detected.systemOem))
+                                        : DocumentLoad::SourceDecoding{};
+        return true;
+    }
+
+    std::optional<bool> ParseInternalOption(const wxString& argument, int argc, const wxCmdLineArgsArray& argv,
+                                            int& index) {
+        if (argument == "--read-only") {
+            readOnly = true;
+            return true;
+        }
+        if (index == argc) return std::nullopt;
+        if (argument == "--observe")
+            observation = argv[index++];
+        else if (argument == "--startup-file")
+            startup = argv[index++];
+        else if (argument == "--window-position")
+            windowPosition = argv[index++];
+        else if (argument == "--startup-color-mode") {
+            long value = 0;
+            if (!wxString(argv[index++]).ToLong(&value) || value < std::to_underlying(ColorMode::System) ||
+                value > std::to_underlying(ColorMode::Dark))
+                return false;
+            colorMode = static_cast<ColorMode>(value);
+        } else if (argument == "--startup-encoding")
+            return ParseEncoding(argv[index++]);
+        else if (argument == "--startup-scheme")
+            return ParseScheme(argv[index++]);
+        else if (argument == "--startup-caret")
+            return ParseCaret(argv[index++]);
+        else
+            return std::nullopt;
+        return true;
+    }
+
+    bool ParseOriginalFlag(const wxString& option) {
+        if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
+            option.CmpNoCase("rs") == 0)
+            routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
+        else if (option.CmpNoCase("ro") == 0)
+            readOnly = true;
+        else if (option.CmpNoCase("o") == 0)
+            alwaysOnTop = true;
+        else if (option.CmpNoCase("o0") == 0 || option.CmpNoCase("o-") == 0 || option.CmpNoCase("oo") == 0)
+            alwaysOnTop = false;
+        else if (option == "?")
+            help = true;
+        else
+            return false;
+        return true;
+    }
+
+    std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
+                                               const wxCmdLineArgsArray& argv, int& index) {
+        if (option.CmpNoCase("pos") == 0) {
+            if (index == argc || !ParseWindowPosition(argv[index])) return false;
+            windowPosition = argv[index++];
+            publicWindowPosition = true;
+        } else if (option.CmpNoCase("e") == 0 && index < argc)
+            return ParseSourceEncoding(argv[index++]);
+        else if (option.CmpNoCase("s") == 0 && index < argc)
+            schemeName = argv[index++];
+        else if ((option == "g" || option == "G") && index < argc) {
+            if (ParseInitialLocation(argv[index], option == "G")) {
+                ++index;
+            } else {
+                // Original nonnumeric g/G operands fall back to the whole
+                // remaining pathname, including the option's prefix.
+                startup = argument;
+                ordinaryFile = true;
+                AppendPathArguments(argc, argv, index);
+            }
+        } else
+            return std::nullopt;
+        return true;
+    }
+
+    static wxString OptionName(const wxString& argument) {
+        if (argument.StartsWith("--")) return argument.Mid(2);
+        if (argument.StartsWith("-")) return argument.Mid(1);
 #ifdef __WXMSW__
-            else if (argument.StartsWith("/"))
-                option = argument.Mid(1);
+        if (argument.StartsWith("/")) return argument.Mid(1);
 #endif
+        return {};
+    }
+
+    bool ParseFileArgument(const wxString& argument, int argc, const wxCmdLineArgsArray& argv, int& index,
+                           bool multipleFiles) {
+        if (!startup.empty() || argument.StartsWith("-")) return false;
+        startup = argument;
+        ordinaryFile = true;
+        if (multipleFiles) {
+            fileArgumentsBegin = index - 1;
+            files.push_back(argument);
+            CollectFiles(argc, argv, index);
+        } else {
+            // The original single-file mode treats the remaining command
+            // line as one pathname, including unquoted spaces.
+            AppendPathArguments(argc, argv, index);
+        }
+        return true;
+    }
+
+    std::optional<bool> ParseOption(const wxString& argument, const wxString& option, int argc,
+                                    const wxCmdLineArgsArray& argv, int& index) {
+        if (const auto parsed = ParseInternalOption(argument, argc, argv, index); parsed.has_value()) return parsed;
+        if (const auto parsed = ParseOriginalParameter(argument, option, argc, argv, index); parsed.has_value())
+            return parsed;
+        if (ParseOriginalFlag(option)) return true;
+        return std::nullopt;
+    }
+
+    bool Parse(int argc, const wxCmdLineArgsArray& argv, bool multipleFiles) {
+        int index = 1;
+        while (index < argc) {
+            const wxString argument(argv[index++]);
+            const auto option = OptionName(argument);
             if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option == "g" || option == "G") &&
-                i == argc) {
+                index == argc) {
                 missingParameter = argument;
                 return false;
             }
             if (argument == "+") {
-                fileArgumentsBegin = i - 1;
-                while (i < argc && files.size() < MaximumFiles)
-                    files.emplace_back(argv[i++]);
-                if (!files.empty()) {
-                    startup = files.front();
-                    ordinaryFile = true;
-                }
+                fileArgumentsBegin = index - 1;
+                CollectFiles(argc, argv, index);
                 return true;
-            } else if (argument == "-" || argument == "--") {
-                if (i == argc || !startup.empty()) return false;
-                startup = argv[i++];
-                ordinaryFile = true;
-                while (i < argc)
-                    startup += " " + wxString(argv[i++]);
-            } else if (argument == "--observe" && i < argc)
-                observation = argv[i++];
-            else if (argument == "--startup-file" && i < argc)
-                startup = argv[i++];
-            else if (argument == "--window-position" && i < argc)
-                windowPosition = argv[i++];
-            else if (option.CmpNoCase("pos") == 0) {
-                if (i == argc || !ParseWindowPosition(argv[i])) return false;
-                windowPosition = argv[i++];
-                publicWindowPosition = true;
-            } else if (argument == "--read-only")
-                readOnly = true;
-            else if (argument == "--startup-color-mode" && i < argc) {
-                long value = 0;
-                if (!wxString(argv[i++]).ToLong(&value) || value < std::to_underlying(ColorMode::System) ||
-                    value > std::to_underlying(ColorMode::Dark))
-                    return false;
-                colorMode = static_cast<ColorMode>(value);
-            } else if (argument == "--startup-encoding" && i < argc) {
-                if (!ParseEncoding(argv[i++])) return false;
-            } else if (argument == "--startup-scheme" && i < argc) {
-                if (!ParseScheme(argv[i++])) return false;
-            } else if (argument == "--startup-caret" && i < argc) {
-                if (!ParseCaret(argv[i++])) return false;
-            } else if (option.CmpNoCase("e") == 0 && i < argc) {
-                const auto detected = MatchSourceEncoding(wxString(argv[i++]).utf8_string());
-                unsupportedSourceCodePage = detected.unsupportedCodePage;
-                if (unsupportedSourceCodePage) return false;
-                source = detected.systemDefault ? DocumentLoad::SourceDecoding(DocumentLoad::NativeAnsiSource{})
-                         : detected.encoding    ? DocumentLoad::SourceDecoding(EncodingChoice(
-                                                      *detected.encoding, detected.bom, false, detected.systemOem))
-                                                : DocumentLoad::SourceDecoding{};
-            } else if (option.CmpNoCase("s") == 0 && i < argc) {
-                schemeName = argv[i++];
-            } else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
-                       option.CmpNoCase("rs") == 0) {
-                routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
-            } else if (option.CmpNoCase("ro") == 0) {
-                readOnly = true;
-            } else if (option.CmpNoCase("o") == 0) {
-                alwaysOnTop = true;
-            } else if (option.CmpNoCase("o0") == 0 || option.CmpNoCase("o-") == 0 || option.CmpNoCase("oo") == 0) {
-                alwaysOnTop = false;
-            } else if (option == "?") {
-                help = true;
-            } else if ((option == "g" || option == "G") && i < argc) {
-                if (ParseInitialLocation(argv[i], option == "G")) {
-                    ++i;
-                } else {
-                    // Original nonnumeric g/G operands fall back to the whole
-                    // remaining pathname, including the option's prefix.
-                    startup = argument;
-                    ordinaryFile = true;
-                    while (i < argc)
-                        startup += " " + wxString(argv[i++]);
-                }
-            } else {
-                if (!startup.empty() || argument.StartsWith("-")) return false;
-                startup = argument;
-                ordinaryFile = true;
-                if (multipleFiles) {
-                    fileArgumentsBegin = i - 1;
-                    files.push_back(argument);
-                    while (i < argc && files.size() < MaximumFiles)
-                        files.emplace_back(argv[i++]);
-                    return true;
-                }
-                // The original single-file mode treats the remaining command
-                // line as one pathname, including unquoted spaces.
-                while (i < argc)
-                    startup += " " + wxString(argv[i++]);
             }
+            if (argument == "-" || argument == "--") {
+                if (index == argc || !startup.empty()) return false;
+                startup = argv[index++];
+                ordinaryFile = true;
+                AppendPathArguments(argc, argv, index);
+                continue;
+            }
+            if (const auto parsed = ParseOption(argument, option, argc, argv, index); parsed.has_value()) {
+                if (!*parsed) return false;
+                continue;
+            }
+            return ParseFileArgument(argument, argc, argv, index, multipleFiles);
         }
         return true;
     }
@@ -271,25 +325,7 @@ class NotepadApp final : public wxApp {
     wxString desktopStartupId_;
     wxString waylandActivationToken_;
 
-public:
-    bool Initialize(int& count, wxChar** arguments) override {
-#ifdef __WXGTK__
-        // GDK stashes DESKTOP_STARTUP_ID and unsets it during initialization.
-        wxGetEnv("DESKTOP_STARTUP_ID", &desktopStartupId_);
-        wxGetEnv("XDG_ACTIVATION_TOKEN", &waylandActivationToken_);
-        wxUnsetEnv("XDG_ACTIVATION_TOKEN");
-#endif
-        return wxApp::Initialize(count, arguments);
-    }
-    bool OnInit() override {
-        WXNOTE_TRACE("process.start");
-        // Read MultiFileArg before collecting paths. Pinned Notepad4 loads this
-        // default after parsing, making the setting ineffective without +.
-        settings_ = std::make_unique<SettingsStore>();
-        StartupOptions options;
-        const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
-        if (!parsed && !options.unsupportedSourceCodePage && options.missingParameter.empty()) return false;
-        AppLocalization::Initialize(settings_->values.uiLanguage);
+    bool ShowStartupMessage(const StartupOptions& options) {
         if (!options.missingParameter.empty()) {
             // TRANSLATORS: New wxnotepad missing-operand error; %s is the literal option token, such as /s or -e.
             wxMessageBox(wxString::Format(_("Option \"%s\" requires a parameter."), options.missingParameter),
@@ -298,7 +334,7 @@ public:
             startupExitCode_ = 2;
             return true;
         }
-        if (options.unsupportedSourceCodePage) {
+        if (options.unsupportedSourceCodePage.has_value()) {
             wxMessageBox(
                 wxString::Format(
                     // TRANSLATORS: New wxnotepad unsupported-source-encoding error; %u is its numeric code page.
@@ -315,67 +351,46 @@ public:
             startupExitCode_ = 0;
             return true;
         }
-        if (options.files.size() > 1) {
-            // Original RelaunchMultiInst preserves preceding options, then
-            // appends /n - for each target, overriding even explicit /rs.
-            // argv spawning preserves the caller's cwd and never adds a shell.
-            std::vector<wxString> arguments{wxStandardPaths::Get().GetExecutablePath()};
-            for (int i = 1; i < options.fileArgumentsBegin; ++i) {
-                if (wxString(argv[i]) == "--observe") {
-                    ++i; // Each child uses the inherited observation root.
-                    continue;
-                }
-                arguments.emplace_back(argv[i]);
+        return false;
+    }
+
+    void LaunchStartupFiles(const StartupOptions& options) {
+        // Original RelaunchMultiInst preserves preceding options, then
+        // appends /n - for each target, overriding even explicit /rs.
+        // argv spawning preserves the caller's cwd and never adds a shell.
+        std::vector<wxString> arguments{wxStandardPaths::Get().GetExecutablePath()};
+        for (int i = 1; i < options.fileArgumentsBegin; ++i) {
+            if (wxString(argv[i]) == "--observe") {
+                ++i; // Each child uses the inherited observation root.
+                continue;
             }
-            arguments.emplace_back("-n");
-            arguments.emplace_back("-");
-            startupExitCode_ = 0;
-            for (const auto& file : options.files) {
-                auto childArguments = arguments;
-                childArguments.push_back(file);
-                wxString error;
-                if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error)) {
-                    wxMessageBox(error, _("Could not open file"), wxOK | wxICON_ERROR);
-                    startupExitCode_ = 2;
-                }
+            arguments.emplace_back(argv[i]);
+        }
+        arguments.emplace_back("-n");
+        arguments.emplace_back("-");
+        startupExitCode_ = 0;
+        for (const auto& file : options.files) {
+            auto childArguments = arguments;
+            childArguments.push_back(file);
+            wxString error;
+            if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error)) {
+                wxMessageBox(error, _("Could not open file"), wxOK | wxICON_ERROR);
+                startupExitCode_ = 2;
             }
-            return true;
         }
-        if (options.colorMode) settings_->values.colorMode = *options.colorMode;
-        SetAppearance(Appearance::System);
-        options.startupId = WindowRouting::StartupId(desktopStartupId_, waylandActivationToken_);
-        WindowRouting::SetStartupId(options.startupId);
-        desktopStartupId_.clear();
-        waylandActivationToken_.clear();
-        if (!options.startup.empty()) {
-            wxFileName path(options.startup);
-            path.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
-                           wxPATH_NORM_SHORTCUT);
-            options.startup = path.GetFullPath();
-        }
-        if (!options.schemeName.empty())
-            options.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
-        const auto [reuse, single] =
-            options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
-        const auto routed = WindowRouting::Route(options, reuse, single);
-        if (routed != WindowRouting::Result::NewWindow) {
-            startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
-            return true;
-        }
-        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop);
-        if (options.windowPosition &&
-            !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
-                                           : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
-            return false;
+    }
+
+    enum class StartupLoad { Load, Skip, Cancelled };
+    StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
         bool skipLoad = options.startup.empty();
         if (options.ordinaryFile && !options.startup.empty()) {
             // As in the original, present the owned editor before a startup
             // file confirmation. Internal relaunch failures keep their contract.
-            frame->Show();
+            frame.Show();
             const wxFileName path(options.startup);
             if (wxFileName::DirExists(path.GetFullPath())) {
                 // Original startup opens its file chooser in a directory target.
-                OpenFileDialog dialog(frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
+                OpenFileDialog dialog(&frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
                                       settings_->values.favoriteSchemes, settings_->values.schemeExtensions);
                 dialog.SetDirectory(path.GetFullPath());
                 if (const auto chosen = dialog.Choose())
@@ -383,11 +398,11 @@ public:
                 else
                     skipLoad = true;
             } else if (!path.FileExists()) {
-                const auto result = ConfirmCreateMissingFile(frame, path.GetFullPath());
+                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath());
                 if (result == MissingFileResult::Cancelled) {
-                    frame->Destroy();
+                    frame.Destroy();
                     startupExitCode_ = 0;
-                    return true;
+                    return StartupLoad::Cancelled;
                 }
                 skipLoad = result != MissingFileResult::Created;
                 // Original FileLoad's Create branch initializes ANSI
@@ -399,8 +414,19 @@ public:
                     options.source = *native;
             }
         }
+        return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
+    }
+
+    bool OpenInitialFrame(StartupOptions& options) {
+        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop);
+        if (options.windowPosition &&
+            !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
+                                           : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
+            return false;
+        const auto load = PrepareStartupFile(*frame, options);
+        if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
-        if (!skipLoad) {
+        if (load == StartupLoad::Load) {
             const auto result =
                 frame->OpenRestartDocument(options.startup, options.encoding, options.scheme, options.readOnly,
                                            options.line, options.column, options.source);
@@ -430,7 +456,55 @@ public:
         if (!options.observation.empty()) observer_ = std::make_unique<ProcessObserver>(*frame, options.observation);
         return true;
     }
-    int OnRun() override { return startupExitCode_ ? *startupExitCode_ : wxApp::OnRun(); }
+
+public:
+    bool Initialize(int& count, wxChar** arguments) override {
+#ifdef __WXGTK__
+        // GDK stashes DESKTOP_STARTUP_ID and unsets it during initialization.
+        wxGetEnv("DESKTOP_STARTUP_ID", &desktopStartupId_);
+        wxGetEnv("XDG_ACTIVATION_TOKEN", &waylandActivationToken_);
+        wxUnsetEnv("XDG_ACTIVATION_TOKEN");
+#endif
+        return wxApp::Initialize(count, arguments);
+    }
+    bool OnInit() override {
+        WXNOTE_TRACE("process.start");
+        // Read MultiFileArg before collecting paths. Pinned Notepad4 loads this
+        // default after parsing, making the setting ineffective without +.
+        settings_ = std::make_unique<SettingsStore>();
+        StartupOptions options;
+        const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
+        if (!parsed && !options.unsupportedSourceCodePage.has_value() && options.missingParameter.empty()) return false;
+        AppLocalization::Initialize(settings_->values.uiLanguage);
+        if (ShowStartupMessage(options)) return true;
+        if (options.files.size() > 1) {
+            LaunchStartupFiles(options);
+            return true;
+        }
+        if (options.colorMode) settings_->values.colorMode = *options.colorMode;
+        SetAppearance(Appearance::System);
+        options.startupId = WindowRouting::StartupId(desktopStartupId_, waylandActivationToken_);
+        WindowRouting::SetStartupId(options.startupId);
+        desktopStartupId_.clear();
+        waylandActivationToken_.clear();
+        if (!options.startup.empty()) {
+            wxFileName path(options.startup);
+            path.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
+                           wxPATH_NORM_SHORTCUT);
+            options.startup = path.GetFullPath();
+        }
+        if (!options.schemeName.empty())
+            options.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
+        const auto [reuse, single] =
+            options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
+        const auto routed = WindowRouting::Route(options, reuse, single);
+        if (routed != WindowRouting::Result::NewWindow) {
+            startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
+            return true;
+        }
+        return OpenInitialFrame(options);
+    }
+    int OnRun() override { return startupExitCode_.has_value() ? *startupExitCode_ : wxApp::OnRun(); }
 #ifdef WXNOTEPAD_DIAGNOSTICS
     int OnExit() override {
         const int result = wxApp::OnExit();

@@ -518,6 +518,31 @@ def linux_gio_helper(cache):
     return helper.resolve()
 
 
+def bundle_locales(source_root, directory, destination):
+    languages = json.loads((source_root / "po/languages.json").read_text(encoding="utf-8"))
+    for language in languages["languages"]:
+        if language["code"] == languages["source_language"]:
+            continue
+        for domain in (languages["domain"], "wxstd"):
+            relative = Path(language["code"]) / "LC_MESSAGES" / (domain + ".mo")
+            target = destination / "locale" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(directory / "locale" / relative, target)
+
+
+def bundle_licenses(source_root, installed, triplet, destination, windows):
+    shutil.copytree(source_root / "licenses", destination / "licenses", dirs_exist_ok=True)
+    for notice in (installed / triplet / "share").glob("*/copyright"):
+        target = destination / "licenses/vcpkg" / notice.parent.name
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(notice, target / "copyright")
+        if not windows and notice.parent.name == "quickjs-ng":
+            # The statically linked expression engine carries its actual SDK
+            # package/source records as well as both complete license notices.
+            for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
+                shutil.copy2(notice.parent / record, target / record)
+
+
 def bundle(cmake_dir, executable, output_root, *, report_dir=None):
     """Collect a configured wxnotepad build and return its distributed executable."""
     cache = read_cmake_cache(cmake_dir)
@@ -547,25 +572,8 @@ def bundle(cmake_dir, executable, output_root, *, report_dir=None):
         helper.parent.mkdir(exist_ok=True)
         shutil.copy2(linux_gio_helper(cache), helper)
         bundle_linux_runtime(executable, destination, symbols, installed, reports)
-    languages = json.loads((source_root / "po/languages.json").read_text(encoding="utf-8"))
-    for language in languages["languages"]:
-        if language["code"] == languages["source_language"]:
-            continue
-        for domain in (languages["domain"], "wxstd"):
-            relative = Path(language["code"]) / "LC_MESSAGES" / (domain + ".mo")
-            target = destination / "locale" / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(directory / "locale" / relative, target)
-    shutil.copytree(source_root / "licenses", destination / "licenses", dirs_exist_ok=True)
-    for notice in (installed / triplet / "share").glob("*/copyright"):
-        target = destination / "licenses/vcpkg" / notice.parent.name
-        target.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(notice, target / "copyright")
-        if not windows and notice.parent.name == "quickjs-ng":
-            # The statically linked expression engine carries its actual SDK
-            # package/source records as well as both complete license notices.
-            for record in ("vcpkg.spdx.json", "vcpkg-spdx-resources.json"):
-                shutil.copy2(notice.parent / record, target / record)
+    bundle_locales(source_root, directory, destination)
+    bundle_licenses(source_root, installed, triplet, destination, windows)
     source = json.loads(source_record.read_text(encoding="utf-8"))
     source["application_commit"] = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=source_root, text=True

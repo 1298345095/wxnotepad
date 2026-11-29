@@ -13,6 +13,8 @@ from pathlib import Path
 from original_windows import capture_commands
 from original_windows import find_editor_windows as find_editor_windows
 
+PLAIN_TEXT_SAMPLE = "plain text"
+
 
 def capture_conversions(user, frame, send, text, state, samples):
     return capture_commands(user, frame, send, text, state, samples, [("Increase", 40575), ("Decrease", 40576)])
@@ -34,57 +36,61 @@ def capture_selection_cases(user, frame, send, text, state, remote, results):
         send(2011)
         result["redo"] = state()
         results.append(result)
-    text("plain text")
+    text(PLAIN_TEXT_SAMPLE)
     send(2001, 1, remote)
     send(2176)
     send(2160, 10, 0)
     user.SendMessageW(frame, 0x111, 40575, 0)
     results.append({"case": "unchanged-pending-redo", "after": state()})
     for increase in (True, False):
-        command = 40575 if increase else 40576
-        for reverse in (False, True):
-            text("12 a 34")
-            send(2160, 0, 2)
-            send(2573, 5 if reverse else 7, 7 if reverse else 5)
-            user.SendMessageW(frame, 0x111, command, 0)
-            result = {"case": "multiple-history", "increase": increase, "reverse": reverse, "after": state()}
-            send(2176)
-            result["undo"] = state()
-            send(2011)
-            result["redo"] = state()
-            results.append(result)
-        for sample, anchor, caret, readonly in [
-            ("0", 0, 1, False),
-            ("4294967295", 10, 0, False),
-            ("999", 0, 3, True),
-            ("中009😀\r\n34\r56\n", 3, 6, False),
-        ]:
-            text(sample)
-            send(2160, anchor, caret)
-            send(2171, int(readonly))
-            user.SendMessageW(frame, 0x111, command, 0)
-            result = {
-                "case": "special-selection",
-                "increase": increase,
-                "before": sample,
-                "anchor": anchor,
-                "caret": caret,
-                "read_only": readonly,
-                "after": state(),
-            }
-            send(2171, 0)
-            send(2176)
-            result["undo"] = state()
-            send(2011)
-            result["redo"] = state()
-            results.append(result)
-        for sample in ("0", "4294967295", "plain text"):
-            text(sample)
-            send(2001, 1, remote)
-            send(2176)
-            send(2160, len(sample), 0)
-            user.SendMessageW(frame, 0x111, command, 0)
-            results.append({"case": "pending-redo", "increase": increase, "before": sample, "after": state()})
+        capture_direction_selections(user, frame, send, text, state, remote, results, increase)
+
+
+def capture_direction_selections(user, frame, send, text, state, remote, results, increase):
+    command = 40575 if increase else 40576
+    for reverse in (False, True):
+        text("12 a 34")
+        send(2160, 0, 2)
+        send(2573, 5 if reverse else 7, 7 if reverse else 5)
+        user.SendMessageW(frame, 0x111, command, 0)
+        result = {"case": "multiple-history", "increase": increase, "reverse": reverse, "after": state()}
+        send(2176)
+        result["undo"] = state()
+        send(2011)
+        result["redo"] = state()
+        results.append(result)
+    for sample, anchor, caret, readonly in [
+        ("0", 0, 1, False),
+        ("4294967295", 10, 0, False),
+        ("999", 0, 3, True),
+        ("中009😀\r\n34\r56\n", 3, 6, False),
+    ]:
+        text(sample)
+        send(2160, anchor, caret)
+        send(2171, int(readonly))
+        user.SendMessageW(frame, 0x111, command, 0)
+        result = {
+            "case": "special-selection",
+            "increase": increase,
+            "before": sample,
+            "anchor": anchor,
+            "caret": caret,
+            "read_only": readonly,
+            "after": state(),
+        }
+        send(2171, 0)
+        send(2176)
+        result["undo"] = state()
+        send(2011)
+        result["redo"] = state()
+        results.append(result)
+    for sample in ("0", "4294967295", PLAIN_TEXT_SAMPLE):
+        text(sample)
+        send(2001, 1, remote)
+        send(2176)
+        send(2160, len(sample), 0)
+        user.SendMessageW(frame, 0x111, command, 0)
+        results.append({"case": "pending-redo", "increase": increase, "before": sample, "after": state()})
 
 
 def capture_rectangle_notification(user, process, callback, frame, send, state, results):
@@ -140,170 +146,196 @@ def capture_rectangle_notification(user, process, callback, frame, send, state, 
     send(2422, 0)
 
 
-def capture_native_keys(user, frame, editor, send, text, state, results):
-    """Requires exclusive ownership of the shared input desktop."""
-    user.GetForegroundWindow.restype = w.HWND
-    user.SetForegroundWindow.argtypes = [w.HWND]
-    user.GetKeyState.argtypes = [c.c_int]
-    user.keybd_event.argtypes = [w.BYTE, w.BYTE, w.DWORD, c.c_size_t]
-    control, alt, shift, numlock = 0x11, 0x12, 0x10, 0x90
-    keys = (("OEM_PLUS", 0xBB), ("OEM_MINUS", 0xBD), ("ADD", 0x6B), ("SUBTRACT", 0x6D))
-    initial_numlock = user.GetKeyState(numlock) & 1
-    modifier_states = {str(key): user.GetAsyncKeyState(key) & 0x8000 for key in (control, alt, shift, 0x5B, 0x5C)}
-    if any(modifier_states.values()):
-        raise RuntimeError("original native keys require released physical modifiers", modifier_states)
+class GuiThreadInfo(c.Structure):
+    _fields_ = (
+        [("size", w.DWORD), ("flags", w.DWORD)]
+        + [(name, w.HWND) for name in ("active", "focus", "capture", "menu", "move", "caret")]
+        + [("caret_rectangle", w.RECT)]
+    )
 
-    class GuiThreadInfo(c.Structure):
-        _fields_ = (
-            [("size", w.DWORD), ("flags", w.DWORD)]
-            + [(name, w.HWND) for name in ("active", "focus", "capture", "menu", "move", "caret")]
-            + [("caret_rectangle", w.RECT)]
-        )
 
-    user.GetGUIThreadInfo.argtypes = [w.DWORD, c.POINTER(GuiThreadInfo)]
+class NativeKeyCapture:
+    CONTROL, ALT, SHIFT, NUMLOCK = 0x11, 0x12, 0x10, 0x90
+    KEYS = (("OEM_PLUS", 0xBB), ("OEM_MINUS", 0xBD), ("ADD", 0x6B), ("SUBTRACT", 0x6D))
 
-    def focus(thread):
+    def __init__(self, user, frame, editor, send, text, state, results):
+        self.user, self.frame, self.editor = user, frame, editor
+        self.send, self.text, self.state, self.results = send, text, state, results
+        user.GetForegroundWindow.restype = w.HWND
+        user.SetForegroundWindow.argtypes = [w.HWND]
+        user.GetKeyState.argtypes = [c.c_int]
+        user.keybd_event.argtypes = [w.BYTE, w.BYTE, w.DWORD, c.c_size_t]
+        self.initial_numlock = user.GetKeyState(self.NUMLOCK) & 1
+        self.modifier_states = {
+            str(key): user.GetAsyncKeyState(key) & 0x8000 for key in (self.CONTROL, self.ALT, self.SHIFT, 0x5B, 0x5C)
+        }
+        if any(self.modifier_states.values()):
+            raise RuntimeError("original native keys require released physical modifiers", self.modifier_states)
+        user.GetGUIThreadInfo.argtypes = [w.DWORD, c.POINTER(GuiThreadInfo)]
+        user.IsWindowEnabled.argtypes = [w.HWND]
+        user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
+
+    def focus(self, thread):
         info = GuiThreadInfo()
         info.size = c.sizeof(info)
-        if not user.GetGUIThreadInfo(thread, c.byref(info)):
+        if not self.user.GetGUIThreadInfo(thread, c.byref(info)):
             raise c.WinError(c.get_last_error())
         return info.focus
 
-    user.IsWindowEnabled.argtypes = [w.HWND]
-    user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
-
-    def window_metadata(window):
+    def window_metadata(self, window):
         owner = w.DWORD()
-        user.GetWindowThreadProcessId(window, c.byref(owner))
+        self.user.GetWindowThreadProcessId(window, c.byref(owner))
         name = c.create_unicode_buffer(256)
-        user.GetClassNameW(window, name, len(name))
+        self.user.GetClassNameW(window, name, len(name))
         return {
             "handle": window,
             "pid": owner.value,
             "class": name.value,
-            "enabled": bool(user.IsWindowEnabled(window)),
+            "enabled": bool(self.user.IsWindowEnabled(window)),
         }
 
-    def inject(key, flags=0):
-        user.keybd_event(key, user.MapVirtualKeyW(key, 0), flags, 0)
+    def inject(self, key, flags=0):
+        self.user.keybd_event(key, self.user.MapVirtualKeyW(key, 0), flags, 0)
 
-    def press(key):
-        inject(key)
-        inject(key, 2)
+    def press(self, key):
+        self.inject(key)
+        self.inject(key, 2)
 
-    def toggle_numlock(enabled):
-        if (user.GetKeyState(numlock) & 1) != enabled:
-            press(numlock)
-            deadline = time.monotonic() + 3
-            while (user.GetKeyState(numlock) & 1) != enabled and time.monotonic() < deadline:
-                time.sleep(0.01)
-            if (user.GetKeyState(numlock) & 1) != enabled:
-                raise RuntimeError("Num Lock did not reach requested state")
-
-    try:
-        if user.GetForegroundWindow() != frame:
-            user.ShowWindow(frame, 5)
-            user.SetForegroundWindow(frame)
+    def toggle_numlock(self, enabled):
+        if (self.user.GetKeyState(self.NUMLOCK) & 1) == enabled:
+            return
+        self.press(self.NUMLOCK)
         deadline = time.monotonic() + 3
-        while user.GetForegroundWindow() != frame and time.monotonic() < deadline:
+        while (self.user.GetKeyState(self.NUMLOCK) & 1) != enabled and time.monotonic() < deadline:
             time.sleep(0.01)
-        if user.GetForegroundWindow() != frame:
+        if (self.user.GetKeyState(self.NUMLOCK) & 1) != enabled:
+            raise RuntimeError("Num Lock did not reach requested state")
+
+    def foreground(self):
+        if self.user.GetForegroundWindow() != self.frame:
+            self.user.ShowWindow(self.frame, 5)
+            self.user.SetForegroundWindow(self.frame)
+        deadline = time.monotonic() + 3
+        while self.user.GetForegroundWindow() != self.frame and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if self.user.GetForegroundWindow() != self.frame:
             raise RuntimeError("original native input requires the owned foreground window")
-        kernel = c.WinDLL("kernel32", use_last_error=True)
-        current = kernel.GetCurrentThreadId()
-        target = user.GetWindowThreadProcessId(editor, None)
+
+    def desktop_name(self, desktop):
+        name = c.create_unicode_buffer(256)
+        size = w.DWORD()
+        if not desktop or not self.user.GetUserObjectInformationW(desktop, 2, name, c.sizeof(name), c.byref(size)):
+            raise c.WinError(c.get_last_error())
+        return name.value
+
+    def check_desktops(self, current, target):
+        user = self.user
         user.GetThreadDesktop.argtypes = [w.DWORD]
         user.GetThreadDesktop.restype = w.HANDLE
         user.OpenInputDesktop.argtypes = [w.DWORD, w.BOOL, w.DWORD]
         user.OpenInputDesktop.restype = w.HANDLE
         user.CloseDesktop.argtypes = [w.HANDLE]
         user.GetUserObjectInformationW.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.POINTER(w.DWORD)]
-
-        def desktop_name(desktop):
-            name = c.create_unicode_buffer(256)
-            size = w.DWORD()
-            if not desktop or not user.GetUserObjectInformationW(desktop, 2, name, c.sizeof(name), c.byref(size)):
-                raise c.WinError(c.get_last_error())
-            return name.value
-
         input_desktop = user.OpenInputDesktop(0, False, 1)
         try:
             desktops = {
-                "caller": desktop_name(user.GetThreadDesktop(current)),
-                "original": desktop_name(user.GetThreadDesktop(target)),
-                "input": desktop_name(input_desktop),
+                "caller": self.desktop_name(user.GetThreadDesktop(current)),
+                "original": self.desktop_name(user.GetThreadDesktop(target)),
+                "input": self.desktop_name(input_desktop),
             }
         finally:
             if input_desktop:
                 user.CloseDesktop(input_desktop)
-        results.append({"case": "native-desktops", **desktops})
+        self.results.append({"case": "native-desktops", **desktops})
         if any(name != "Default" for name in desktops.values()):
             raise RuntimeError("physical original capture requires the Default input desktop", desktops)
-        before_focus = focus(target)
+
+    def prepare(self):
+        self.foreground()
+        kernel = c.WinDLL("kernel32", use_last_error=True)
+        current = kernel.GetCurrentThreadId()
+        target = self.user.GetWindowThreadProcessId(self.editor, None)
+        self.check_desktops(current, target)
+        before_focus = self.focus(target)
         deadline = time.monotonic() + 3
-        while focus(target) != editor and time.monotonic() < deadline:
+        while self.focus(target) != self.editor and time.monotonic() < deadline:
             time.sleep(0.01)
-        after_focus = focus(target)
-        results.append(
+        after_focus = self.focus(target)
+        self.results.append(
             {
                 "case": "native-input-setup",
                 "focus_before": before_focus,
                 "focus_after": after_focus,
-                "editor": editor,
-                "modifier_states_before": modifier_states,
-                "scan_codes": {label: user.MapVirtualKeyW(key, 0) for label, key in keys},
-                "focused_window_before": window_metadata(before_focus),
-                "focused_window_after": window_metadata(after_focus),
-                "frame_enabled": bool(user.IsWindowEnabled(frame)),
-                "editor_enabled": bool(user.IsWindowEnabled(editor)),
+                "editor": self.editor,
+                "modifier_states_before": self.modifier_states,
+                "scan_codes": {label: self.user.MapVirtualKeyW(key, 0) for label, key in self.KEYS},
+                "focused_window_before": self.window_metadata(before_focus),
+                "focused_window_after": self.window_metadata(after_focus),
+                "frame_enabled": bool(self.user.IsWindowEnabled(self.frame)),
+                "editor_enabled": bool(self.user.IsWindowEnabled(self.editor)),
             }
         )
-        if after_focus != editor:
-            raise RuntimeError("native original shortcut requires its owned Scintilla focus", after_focus, editor)
-        for lock in (0, 1):
-            toggle_numlock(lock)
-            for label, key in keys:
-                text("009")
-                send(2160, 0, 3)
-                if user.GetForegroundWindow() != frame:
-                    raise RuntimeError("owned original lost the foreground before native input")
-                inject(control)
-                inject(alt)
-                try:
-                    press(key)
-                finally:
-                    inject(alt, 2)
-                    inject(control, 2)
-                    inject(shift, 2)
-                expected = "010" if key in (0xBB, 0x6B) else "008"
-                deadline = time.monotonic() + 3
-                while state()["text"] != expected and time.monotonic() < deadline:
-                    time.sleep(0.01)
-                observed = state()
-                results.append({"case": "native-key", "key": label, "numlock": lock, "after": observed})
-                if observed["text"] != expected:
-                    raise AssertionError((label, lock, observed))
-        for label, key in keys:
-            text("009")
-            send(2160, 0, 3)
-            send(2373, 100)
-            if user.GetForegroundWindow() != frame:
-                raise RuntimeError("owned original lost foreground before native zoom control")
-            inject(control)
-            try:
-                press(key)
-            finally:
-                inject(control, 2)
-            expected = 110 if key in (0xBB, 0x6B) else 90
-            deadline = time.monotonic() + 3
-            while send(2374) != expected and time.monotonic() < deadline:
-                time.sleep(0.01)
-            observed = state()
-            results.append({"case": "native-zoom-control", "key": label, "after": observed})
-            if observed["text"] != "009" or observed["zoom"] != expected:
-                raise AssertionError((label, expected, observed))
-    finally:
-        toggle_numlock(initial_numlock)
+        if after_focus != self.editor:
+            raise RuntimeError("native original shortcut requires its owned Scintilla focus", after_focus, self.editor)
+
+    def number_key(self, lock, label, key):
+        self.text("009")
+        self.send(2160, 0, 3)
+        if self.user.GetForegroundWindow() != self.frame:
+            raise RuntimeError("owned original lost the foreground before native input")
+        self.inject(self.CONTROL)
+        self.inject(self.ALT)
+        try:
+            self.press(key)
+        finally:
+            self.inject(self.ALT, 2)
+            self.inject(self.CONTROL, 2)
+            self.inject(self.SHIFT, 2)
+        expected = "010" if key in (0xBB, 0x6B) else "008"
+        deadline = time.monotonic() + 3
+        while self.state()["text"] != expected and time.monotonic() < deadline:
+            time.sleep(0.01)
+        observed = self.state()
+        self.results.append({"case": "native-key", "key": label, "numlock": lock, "after": observed})
+        if observed["text"] != expected:
+            raise AssertionError((label, lock, observed))
+
+    def zoom_key(self, label, key):
+        self.text("009")
+        self.send(2160, 0, 3)
+        self.send(2373, 100)
+        if self.user.GetForegroundWindow() != self.frame:
+            raise RuntimeError("owned original lost foreground before native zoom control")
+        self.inject(self.CONTROL)
+        try:
+            self.press(key)
+        finally:
+            self.inject(self.CONTROL, 2)
+        expected = 110 if key in (0xBB, 0x6B) else 90
+        deadline = time.monotonic() + 3
+        while self.send(2374) != expected and time.monotonic() < deadline:
+            time.sleep(0.01)
+        observed = self.state()
+        self.results.append({"case": "native-zoom-control", "key": label, "after": observed})
+        if observed["text"] != "009" or observed["zoom"] != expected:
+            raise AssertionError((label, expected, observed))
+
+    def run(self):
+        try:
+            self.prepare()
+            for lock in (0, 1):
+                self.toggle_numlock(lock)
+                for label, key in self.KEYS:
+                    self.number_key(lock, label, key)
+            for label, key in self.KEYS:
+                self.zoom_key(label, key)
+        finally:
+            self.toggle_numlock(self.initial_numlock)
+
+
+def capture_native_keys(user, frame, editor, send, text, state, results):
+    """Requires exclusive ownership of the shared input desktop."""
+    NativeKeyCapture(user, frame, editor, send, text, state, results).run()
 
 
 def write_reference_header(path, results):

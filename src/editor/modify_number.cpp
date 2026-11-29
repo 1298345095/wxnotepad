@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/ascii_character.h"
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -27,7 +28,9 @@ bool EditorControl::ModifyNumber(bool increase) {
     if (hexadecimal && start[0] == '0' && (start[1] == 'x' || start[1] == 'X') && Ascii::HexDigit(start[2]) >= 0)
         start += 2;
     uint32_t value = 0;
-    const auto parsed = std::from_chars(start, number.data() + std::strlen(number.data()), value, radix);
+    const auto numberEnd = std::find(number.begin(), number.end(), '\0');
+    const auto numberLength = static_cast<size_t>(numberEnd - number.begin());
+    const auto parsed = std::from_chars(start, number.data() + numberLength, value, radix);
     if (parsed.ptr == start) return true;
     // Windows strtoul saturates before applying the sign on overflow. Its
     // unsigned long is 32 bits even on x64; Linux unsigned long is wider.
@@ -40,9 +43,14 @@ bool EditorControl::ModifyNumber(bool increase) {
         ++value;
     else if (!increase && value > 0)
         --value;
-    const int width = static_cast<int>(std::strlen(number.data())) - (hexadecimal ? 2 : 0);
-    const char* format = hexadecimal ? (*hexadecimal == 'X' ? "%#0*X" : "%#0*x") : "%0*u";
-    const int written = std::snprintf(number.data(), number.size(), format, width, value);
+    const int width = static_cast<int>(numberLength) - (hexadecimal ? 2 : 0);
+    int written = 0;
+    if (!hexadecimal)
+        written = std::snprintf(number.data(), number.size(), "%0*u", width, value);
+    else if (*hexadecimal == 'X')
+        written = std::snprintf(number.data(), number.size(), "%#0*X", width, value);
+    else
+        written = std::snprintf(number.data(), number.size(), "%#0*x", width, value);
     ReplaceRangeAndSelect(Send(GetSelectionStart), Send(GetSelectionEnd),
                           std::string_view(number.data(), static_cast<size_t>(written)));
     return true;

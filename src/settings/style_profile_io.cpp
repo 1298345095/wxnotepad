@@ -84,39 +84,37 @@ void StyleProfileIO::WriteChanges(IniDocument& document, const FontSettings& cur
 bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExtensions& extensions) {
     const wxLogNull noGuiLog;
     IniDocument profile(path);
-    const bool success = wxFileExists(path) && profile.Load();
-    if (success) {
-        ReadCustomColours(profile, fonts);
-        for (const auto& definition : GlobalStyleDefinitions()) {
+    if (!wxFileExists(path) || !profile.Load()) return false;
+    ReadCustomColours(profile, fonts);
+    for (const auto& definition : GlobalStyleDefinitions()) {
+        const auto key = wxString::FromUTF8(definition.key);
+        const auto value = profile.FindValue(key, "Global Styles");
+        if (!value) continue;
+        if (key == "Default Code Style")
+            fonts.codeStyle = value->Left(StyleProfileLimits::StyleCharacters);
+        else if (key == "Default Text Style")
+            fonts.textStyle = value->Left(StyleProfileLimits::StyleCharacters);
+        else
+            fonts.globalStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
+    }
+    for (const auto& scheme : SyntaxCatalog()) {
+        if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
+        const auto* section = SyntaxSettingsSection(scheme.language);
+        if (const auto extension = profile.FindValue(section, "File Extensions"); extension && !extension->empty())
+            extensions[scheme.language] = extension->Left(StyleProfileLimits::ExtensionCharacters);
+        auto& styles = fonts.Scheme(scheme.language);
+        styles.useCode = profile.ReadBool("UseDefaultCodeStyle", styles.useCode, section);
+        for (const auto& definition : SyntaxStyleDefinitions(scheme.language)) {
             const auto key = wxString::FromUTF8(definition.key);
-            const auto value = profile.FindValue(key, "Global Styles");
+            const auto value = profile.FindValue(key, section);
             if (!value) continue;
-            if (key == "Default Code Style")
-                fonts.codeStyle = value->Left(StyleProfileLimits::StyleCharacters);
-            else if (key == "Default Text Style")
-                fonts.textStyle = value->Left(StyleProfileLimits::StyleCharacters);
+            if (key == "Default")
+                styles.defaultStyle = value->Left(StyleProfileLimits::StyleCharacters);
             else
-                fonts.globalStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
-        }
-        for (const auto& scheme : SyntaxCatalog()) {
-            if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
-            const auto* section = SyntaxSettingsSection(scheme.language);
-            if (const auto extension = profile.FindValue(section, "File Extensions"); extension && !extension->empty())
-                extensions[scheme.language] = extension->Left(StyleProfileLimits::ExtensionCharacters);
-            auto& styles = fonts.Scheme(scheme.language);
-            styles.useCode = profile.ReadBool("UseDefaultCodeStyle", styles.useCode, section);
-            for (const auto& definition : SyntaxStyleDefinitions(scheme.language)) {
-                const auto key = wxString::FromUTF8(definition.key);
-                const auto value = profile.FindValue(key, section);
-                if (!value) continue;
-                if (key == "Default")
-                    styles.defaultStyle = value->Left(StyleProfileLimits::StyleCharacters);
-                else
-                    styles.tokenStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
-            }
+                styles.tokenStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
         }
     }
-    return success;
+    return true;
 }
 
 bool StyleProfileIO::Export(const wxString& path, const FontSettings& fonts, const SyntaxExtensions& extensions) {

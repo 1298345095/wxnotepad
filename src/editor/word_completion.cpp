@@ -504,26 +504,23 @@ class Collector final {
         }
         return AddWordResult_None;
     }
-    AddWordResult AddSchemeSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
+    AddWordResult AddAutoHotkeySpecialWord(CompletionCandidates& words, int currentStyle, int ch) {
+        if (ch == '#' && currentStyle == SCE_AHK_DEFAULT) {
+            constexpr size_t AutoHotkeyDirective = 1;
+            AddList(words, definition_, AutoHotkeyDirective);
+            return AddWordResult_Finish;
+        }
+        if (ch == '@' && (currentStyle == SCE_AHK_COMMENTLINE || currentStyle == SCE_AHK_COMMENTBLOCK)) {
+            constexpr size_t AutoHotkeyCompilerDirective = 2;
+            AddList(words, definition_, AutoHotkeyCompilerDirective);
+            return AddWordResult_Finish;
+        }
+        return AddWordResult_None;
+    }
+    AddWordResult AddScriptSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
         switch (definition_.lexer) {
-        case SCLEX_JAVA:
-            return AddJavaSpecialWord(words, currentStyle, ch);
-        case SCLEX_CSHARP:
-            return AddCSharpSpecialWord(words, currentStyle, ch, previous);
-        case SCLEX_KOTLIN:
-            return AddKotlinSpecialWord(words, currentStyle, ch);
         case SCLEX_AUTOHOTKEY:
-            if (ch == '#' && currentStyle == SCE_AHK_DEFAULT) {
-                constexpr size_t AutoHotkeyDirective = 1;
-                AddList(words, definition_, AutoHotkeyDirective);
-                return AddWordResult_Finish;
-            }
-            if (ch == '@' && (currentStyle == SCE_AHK_COMMENTLINE || currentStyle == SCE_AHK_COMMENTBLOCK)) {
-                constexpr size_t AutoHotkeyCompilerDirective = 2;
-                AddList(words, definition_, AutoHotkeyCompilerDirective);
-                return AddWordResult_Finish;
-            }
-            break;
+            return AddAutoHotkeySpecialWord(words, currentStyle, ch);
         case SCLEX_SWIFT:
             if ((ch == '@' || ch == '#') && currentStyle == SCE_SWIFT_DEFAULT) {
                 constexpr size_t SwiftDirective = 1;
@@ -566,6 +563,19 @@ class Collector final {
                 return AddWordResult_IgnoreLexer;
             }
             break;
+        default:
+            break;
+        }
+        return AddWordResult_None;
+    }
+    AddWordResult AddSchemeSpecialWord(CompletionCandidates& words, int currentStyle, int ch, int previous) {
+        switch (definition_.lexer) {
+        case SCLEX_JAVA:
+            return AddJavaSpecialWord(words, currentStyle, ch);
+        case SCLEX_CSHARP:
+            return AddCSharpSpecialWord(words, currentStyle, ch, previous);
+        case SCLEX_KOTLIN:
+            return AddKotlinSpecialWord(words, currentStyle, ch);
         case SCLEX_CPP:
             return AddCppSpecialWord(words, currentStyle, ch);
         case SCLEX_HTML:
@@ -580,7 +590,7 @@ class Collector final {
             }
             break;
         default:
-            break;
+            return AddScriptSpecialWord(words, currentStyle, ch, previous);
         }
         return AddWordResult_None;
     }

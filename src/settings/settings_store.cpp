@@ -443,6 +443,153 @@ void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<
     document_.ReplaceHistorySection(sectionName, merged);
 }
 
+bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
+    if (!values.stickyWindowPosition) {
+        WriteWindowPosition();
+    } else if (windowPosition_ && windowPosition_->coordinates) {
+        // Original SaveSettings rebuilds Settings without the generic monitor
+        // hint while sticky is active; the resolution record stays fixed.
+        document_.WriteString("WindowPosX", {}, {});
+        document_.WriteString("WindowPosY", {}, {});
+    }
+    if (!SaveStyleProfile()) return false;
+    WriteExtensions();
+    document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
+    document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
+                          true);
+    document_.WriteInt("AutoSaveOption", values.autoSave.flags, defaults.autoSave.flags);
+    document_.WriteInt("AutoSavePeriod", static_cast<int32_t>(values.autoSave.periodMilliseconds),
+                       defaults.autoSave.periodMilliseconds);
+    document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
+    document_.WriteString("OpenWithDir",
+                          values.openWithDirectory.empty()
+                              ? wxString{}
+                              : RecentFiles::PortablePath(values.openWithDirectory, true, values.portableMyDocs,
+                                                          RecentFiles::PathKind::Directory),
+                          {});
+    document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
+    document_.WriteString("Favorites",
+                          values.favoritesDirectory.empty()
+                              ? wxString{}
+                              : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
+                                                          RecentFiles::PathKind::Directory),
+                          {});
+    const auto& print = values.printing;
+    const auto& defaultPrint = defaults.printing;
+    document_.WriteInt("PrintHeader", std::to_underlying(print.header), std::to_underlying(defaultPrint.header));
+    document_.WriteInt("PrintFooter", std::to_underlying(print.footer), std::to_underlying(defaultPrint.footer));
+    document_.WriteInt("PrintColorMode", std::to_underlying(print.colour), std::to_underlying(defaultPrint.colour));
+    document_.WriteInt("PrintZoom", print.zoom, defaultPrint.zoom);
+    for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
+        document_.WriteInt(PrintMarginKeys[index], print.margins[index], defaultPrint.margins[index]);
+    document_.WriteInt("SaveRecentFiles",
+                       static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
+                                        static_cast<unsigned>(values.saveRecentFiles)),
+                       RecentFiles::MinimumCapacity << 1);
+    document_.WriteBool("ShowMenu", values.showMenu, defaults.showMenu);
+    document_.WriteBool("ShowToolbar", values.showToolbar, defaults.showToolbar);
+    document_.WriteBool("AlwaysOnTop", values.alwaysOnTop, defaults.alwaysOnTop);
+    document_.WriteInt("AutoScaleToolbar", values.autoScaleToolbar, defaults.autoScaleToolbar);
+    document_.WriteString("ToolbarButtons", values.toolbarButtons, defaults.toolbarButtons);
+    document_.WriteBool("ShowStatusbar", values.showStatusbar, defaults.showStatusbar);
+    document_.WriteInt("FullScreenMode", values.fullScreenMode, defaults.fullScreenMode);
+    document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
+                       std::to_underlying(defaults.escapeFunction));
+    document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
+                       std::to_underlying(defaults.pathNameFormat));
+    document_.WriteBool("WordWrap", values.wordWrap, defaults.wordWrap);
+    document_.WriteInt("WordWrapMode", values.wordWrapMode, defaults.wordWrapMode);
+    document_.WriteInt("WordWrapIndent", std::to_underlying(values.wordWrapIndent),
+                       std::to_underlying(defaults.wordWrapIndent));
+    document_.WriteBool("WordWrapSelectSubLine", values.wordWrapSelectSubLine, defaults.wordWrapSelectSubLine);
+    document_.WriteInt("EndAtLastLine", values.endAtLastLine, defaults.endAtLastLine);
+    document_.WriteBool("AutoShrinkScrollWidth", values.autoShrinkScrollWidth, defaults.autoShrinkScrollWidth,
+                        "wxnotepad");
+    document_.WriteBool("ShowLineNumbers", values.showLineNumbers, defaults.showLineNumbers);
+    document_.WriteBool("ShowBookmarkMargin", values.showBookmarkMargin, defaults.showBookmarkMargin);
+    document_.WriteInt("ChangeHistoryMarker", values.changeHistoryMarker, defaults.changeHistoryMarker);
+    document_.WriteBool("MatchBraces", values.matchBraces, defaults.matchBraces);
+    document_.WriteBool("ShowCodeFolding", values.showCodeFolding, defaults.showCodeFolding);
+    document_.WriteBool("HighlightCurrentBlock", values.highlightCurrentBlock, defaults.highlightCurrentBlock);
+    document_.WriteBool("ViewWhiteSpace", values.viewWhiteSpace, defaults.viewWhiteSpace);
+    document_.WriteBool("ShowIndentGuides", values.showIndentGuides, defaults.showIndentGuides);
+    document_.WriteBool("ViewEOLs", values.viewEOLs, defaults.viewEOLs);
+    document_.WriteBool("ShowUnicodeControlCharacter", values.showUnicodeControlCharacter,
+                        defaults.showUnicodeControlCharacter);
+    document_.WriteInt("ShowCallTip", std::to_underlying(values.showCallTip), std::to_underlying(defaults.showCallTip));
+    document_.WriteBool("ShowWordWrapSymbols", values.showWordWrapSymbols, defaults.showWordWrapSymbols);
+    document_.WriteInt("WordWrapSymbols", values.wordWrapSymbols, defaults.wordWrapSymbols);
+    document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
+    document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
+    document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+    document_.WriteInt("DefaultEncoding", values.encoding.defaultEncoding, defaults.encoding.defaultEncoding);
+    document_.WriteBool("SkipUnicodeDetection", values.encoding.skipUnicodeDetection,
+                        defaults.encoding.skipUnicodeDetection);
+    document_.WriteBool("LoadANSIasUTF8", values.encoding.loadANSIasUTF8, defaults.encoding.loadANSIasUTF8);
+    document_.WriteBool("LoadASCIIasUTF8", values.encoding.loadASCIIasUTF8, defaults.encoding.loadASCIIasUTF8);
+    document_.WriteBool("LoadNFOasOEM", values.encoding.loadNFOasOEM, defaults.encoding.loadNFOasOEM);
+    document_.WriteBool("NoEncodingTags", values.encoding.noEncodingTags, defaults.encoding.noEncodingTags);
+    document_.WriteInt("ZoomLevel", values.zoomLevel, defaults.zoomLevel);
+#ifdef __WXMSW__
+    document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
+    document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
+#endif
+    document_.WriteInt("CaretStyle",
+                       values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +
+                           (values.caret.blockAfterSelection ? 100 : 0),
+                       defaults.caret.lineWidth);
+    document_.WriteInt("CaretBlinkPeriod", values.caret.blinkPeriod, defaults.caret.blinkPeriod);
+    document_.WriteInt("HighlightCurrentLine", values.highlightCurrentLine, defaults.highlightCurrentLine);
+    document_.WriteInt("LongLinesLimit", values.longLinesLimit, defaults.longLinesLimit);
+    document_.WriteBool("MarkLongLines", values.markLongLines, defaults.markLongLines);
+    document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
+    document_.WriteBool("FixLineEndings", values.fixLineEndings, defaults.fixLineEndings);
+    document_.WriteBool("FixTrailingBlanks", values.fixTrailingBlanks, defaults.fixTrailingBlanks);
+    document_.WriteInt("FileWatchingMode", std::to_underlying(values.fileWatching.mode),
+                       std::to_underlying(defaults.fileWatching.mode));
+    document_.WriteInt("FileCheckInterval", values.fileWatching.checkInterval, defaults.fileWatching.checkInterval,
+                       "Settings2");
+    document_.WriteInt("AutoReloadTimeout", values.fileWatching.autoReloadDelay, defaults.fileWatching.autoReloadDelay,
+                       "Settings2");
+    document_.WriteInt("FileWatchingOption", values.fileWatching.flags, defaults.fileWatching.flags);
+    document_.WriteBool("ResetFileWatching", values.fileWatching.resetOnNewFile, defaults.fileWatching.resetOnNewFile);
+    document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
+    const auto& completion = values.completion;
+    const auto& defaultCompletion = defaults.completion;
+    document_.WriteInt("AutoCompleteOption", completion.completeOption, defaultCompletion.completeOption);
+    document_.WriteInt("AutoCompleteScope",
+                       completion.completeScope | (completion.scanWordScope << WordCompletionLimits::ScanScopeShift),
+                       WordCompletionLimits::DefaultScopes);
+    document_.WriteInt("AutoCScanWordsTimeout", completion.scanWordsTimeout, defaultCompletion.scanWordsTimeout);
+    document_.WriteBool("AutoCIgnoreCase", completion.ignoreCase, defaultCompletion.ignoreCase);
+    document_.WriteBool("LaTeXInputMethod", completion.latexInputMethod, defaultCompletion.latexInputMethod);
+    document_.WriteInt("AutoCVisibleItemCount", completion.visibleItemCount, defaultCompletion.visibleItemCount);
+    document_.WriteInt("AutoCMinWordLength", completion.minWordLength, defaultCompletion.minWordLength);
+    document_.WriteInt("AutoCMinNumberLength", completion.minNumberLength, defaultCompletion.minNumberLength);
+    document_.WriteInt("AutoCFillUpMask", completion.fillUpMask, defaultCompletion.fillUpMask);
+    document_.WriteString("AutoCFillUpPunctuation", completion.fillUpPunctuation, defaultCompletion.fillUpPunctuation);
+    document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
+    document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
+    document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
+    document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
+    document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
+                       defaults.findReplaceFlag);
+    document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
+    document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
+    document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
+    document_.WriteBool("TabsAsSpaces", values.globalTabs.tabsAsSpaces, defaults.globalTabs.tabsAsSpaces);
+    document_.WriteBool("TabIndents", values.tabIndents, defaults.tabIndents);
+    document_.WriteBool("AutoIndent", values.autoIndent, defaults.autoIndent);
+    document_.WriteBool("DetectIndentation", values.detectIndentation, defaults.detectIndentation);
+    document_.WriteInt("TabWidth", values.globalTabs.tabWidth, defaults.globalTabs.tabWidth);
+    document_.WriteInt("IndentWidth", values.globalTabs.indentWidth, defaults.globalTabs.indentWidth);
+    document_.WriteInt("BackspaceUnindents", values.backspaceUnindents, defaults.backspaceUnindents);
+    for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
+        WriteSchemeTabs(index);
+    }
+    return true;
+}
+
 bool SettingsStore::Save(bool explicitSave) {
     const OriginalSettings defaults;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
@@ -451,154 +598,7 @@ bool SettingsStore::Save(bool explicitSave) {
     if (!document_.Load()) return false;
     document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
     if (values.saveSettings || explicitSave) {
-        if (!values.stickyWindowPosition) {
-            WriteWindowPosition();
-        } else if (windowPosition_ && windowPosition_->coordinates) {
-            // Original SaveSettings rebuilds Settings without the generic monitor
-            // hint while sticky is active; the resolution record stays fixed.
-            document_.WriteString("WindowPosX", {}, {});
-            document_.WriteString("WindowPosY", {}, {});
-        }
-        if (!SaveStyleProfile()) return false;
-        WriteExtensions();
-        document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
-        document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {},
-                              "wxnotepad", true);
-        document_.WriteInt("AutoSaveOption", values.autoSave.flags, defaults.autoSave.flags);
-        document_.WriteInt("AutoSavePeriod", static_cast<int32_t>(values.autoSave.periodMilliseconds),
-                           defaults.autoSave.periodMilliseconds);
-        document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
-        document_.WriteString("OpenWithDir",
-                              values.openWithDirectory.empty()
-                                  ? wxString{}
-                                  : RecentFiles::PortablePath(values.openWithDirectory, true, values.portableMyDocs,
-                                                              RecentFiles::PathKind::Directory),
-                              {});
-        document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
-        document_.WriteString("Favorites",
-                              values.favoritesDirectory.empty()
-                                  ? wxString{}
-                                  : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
-                                                              RecentFiles::PathKind::Directory),
-                              {});
-        const auto& print = values.printing;
-        const auto& defaultPrint = defaults.printing;
-        document_.WriteInt("PrintHeader", std::to_underlying(print.header), std::to_underlying(defaultPrint.header));
-        document_.WriteInt("PrintFooter", std::to_underlying(print.footer), std::to_underlying(defaultPrint.footer));
-        document_.WriteInt("PrintColorMode", std::to_underlying(print.colour), std::to_underlying(defaultPrint.colour));
-        document_.WriteInt("PrintZoom", print.zoom, defaultPrint.zoom);
-        for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
-            document_.WriteInt(PrintMarginKeys[index], print.margins[index], defaultPrint.margins[index]);
-        document_.WriteInt("SaveRecentFiles",
-                           static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
-                                            static_cast<unsigned>(values.saveRecentFiles)),
-                           RecentFiles::MinimumCapacity << 1);
-        document_.WriteBool("ShowMenu", values.showMenu, defaults.showMenu);
-        document_.WriteBool("ShowToolbar", values.showToolbar, defaults.showToolbar);
-        document_.WriteBool("AlwaysOnTop", values.alwaysOnTop, defaults.alwaysOnTop);
-        document_.WriteInt("AutoScaleToolbar", values.autoScaleToolbar, defaults.autoScaleToolbar);
-        document_.WriteString("ToolbarButtons", values.toolbarButtons, defaults.toolbarButtons);
-        document_.WriteBool("ShowStatusbar", values.showStatusbar, defaults.showStatusbar);
-        document_.WriteInt("FullScreenMode", values.fullScreenMode, defaults.fullScreenMode);
-        document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
-                           std::to_underlying(defaults.escapeFunction));
-        document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
-                           std::to_underlying(defaults.pathNameFormat));
-        document_.WriteBool("WordWrap", values.wordWrap, defaults.wordWrap);
-        document_.WriteInt("WordWrapMode", values.wordWrapMode, defaults.wordWrapMode);
-        document_.WriteInt("WordWrapIndent", std::to_underlying(values.wordWrapIndent),
-                           std::to_underlying(defaults.wordWrapIndent));
-        document_.WriteBool("WordWrapSelectSubLine", values.wordWrapSelectSubLine, defaults.wordWrapSelectSubLine);
-        document_.WriteInt("EndAtLastLine", values.endAtLastLine, defaults.endAtLastLine);
-        document_.WriteBool("AutoShrinkScrollWidth", values.autoShrinkScrollWidth, defaults.autoShrinkScrollWidth,
-                            "wxnotepad");
-        document_.WriteBool("ShowLineNumbers", values.showLineNumbers, defaults.showLineNumbers);
-        document_.WriteBool("ShowBookmarkMargin", values.showBookmarkMargin, defaults.showBookmarkMargin);
-        document_.WriteInt("ChangeHistoryMarker", values.changeHistoryMarker, defaults.changeHistoryMarker);
-        document_.WriteBool("MatchBraces", values.matchBraces, defaults.matchBraces);
-        document_.WriteBool("ShowCodeFolding", values.showCodeFolding, defaults.showCodeFolding);
-        document_.WriteBool("HighlightCurrentBlock", values.highlightCurrentBlock, defaults.highlightCurrentBlock);
-        document_.WriteBool("ViewWhiteSpace", values.viewWhiteSpace, defaults.viewWhiteSpace);
-        document_.WriteBool("ShowIndentGuides", values.showIndentGuides, defaults.showIndentGuides);
-        document_.WriteBool("ViewEOLs", values.viewEOLs, defaults.viewEOLs);
-        document_.WriteBool("ShowUnicodeControlCharacter", values.showUnicodeControlCharacter,
-                            defaults.showUnicodeControlCharacter);
-        document_.WriteInt("ShowCallTip", std::to_underlying(values.showCallTip),
-                           std::to_underlying(defaults.showCallTip));
-        document_.WriteBool("ShowWordWrapSymbols", values.showWordWrapSymbols, defaults.showWordWrapSymbols);
-        document_.WriteInt("WordWrapSymbols", values.wordWrapSymbols, defaults.wordWrapSymbols);
-        document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
-        document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
-        document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
-        document_.WriteInt("DefaultEncoding", values.encoding.defaultEncoding, defaults.encoding.defaultEncoding);
-        document_.WriteBool("SkipUnicodeDetection", values.encoding.skipUnicodeDetection,
-                            defaults.encoding.skipUnicodeDetection);
-        document_.WriteBool("LoadANSIasUTF8", values.encoding.loadANSIasUTF8, defaults.encoding.loadANSIasUTF8);
-        document_.WriteBool("LoadASCIIasUTF8", values.encoding.loadASCIIasUTF8, defaults.encoding.loadASCIIasUTF8);
-        document_.WriteBool("LoadNFOasOEM", values.encoding.loadNFOasOEM, defaults.encoding.loadNFOasOEM);
-        document_.WriteBool("NoEncodingTags", values.encoding.noEncodingTags, defaults.encoding.noEncodingTags);
-        document_.WriteInt("ZoomLevel", values.zoomLevel, defaults.zoomLevel);
-#ifdef __WXMSW__
-        document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
-        document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
-#endif
-        document_.WriteInt("CaretStyle",
-                           values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +
-                               (values.caret.blockAfterSelection ? 100 : 0),
-                           defaults.caret.lineWidth);
-        document_.WriteInt("CaretBlinkPeriod", values.caret.blinkPeriod, defaults.caret.blinkPeriod);
-        document_.WriteInt("HighlightCurrentLine", values.highlightCurrentLine, defaults.highlightCurrentLine);
-        document_.WriteInt("LongLinesLimit", values.longLinesLimit, defaults.longLinesLimit);
-        document_.WriteBool("MarkLongLines", values.markLongLines, defaults.markLongLines);
-        document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
-        document_.WriteBool("FixLineEndings", values.fixLineEndings, defaults.fixLineEndings);
-        document_.WriteBool("FixTrailingBlanks", values.fixTrailingBlanks, defaults.fixTrailingBlanks);
-        document_.WriteInt("FileWatchingMode", std::to_underlying(values.fileWatching.mode),
-                           std::to_underlying(defaults.fileWatching.mode));
-        document_.WriteInt("FileCheckInterval", values.fileWatching.checkInterval, defaults.fileWatching.checkInterval,
-                           "Settings2");
-        document_.WriteInt("AutoReloadTimeout", values.fileWatching.autoReloadDelay,
-                           defaults.fileWatching.autoReloadDelay, "Settings2");
-        document_.WriteInt("FileWatchingOption", values.fileWatching.flags, defaults.fileWatching.flags);
-        document_.WriteBool("ResetFileWatching", values.fileWatching.resetOnNewFile,
-                            defaults.fileWatching.resetOnNewFile);
-        document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
-        const auto& completion = values.completion;
-        const auto& defaultCompletion = defaults.completion;
-        document_.WriteInt("AutoCompleteOption", completion.completeOption, defaultCompletion.completeOption);
-        document_.WriteInt("AutoCompleteScope",
-                           completion.completeScope |
-                               (completion.scanWordScope << WordCompletionLimits::ScanScopeShift),
-                           WordCompletionLimits::DefaultScopes);
-        document_.WriteInt("AutoCScanWordsTimeout", completion.scanWordsTimeout, defaultCompletion.scanWordsTimeout);
-        document_.WriteBool("AutoCIgnoreCase", completion.ignoreCase, defaultCompletion.ignoreCase);
-        document_.WriteBool("LaTeXInputMethod", completion.latexInputMethod, defaultCompletion.latexInputMethod);
-        document_.WriteInt("AutoCVisibleItemCount", completion.visibleItemCount, defaultCompletion.visibleItemCount);
-        document_.WriteInt("AutoCMinWordLength", completion.minWordLength, defaultCompletion.minWordLength);
-        document_.WriteInt("AutoCMinNumberLength", completion.minNumberLength, defaultCompletion.minNumberLength);
-        document_.WriteInt("AutoCFillUpMask", completion.fillUpMask, defaultCompletion.fillUpMask);
-        document_.WriteString("AutoCFillUpPunctuation", completion.fillUpPunctuation,
-                              defaultCompletion.fillUpPunctuation);
-        document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
-        document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
-        document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
-        document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
-        document_.WriteInt("FindReplaceFlag",
-                           values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
-                           defaults.findReplaceFlag);
-        document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
-        document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
-        document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
-        document_.WriteBool("TabsAsSpaces", values.globalTabs.tabsAsSpaces, defaults.globalTabs.tabsAsSpaces);
-        document_.WriteBool("TabIndents", values.tabIndents, defaults.tabIndents);
-        document_.WriteBool("AutoIndent", values.autoIndent, defaults.autoIndent);
-        document_.WriteBool("DetectIndentation", values.detectIndentation, defaults.detectIndentation);
-        document_.WriteInt("TabWidth", values.globalTabs.tabWidth, defaults.globalTabs.tabWidth);
-        document_.WriteInt("IndentWidth", values.globalTabs.indentWidth, defaults.globalTabs.indentWidth);
-        document_.WriteInt("BackspaceUnindents", values.backspaceUnindents, defaults.backspaceUnindents);
-        for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
-            WriteSchemeTabs(index);
-        }
+        if (!WritePreferences(defaults)) return false;
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.

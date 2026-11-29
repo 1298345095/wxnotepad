@@ -86,9 +86,9 @@ public:
         GList* windows = gtk_window_list_toplevels();
         for (auto* item = windows; item; item = item->next) {
             auto* widget = GTK_WIDGET(item->data);
-            if (!gtk_widget_get_visible(widget) || !GTK_IS_FILE_CHOOSER(widget) ||
-                wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))) != title_)
-                continue;
+            if (!gtk_widget_get_visible(widget)) continue;
+            const bool fileChooser = GTK_IS_FILE_CHOOSER(widget);
+            if (!fileChooser || wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))) != title_) continue;
             if (path_.empty()) {
                 Stop();
                 ++shown;
@@ -286,7 +286,7 @@ void ImportExport(EditorFrame* frame, SettingsStore& settings) {
     const auto originalStyle = settings.values.fonts.codeStyle;
     const auto originalExtension = SyntaxExtensionsFor(SyntaxLanguage::Cpp, settings.values.schemeExtensions);
     Picker picker;
-    picker.action = [&](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
+    picker.action = [frame, &imported, &exported](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
         FileButton(dialog, "Import schemes", "Import Schemes", TestFiles::Filename(imported));
         SelectStyle(tree, "CSV File", "Column 1");
         Require(edit.GetValue() == "fore:#123456",
@@ -334,10 +334,19 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
         TestFiles::WriteBytes(imported, contents);
 #ifdef __WXGTK__
         NativeSearch::FeedbackResponse response;
+        const auto accept = [&response](wxDialog& dialog, auto action) {
+            response.Respond(&dialog, wxID_OK, std::move(action));
+        };
+#else
+        const auto accept = [](wxDialog& dialog, const auto& action) {
+            action();
+            NativeSearch::Click(&dialog, wxID_OK);
+        };
 #endif
         Picker picker;
-        picker.action = [&](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
-            const auto editScheme = [&] {
+        picker.action = [frame, name, style, sourceScheme, &imported, &exported,
+                         &accept](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
+            const auto editScheme = [frame, name, style, sourceScheme, &imported, &exported, &dialog, &tree, &edit] {
                 SelectStyle(tree, name, "Comment");
                 Require(edit.GetValue().Contains("fore:#608060"),
                         "each dynamic scheme exposes its original editable comment style");
@@ -350,12 +359,7 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
                             "Swift/Zig original default font customization applies to the native editor");
                 FileButton(dialog, "Export schemes", "Export Schemes", TestFiles::Filename(exported));
             };
-#ifdef __WXGTK__
-            response.Respond(&dialog, wxID_OK, editScheme);
-#else
-            editScheme();
-            NativeSearch::Click(&dialog, wxID_OK);
-#endif
+            accept(dialog, editScheme);
         };
         NativePaint::Complete(frame->Editor());
         frame->SetTitle("wxnotepad dynamic customize keyboard");
@@ -576,25 +580,26 @@ void LocalizedLayout(EditorFrame* frame) {
                 "localized original style dialog fits native work area");
         SelectStyle(tree, "C/C++ Source", "Comment");
         auto* defaults = wxWindow::FindWindowByName("Built-in default value", &dialog);
-        auto* import = wxWindow::FindWindowByName("Import schemes", &dialog);
+        auto* importButton = wxWindow::FindWindowByName("Import schemes", &dialog);
         auto* font = wxWindow::FindWindowByName("Style font", &dialog);
         auto* ok = dialog.FindWindow(wxID_OK);
-        Require(defaults && import && font && ok, "localized native original controls are visible");
-        for (auto* control : {static_cast<wxWindow*>(&tree), static_cast<wxWindow*>(&edit), defaults, import, font, ok})
+        Require(defaults && importButton && font && ok, "localized native original controls are visible");
+        for (auto* control :
+             {static_cast<wxWindow*>(&tree), static_cast<wxWindow*>(&edit), defaults, importButton, font, ok})
             Require(dialog.GetClientRect().Contains(control->GetRect()) && control->IsShown(),
                     "localized controls fit inside the resizable dialog");
         const auto client = dialog.GetClientSize();
         const auto treeSize = tree.GetSize();
         const auto editSize = edit.GetSize();
         const auto defaultSize = defaults->GetSize();
-        const auto importPosition = import->GetPosition();
+        const auto importPosition = importButton->GetPosition();
         const auto okPosition = ok->GetPosition();
         dialog.SetClientSize(client + dialog.FromDIP(wxSize(120, 100)));
         dialog.Layout();
         const auto growth = dialog.GetClientSize() - client;
         Require(tree.GetSize() - treeSize == wxSize(0, growth.y) && edit.GetSize().x - editSize.x == growth.x &&
                     (edit.GetSize().y - editSize.y) + (defaults->GetSize().y - defaultSize.y) == growth.y &&
-                    import->GetPosition() - importPosition == wxPoint(0, growth.y) &&
+                    importButton->GetPosition() - importPosition == wxPoint(0, growth.y) &&
                     ok->GetPosition() - okPosition == wxPoint(growth.x, growth.y),
                 "original two-axis anchors keep tree width, split edit height, left IO and bottom-right acceptance");
         NativeTreeInput::Present(dialog);

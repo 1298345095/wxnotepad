@@ -46,6 +46,10 @@ private:
             // GTKHandleMapped and GTK's late-map handling.
             handler = g_signal_connect(widget, "event-after", G_CALLBACK(AfterEvent), this);
         }
+        Window(const Window&) = delete;
+        Window& operator=(const Window&) = delete;
+        Window(Window&&) = delete;
+        Window& operator=(Window&&) = delete;
         ~Window() {
             if (auto* widget = g_weak_ref_get(&native)) {
                 g_signal_handler_disconnect(widget, handler);

@@ -108,20 +108,30 @@ LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, 
     return result;
 }
 
+std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& bytes, FileEncoding encoding,
+                                                          bool nativeDefault, const NativeByteRanges& raw,
+                                                          const EncodingLossDecision& decideLoss) {
+    const bool validUtf8 = IsUtf8(bytes);
+    if (!validUtf8 && !nativeDefault) return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
+    const auto encoded = nativeDefault && (!validUtf8 || !raw.empty()) ? EncodeNativeBuffer(bytes, encoding, raw)
+                                                                       : EncodeLegacy(bytes, encoding);
+    if (encoded.loss && (!decideLoss || decideLoss() != EncodingLossChoice::Replace))
+        return SaveResult{SaveStatus::Cancelled, {}};
+    return encoded.bytes;
+}
+
+bool IsLegacyEncoding(FileEncoding encoding) {
+    using enum FileEncoding;
+    return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
+           encoding == Windows932 || encoding == Windows949;
+}
+
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
                                                     bool nativeDefault, const NativeByteRanges& raw,
                                                     const EncodingLossDecision& decideLoss) {
     using enum FileEncoding;
-    if (encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-        encoding == Windows932 || encoding == Windows949) {
-        const bool validUtf8 = IsUtf8(bytes);
-        if (!validUtf8 && !nativeDefault)
-            return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
-        const auto encoded = nativeDefault && (!validUtf8 || !raw.empty()) ? EncodeNativeBuffer(bytes, encoding, raw)
-                                                                           : EncodeLegacy(bytes, encoding);
-        if (encoded.loss && (!decideLoss || decideLoss() != EncodingLossChoice::Replace))
-            return SaveResult{SaveStatus::Cancelled, {}};
-        bytes = encoded.bytes;
+    if (IsLegacyEncoding(encoding)) {
+        return EncodeLegacyForSave(bytes, encoding, nativeDefault, raw, decideLoss);
     } else if (encoding == Utf16Le || encoding == Utf16Be) {
         auto encoded = encoding == Utf16Be ? EncodeUtf16Be(bytes) : EncodeUtf16Le(bytes);
         if (!encoded)
@@ -182,18 +192,10 @@ struct LoadedDocument {
     OriginalFileVariables variables;
 };
 
-wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& options,
-                              std::optional<unsigned> nativeAnsiCodePage) {
+wxString DecodeLegacyDocument(LoadedDocument& loaded) {
     using enum FileEncoding;
     auto& bytes = loaded.text;
-    const bool utf16 = loaded.encoding == Utf16Le || loaded.encoding == Utf16Be;
-    if (!utf16) loaded.variables = ReadOriginalFileVariables(bytes, options.noFileVariables, options.noEncodingTags);
-    if (loaded.bom) bytes.erase(0, utf16 ? 2 : 3);
-    if (loaded.systemDefault && (loaded.encoding != Utf8 || nativeAnsiCodePage)) {
-        // Native ANSI keeps arbitrary bytes and aliases that cannot round-trip
-        // through Unicode, just like the native Base64 Decode boundary.
-        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, nativeAnsiCodePage);
-    } else if (loaded.encoding == Gbk) {
+    if (loaded.encoding == Gbk) {
         const auto decoded = DecodeGbk(bytes);
         if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
         bytes = *decoded;
@@ -209,6 +211,23 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
         const auto decoded = DecodeChinese(bytes, loaded.encoding);
         if (!decoded) return wxString(_("The file could not be decoded with the selected Chinese encoding."));
         bytes = *decoded;
+    }
+    return {};
+}
+
+wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& options,
+                              std::optional<unsigned> nativeAnsiCodePage) {
+    using enum FileEncoding;
+    auto& bytes = loaded.text;
+    const bool utf16 = loaded.encoding == Utf16Le || loaded.encoding == Utf16Be;
+    if (!utf16) loaded.variables = ReadOriginalFileVariables(bytes, options.noFileVariables, options.noEncodingTags);
+    if (loaded.bom) bytes.erase(0, utf16 ? 2 : 3);
+    if (loaded.systemDefault && (loaded.encoding != Utf8 || nativeAnsiCodePage.has_value())) {
+        // Native ANSI keeps arbitrary bytes and aliases that cannot round-trip
+        // through Unicode, just like the native Base64 Decode boundary.
+        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, nativeAnsiCodePage);
+    } else if (IsLegacyEncoding(loaded.encoding)) {
+        return DecodeLegacyDocument(loaded);
     } else if (utf16) {
         auto decoded = loaded.encoding == Utf16Be ? DecodeUtf16Be(bytes) : DecodeUtf16Le(bytes);
         if (!decoded)

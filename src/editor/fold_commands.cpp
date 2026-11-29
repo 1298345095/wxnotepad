@@ -84,7 +84,7 @@ template <typename Visit> void ScanFoldHeaders(EditorControl& editor, bool inden
 void FoldToggleLevel(EditorControl& editor, int level, bool indentation) {
     const int targetDepth = indentation ? level + 1 : level;
     auto direction = FoldAction::Toggle;
-    ScanFoldHeaders(editor, indentation, [&](intptr_t line, int depth) {
+    ScanFoldHeaders(editor, indentation, [&editor, targetDepth, &direction](intptr_t line, int depth) {
         if (depth != targetDepth) return false;
         direction = FoldToggleNode(editor, line, direction);
         return true;
@@ -105,7 +105,7 @@ void FoldToggleDefault(EditorControl& editor, const SyntaxOriginalMetadata& synt
     const auto mask = static_cast<unsigned>(syntax.foldLevelMask);
     const auto maxDepth = static_cast<int>(std::bit_width(mask)) - 1;
     auto direction = FoldAction::Toggle;
-    ScanFoldHeaders(editor, indentation, [&](intptr_t line, int depth) {
+    ScanFoldHeaders(editor, indentation, [&editor, &syntax, mask, maxDepth, &direction](intptr_t line, int depth) {
         if (depth < 0 || depth > maxDepth || (mask & (1u << depth)) == 0) return false;
         direction = FoldToggleNode(editor, line, direction);
         return depth == maxDepth || (syntax.foldIgnoreInner && HeaderUsesStyle(editor, line, syntax.foldIgnoreInner));

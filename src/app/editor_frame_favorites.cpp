@@ -6,18 +6,20 @@
 #include "settings/settings_store.h"
 #include <wx/filefn.h>
 #include <wx/menu.h>
+#include <memory>
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
 
 void EditorFrame::AppendFileFavorites(wxMenu* file) {
-    auto* favorites = new wxMenu;
+    auto favorites = std::make_unique<wxMenu>();
     const int open = wxWindow::NewControlId();
     const int add = wxWindow::NewControlId();
     const int manage = wxWindow::NewControlId();
     favorites->Append(open, _("&Open Favorites...\tAlt+I"));
     favorites->Append(add, _("&Add Current File...\tAlt+K"));
     favorites->Append(manage, _("&Manage...\tAlt+F9"));
-    file->AppendSubMenu(favorites, _("&Favorites"));
+    file->AppendSubMenu(favorites.get(), _("&Favorites"));
+    favorites.release();
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, add);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenFileFavorites(); }, open);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { AddFileFavorite(); }, add);

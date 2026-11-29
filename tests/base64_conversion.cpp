@@ -4,6 +4,7 @@
 #include "native_completion_helpers.h"
 #include "settings/settings_store.h"
 #include "file_helpers.h"
+#include "clipboard_publication.h"
 #include <array>
 #include <fstream>
 #include <sstream>
@@ -181,7 +182,7 @@ std::string ObserveCharacterInfo(EditorFrame* frame, [[maybe_unused]] bool busyC
     {
         wxClipboardLocker clipboard;
         if (!clipboard) throw std::runtime_error("open owned clipboard for Character Info seed");
-        Require(wxTheClipboard->SetData(new wxTextDataObject("owned Base64 character-info offer")),
+        Require(NativeClipboard::Publish(std::make_unique<wxTextDataObject>("owned Base64 character-info offer")),
                 "seed an owned native offer before character information");
     }
     const int command = frame->GetMenuBar()->FindMenuItem("Edit", "Show Character Info");
@@ -203,6 +204,43 @@ std::string ObserveCharacterInfo(EditorFrame* frame, [[maybe_unused]] bool busyC
     }
     return feedback.payload.utf8_string();
 }
+void ReadOnlyStates(EditorFrame* frame, size_t command, const std::string& before, const std::string& after, int id) {
+    auto* editor = frame->Editor();
+    for (bool readOnly : {false, true}) {
+        TestEditor::ResetStream(editor, before.c_str(), before.size() - 1, 1);
+        editor->Send(Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Message::Undo);
+        editor->Send(Message::SetSel, before.size() - 1, 1);
+        editor->Send(Message::SetReadOnly, readOnly);
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        Require(frame->GetMenuBar()->IsEnabled(id), "selected read-only text retains original Base64 availability");
+        Menu(frame, labels[command]);
+        Require(TestEditor::Text(editor) == (readOnly ? before : after), "main replacement keeps original bytes");
+        const auto anchor = readOnly ? std::min(before.size(), after.size() - 1) : after.size() - 1;
+        TestEditor::RequireSelection(editor, static_cast<intptr_t>(anchor), 1,
+                                     "original read-only replacement still adjusts and clamps reverse endpoints");
+        Require(bool(editor->Send(Message::GetModify)) == !readOnly &&
+                    bool(editor->Send(Message::CanUndo)) == !readOnly,
+                "read-only replacement preserves the original save point and edit history");
+        editor->Send(Message::SetReadOnly, 0);
+        Require(bool(editor->Send(Message::CanRedo)) == readOnly,
+                "successful edits clear pending Redo; read-only attempts retain it");
+    }
+}
+void RectangleStates(EditorFrame* frame, size_t command) {
+    auto* editor = frame->Editor();
+    for (const bool empty : {false, true}) {
+        TestEditor::ResetStream(editor, "abc\ndef");
+        editor->Send(Message::SetSelectionMode, static_cast<uintptr_t>(Scintilla::SelectionMode::Rectangle));
+        editor->Send(Message::SetRectangularSelectionAnchor, 1);
+        editor->Send(Message::SetRectangularSelectionCaret, empty ? 1 : 6);
+        RectangleFeedback feedback;
+        Menu(frame, labels[command]);
+        Require(feedback.shown == (empty ? 0 : 1) && TestEditor::Text(editor) == "abc\ndef" &&
+                    !editor->Send(Message::CanUndo) && editor->Send(Message::SelectionIsRectangle),
+                "original empty gate precedes rectangular rejection and its notification");
+    }
+}
 void CommandStates(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->Send(Message::SetSavePoint);
@@ -222,37 +260,8 @@ void CommandStates(EditorFrame* frame) {
         Menu(frame, labels[command]);
         Require(TestEditor::Text(editor) == before && !editor->Send(Message::CanUndo),
                 "empty direct invocation preserves bytes and history");
-        for (bool readOnly : {false, true}) {
-            TestEditor::ResetStream(editor, before.c_str(), before.size() - 1, 1);
-            editor->Send(Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
-            editor->Send(Message::Undo);
-            editor->Send(Message::SetSel, before.size() - 1, 1);
-            editor->Send(Message::SetReadOnly, readOnly);
-            frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-            Require(frame->GetMenuBar()->IsEnabled(id), "selected read-only text retains original Base64 availability");
-            Menu(frame, labels[command]);
-            Require(TestEditor::Text(editor) == (readOnly ? before : after), "main replacement keeps original bytes");
-            const auto anchor = readOnly ? std::min(before.size(), after.size() - 1) : after.size() - 1;
-            TestEditor::RequireSelection(editor, static_cast<intptr_t>(anchor), 1,
-                                         "original read-only replacement still adjusts and clamps reverse endpoints");
-            Require(bool(editor->Send(Message::GetModify)) == !readOnly &&
-                        bool(editor->Send(Message::CanUndo)) == !readOnly,
-                    "read-only replacement preserves the original save point and edit history");
-            editor->Send(Message::SetReadOnly, 0);
-            Require(bool(editor->Send(Message::CanRedo)) == readOnly,
-                    "successful edits clear pending Redo; read-only attempts retain it");
-        }
-        for (const bool empty : {false, true}) {
-            TestEditor::ResetStream(editor, "abc\ndef");
-            editor->Send(Message::SetSelectionMode, static_cast<uintptr_t>(Scintilla::SelectionMode::Rectangle));
-            editor->Send(Message::SetRectangularSelectionAnchor, 1);
-            editor->Send(Message::SetRectangularSelectionCaret, empty ? 1 : 6);
-            RectangleFeedback feedback;
-            Menu(frame, labels[command]);
-            Require(feedback.shown == (empty ? 0 : 1) && TestEditor::Text(editor) == "abc\ndef" &&
-                        !editor->Send(Message::CanUndo) && editor->Send(Message::SelectionIsRectangle),
-                    "original empty gate precedes rectangular rejection and its notification");
-        }
+        ReadOnlyStates(frame, command, before, after, id);
+        RectangleStates(frame, command);
         if (command >= 3) {
             TestEditor::ResetStream(editor, "X!Y", 2, 1);
             editor->Send(Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
@@ -305,8 +314,8 @@ void NativeAnsiBytes(EditorFrame* frame) {
         Require(editor->Send(Message::GetModify) && editor->Send(Message::CanUndo),
                 "native ANSI decode is one modified reversible edit");
         int lossPrompts = 0;
-        const auto save = [&] {
-            const auto result = frame->Save([&] {
+        const auto save = [frame, &lossPrompts] {
+            const auto result = frame->Save([&lossPrompts] {
                 ++lossPrompts;
                 return EncodingLossChoice::Cancel;
             });
@@ -336,7 +345,7 @@ void NativeAnsiBytes(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, end - 4, end, "Show Hex Code selects the inserted original [81]");
     Require(TestEditor::Text(editor).ends_with("[81]"),
             "Base64 Decode 81 feeds the same native-byte Show Hex boundary");
-    const auto saveCombo = [&] {
+    const auto saveCombo = [frame] {
         Require(frame->Save([] { return EncodingLossChoice::Cancel; }).status == SaveStatus::Saved,
                 "native byte and Show Hex combination saves without conversion loss");
     };

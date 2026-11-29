@@ -75,15 +75,15 @@ std::optional<wxPrintData> ShowPrintPageSetupDialog(wxWindow& parent, PrintOptio
         // TRANSLATORS: IDD_PAGESETUP margin group in a U.S. measurement locale.
         marginGroup = _("Margins (inches)");
     }
-    auto* marginBox = new wxStaticBoxSizer(wxVERTICAL, &dialog, marginGroup);
-    auto* marginFields = new wxFlexGridSizer(4, dialog.FromDIP(5), padding);
+    auto marginBox = std::make_unique<wxStaticBoxSizer>(wxVERTICAL, &dialog, marginGroup);
+    auto marginFields = std::make_unique<wxFlexGridSizer>(4, dialog.FromDIP(5), padding);
     struct MarginInput {
         wxSpinCtrlDouble& control;
         int& option;
     };
     auto* const marginOwner = marginBox->GetStaticBox();
-    const auto addMargin = [marginOwner, marginFields, units](const wxString& label, const wxString& accessibleName,
-                                                              int& option) -> MarginInput {
+    const auto addMargin = [marginOwner, marginFields = marginFields.get(),
+                            units](const wxString& label, const wxString& accessibleName, int& option) -> MarginInput {
         constexpr double maximumMargin = std::numeric_limits<int>::max();
         marginFields->Add(new wxStaticText(marginOwner, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
         auto* input = new wxSpinCtrlDouble(marginOwner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS,
@@ -118,8 +118,10 @@ std::optional<wxPrintData> ShowPrintPageSetupDialog(wxWindow& parent, PrintOptio
             // TRANSLATORS: Accessible name for the bottom paper margin input in IDD_PAGESETUP.
             _("Bottom margin"), bottom),
     };
-    marginBox->Add(marginFields, 1, wxEXPAND | wxALL, padding);
-    settings->Add(marginBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, padding);
+    marginBox->Add(marginFields.get(), 1, wxEXPAND | wxALL, padding);
+    marginFields.release();
+    settings->Add(marginBox.get(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, padding);
+    marginBox.release();
 
     preview->Bind(wxEVT_PAINT, [preview, &draft, marginInputs, units](wxPaintEvent&) {
         wxPaintDC dc(preview);

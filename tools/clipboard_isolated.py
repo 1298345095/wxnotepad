@@ -28,6 +28,7 @@ FAILURE_HISTORY_EVENTS = 256
 FOCUS_UNTIL_PREFIX = "focus-until:"
 FRONT_UNTIL_PREFIX = "front-until:"
 KEY_DELAY_PREFIX = "key-delay:"
+DRIVER_EXPIRED = "driver.expired"
 X11_WINDOW_PREFIX = "x11-window:"
 
 backend, *command = sys.argv[1:]
@@ -72,38 +73,43 @@ def acknowledge(focus, deadline_us=None):
     return True
 
 
+def find_x11_windows(title):
+    if title.startswith(X11_WINDOW_PREFIX):
+        # A title may change while native document notifications settle.
+        # Resolve the exact owned XID, retaining the native mapping check.
+        target = title[len(X11_WINDOW_PREFIX) :]
+        candidates = xdo("search", "--onlyvisible", "--class", ".").splitlines()
+        windows = [target] if target in candidates else []
+    else:
+        windows = xdo("search", "--onlyvisible", "--name", title).splitlines()
+    if not windows and not title.startswith(X11_WINDOW_PREFIX):
+        # GTK omits legacy WM_NAME for some non-Latin titles. xdotool's
+        # search then misses the visible window although getwindowname
+        # reads its UTF-8 _NET_WM_NAME correctly.
+        candidates = xdo("search", "--onlyvisible", "--class", ".").splitlines()
+        windows = [window for window in candidates if re.search(title, xdo("getwindowname", window))]
+    return windows
+
+
 def focus_owned_window(focus, title, deadline_us=None, *, raise_window=False):
     # Reject expired requests before native input; acknowledge rechecks after
     # X11's synchronous focus call and immediately before publishing the claim.
     if deadline_us is not None and time.monotonic_ns() // 1000 >= deadline_us:
-        driver_trace(focus, "driver.expired")
+        driver_trace(focus, DRIVER_EXPIRED)
         return True
     if backend == "x11":
-        if title.startswith(X11_WINDOW_PREFIX):
-            # A title may change while native document notifications settle.
-            # Resolve the exact owned XID, retaining the native mapping check.
-            target = title[len(X11_WINDOW_PREFIX) :]
-            candidates = xdo("search", "--onlyvisible", "--class", ".").splitlines()
-            windows = [target] if target in candidates else []
-        else:
-            windows = xdo("search", "--onlyvisible", "--name", title).splitlines()
-        if not windows and not title.startswith(X11_WINDOW_PREFIX):
-            # GTK omits legacy WM_NAME for some non-Latin titles. xdotool's
-            # search then misses the visible window although getwindowname
-            # reads its UTF-8 _NET_WM_NAME correctly.
-            candidates = xdo("search", "--onlyvisible", "--class", ".").splitlines()
-            windows = [window for window in candidates if re.search(title, xdo("getwindowname", window))]
+        windows = find_x11_windows(title)
         driver_trace(focus, "driver.focus-search", f"title={title};windows={','.join(windows)}")
         if not windows:
             return False
         if deadline_us is not None and time.monotonic_ns() // 1000 >= deadline_us:
-            driver_trace(focus, "driver.expired")
+            driver_trace(focus, DRIVER_EXPIRED)
             return True
         if raise_window:
             xdo("windowraise", windows[0])
         xdo("windowfocus", "--sync", windows[0])
     if not acknowledge(focus, deadline_us):
-        driver_trace(focus, "driver.expired")
+        driver_trace(focus, DRIVER_EXPIRED)
     elif backend != "x11":
         xdo("windowfocus", "--sync", weston_window)
     return True

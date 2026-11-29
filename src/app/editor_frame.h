@@ -77,6 +77,16 @@ public:
                                    Scintilla::Position column, DocumentLoad::SourceDecoding source = {});
 
 private:
+    void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);
+    void AppendWindowOptions(wxMenu* view);
+    void AppendEscapeFunctionOptions(wxMenu* view);
+    int AppendFileModeCommands(wxMenu* file);
+    void BindFileCommands(int readOnly, int openGbk, int openUtf16);
+    bool HandleEditingCommandKey(const wxKeyEvent& event);
+    void BindInitialWindowEvents();
+    void InitializeColorMode(const OriginalSettings& preferences);
+    void RestoreEditorPreferences(const OriginalSettings& preferences);
+    void BindDocumentEvents();
     EditorControl* editor_;
     SettingsStore* settings_;
     const wxString launchWorkingDirectory_ = wxGetCwd();
@@ -172,19 +182,19 @@ private:
     void CreatePositionStatus();
     void ShowEditorContextMenu(wxContextMenuEvent& event);
     void ApplyBarVisibility();
-    wxMenu* CreateFileMenu();
+    std::unique_ptr<wxMenu> CreateFileMenu();
     void AppendFileFavorites(wxMenu* file);
     void AddFileFavorite();
     void OpenFileFavorites();
     void ManageFileFavorites();
     void AppendReloadEncodingCommands(wxMenu* reload);
     void AppendEncodingCommands(wxMenu* file);
-    wxMenu* CreateEditMenu();
-    wxMenu* CreateLanguageMenu();
-    wxMenu* CreateViewMenu();
-    wxMenu* CreateSearchMenu();
-    wxMenu* CreateSettingsMenu();
-    wxMenu* CreateToolsMenu();
+    std::unique_ptr<wxMenu> CreateEditMenu();
+    std::unique_ptr<wxMenu> CreateLanguageMenu();
+    std::unique_ptr<wxMenu> CreateViewMenu();
+    std::unique_ptr<wxMenu> CreateSearchMenu();
+    std::unique_ptr<wxMenu> CreateSettingsMenu();
+    std::unique_ptr<wxMenu> CreateToolsMenu();
     void AppendTransliterationCommands(wxMenu* tools);
     void AppendCodeFormatting(wxMenu* web);
     void AppendDocumentTools(wxMenu* tools);

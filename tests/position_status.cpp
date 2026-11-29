@@ -30,6 +30,10 @@ public:
             Require(source_ != 0, "keep native activity queued while observing real status paints");
         }
     }
+    PendingNativeActivity(const PendingNativeActivity&) = delete;
+    PendingNativeActivity& operator=(const PendingNativeActivity&) = delete;
+    PendingNativeActivity(PendingNativeActivity&&) = delete;
+    PendingNativeActivity& operator=(PendingNativeActivity&&) = delete;
     ~PendingNativeActivity() {
         if (source_) g_source_remove(source_);
     }

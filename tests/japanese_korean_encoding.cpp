@@ -353,6 +353,10 @@ void Backups() {
             path += "-japanese-korean-backup";
             Require(std::filesystem::create_directory(path), "creates private dot-free backup fixture root");
         }
+        BackupRoot(const BackupRoot&) = delete;
+        BackupRoot& operator=(const BackupRoot&) = delete;
+        BackupRoot(BackupRoot&&) = delete;
+        BackupRoot& operator=(BackupRoot&&) = delete;
         ~BackupRoot() {
             std::error_code error;
             std::filesystem::remove_all(path, error);

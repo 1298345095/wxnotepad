@@ -188,7 +188,8 @@ public:
             return;
         }
         auto* printer = gtk_print_unix_dialog_get_selected_printer(dialog);
-        if (!printer && ++waiting_ < 40) {
+        if (!printer) ++waiting_;
+        if (!printer && waiting_ < 40) {
             auto* initial = gtk_print_settings_new();
             gtk_print_settings_set_printer(initial, "Print to File");
             SetOutput(initial);

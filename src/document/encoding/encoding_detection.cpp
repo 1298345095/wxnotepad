@@ -463,7 +463,8 @@ DetectedEncoding DetectAnsiSourceEncoding(std::string_view bytes) {
     // explicit system codec, independent of ASCII/ANSI preferences.
     auto detected = DetectQuickReloadEncoding(bytes, QuickReloadEncoding::Ansi, {});
     if (std::ranges::all_of(bytes, [](unsigned char ch) { return ch < 128; })) detected.systemDefault = false;
-    if (detected.systemDefault && !detected.nativeAnsiCodePage) detected.nativeAnsiCodePage = NativeCodePage();
+    if (detected.systemDefault && !detected.nativeAnsiCodePage.has_value())
+        detected.nativeAnsiCodePage = NativeCodePage();
     return detected;
 }
 

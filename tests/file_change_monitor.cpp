@@ -36,7 +36,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
     TestFiles::WriteBytes(path, "initial");
     FileWatchingOptions options{FileWatchingMode::AutoReload, TimerIntervalMs, TimerIntervalMs};
     int decisions = 0;
-    FileChangeMonitor monitor(owner, [&] {
+    FileChangeMonitor monitor(owner, [&decisions] {
         ++decisions;
         return true;
     });
@@ -52,7 +52,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
         monitor.Refresh(TestFiles::Filename(path), options);
     }
     TestFiles::WriteBytes(path, "after repeated refresh");
-    Wait([&] { return decisions == 1; });
+    Wait([&decisions] { return decisions == 1; });
     Require(TestFiles::Bytes(path) == "after repeated refresh", "native notification preserves the written file");
 
     monitor.Refresh(TestFiles::Filename(path), options);
@@ -67,7 +67,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
 
     monitor.Refresh(TestFiles::Filename(path), options);
     TestFiles::WriteBytes(path, "after restart");
-    Wait([&] { return decisions == 2; });
+    Wait([&decisions] { return decisions == 2; });
     monitor.Refresh(TestFiles::Filename(path), options);
     TestFiles::WriteBytes(signal, "destroy while directory completion is pending");
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");

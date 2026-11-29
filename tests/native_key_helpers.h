@@ -383,9 +383,12 @@ inline void ObserveFocusFailure(EditorFrame* frame, GtkWidget* widget, const wxS
                                 unsigned int surfaceId, long long deadline) {
     const auto failedAt = g_get_monotonic_time();
     auto* editor = frame->Editor();
-    if (!surfaceId && GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
-        auto* surface = gdk_wayland_window_get_wl_surface(gtk_widget_get_window(widget));
-        if (surface) surfaceId = wl_proxy_get_id(reinterpret_cast<wl_proxy*>(surface));
+    if (!surfaceId) {
+        const bool wayland = GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget));
+        if (wayland) {
+            auto* surface = gdk_wayland_window_get_wl_surface(gtk_widget_get_window(widget));
+            if (surface) surfaceId = wl_proxy_get_id(reinterpret_cast<wl_proxy*>(surface));
+        }
     }
     std::println(stderr,
                  "Native activation failure: request={} acknowledged={:d} frameActive={:d} editorFocus={:d} "
@@ -417,6 +420,45 @@ inline void ObserveFocusFailure(EditorFrame* frame, GtkWidget* widget, const wxS
     }
     if (!written || !wxRenameFile(focusFile + ".failure.tmp", focusFile + ".failure", true))
         std::fputs("Could not publish native focus failure snapshot\n", stderr);
+}
+inline bool PendingNativeFocus(GdkDisplay* display, Display* nativeDisplay, int inputOpcode) {
+    using Event = std::unique_ptr<GdkEvent, decltype(&gdk_event_free)>;
+    std::vector<Event> events;
+    bool focusPending = false;
+    // Only this GUI thread consumes these queues. Peek does not fetch
+    // native input; while its event exists, get_event cannot fetch it
+    // either. Thus this loop only removes the existing GDK prefix.
+    while (auto* peek = gdk_display_peek_event(display)) {
+        gdk_event_free(peek);
+        auto* event = gdk_display_get_event(display);
+        events.emplace_back(event, gdk_event_free);
+        focusPending |= event->type == GDK_FOCUS_CHANGE;
+    }
+    for (const auto& event : events)
+        gdk_display_put_event(display, event.get());
+    struct NativePrefix {
+        int remaining;
+        int inputOpcode;
+        bool focusPending = false;
+    } prefix{XEventsQueued(nativeDisplay, QueuedAlready), inputOpcode};
+    if (prefix.remaining) {
+        XEvent peek{};
+        // The Nth event is already queued. Match it regardless of
+        // focus, so this read-only peek cannot wait for newer input.
+        XPeekIfEvent(
+            nativeDisplay, &peek,
+            +[](Display*, XEvent* event, XPointer data) -> Bool {
+                auto* prefix = reinterpret_cast<NativePrefix*>(data);
+                // Inspect headers only; normal Xlib/GDK dispatch retains cookie ownership.
+                prefix->focusPending |=
+                    event->type == FocusIn || event->type == FocusOut ||
+                    (event->type == GenericEvent && event->xcookie.extension == prefix->inputOpcode &&
+                     (event->xcookie.evtype == XI_FocusIn || event->xcookie.evtype == XI_FocusOut));
+                return --prefix->remaining == 0;
+            },
+            reinterpret_cast<XPointer>(&prefix));
+    }
+    return focusPending || prefix.focusPending;
 }
 #endif
 inline void FocusEditor(EditorFrame* frame, const wxString& focusName, wxString& focusFile,
@@ -464,7 +506,7 @@ inline void FocusEditor(EditorFrame* frame, const wxString& focusName, wxString&
     if (requestPublished) requestPublished(intent);
     bool acknowledged = false;
     wxString lastPending;
-    const auto observeAcknowledgement = [&] {
+    const auto observeAcknowledgement = [&focusFile, &lastPending, &acknowledged] {
         wxString pending;
         {
             wxFFile file(focusFile, "rb");
@@ -477,7 +519,8 @@ inline void FocusEditor(EditorFrame* frame, const wxString& focusName, wxString&
 #ifdef __WXGTK__
     bool nativeFocusSynchronized = wayland;
     nativeFocusSettled = wayland;
-    const auto settleNativeFocus = [&] {
+    const auto settleNativeFocus = [&acknowledged, &nativeFocusSettled, &nativeFocusSynchronized, widget, frame,
+                                    display, nativeDisplay, inputOpcode, &focusDeadline] {
         if (!acknowledged || nativeFocusSettled) return;
         if (!nativeFocusSynchronized) {
             // The driver ACK covers its X11 connection. Round-trip this GUI
@@ -488,49 +531,10 @@ inline void FocusEditor(EditorFrame* frame, const wxString& focusName, wxString&
             // when the final ACK refresh follows an overlong GUI callback.
             DispatchFocusEvents(frame);
         }
-        const auto pendingFocus = [&] {
-            using Event = std::unique_ptr<GdkEvent, decltype(&gdk_event_free)>;
-            std::vector<Event> events;
-            bool focusPending = false;
-            // Only this GUI thread consumes these queues. Peek does not fetch
-            // native input; while its event exists, get_event cannot fetch it
-            // either. Thus this loop only removes the existing GDK prefix.
-            while (auto* peek = gdk_display_peek_event(display)) {
-                gdk_event_free(peek);
-                auto* event = gdk_display_get_event(display);
-                events.emplace_back(event, gdk_event_free);
-                focusPending |= event->type == GDK_FOCUS_CHANGE;
-            }
-            for (const auto& event : events)
-                gdk_display_put_event(display, event.get());
-            struct NativePrefix {
-                int remaining;
-                int inputOpcode;
-                bool focusPending = false;
-            } prefix{XEventsQueued(nativeDisplay, QueuedAlready), inputOpcode};
-            if (prefix.remaining) {
-                XEvent peek{};
-                // The Nth event is already queued. Match it regardless of
-                // focus, so this read-only peek cannot wait for newer input.
-                XPeekIfEvent(
-                    nativeDisplay, &peek,
-                    +[](Display*, XEvent* event, XPointer data) -> Bool {
-                        auto* prefix = reinterpret_cast<NativePrefix*>(data);
-                        // Inspect headers only; normal Xlib/GDK dispatch retains cookie ownership.
-                        prefix->focusPending |=
-                            event->type == FocusIn || event->type == FocusOut ||
-                            (event->type == GenericEvent && event->xcookie.extension == prefix->inputOpcode &&
-                             (event->xcookie.evtype == XI_FocusIn || event->xcookie.evtype == XI_FocusOut));
-                        return --prefix->remaining == 0;
-                    },
-                    reinterpret_cast<XPointer>(&prefix));
-            }
-            return focusPending || prefix.focusPending;
-        };
-        nativeFocusSettled = !pendingFocus();
+        nativeFocusSettled = !PendingNativeFocus(display, nativeDisplay, inputOpcode);
         while (!nativeFocusSettled && Clock::now() < focusDeadline) {
             DispatchFocusEvents(frame);
-            nativeFocusSettled = !pendingFocus();
+            nativeFocusSettled = !PendingNativeFocus(display, nativeDisplay, inputOpcode);
         }
     };
 #endif
