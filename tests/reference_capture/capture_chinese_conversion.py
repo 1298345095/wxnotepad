@@ -15,6 +15,7 @@ from pathlib import Path
 
 from capture_chinese_api import SAMPLES
 from original_host import Original, user
+from transliteration_capture import capture_command_history, prepare_selection
 
 
 class Module(c.Structure):
@@ -88,36 +89,10 @@ def capture(original, path):
     rows = []
     for command in (40213, 40214):
         for index, sample in enumerate(SAMPLES):
-            data = sample.encode()
             for shape in ("forward", "reverse", "empty", "readonly", "multiple", "rectangle"):
-                original.reset(
-                    data, len(data) if shape == "reverse" else 0, 0 if shape in ("reverse", "empty") else len(data)
-                )
-                if shape == "multiple":
-                    original.send(2563, 1)
-                    first = len(sample[0].encode())
-                    last = len(data) - len(sample[-1].encode())
-                    original.send(2572, first, 0)
-                    original.send(2573, last, len(data))
-                elif shape == "rectangle":
-                    original.send(2422, 1)
-                    original.send(2590, 0)
-                    original.send(2588, len(data))
-                original.send(2282, 1, original.put(b"!"))
-                original.send(2176)
-                if shape == "readonly":
-                    original.send(2171, 1)
+                prepare_selection(original, sample, shape)
                 before = original.state()
-                original.command(command)
-                after = original.state()
-                selections = [(original.send(2579, n), original.send(2577, n)) for n in range(after["selections"])]
-                original.send(2171, 0)
-                if after["undo"]:
-                    original.send(2176)
-                undo = original.state()
-                if undo["redo"]:
-                    original.send(2011)
-                redo = original.state()
+                history = capture_command_history(original, command)
                 rows.append(
                     dict(
                         path=path,
@@ -125,10 +100,7 @@ def capture(original, path):
                         sample=index,
                         shape=shape,
                         before=before,
-                        after=after,
-                        selections=selections,
-                        undo=undo,
-                        redo=redo,
+                        **history,
                     )
                 )
     return rows

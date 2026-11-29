@@ -11,6 +11,8 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import capture_modify_number as capture
+import capture_number_radix as radix
+import original_windows
 
 
 def recorded_state(text="009", **changes):
@@ -33,33 +35,46 @@ def recorded_state(text="009", **changes):
 class CaptureProtocols(unittest.TestCase):
     def test_editor_lookup_keeps_owned_frame_and_child(self):
         user, process, callback = Mock(), Mock(pid=42), Mock()
-        with patch.object(capture, "find_frames", return_value=[100, 101]) as frames:
-            with patch.object(capture, "find_editors", return_value=[200, 201]) as editors:
+        with patch.object(original_windows, "find_frames", return_value=[100, 101]) as frames:
+            with patch.object(original_windows, "find_editors", return_value=[200, 201]) as editors:
                 self.assertEqual(capture.find_editor_windows(user, process, callback), (100, 200))
         frames.assert_called_once_with(user, process, callback)
         editors.assert_called_once_with(user, 100, callback)
-        with patch.object(capture, "find_frames", return_value=[]):
+        with patch.object(original_windows, "find_frames", return_value=[]):
             with self.assertRaisesRegex(RuntimeError, "window was not found"):
                 capture.find_editor_windows(user, process, callback)
 
     def test_conversions_capture_both_directions_and_each_history_state(self):
-        user, send, text = Mock(), Mock(return_value=7), Mock()
-        states = [{"sequence": index} for index in range(24)]
-        results = capture.capture_conversions(user, 100, send, text, Mock(side_effect=states), ["中009", "12\0tail"])
-        self.assertEqual(
-            [(item["command"], item["before"], item["reverse"]) for item in results],
-            list(itertools.product(("Increase", "Decrease"), ("中009", "12\0tail"), (False, True))),
-        )
-        for index, result in enumerate(results):
-            self.assertEqual([result[key] for key in ("after", "undo", "redo")], states[index * 3 : index * 3 + 3])
-        self.assertEqual(
-            user.SendMessageW.call_args_list, [call(100, 0x111, value, 0) for value in [40575] * 4 + [40576] * 4]
-        )
-        self.assertEqual(text.call_args_list, [call(value) for value in ["中009", "中009", "12\0tail", "12\0tail"] * 2])
-        self.assertEqual(send.call_args_list.count(call(2160, 0, 7)), 4)
-        self.assertEqual(send.call_args_list.count(call(2160, 7, 0)), 4)
-        self.assertEqual(send.call_args_list.count(call(2176)), 8)
-        self.assertEqual(send.call_args_list.count(call(2011)), 8)
+        for module, commands in (
+            (capture, [("Increase", 40575), ("Decrease", 40576)]),
+            (radix, [("To Hexadecimal", 40394), ("To Decimal", 40392), ("To Binary", 40391), ("To Octet", 40393)]),
+        ):
+            with self.subTest(capture=module.__name__):
+                user, send, text = Mock(), Mock(return_value=7), Mock()
+                states = [{"sequence": index} for index in range(12 * len(commands))]
+                results = module.capture_conversions(
+                    user, 100, send, text, Mock(side_effect=states), ["中009", "12\0tail"]
+                )
+                self.assertEqual(
+                    [(item["command"], item["before"], item["reverse"]) for item in results],
+                    list(itertools.product([name for name, command in commands], ("中009", "12\0tail"), (False, True))),
+                )
+                for index, result in enumerate(results):
+                    self.assertEqual(
+                        [result[key] for key in ("after", "undo", "redo")], states[index * 3 : index * 3 + 3]
+                    )
+                self.assertEqual(
+                    user.SendMessageW.call_args_list,
+                    [call(100, 0x111, command, 0) for name, command in commands for _ in range(4)],
+                )
+                self.assertEqual(
+                    text.call_args_list,
+                    [call(value) for value in ["中009", "中009", "12\0tail", "12\0tail"] * len(commands)],
+                )
+                self.assertEqual(send.call_args_list.count(call(2160, 0, 7)), 2 * len(commands))
+                self.assertEqual(send.call_args_list.count(call(2160, 7, 0)), 2 * len(commands))
+                self.assertEqual(send.call_args_list.count(call(2176)), 4 * len(commands))
+                self.assertEqual(send.call_args_list.count(call(2011)), 4 * len(commands))
 
     def test_selection_cases_preserve_readonly_unicode_and_pending_redo_inputs(self):
         user, send, text = Mock(), Mock(), Mock()

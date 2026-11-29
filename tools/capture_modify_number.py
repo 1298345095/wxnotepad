@@ -10,33 +10,12 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-from original_windows import find_editors, find_frames
-
-
-def find_editor_windows(user, process, callback):
-    top = find_frames(user, process, callback)
-    if not top:
-        raise RuntimeError("original Notepad4 window was not found")
-    children = find_editors(user, top[0], callback)
-    return top[0], children[0]
+from original_windows import capture_commands
+from original_windows import find_editor_windows as find_editor_windows
 
 
 def capture_conversions(user, frame, send, text, state, samples):
-    results = []
-    for name, command in [("Increase", 40575), ("Decrease", 40576)]:
-        for sample in samples:
-            for reverse in [False, True]:
-                text(sample)
-                size = send(2006)
-                send(2160, size if reverse else 0, 0 if reverse else size)
-                user.SendMessageW(frame, 0x111, command, 0)
-                result = {"command": name, "before": sample, "reverse": reverse, "after": state()}
-                send(2176)
-                result["undo"] = state()
-                send(2011)
-                result["redo"] = state()
-                results.append(result)
-    return results
+    return capture_commands(user, frame, send, text, state, samples, [("Increase", 40575), ("Decrease", 40576)])
 
 
 def capture_selection_cases(user, frame, send, text, state, remote, results):

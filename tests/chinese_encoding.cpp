@@ -7,7 +7,7 @@
 #include "settings/settings_store.h"
 #include "native_key_helpers.h"
 #include "native_dialog_helpers.h"
-#include "native_search_helpers.h"
+#include "encoding_dialog_helpers.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
 #include <wx/treectrl.h>
@@ -211,52 +211,6 @@ void Reload(EditorFrame* frame, bool native) {
     }
     std::puts("PASS: F8 Chinese source selection, current initialization and cancellation");
 }
-class LossPrompt final : public wxTimer {
-public:
-    bool accept = false;
-    int shown = 0;
-    LossPrompt() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || !dialog->GetTitle().EndsWith("character loss")) continue;
-            auto* button = dialog->FindWindow(accept ? wxID_OK : wxID_CANCEL);
-            if (!button) continue;
-            Stop();
-            ++shown;
-            NativeSearch::Click(dialog, accept ? wxID_OK : wxID_CANCEL);
-            return;
-        }
-#ifdef __WXMSW__
-        EnumThreadWindows(
-            GetCurrentThreadId(),
-            [](HWND window, LPARAM data) -> BOOL {
-                auto& driver = *reinterpret_cast<LossPrompt*>(data);
-                wchar_t title[128]{};
-                GetWindowTextW(window, title, static_cast<int>(std::size(title)));
-                if (IsWindowVisible(window) && wxString(title).EndsWith("character loss")) {
-                    driver.Stop();
-                    ++driver.shown;
-                    SendMessageW(window, TDM_CLICK_BUTTON, driver.accept ? IDOK : IDCANCEL, 0);
-                }
-                return TRUE;
-            },
-            reinterpret_cast<LPARAM>(this));
-#elif defined(__WXGTK__)
-        GList* windows = gtk_window_list_toplevels();
-        for (auto* item = windows; item; item = item->next) {
-            auto* widget = GTK_WIDGET(item->data);
-            if (GTK_IS_MESSAGE_DIALOG(widget) && gtk_widget_get_visible(widget) &&
-                wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))).EndsWith("character loss")) {
-                Stop();
-                ++shown;
-                NativeDialogs::Respond(widget, accept ? GTK_RESPONSE_OK : GTK_RESPONSE_CANCEL);
-            }
-        }
-        g_list_free(windows);
-#endif
-    }
-};
 void Destination(EditorFrame* frame, bool native) {
     using Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory("chinese-destination.txt");
@@ -327,7 +281,7 @@ void Saves(EditorFrame* frame) {
         frame->SelectEncoding(EncodingChoice(codec.encoding));
         if (lossy) {
             using enum Scintilla::Message;
-            LossPrompt driver;
+            EncodingDialogs::LossPrompt driver;
             Require(frame->Save().status == SaveStatus::Cancelled, "native Big5 loss warning Cancel cancels Save");
             driver.Stop();
             Require(driver.shown == 1 && TestFiles::Bytes(source) == "unchanged" && TestEditor::Text(frame) == sample &&
@@ -347,7 +301,7 @@ void Saves(EditorFrame* frame) {
                     frame->DocumentPath() == TestFiles::Filename(source) && frame->DocumentIsModified(),
                 "Save Copy writes exact original Chinese replacement bytes without committing identity/save point");
         {
-            LossPrompt driver;
+            EncodingDialogs::LossPrompt driver;
             driver.accept = true;
             Require(frame->SaveAs(TestFiles::Filename(target)).status == SaveStatus::Saved,
                     "native accepted Chinese Save As succeeds");
@@ -435,7 +389,7 @@ void Big5BestFit(EditorFrame* frame) {
             "original cent-sign fixture opens");
     frame->SelectEncoding(EncodingChoice(FileEncoding::Big5));
     {
-        LossPrompt driver;
+        EncodingDialogs::LossPrompt driver;
         Require(frame->Save().status == SaveStatus::Cancelled,
                 "original CP950 rejects best-fit-only cent with a loss warning");
         driver.Stop();

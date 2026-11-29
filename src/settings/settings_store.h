@@ -13,6 +13,7 @@ public:
     const wxString& Path() const { return document_.Path(); }
     bool Save(bool explicitSave);
     bool SwitchStyleTheme(StyleTheme theme);
+    FontSettings LoadStyleProfile(StyleTheme theme) const;
     bool ImportStyles(const wxString& path);
     bool ExportStyles(const wxString& path);
     FontSettings ResetStyles();
@@ -40,7 +41,6 @@ private:
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
-    FontSettings LoadStyleProfile(StyleTheme theme);
     bool SaveStyleProfile();
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;

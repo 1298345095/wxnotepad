@@ -3,7 +3,6 @@
 #include "app/command_ids.h"
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
-#include "settings/style_profile_io.h"
 #include <utility>
 #include <wx/menu.h>
 #include <wx/settings.h>
@@ -581,8 +580,7 @@ void EditorFrame::RefreshColorMode() {
         if (settings_ && styleDialogOpen_) {
             // Keep the edited profile and its Cancel baseline until the dialog
             // closes. The editor still follows the desktop immediately.
-            temporaryProfile = StyleProfileIO::Load(
-                theme == StyleTheme::Dark ? settings_->DarkProfilePath() : settings_->Path(), theme, preferences.fonts);
+            temporaryProfile = settings_->LoadStyleProfile(theme);
         } else if (settings_)
             saved = settings_->SwitchStyleTheme(theme);
     }

@@ -4,6 +4,7 @@
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
+#include "transliteration_test_helpers.h"
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -68,21 +69,10 @@ private:
 
 void CompareState(EditorControl* editor, const std::vector<std::string>& fields, size_t offset,
                   std::string_view description) {
-    const std::array messages{GetAnchor,        GetCurrentPos,    GetModify,   CanUndo,    CanRedo,    GetSelections,
-                              GetMainSelection, GetSelectionMode, GetCodePage, GetEOLMode, GetReadOnly};
-    if (TestEditor::Text(editor) != Unhex(fields.at(offset))) {
-        DiagnosticPrint::Print(stderr, "{}: document bytes differ\n", description);
-        throw TestEditor::Failure("Chinese body matches frozen original bytes");
-    }
-    for (size_t index = 0; index < messages.size(); ++index) {
-        const auto actual = editor->Send(messages[index]);
-        const auto expected = std::stoll(fields.at(offset + 1 + index));
-        if (actual != expected) {
-            DiagnosticPrint::Print(stderr, "{}: state {} actual={} expected={}\n", description, index,
-                                   static_cast<long long>(actual), expected);
-            throw TestEditor::Failure("Chinese selection/history state matches frozen original");
-        }
-    }
+    TestTransliteration::StateValues values;
+    for (size_t index = 0; index < values.size(); ++index)
+        values[index] = std::stoll(fields.at(offset + 1 + index));
+    TestTransliteration::RequireState(editor, Unhex(fields.at(offset)), values, description);
 }
 
 void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
@@ -116,23 +106,7 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
                      shape == "reverse" || shape == "empty" ? 0 : static_cast<intptr_t>(before.size()));
         editor->Send(EmptyUndoBuffer);
         editor->Send(SetSavePoint);
-        if (shape == "multiple") {
-            const auto decoded = wxString::FromUTF8(before.data(), before.size());
-            const auto first = wxString(decoded[0]).utf8_string().size();
-            const auto last = before.size() - wxString(decoded.Last()).utf8_string().size();
-            editor->Send(SetMultipleSelection, 1);
-            editor->Send(SetSelection, first, 0);
-            editor->Send(AddSelection, last, before.size());
-        } else if (shape == "rectangle") {
-            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
-            editor->Send(SetRectangularSelectionAnchor, 0);
-            editor->Send(SetRectangularSelectionCaret, before.size());
-        }
-        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
-        NativeSearch::DispatchEvents(frame);
-        editor->Send(Undo);
-        NativeSearch::DispatchEvents(frame);
-        if (shape == "readonly") editor->Send(SetReadOnly, 1);
+        TestTransliteration::PrepareSelection(frame, before, shape);
         const int id = frame->GetMenuBar()->FindMenuItem(
             "Tools", command == 40213 ? "Chinese Traditional to Simplified" : "Chinese Simplified to Traditional");
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);

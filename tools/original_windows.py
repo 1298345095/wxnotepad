@@ -1,4 +1,4 @@
-"""Find the pinned original editor's owned Windows frame and Scintilla controls."""
+"""Find the pinned original's Windows controls and capture command/history observations."""
 
 import ctypes as c
 import time
@@ -37,3 +37,29 @@ def find_editors(user, frame, callback):
 
     user.EnumChildWindows(frame, callback(child), 0)
     return children
+
+
+def find_editor_windows(user, process, callback):
+    top = find_frames(user, process, callback)
+    if not top:
+        raise RuntimeError("original Notepad4 window was not found")
+    children = find_editors(user, top[0], callback)
+    return top[0], children[0]
+
+
+def capture_commands(user, frame, send, text, state, samples, commands):
+    results = []
+    for name, command in commands:
+        for sample in samples:
+            for reverse in [False, True]:
+                text(sample)
+                size = send(2006)
+                send(2160, size if reverse else 0, 0 if reverse else size)
+                user.SendMessageW(frame, 0x111, command, 0)
+                result = {"command": name, "before": sample, "reverse": reverse, "after": state()}
+                send(2176)
+                result["undo"] = state()
+                send(2011)
+                result["redo"] = state()
+                results.append(result)
+    return results

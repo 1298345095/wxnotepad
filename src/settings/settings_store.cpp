@@ -314,7 +314,7 @@ wxString SettingsStore::DarkProfilePath() const {
     return wxFileName(wxFileName(document_.Path()).GetPath(), "Notepad4 DarkTheme.ini").GetFullPath();
 }
 
-FontSettings SettingsStore::LoadStyleProfile(StyleTheme theme) {
+FontSettings SettingsStore::LoadStyleProfile(StyleTheme theme) const {
     return StyleProfileIO::Load(theme == StyleTheme::Dark ? DarkProfilePath() : Path(), theme, values.fonts);
 }
 

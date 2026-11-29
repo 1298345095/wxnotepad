@@ -4,6 +4,7 @@
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
+#include "transliteration_test_helpers.h"
 #include <wx/wx.h>
 #include <fstream>
 #include <sstream>
@@ -14,12 +15,7 @@ using enum Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
 }
-std::string Unhex(const std::string& hex) {
-    std::string result;
-    for (size_t index = 0; index < hex.size(); index += 2)
-        result += static_cast<char>(std::stoi(hex.substr(index, 2), nullptr, 16));
-    return result;
-}
+using TestFiles::Unhex;
 void OriginalFixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     std::ifstream stream(std::filesystem::path(WIDTH_KANA_REFERENCE));
@@ -62,7 +58,7 @@ void OriginalFixtures(EditorFrame* frame) {
 }
 struct State {
     std::string text;
-    std::array<intptr_t, 11> values;
+    TestTransliteration::StateValues values;
 };
 State ReadState(std::istream& stream) {
     State result;
@@ -75,21 +71,7 @@ State ReadState(std::istream& stream) {
     return result;
 }
 void RequireState(EditorControl* editor, const State& expected, const std::string& context) {
-    constexpr std::array messages{GetAnchor,   GetCurrentPos, GetModify,        CanUndo,
-                                  CanRedo,     GetSelections, GetMainSelection, GetSelectionMode,
-                                  GetCodePage, GetEOLMode,    GetReadOnly};
-    if (TestEditor::Text(editor) != expected.text) {
-        std::println(stderr, "{}: document bytes differ", context);
-        throw TestEditor::Failure("selection conversion matches literal original state bytes");
-    }
-    for (size_t index = 0; index < messages.size(); ++index) {
-        const auto actual = editor->Send(messages[index]);
-        if (actual != expected.values[index]) {
-            std::println(stderr, "{}: state field {} actual={} expected={}", context, index, actual,
-                         expected.values[index]);
-            throw TestEditor::Failure("selection conversion matches original endpoints, history and format state");
-        }
-    }
+    TestTransliteration::RequireState(editor, expected.text, expected.values, context);
 }
 void OriginalSelectionStates(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -111,25 +93,7 @@ void OriginalSelectionStates(EditorFrame* frame) {
         editor->Send(SetSavePoint);
         editor->Send(SetSel, shape == "reverse" ? text.size() : 0,
                      shape == "reverse" || shape == "empty" ? 0 : text.size());
-        if (shape == "multiple") {
-            // The original capture chooses Unicode scalars, including LF
-            // inside CRLF. SCI_POSITIONBEFORE treats CRLF as one unit.
-            const auto decoded = wxString::FromUTF8(text.data(), text.size());
-            const auto first = wxString(decoded[0]).utf8_string().size();
-            const auto last = text.size() - wxString(decoded.Last()).utf8_string().size();
-            editor->Send(SetMultipleSelection, 1);
-            editor->Send(SetSelection, first, 0);
-            editor->Send(AddSelection, last, text.size());
-        } else if (shape == "rectangle") {
-            editor->Send(SetSelectionMode, 1);
-            editor->Send(SetRectangularSelectionAnchor, 0);
-            editor->Send(SetRectangularSelectionCaret, text.size());
-        }
-        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
-        NativeSearch::DispatchEvents(frame);
-        editor->Send(Undo);
-        NativeSearch::DispatchEvents(frame);
-        if (shape == "readonly") editor->Send(SetReadOnly, 1);
+        TestTransliteration::PrepareSelection(frame, text, shape);
         const auto context = std::to_string(command) + "/" + name + "/" + shape;
         RequireState(editor, before, context + "/before");
         editor->Send(CustomCaseMapping, command);

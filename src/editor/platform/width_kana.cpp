@@ -3,7 +3,7 @@
 #include <wx/string.h>
 #include <cwchar>
 #ifdef __WXMSW__
-#include <windows.h>
+#include "editor/platform/windows_nls.h"
 #else
 #include "editor/platform/width_kana_data.h"
 #include <algorithm>
@@ -113,15 +113,9 @@ std::string MapWidthKana(std::string_view text, int command) {
         return std::string(text);
     }
     const auto source = input.ToStdWstring();
-    const int length = static_cast<int>(source.size());
-    const int count =
-        LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, source.data(), length, nullptr, 0, nullptr, nullptr, 0);
-    if (!count) return std::string(text);
-    std::wstring mapped(count, L'\0');
-    if (!LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, source.data(), length, mapped.data(), count, nullptr, nullptr,
-                       0))
-        return std::string(text);
-    output = wxString(mapped);
+    const auto mapped = WindowsNls::Map(source, flags);
+    if (!mapped) return std::string(text);
+    output = wxString(*mapped);
 #else
     output = CapturedMap(input, command);
 #endif

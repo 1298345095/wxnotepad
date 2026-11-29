@@ -4,6 +4,7 @@
 #ifdef __WXMSW__
 #include <wx/string.h>
 #include <windows.h>
+#include "editor/platform/windows_nls.h"
 #include <elscore.h>
 #include <optional>
 #else
@@ -78,14 +79,8 @@ std::string NlsChinese(std::string_view text, bool simplified) {
     const auto input = wxString::FromUTF8(text.data(), text.size()).ToStdWstring();
     if (input.empty()) return std::string(text);
     const DWORD flags = simplified ? LCMAP_SIMPLIFIED_CHINESE : LCMAP_TRADITIONAL_CHINESE;
-    const int count = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, input.data(), static_cast<int>(input.size()),
-                                    nullptr, 0, nullptr, nullptr, 0);
-    if (!count) return std::string(text);
-    std::wstring output(count, L'\0');
-    if (!LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, input.data(), static_cast<int>(input.size()), output.data(),
-                       count, nullptr, nullptr, 0))
-        return std::string(text);
-    return wxString(output).ToStdString(wxConvUTF8);
+    const auto output = WindowsNls::Map(input, flags);
+    return output ? wxString(*output).ToStdString(wxConvUTF8) : std::string(text);
 #else
     const auto mappings = simplified ? std::span<const ChineseNlsData::Mapping>(ChineseNlsData::Simplified)
                                      : std::span<const ChineseNlsData::Mapping>(ChineseNlsData::Traditional);

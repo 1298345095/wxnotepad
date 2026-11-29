@@ -7,7 +7,7 @@
 #include "status_helpers.h"
 #include "native_key_helpers.h"
 #include "native_dialog_helpers.h"
-#include "native_search_helpers.h"
+#include "encoding_dialog_helpers.h"
 #include <wx/wx.h>
 #include <wx/treectrl.h>
 #include <wx/listbox.h>
@@ -203,50 +203,6 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
         }
     }
 }
-class LossPrompt final : public wxTimer {
-public:
-    bool accept = false;
-    int shown = 0;
-    LossPrompt() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || !dialog->GetTitle().EndsWith("character loss")) continue;
-            Stop();
-            ++shown;
-            NativeSearch::Click(dialog, accept ? wxID_OK : wxID_CANCEL);
-            return;
-        }
-#ifdef __WXMSW__
-        EnumThreadWindows(
-            GetCurrentThreadId(),
-            [](HWND window, LPARAM data) -> BOOL {
-                auto& driver = *reinterpret_cast<LossPrompt*>(data);
-                wchar_t title[128]{};
-                GetWindowTextW(window, title, static_cast<int>(std::size(title)));
-                if (IsWindowVisible(window) && wxString(title).EndsWith("character loss")) {
-                    driver.Stop();
-                    ++driver.shown;
-                    SendMessageW(window, TDM_CLICK_BUTTON, driver.accept ? IDOK : IDCANCEL, 0);
-                }
-                return TRUE;
-            },
-            reinterpret_cast<LPARAM>(this));
-#elif defined(__WXGTK__)
-        GList* windows = gtk_window_list_toplevels();
-        for (auto* item = windows; item; item = item->next) {
-            auto* widget = GTK_WIDGET(item->data);
-            if (GTK_IS_MESSAGE_DIALOG(widget) && gtk_widget_get_visible(widget) &&
-                wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))).EndsWith("character loss")) {
-                Stop();
-                ++shown;
-                NativeDialogs::Respond(widget, accept ? GTK_RESPONSE_OK : GTK_RESPONSE_CANCEL);
-            }
-        }
-        g_list_free(windows);
-#endif
-    }
-};
 void Saves(EditorFrame* frame) {
     using enum Scintilla::Message;
     const auto fixtures = std::filesystem::path(SINGLE_BYTE_FIXTURES);
@@ -281,7 +237,7 @@ void Saves(EditorFrame* frame) {
                    TestFiles::Bytes(source) == "unchanged";
         };
         {
-            LossPrompt driver;
+            EncodingDialogs::LossPrompt driver;
             const auto result = frame->Save();
             driver.Stop();
             Require(driver.shown == 1 && result.status == SaveStatus::Cancelled && retained(),
@@ -301,7 +257,7 @@ void Saves(EditorFrame* frame) {
                     retained(),
                 "failed transactional Save As preserves source bytes and complete rich document state");
         {
-            LossPrompt driver;
+            EncodingDialogs::LossPrompt driver;
             driver.accept = true;
             const auto result = frame->SaveAs(TestFiles::Filename(renamed));
             driver.Stop();
