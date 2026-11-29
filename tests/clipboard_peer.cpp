@@ -11,6 +11,7 @@
 #include <memory>
 #include <string_view>
 #include "native_focus_helpers.h"
+#include "clipboard_protocol_probe.h"
 #ifdef __WXMSW__
 #include <richedit.h>
 class NativePasteReservation final {
@@ -92,9 +93,16 @@ public:
         text_ = new wxTextCtrl(frame_, wxID_ANY, {}, wxDefaultPosition, wxSize(400, 180), wxTE_MULTILINE);
 #endif
         text_->Bind(wxEVT_KEY_UP, [this](wxKeyEvent& event) {
+            ProbeKey("peer.key-up", event);
             if (event.GetKeyCode() == WXK_SHIFT) gestureReceived_ = true;
             event.Skip();
         });
+        if (ClipboardProtocolProbe::Enabled()) {
+            text_->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) {
+                ProbeKey("peer.key-down", event);
+                event.Skip();
+            });
+        }
 #ifdef __WXGTK__
         wxString deferRender;
         if (wxGetEnv("WXNOTEPAD_CLIPBOARD_DEFER_PEER_RENDER", &deferRender)) {
@@ -130,19 +138,36 @@ private:
     std::chrono::steady_clock::time_point activationStarted_;
     bool gestureRequested_ = false;
     bool gestureReceived_ = false;
+    unsigned int pollDepth_ = 0;
 #ifdef __WXMSW__
     DWORD foregroundRecipient_ = 0;
 #endif
 #ifdef __WXGTK__
     std::chrono::steady_clock::time_point renderReadyAt_;
 #endif
+    void Probe(const char* event, const wxString& detail = {}) const {
+        if (!ClipboardProtocolProbe::Enabled()) return;
+        ClipboardProtocolProbe::Record(
+            event, wxString::Format("%s pending=%s gesture_requested=%d gesture_received=%d active=%d focus=%d "
+                                    "focus_target=%p text_target=%p poll_depth=%u",
+                                    detail, pendingCommand_, gestureRequested_, gestureReceived_,
+                                    frame_ && frame_->IsActive(), text_ && text_->HasFocus(),
+                                    static_cast<void*>(wxWindow::FindFocus()), static_cast<void*>(text_), pollDepth_));
+    }
+    void ProbeKey(const char* event, const wxKeyEvent& key) const {
+        Probe(event, wxString::Format("key=%d modifiers=%d target=%p", key.GetKeyCode(), key.GetModifiers(),
+                                      static_cast<void*>(key.GetEventObject())));
+    }
     void RecordStage(const char* stage) const {
+        Probe("peer.stage-begin", wxString::FromUTF8(stage));
         // wxMSW's asynchronous child does not inherit the caller's stderr.
         // Keep only protocol stages so a timeout can report where it stopped.
         wxFFile file(directory_ + "/peer-stage", "wb");
         if (file.IsOpened()) file.Write(wxString::FromUTF8(stage), wxConvUTF8);
+        Probe("peer.stage-written", wxString::Format("%s opened=%d", stage, file.IsOpened()));
     }
     void Respond(const wxString& value) {
+        Probe("peer.respond", wxString::Format("bytes=%zu", value.length()));
 #ifdef __WXMSW__
         if (foregroundRecipient_) {
             const bool granted = NativeFocus::GrantTo(static_cast<HWND>(frame_->GetHandle()), foregroundRecipient_);
@@ -177,6 +202,8 @@ private:
         // a late claim cannot replace the following gesture with an empty file.
         if (!acknowledged || !HasNativeFocus()) {
             if (std::chrono::steady_clock::now() - activationStarted_ > std::chrono::seconds(3)) {
+                Probe("peer.focus-expired", wxString::Format("acknowledged=%d", acknowledged));
+                ClipboardProtocolProbe::Failure("endpoint=peer phase=focus command=" + pendingCommand_);
                 pendingCommand_.clear();
                 Respond("native focus unavailable");
             }
@@ -191,10 +218,13 @@ private:
                 activationStarted_ = std::chrono::steady_clock::now();
                 wxFFile file(focusFile, "wb");
                 file.Write("gesture");
+                Probe("peer.gesture-published");
                 return;
             }
             if (!gestureReceived_) {
                 if (std::chrono::steady_clock::now() - activationStarted_ > std::chrono::seconds(3)) {
+                    Probe("peer.gesture-expired");
+                    ClipboardProtocolProbe::Failure("endpoint=peer phase=gesture command=" + pendingCommand_);
                     pendingCommand_.clear();
                     Respond("native gesture unavailable");
                 }
@@ -205,7 +235,9 @@ private:
         const auto command = pendingCommand_;
         pendingCommand_.clear();
         frame_->SetTitle("wxnotepad clipboard test peer");
+        Probe("peer.perform-begin", command);
         Perform(command);
+        Probe("peer.perform-returned", command);
         return;
     }
     bool HasNativeFocus() const {
@@ -215,7 +247,14 @@ private:
         return frame_->IsActive() && text_->HasFocus();
     }
     void Poll() {
+        struct PollScope {
+            unsigned int& depth;
+            explicit PollScope(unsigned int& value) : depth(value) { ++depth; }
+            ~PollScope() { --depth; }
+        } pollScope(pollDepth_);
+        if (pollDepth_ > 1) Probe("peer.poll-reentered");
         if (std::chrono::steady_clock::now() - started_ > std::chrono::seconds(180)) {
+            Probe("peer.lifetime-expired");
             frame_->Destroy();
             ExitMainLoop();
             return;
@@ -250,6 +289,7 @@ private:
         // peer when its caller unwinds and asks it to quit.
         if (pendingPaste_ && command != "quit") return;
         wxRemoveFile(request);
+        Probe("peer.request-claimed", command);
         RecordStage("request-claimed");
         if (command == "copy" || command == "wxcopy" || command == "nontext" || command == "paste" ||
             command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-")) {
@@ -418,7 +458,9 @@ private:
         ::CloseClipboard();
 #elif defined(__WXGTK__)
         auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+        Probe("peer.utf8-wait-begin", command);
         auto* data = gtk_clipboard_wait_for_contents(clipboard, gdk_atom_intern_static_string("UTF8_STRING"));
+        Probe("peer.utf8-wait-returned", wxString::Format("received=%d", data != nullptr));
         if (!data) {
             Respond("failed");
             return;
@@ -437,11 +479,13 @@ private:
         }
         text = wxString::FromUTF8(bytes, length);
         gtk_selection_data_free(data);
+        Probe("peer.shape-targets-begin", command);
         if (shape != "rectangle" &&
             gtk_clipboard_wait_is_target_available(clipboard, gdk_atom_intern_static_string("MSDEVLineSelect")) &&
             gtk_clipboard_wait_is_target_available(
                 clipboard, gdk_atom_intern_static_string("VisualStudioEditorOperationsLineCutCopyClipboardTag")))
             shape = "line";
+        Probe("peer.shape-targets-returned", shape);
 #endif
         wxFFile file(directory_ + "/received.txt", "wb");
         if (!file.Write(text, wxConvUTF8)) {
@@ -630,9 +674,11 @@ private:
             Respond("released");
 #endif
         } else if (command == "quit") {
+            Probe("peer.quit-begin");
             Respond("bye");
             frame_->Destroy();
             ExitMainLoop();
+            Probe("peer.quit-returned");
         }
     }
 };

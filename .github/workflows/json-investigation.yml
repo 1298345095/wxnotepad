@@ -1,4 +1,4 @@
-name: Search seeding investigation
+name: Native CI follow-up investigation
 
 on:
   push:
@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: seeding-investigation-${{ github.ref }}
+  group: ci-followup-investigation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   investigate:
-    name: Compare native release dispatch under coverage
+    name: Diagnose clipboard and window coverage cases
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -37,18 +37,26 @@ jobs:
       - name: Configure matching coverage build
         shell: bash
         run: python -X utf8 .github/scripts/ci.py configure --coverage
-      - name: Compare control and candidate in private native sessions
+      - name: Build original clipboard and window targets
         shell: bash
-        run: python -X utf8 .github/scripts/diagnose_search_seeding.py
+        run: |
+          set -euo pipefail
+          cmake --build .ci/build/coverage-cmake --config Release --parallel --target clipboard_smoke window_position \
+            2>&1 | tee .ci/reports/followup-build.log
+      - name: Reproduce clipboard and window cases in private sessions
+        shell: bash
+        run: python -X utf8 .github/scripts/diagnose_ci_followup.py
       - name: Preserve investigation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: search-seeding-investigation-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: ci-followup-investigation-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .ci/reports/
             .ci/build/coverage-cmake/Testing/Temporary/
-            .ci/build/coverage-cmake/search_seeding
+            .ci/build/coverage-cmake/clipboard_smoke
+            .ci/build/coverage-cmake/clipboard_peer
+            .ci/build/coverage-cmake/window_position
             .ci/build/coverage-cmake/CMakeFiles/CMakeConfigureLog.yaml
           include-hidden-files: true
           if-no-files-found: warn

@@ -36,6 +36,27 @@ wxString PositionSection(EditorFrame& frame) {
     const auto size = wxDisplay(&frame).GetGeometry().GetSize();
     return wxString::Format("Window Position %dx%d", size.x, size.y);
 }
+void ObserveRectangle(EditorFrame& frame, const char* phase) {
+    const auto rectangle = frame.GetRect();
+    const auto now =
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    std::println(stderr,
+                 "position-observation phase={} time-us={} wx={},{},{},{} initial-pending={} maximized={} "
+                 "iconized={} fullscreen={}",
+                 phase, now, rectangle.x, rectangle.y, rectangle.width, rectangle.height,
+                 frame.InitialWindowPositionPending(), frame.IsMaximized(), frame.IsIconized(), frame.IsFullScreen());
+#ifdef __WXGTK__
+    auto* widget = GTK_WIDGET(frame.GetHandle());
+    auto* window = gtk_widget_get_window(widget);
+    GdkRectangle outer{};
+    gdk_window_get_frame_extents(window, &outer);
+    std::println(stderr, "position-observation phase={} outer={},{},{},{} gtk={}x{} gdk-client={}x{} state={}", phase,
+                 outer.x, outer.y, outer.width, outer.height, gtk_widget_get_allocated_width(widget),
+                 gtk_widget_get_allocated_height(widget), gdk_window_get_width(window), gdk_window_get_height(window),
+                 static_cast<unsigned>(gdk_window_get_state(window)));
+#endif
+}
 void SavedRectangle(const wxString& path, wxSize size, const wxString& section, const char* phase = "normal") {
     IniDocument ini(path);
     Require(ini.Load(), "read actual position INI");
@@ -134,12 +155,17 @@ public:
                 Require(clear != wxNOT_FOUND && !frame->GetMenuBar()->IsEnabled(clear),
                         "history clearing is disabled while sticky is active");
                 frame->SetSize(160, 180, 700, 510);
+                ObserveRectangle(*frame, "after-move-request");
                 Await([&] { return frame->GetSize() == wxSize(700, 510); }, "moved rectangle is presented");
+                ObserveRectangle(*frame, "after-move-await");
                 Choose(*frame, "Save Settings Now");
+                ObserveRectangle(*frame, "after-sticky-save");
                 SavedRectangle(path_, {640, 480}, section);
                 Choose(*frame, "Sticky Window Position");
+                ObserveRectangle(*frame, "after-unstick");
                 Choose(*frame, "Save Settings Now");
-                SavedRectangle(path_, {700, 510}, section);
+                ObserveRectangle(*frame, "after-unstuck-save");
+                SavedRectangle(path_, {700, 510}, section, "after-unstick");
                 TestEditor::Append(frame, "document survives position commands");
                 const auto text = TestEditor::Text(frame);
                 const int copy = frame->GetMenuBar()->FindMenuItem("Edit", "Window Position");
@@ -155,12 +181,12 @@ public:
                     frame->Iconize();
                     Await([&] { return frame->IsIconized(); }, "owned window is minimized");
                     Choose(*frame, "Save Settings Now");
-                    SavedRectangle(path_, {700, 510}, section);
+                    SavedRectangle(path_, {700, 510}, section, "minimized");
                     frame->Iconize(false);
                     Await([&] { return !frame->IsIconized(); }, "owned window is restored");
                     NativeKeys::Shortcut(frame, WXK_F11, false);
                     Choose(*frame, "Save Settings Now");
-                    SavedRectangle(path_, {700, 510}, section);
+                    SavedRectangle(path_, {700, 510}, section, "normal-fullscreen");
                     Require(Copy(*frame) == copied, "fullscreen exports the ordinary rectangle");
                     NativeKeys::Shortcut(frame, WXK_ESCAPE, false);
                     Await([&] { return frame->GetSize() == wxSize(700, 510); }, "fullscreen restores normal geometry");

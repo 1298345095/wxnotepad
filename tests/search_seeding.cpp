@@ -88,13 +88,6 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
     bool received = false;
 #ifdef __WXGTK__
     const bool x11 = GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(editor->GetHandle())));
-    const auto gestureStartedUs = g_get_monotonic_time();
-    gint64 releaseReceivedUs = -1;
-    gint64 pendingTotalUs = 0;
-    gint64 pendingMaxUs = 0;
-    gint64 nativeTotalUs = 0;
-    gint64 nativeMaxUs = 0;
-    unsigned int iterations = 0;
     bool observedRelease = false;
     NativeKeys::KeyReleaseObserver observation(WXK_SHIFT, observedRelease, nullptr);
 #endif
@@ -108,13 +101,8 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
     };
     {
         GestureEvents nativeEvents(editor);
-        nativeEvents.Bind(wxEVT_KEY_UP, [&](wxKeyEvent& event) {
-            if (event.GetKeyCode() == WXK_SHIFT) {
-                received = true;
-#ifdef __WXGTK__
-                releaseReceivedUs = g_get_monotonic_time();
-#endif
-            }
+        nativeEvents.Bind(wxEVT_KEY_UP, [&received](wxKeyEvent& event) {
+            if (event.GetKeyCode() == WXK_SHIFT) received = true;
             event.Skip();
         });
         {
@@ -127,22 +115,13 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
         TestClock::StopWatch clock;
         while (!received && clock.Time() < 3000) {
 #ifdef __WXGTK__
-            if (!x11) {
-                const auto pendingStartedUs = g_get_monotonic_time();
-                wxTheApp->ProcessPendingEvents();
-                const auto pendingElapsedUs = g_get_monotonic_time() - pendingStartedUs;
-                pendingTotalUs += pendingElapsedUs;
-                pendingMaxUs = std::max(pendingMaxUs, pendingElapsedUs);
-            }
-            const auto nativeStartedUs = g_get_monotonic_time();
-            if (x11)
+            // Preserve native input priority until the owned editor receives key-up.
+            if (x11) {
                 NativeSearch::DispatchX11Iteration();
-            else
+            } else {
+                wxTheApp->ProcessPendingEvents();
                 gtk_main_iteration_do(FALSE);
-            const auto nativeElapsedUs = g_get_monotonic_time() - nativeStartedUs;
-            nativeTotalUs += nativeElapsedUs;
-            nativeMaxUs = std::max(nativeMaxUs, nativeElapsedUs);
-            ++iterations;
+            }
 #else
             wxYield();
 #endif
@@ -150,18 +129,6 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
         }
     }
 #ifdef __WXGTK__
-    const auto& lastEvent = observation.LastKeyEvent();
-    std::println(stderr,
-                 "SEEDING_GESTURE_PROBE mono_start_us={} elapsed_us={} local_release={:d} "
-                 "observed_release={:d} release_mono_us={} iterations={} pending_total_us={} pending_max_us={} "
-                 "native_total_us={} native_max_us={} last_phase={} last_key={} last_modifiers={} "
-                 "last_target={} current_focus={} owned_editor={} frame_active={:d} editor_focus={:d}",
-                 gestureStartedUs, g_get_monotonic_time() - gestureStartedUs, received, observedRelease,
-                 releaseReceivedUs, iterations, pendingTotalUs, pendingMaxUs, nativeTotalUs, nativeMaxUs,
-                 lastEvent.phase, lastEvent.key, lastEvent.modifiers, static_cast<void*>(lastEvent.target),
-                 static_cast<void*>(wxWindow::FindFocus()), static_cast<void*>(editor), frame->IsActive(),
-                 editor->HasFocus());
-    std::fflush(stderr);
     if (!received)
         NativeKeys::ObserveShortcutReleaseFailure(frame, path, "gesture", WXK_SHIFT, received,
                                                   observation.LastKeyEvent());
