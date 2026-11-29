@@ -112,18 +112,12 @@ inline void VerifyProfiles() {
         throw std::runtime_error("both fixed text schemes stay outside the original favorite list");
     FontSettings imported;
     SyntaxExtensions extensions;
-    std::string input = "[File Extensions]
-                        ";
-        for (const auto& scheme : Bases) input +=
-        std::string(scheme.section) + "=fixture" + std::to_string(scheme.identity) +
-        "
-        ";
-        for (const auto& scheme : Bases) input += std::string("[") + scheme.section +
-                                                  "]
-                                                  Default = fore : #123456;
-size:
-    +1 UseDefaultCodeStyle = 0 ";
-        const auto source = TestFiles::TemporaryDirectory("all-scheme-profile-import.ini");
+    std::string input = "[File Extensions]\n";
+    for (const auto& scheme : Bases)
+        input += std::string(scheme.section) + "=fixture" + std::to_string(scheme.identity) + "\n";
+    for (const auto& scheme : Bases)
+        input += std::string("[") + scheme.section + "]\nDefault=fore:#123456; size:+1\nUseDefaultCodeStyle=0\n";
+    const auto source = TestFiles::TemporaryDirectory("all-scheme-profile-import.ini");
     const auto target = TestFiles::TemporaryDirectory("all-scheme-profile-export.ini");
     TestFiles::WriteBytes(source, input);
     if (!StyleProfileIO::Import(TestFiles::Filename(source), imported, extensions))
