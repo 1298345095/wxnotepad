@@ -284,7 +284,7 @@ public:
                          {"envcase", "#!/bin/ENV bash", "Plain Text", 0},
                          {"quotedpath", "#!\"/bin/bash\"", "Bash", 0},
                          {"quotedname", "#!\"bash\"", "Plain Text", 0},
-                         {"leading", " #!/bin/bash", "Plain Text", 0},
+                         {"leading", " #!/bin/bash", "Config File", 0},
                          {"script.cgi", "#!/bin/csh", "C Shell", 1},
                          {"script.fcgi", "#!/bin/zsh", "Bash", 0},
                          {"script.sh", "#!/bin/python", "Bash", 0},

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from language_process_helpers import LanguageScene, language_settings
-from localization_package import bundle_application, menu_id
+from localization_package import Process, bundle_application, environment, menu_id
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)
@@ -19,6 +19,8 @@ args.evidence.mkdir(parents=True, exist_ok=True)
 PINNED_LEXERS = {"swift": "218", "zig": "139"}
 PINNED_COMMENT_STYLES = {"swift": "1", "zig": "1"}
 ORIGINAL_COMMENT_FOREGROUND_BGR = str(0x608060)
+# Original Styles.cpp::Style_AutoDetect selects C/C++ for // comments.
+PINNED_CONTENT_LEXER = "3"
 with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
     root = Path(name)
     executable = bundle_application(
@@ -103,10 +105,36 @@ with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
                     reopened.choose(undo)
                     reopened.send("save")
                     assert path.read_bytes() == original
-                fallback = scene.fallback(caption, original)
+                # Keep the original comment input and check its original content detection.
+                unknown = root / "unknown.extension"
+                unknown.write_bytes(original)
+                fallback = Process(
+                    executable,
+                    root / f"default-{scene.name}",
+                    environment(executable, scene.children, code),
+                    unknown,
+                )
+                try:
+                    assert fallback.state["lexer"] == PINNED_CONTENT_LEXER, fallback.state
+                    content_detection = dict(fallback.state)
+                    assert unknown.read_bytes() == original
+                    # The configured default applies only when all detection stages miss.
+                    neutral = root / "neutral.extension"
+                    neutral.write_bytes("unclassified 界\r\n".encode("utf-8-sig"))
+                    fallback.send("open", str(neutral))
+                    assert caption in fallback.state["document_status"], fallback.state
+                    fallback.close()
+                finally:
+                    fallback.stop()
+                fallback = fallback.state
                 (args.evidence / root.name / f"{code}-{suffix}.json").write_text(
                     json.dumps(
-                        {"parent": before, "reopened": reopened.state, "default": fallback},
+                        {
+                            "parent": before,
+                            "reopened": reopened.state,
+                            "content_detection": content_detection,
+                            "default": fallback,
+                        },
                         ensure_ascii=False,
                         indent=2,
                     ),
