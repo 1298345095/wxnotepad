@@ -250,6 +250,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         if (ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue())))
             completion.fillUpPunctuation += ch;
     values.autoInsertMask = document_.ReadInt("AutoInsertMask", defaults.autoInsertMask);
+    values.asmLineCommentChar = static_cast<AsmLineCommentChar>(
+        std::clamp(document_.ReadInt("AsmLineCommentChar", std::to_underlying(defaults.asmLineCommentChar)),
+                   std::to_underlying(AsmLineCommentChar::Semicolon), std::to_underlying(AsmLineCommentChar::At)));
     values.markOccurrences = document_.ReadInt("MarkOccurrences", defaults.markOccurrences);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
@@ -569,6 +572,8 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("AutoCFillUpMask", completion.fillUpMask, defaultCompletion.fillUpMask);
     document_.WriteString("AutoCFillUpPunctuation", completion.fillUpPunctuation, defaultCompletion.fillUpPunctuation);
     document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
+    document_.WriteInt("AsmLineCommentChar", std::to_underlying(values.asmLineCommentChar),
+                       std::to_underlying(defaults.asmLineCommentChar));
     document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
     document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
     document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);

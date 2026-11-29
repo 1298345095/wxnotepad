@@ -285,10 +285,28 @@ void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     const auto toggle = [this, comments, available](bool block) {
         if (!available(block ? SyntaxLexerAttribute::NoBlockComment : SyntaxLexerAttribute::NoLineComment)) return;
         const auto& syntax = SyntaxFor(document_.Language());
-        const auto rules = comments();
+        auto rules = comments();
+        const auto& preferences = settings_ ? settings_->values : defaults_;
+        if (document_.Language() == SyntaxLanguage::Assembly) {
+            // Pinned EditToggleCommentLine: Sharp and At include a mandatory
+            // boundary space independent of AutoInsertMask_SpaceAfterComment.
+            switch (preferences.asmLineCommentChar) {
+            case AsmLineCommentChar::Semicolon:
+                rules.line = ";";
+                break;
+            case AsmLineCommentChar::Sharp:
+                rules.line = "# ";
+                break;
+            case AsmLineCommentChar::Slash:
+                rules.line = "//";
+                break;
+            case AsmLineCommentChar::At:
+                rules.line = "@ ";
+                break;
+            }
+        }
         bool accepted = true;
         if (rules.line && (!block || !rules.open)) {
-            const auto& preferences = settings_ ? settings_->values : defaults_;
             accepted = editor_->ToggleLineComments(
                 rules.line, (preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0);
         } else if (rules.open) {
