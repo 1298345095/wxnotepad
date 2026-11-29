@@ -88,6 +88,53 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void NewlineBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Choose(frame, 39);
+    struct Fixture {
+        Scintilla::EndOfLine eol;
+        const char* text;
+        intptr_t anchor;
+        intptr_t caret;
+        const char* commented;
+        intptr_t newAnchor;
+        intptr_t newCaret;
+    };
+    constexpr Fixture fixtures[] = {
+        {Scintilla::EndOfLine::Lf, "abcdef", 2, 4, "ab\n#cs\ncd\n#ce\nef", 7, 9},
+        {Scintilla::EndOfLine::Cr, "abcdef", 4, 2, "ab\r#cs\rcd\r#ce\ref", 9, 7},
+        {Scintilla::EndOfLine::CrLf, "abcdef", 2, 4, "ab\r\n#cs\r\ncd\r\n#ce\r\nef", 9, 11},
+        {Scintilla::EndOfLine::Lf, "", 0, 0, "#cs\n#ce\n", 4, 4},
+        {Scintilla::EndOfLine::Lf, "alpha", 2, 2, "al\n#cs\n\n#ce\npha", 7, 7},
+    };
+    for (const auto& fixture : fixtures) {
+        TestEditor::ResetStream(editor, fixture.text, fixture.anchor, fixture.caret, fixture.eol);
+        Toggle(frame, true);
+        Require(TestEditor::Text(editor) == fixture.commented, "original partial-line and empty newline insertion");
+        TestEditor::RequireSelection(editor, fixture.newAnchor, fixture.newCaret,
+                                     "original newline caret and reversed selection adjustment");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "partial-line newline insertion remains one undo");
+    }
+    TestEditor::ResetStream(editor, "  #cs\nalpha\n #ce\nnext", 6, 11, Scintilla::EndOfLine::Lf);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame, true);
+    Require(TestEditor::Text(editor) == "alpha\nnext", "newline removal includes delimiter indentation and EOL");
+    TestEditor::RequireSelection(editor, 0, 5, "indented newline removal selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "  #cs\nalpha\n #ce\nnext" && !editor->Send(GetModify),
+            "both indented delimiter lines are restored by one undo");
+    TestEditor::ResetStream(editor, "alpha", 0, 5, Scintilla::EndOfLine::Lf);
+    editor->Send(SetReadOnly, 1);
+    Toggle(frame, true);
+    Require(TestEditor::Text(editor) == "alpha" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "newline enclosure uses original core read-only protection");
+    TestEditor::RequireSelection(editor, 4, 5, "read-only newline enclosure retains original selection repair");
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
+}
 void LineMarkerBoundaries(EditorControl* editor) {
     using enum Scintilla::Message;
     // Pinned Edit.cpp::EditToggleLineComments uses _strnicmp and the trailing
@@ -120,6 +167,7 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                NewlineBoundaries(frame);
                 LineMarkerBoundaries(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
