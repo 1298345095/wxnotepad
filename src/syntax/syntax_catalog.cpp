@@ -43,11 +43,74 @@ namespace {
 #include "syntax/generated/swift_scheme_data.h"
 #include "syntax/generated/zig_scheme_data.h"
 
-constexpr auto textExtensions = std::to_array<const char*>({"txt"});
-constexpr auto cppExtensions = std::to_array<const char*>({"c", "cpp", "cxx", "cc", "h", "hpp", "hxx", "hh"});
-constexpr auto pythonExtensions = std::to_array<const char*>({"py", "pyw", "pyi"});
-constexpr auto jsonExtensions = std::to_array<const char*>({"json"});
-constexpr auto bashExtensions = std::to_array<const char*>({"sh", "zsh", "bash", "in"});
+#include "syntax/generated/secondtext_scheme_data.h"
+#include "syntax/generated/abaqus_scheme_data.h"
+#include "syntax/generated/actionscript_scheme_data.h"
+#include "syntax/generated/smali_scheme_data.h"
+#include "syntax/generated/ansi_scheme_data.h"
+#include "syntax/generated/apdl_scheme_data.h"
+#include "syntax/generated/asm_scheme_data.h"
+#include "syntax/generated/asymptote_scheme_data.h"
+#include "syntax/generated/autoit3_scheme_data.h"
+#include "syntax/generated/avisynth_scheme_data.h"
+#include "syntax/generated/awk_scheme_data.h"
+#include "syntax/generated/blockdiag_scheme_data.h"
+#include "syntax/generated/cangjie_scheme_data.h"
+#include "syntax/generated/cil_scheme_data.h"
+#include "syntax/generated/coffeescript_scheme_data.h"
+#include "syntax/generated/config_scheme_data.h"
+#include "syntax/generated/d_scheme_data.h"
+#include "syntax/generated/dart_scheme_data.h"
+#include "syntax/generated/elixir_scheme_data.h"
+#include "syntax/generated/erlang_scheme_data.h"
+#include "syntax/generated/fsharp_scheme_data.h"
+#include "syntax/generated/fortran_scheme_data.h"
+#include "syntax/generated/gn_scheme_data.h"
+#include "syntax/generated/gradle_scheme_data.h"
+#include "syntax/generated/graphviz_scheme_data.h"
+#include "syntax/generated/groovy_scheme_data.h"
+#include "syntax/generated/haskell_scheme_data.h"
+#include "syntax/generated/haxe_scheme_data.h"
+#include "syntax/generated/inno_scheme_data.h"
+#include "syntax/generated/jamfile_scheme_data.h"
+#include "syntax/generated/julia_scheme_data.h"
+#include "syntax/generated/latex_scheme_data.h"
+#include "syntax/generated/lisp_scheme_data.h"
+#include "syntax/generated/llvm_scheme_data.h"
+#include "syntax/generated/mathematica_scheme_data.h"
+#include "syntax/generated/matlab_scheme_data.h"
+#include "syntax/generated/nim_scheme_data.h"
+#include "syntax/generated/nsis_scheme_data.h"
+#include "syntax/generated/ocaml_scheme_data.h"
+#include "syntax/generated/pascal_scheme_data.h"
+#include "syntax/generated/php_scheme_data.h"
+#include "syntax/generated/powerbuilder_scheme_data.h"
+#include "syntax/generated/r_scheme_data.h"
+#include "syntax/generated/rebol_scheme_data.h"
+#include "syntax/generated/resource_scheme_data.h"
+#include "syntax/generated/sas_scheme_data.h"
+#include "syntax/generated/scala_scheme_data.h"
+#include "syntax/generated/texinfo_scheme_data.h"
+#include "syntax/generated/typst_scheme_data.h"
+#include "syntax/generated/vbs_scheme_data.h"
+#include "syntax/generated/verilog_scheme_data.h"
+#include "syntax/generated/vhdl_scheme_data.h"
+#include "syntax/generated/vim_scheme_data.h"
+#include "syntax/generated/vb_scheme_data.h"
+#include "syntax/generated/wasm_scheme_data.h"
+#include "syntax/generated/winhex_scheme_data.h"
+#include "syntax/generated/text_scheme_data.h"
+
+constexpr auto cppExtensions =
+    std::to_array<const char*>({"c",   "cpp", "cxx", "cc",  "h",    "hpp", "cppm", "hxx", "hh", "inl",
+                                "ixx", "pch", "idl", "odl", "midl", "mm",  "xpm",  "cl",  "cu", "cuh"});
+constexpr auto pythonExtensions =
+    std::to_array<const char*>({"py", "pyw", "pyx", "pxd", "pxi", "pyi", "py3", "pth", "boo", "empy", "cobra", "gs",
+                                "bzl", "bazel", "BUILD", "mojo"});
+constexpr auto jsonExtensions =
+    std::to_array<const char*>({"json", "har", "ipynb", "jshintrc", "eslintrc", "babelrc", "prettierrc", "stylelintrc",
+                                "jsonld", "jsonc", "json5", "jsonl", "jscop"});
+constexpr auto bashExtensions = std::to_array<const char*>({"sh", "csh", "zsh", "bash", "tcsh", "m4", "in", "ac"});
 constexpr auto cShellExtensions = std::to_array<const char*>({"csh", "tcsh"});
 constexpr auto m4Extensions = std::to_array<const char*>({"m4", "ac"});
 constexpr auto cppProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "0"}});
@@ -73,6 +136,14 @@ constexpr auto javascriptProperties = std::to_array<SyntaxProperty>({{"lexer.lan
 constexpr auto jsxProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "1"}});
 constexpr auto typescriptProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "2"}});
 constexpr auto tsxProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "3"}});
+// Pinned Style_SetLexer's additional shared-lexer dialects.
+constexpr auto originalDialectOneProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "1"}});
+constexpr auto vbScriptProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "2"}});
+constexpr auto scilabProperties = std::to_array<SyntaxProperty>({{"lexer.lang", "2"}});
+constexpr auto octaveExtensions = std::to_array<const char*>({"m"});
+constexpr auto scilabExtensions = std::to_array<const char*>({"sce", "sci"});
+constexpr auto vbaExtensions = std::to_array<const char*>({"bas", "frm", "cls", "ctl", "pag", "dsr", "dob"});
+constexpr auto apacheExtensions = std::to_array<const char*>({"htaccess"});
 // Pinned Styles.cpp / LexHTML.cxx HtmlOption contract. lexer.lang stores
 // these flags as little endian bytes, rather than a decimal property string.
 enum HtmlOption : unsigned {
@@ -112,15 +183,6 @@ constexpr auto xsdExtensions = std::to_array<const char*>({"xsd"});
 constexpr auto xsltExtensions = std::to_array<const char*>({"xsl", "xslt"});
 constexpr auto dtdExtensions = std::to_array<const char*>({"dtd"});
 constexpr auto plistExtensions = std::to_array<const char*>({"plist"});
-// Pinned stlDefault.cpp::lexTextFile uses the distinct Text Settings table.
-constexpr SyntaxOriginalMetadata plainOriginal = [] {
-    SyntaxOriginalMetadata original{SyntaxLexerAttribute::NoLineComment | SyntaxLexerAttribute::NoBlockComment |
-                                        SyntaxLexerAttribute::IndentBasedFolding |
-                                        SyntaxLexerAttribute::IndentLookForward | SyntaxLexerAttribute::PlainTextFile,
-                                    4, 4, (1 << 1) | (1 << 2)};
-    original.schemeId = 0; // NP2LEX_TEXTFILE - NP2LEX_TEXTFILE.
-    return original;
-}();
 constexpr auto menuFamilies = std::to_array<SyntaxMenuGroup>({
     // TRANSLATORS: Original Scheme/Text File family.
     {SyntaxMenuFamily::TextFile, wxTRANSLATE("&Text File")},
@@ -133,7 +195,9 @@ constexpr auto menuFamilies = std::to_array<SyntaxMenuGroup>({
     // TRANSLATORS: Original Scheme/Markdown family and dialect order.
     {SyntaxMenuFamily::Markdown, wxTRANSLATE("Mark&down")},
     // TRANSLATORS: Original Scheme/Shell Script family, including Bash, C Shell and m4.
+    {SyntaxMenuFamily::Math, wxTRANSLATE("&Math")},
     {SyntaxMenuFamily::Shell, wxTRANSLATE("Shell Scri&pt")},
+    {SyntaxMenuFamily::VisualBasic, wxTRANSLATE("&Visual Basic")},
     // TRANSLATORS: Original Scheme/XML Document family and document dialects.
     {SyntaxMenuFamily::Xml, wxTRANSLATE("&XML Document")},
 });
@@ -153,7 +217,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      true,
      false,
      nullptr,
-     plainOriginal,
+     textOriginal,
      {SyntaxMenuFamily::TextFile, 0},
      // TRANSLATORS: Scheme chooser title; original NP2LEX_TEXTFILE. Not an INI section key.
      wxTRANSLATE("Text File")},
@@ -173,7 +237,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      autohotkeyOriginal,
-     {SyntaxMenuFamily::Standalone, 0}},
+     {SyntaxMenuFamily::Standalone, 8}},
     {wxTRANSLATE("Batch File"),
      batchExtensions,
      batchLists,
@@ -190,7 +254,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      batchOriginal,
-     {SyntaxMenuFamily::Standalone, 0}},
+     {SyntaxMenuFamily::Standalone, 12}},
     {wxTRANSLATE("PowerShell Script"),
      powershellExtensions,
      powershellLists,
@@ -207,7 +271,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      powershellOriginal,
-     {SyntaxMenuFamily::Standalone, 76}},
+     {SyntaxMenuFamily::Standalone, 60}},
     {wxTRANSLATE("C/C++"),
      cppExtensions,
      cppLists,
@@ -224,7 +288,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      cppOriginal,
-     {SyntaxMenuFamily::Standalone, 0},
+     {SyntaxMenuFamily::Standalone, 15},
      // TRANSLATORS: Original C/C++ base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("C/C++ Source")},
     {wxTRANSLATE("C# Source"),
@@ -243,7 +307,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      csharpOriginal,
-     {SyntaxMenuFamily::Standalone, 10}},
+     {SyntaxMenuFamily::Standalone, 14}},
     {wxTRANSLATE("Java Source"),
      javaExtensions,
      javaLists,
@@ -277,7 +341,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      kotlinOriginal,
-     {SyntaxMenuFamily::Standalone, 60}},
+     {SyntaxMenuFamily::Standalone, 44}},
     {wxTRANSLATE("Python"),
      pythonExtensions,
      pythonLists,
@@ -294,7 +358,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      true,
      "python3",
      pythonOriginal,
-     {SyntaxMenuFamily::Standalone, 80},
+     {SyntaxMenuFamily::Standalone, 61},
      // TRANSLATORS: Original Python base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("Python Script")},
     {wxTRANSLATE("JSON"),
@@ -313,7 +377,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      jsonOriginal,
-     {SyntaxMenuFamily::Standalone, 50},
+     {SyntaxMenuFamily::Standalone, 42},
      // TRANSLATORS: Original JSON base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("JSON Document")},
     {wxTRANSLATE("JavaScript"),
@@ -470,7 +534,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 5}},
+     {SyntaxMenuFamily::Html, 6}},
     {wxTRANSLATE("ASP JavaScript"),
      aspExtensions,
      htmlLists,
@@ -487,7 +551,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 6}},
+     {SyntaxMenuFamily::Html, 7}},
     {wxTRANSLATE("ASP.NET C#"),
      aspxExtensions,
      htmlLists,
@@ -504,7 +568,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 3}},
+     {SyntaxMenuFamily::Html, 4}},
     {wxTRANSLATE("ASP.NET VB"),
      aspxExtensions,
      htmlLists,
@@ -521,7 +585,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 4}},
+     {SyntaxMenuFamily::Html, 5}},
     {wxTRANSLATE("JSP"),
      jspExtensions,
      htmlLists,
@@ -538,7 +602,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 1}},
+     {SyntaxMenuFamily::Html, 2}},
     {wxTRANSLATE("JSPX"),
      jspxExtensions,
      htmlLists,
@@ -555,7 +619,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      htmlOriginal,
-     {SyntaxMenuFamily::Html, 2}},
+     {SyntaxMenuFamily::Html, 3}},
     {wxTRANSLATE("XML Document"),
      xmlExtensions,
      xmlLists,
@@ -674,7 +738,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      rustOriginal,
-     {SyntaxMenuFamily::Standalone, 90},
+     {SyntaxMenuFamily::Standalone, 76},
      // TRANSLATORS: Original Rust base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("Rust Source")},
     {wxTRANSLATE("Go"),
@@ -693,7 +757,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      goOriginal,
-     {SyntaxMenuFamily::Standalone, 30},
+     {SyntaxMenuFamily::Standalone, 31},
      // TRANSLATORS: Original Go base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("Go Source")},
     {wxTRANSLATE("Lua"),
@@ -712,7 +776,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      "lua",
      luaOriginal,
-     {SyntaxMenuFamily::Standalone, 70},
+     {SyntaxMenuFamily::Standalone, 48},
      // TRANSLATORS: Original Lua base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("Lua Script")},
     {wxTRANSLATE("GitHub GFM"),
@@ -784,7 +848,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      tomlOriginal,
-     {SyntaxMenuFamily::Standalone, 110},
+     {SyntaxMenuFamily::Standalone, 75},
      // TRANSLATORS: Original TOML base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("TOML File")},
     {wxTRANSLATE("YAML"),
@@ -803,7 +867,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      yamlOriginal,
-     {SyntaxMenuFamily::Standalone, 120},
+     {SyntaxMenuFamily::Standalone, 87},
      // TRANSLATORS: Original YAML base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("YAML Document")},
     {wxTRANSLATE("CMake"),
@@ -822,7 +886,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      cmakeOriginal,
-     {SyntaxMenuFamily::Standalone, 20},
+     {SyntaxMenuFamily::Standalone, 18},
      // TRANSLATORS: Original CMake base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("CMake Script")},
     // TRANSLATORS: Original CSS stylesheet scheme title.
@@ -914,7 +978,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      sqlOriginal,
-     {SyntaxMenuFamily::Standalone, 100}},
+     {SyntaxMenuFamily::Standalone, 70}},
     // TRANSLATORS: Original NP2LEX_INI scheme title; persistence uses its English key.
     {wxTRANSLATE("Ini Config File"),
      iniExtensions,
@@ -932,7 +996,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      iniOriginal,
-     {SyntaxMenuFamily::Standalone, 35}},
+     {SyntaxMenuFamily::Standalone, 37}},
     // TRANSLATORS: Original NP2LEX_MAKEFILE scheme title.
     {wxTRANSLATE("Makefile"),
      makeExtensions,
@@ -950,7 +1014,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      makeOriginal,
-     {SyntaxMenuFamily::Standalone, 75}},
+     {SyntaxMenuFamily::Standalone, 49}},
     // TRANSLATORS: Original NP2LEX_DIFF scheme title.
     {wxTRANSLATE("Diff File"),
      diffExtensions,
@@ -986,7 +1050,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      "ruby",
      rubyOriginal,
-     {SyntaxMenuFamily::Standalone, 85}},
+     {SyntaxMenuFamily::Standalone, 65}},
     // TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
     {wxTRANSLATE("Perl Script"),
      perlExtensions,
@@ -1004,7 +1068,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      "perl",
      perlOriginal,
-     {SyntaxMenuFamily::Standalone, 75}},
+     {SyntaxMenuFamily::Standalone, 57}},
     // TRANSLATORS: Original lexTcl / NP2LEX_TCL scheme name, used in menus, status and file filters.
     {wxTRANSLATE("Tcl Script"),
      tclExtensions,
@@ -1022,7 +1086,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      "wish",
      tclOriginal,
-     {SyntaxMenuFamily::Standalone, 105}},
+     {SyntaxMenuFamily::Standalone, 72}},
     // TRANSLATORS: Original lexCSV / NP2LEX_CSV scheme name, used in menus, status and file filters.
     {wxTRANSLATE("CSV File"),
      csvExtensions,
@@ -1040,7 +1104,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      csvOriginal,
-     {SyntaxMenuFamily::Standalone, 20}},
+     {SyntaxMenuFamily::Standalone, 22}},
     // TRANSLATORS: Original lexSwift / NP2LEX_SWIFT title, also used by F12 and file filters.
     {wxTRANSLATE("Swift Source"),
      swiftExtensions,
@@ -1058,7 +1122,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      swiftOriginal,
-     {SyntaxMenuFamily::Standalone, 102}},
+     {SyntaxMenuFamily::Standalone, 71}},
     // TRANSLATORS: Original lexZig / NP2LEX_ZIG title; Zig has no block-comment syntax.
     {wxTRANSLATE("Zig Source"),
      zigExtensions,
@@ -1076,7 +1140,1096 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      zigOriginal,
-     {SyntaxMenuFamily::Standalone, 130}},
+     {SyntaxMenuFamily::Standalone, 88}},
+
+    // Pinned lex2ndTextFile / NP2LEX_2NDTEXTFILE.
+    {wxTRANSLATE("2nd Text File"),
+     secondtextExtensions,
+     secondtextLists,
+     secondtextStyles,
+     {},
+     SCLEX_NULL,
+     SyntaxLanguage::SecondText,
+     true,
+     nullptr,
+     nullptr,
+     nullptr,
+     0,
+     true,
+     false,
+     nullptr,
+     secondtextOriginal,
+     {SyntaxMenuFamily::TextFile, 1}},
+    // Pinned lexABAQUS / NP2LEX_ABAQUS.
+    {wxTRANSLATE("ABAQUS"),
+     abaqusExtensions,
+     abaqusLists,
+     abaqusStyles,
+     {},
+     SCLEX_APDL,
+     SyntaxLanguage::Abaqus,
+     true,
+     "**",
+     nullptr,
+     nullptr,
+     SCE_APDL_COMMENT,
+     false,
+     false,
+     nullptr,
+     abaqusOriginal,
+     {SyntaxMenuFamily::Standalone, 1}},
+    // Pinned lexActionScript / NP2LEX_ACTIONSCRIPT.
+    {wxTRANSLATE("ActionScript"),
+     actionscriptExtensions,
+     actionscriptLists,
+     actionscriptStyles,
+     originalDialectOneProperties,
+     SCLEX_JAVASCRIPT,
+     SyntaxLanguage::ActionScript,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_JS_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     actionscriptOriginal,
+     {SyntaxMenuFamily::Standalone, 2}},
+    // Pinned lexSmali / NP2LEX_SMALI.
+    {wxTRANSLATE("Android Smali"),
+     smaliExtensions,
+     smaliLists,
+     smaliStyles,
+     {},
+     SCLEX_SMALI,
+     SyntaxLanguage::Smali,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_SMALI_COMMENTLINE,
+     false,
+     false,
+     nullptr,
+     smaliOriginal,
+     {SyntaxMenuFamily::Standalone, 3}},
+    // Pinned lexANSI / NP2LEX_ANSI.
+    {wxTRANSLATE("ANSI Art"),
+     ansiExtensions,
+     ansiLists,
+     ansiStyles,
+     {},
+     SCLEX_NULL,
+     SyntaxLanguage::AnsiArt,
+     true,
+     nullptr,
+     nullptr,
+     nullptr,
+     0,
+     true,
+     false,
+     nullptr,
+     ansiOriginal,
+     {SyntaxMenuFamily::Standalone, 4}},
+    // Pinned lexAPDL / NP2LEX_APDL.
+    {wxTRANSLATE("ANSYS APDL"),
+     apdlExtensions,
+     apdlLists,
+     apdlStyles,
+     originalDialectOneProperties,
+     SCLEX_APDL,
+     SyntaxLanguage::Apdl,
+     true,
+     "!",
+     nullptr,
+     nullptr,
+     SCE_APDL_COMMENT,
+     false,
+     false,
+     nullptr,
+     apdlOriginal,
+     {SyntaxMenuFamily::Standalone, 5}},
+    // Pinned lexASM / NP2LEX_ASM.
+    {wxTRANSLATE("Assembler Source"),
+     asmExtensions,
+     asmLists,
+     asmStyles,
+     {},
+     SCLEX_ASM,
+     SyntaxLanguage::Assembly,
+     true,
+     ";",
+     "/*",
+     "*/",
+     SCE_ASM_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     asmOriginal,
+     {SyntaxMenuFamily::Standalone, 6}},
+    // Pinned lexAsymptote / NP2LEX_ASYMPTOTE.
+    {wxTRANSLATE("Asymptote Code"),
+     asymptoteExtensions,
+     asymptoteLists,
+     asymptoteStyles,
+     {},
+     SCLEX_ASYMPTOTE,
+     SyntaxLanguage::Asymptote,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_ASY_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     asymptoteOriginal,
+     {SyntaxMenuFamily::Standalone, 7}},
+    // Pinned lexAutoIt3 / NP2LEX_AUTOIT3.
+    {wxTRANSLATE("AutoIt3 Script"),
+     autoit3Extensions,
+     autoit3Lists,
+     autoit3Styles,
+     {},
+     SCLEX_AUTOIT3,
+     SyntaxLanguage::AutoIt3,
+     true,
+     ";",
+     "#cs",
+     "#ce",
+     SCE_AU3_COMMENTBLOCK,
+     false,
+     false,
+     nullptr,
+     autoit3Original,
+     {SyntaxMenuFamily::Standalone, 9},
+     wxTRANSLATE("AutoIt3 Script"),
+     true},
+    // Pinned lexAviSynth / NP2LEX_AVISYNTH.
+    {wxTRANSLATE("AviSynth Script"),
+     avisynthExtensions,
+     avisynthLists,
+     avisynthStyles,
+     {},
+     SCLEX_AVISYNTH,
+     SyntaxLanguage::AviSynth,
+     true,
+     "#",
+     "/*",
+     "*/",
+     SCE_AVS_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     avisynthOriginal,
+     {SyntaxMenuFamily::Standalone, 10}},
+    // Pinned lexAwk / NP2LEX_AWK.
+    {wxTRANSLATE("Awk Script"),
+     awkExtensions,
+     awkLists,
+     awkStyles,
+     {},
+     SCLEX_AWK,
+     SyntaxLanguage::Awk,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_AWK_TASKMARKER,
+     false,
+     false,
+     "awk",
+     awkOriginal,
+     {SyntaxMenuFamily::Standalone, 11}},
+    // Pinned lexBlockdiag / NP2LEX_BLOCKDIAG.
+    {wxTRANSLATE("blockdiag"),
+     blockdiagExtensions,
+     blockdiagLists,
+     blockdiagStyles,
+     {},
+     SCLEX_GRAPHVIZ,
+     SyntaxLanguage::Blockdiag,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_GRAPHVIZ_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     blockdiagOriginal,
+     {SyntaxMenuFamily::Standalone, 13}},
+    // Pinned lexCangjie / NP2LEX_CANGJIE.
+    {wxTRANSLATE("Cangjie Source"),
+     cangjieExtensions,
+     cangjieLists,
+     cangjieStyles,
+     {},
+     SCLEX_CANGJIE,
+     SyntaxLanguage::Cangjie,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_CANGJIE_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     cangjieOriginal,
+     {SyntaxMenuFamily::Standalone, 16}},
+    // Pinned lexCIL / NP2LEX_CIL.
+    {wxTRANSLATE("CIL Assembly"),
+     cilExtensions,
+     cilLists,
+     cilStyles,
+     {},
+     SCLEX_CIL,
+     SyntaxLanguage::Cil,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_CIL_COMMENTBLOCK,
+     false,
+     false,
+     nullptr,
+     cilOriginal,
+     {SyntaxMenuFamily::Standalone, 17}},
+    // Pinned lexCoffeeScript / NP2LEX_COFFEESCRIPT.
+    {wxTRANSLATE("CoffeeScript"),
+     coffeescriptExtensions,
+     coffeescriptLists,
+     coffeescriptStyles,
+     {},
+     SCLEX_COFFEESCRIPT,
+     SyntaxLanguage::CoffeeScript,
+     true,
+     "#",
+     "###",
+     "###",
+     SCE_COFFEESCRIPT_TASKMARKER,
+     true,
+     false,
+     nullptr,
+     coffeescriptOriginal,
+     {SyntaxMenuFamily::Standalone, 19}},
+    // Pinned lexConfig / NP2LEX_CONFIG.
+    {wxTRANSLATE("Config File"),
+     configExtensions,
+     configLists,
+     configStyles,
+     {},
+     SCLEX_CONFIG,
+     SyntaxLanguage::Config,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_CONF_COMMENT,
+     false,
+     false,
+     nullptr,
+     configOriginal,
+     {SyntaxMenuFamily::Standalone, 20}},
+    // Pinned lexDLang / NP2LEX_DLANG.
+    {wxTRANSLATE("D Source"),
+     dExtensions,
+     dLists,
+     dStyles,
+     {},
+     SCLEX_DLANG,
+     SyntaxLanguage::D,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_D_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     dOriginal,
+     {SyntaxMenuFamily::Standalone, 23}},
+    // Pinned lexDart / NP2LEX_DART.
+    {wxTRANSLATE("Dart Source"),
+     dartExtensions,
+     dartLists,
+     dartStyles,
+     {},
+     SCLEX_DART,
+     SyntaxLanguage::Dart,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_DART_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     dartOriginal,
+     {SyntaxMenuFamily::Standalone, 24}},
+    // Pinned lexElixir / NP2LEX_ELIXIR.
+    {wxTRANSLATE("Elixir Source"),
+     elixirExtensions,
+     elixirLists,
+     elixirStyles,
+     originalDialectOneProperties,
+     SCLEX_ERLANG,
+     SyntaxLanguage::Elixir,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_ERLANG_COMMENTLINE,
+     true,
+     false,
+     nullptr,
+     elixirOriginal,
+     {SyntaxMenuFamily::Standalone, 26}},
+    // Pinned lexErlang / NP2LEX_ERLANG.
+    {wxTRANSLATE("Erlang Source"),
+     erlangExtensions,
+     erlangLists,
+     erlangStyles,
+     {},
+     SCLEX_ERLANG,
+     SyntaxLanguage::Erlang,
+     true,
+     "%",
+     nullptr,
+     nullptr,
+     SCE_ERLANG_COMMENTLINE,
+     true,
+     false,
+     "escript",
+     erlangOriginal,
+     {SyntaxMenuFamily::Standalone, 27}},
+    // Pinned lexFSharp / NP2LEX_FSHARP.
+    {wxTRANSLATE("F# Source"),
+     fsharpExtensions,
+     fsharpLists,
+     fsharpStyles,
+     {},
+     SCLEX_FSHARP,
+     SyntaxLanguage::FSharp,
+     true,
+     "//",
+     "(*",
+     "*)",
+     SCE_FSHARP_TASKMARKER,
+     true,
+     false,
+     nullptr,
+     fsharpOriginal,
+     {SyntaxMenuFamily::Standalone, 28}},
+    // Pinned lexFortran / NP2LEX_FORTRAN.
+    {wxTRANSLATE("Fortran Source"),
+     fortranExtensions,
+     fortranLists,
+     fortranStyles,
+     {},
+     SCLEX_FORTRAN,
+     SyntaxLanguage::Fortran,
+     true,
+     "!",
+     nullptr,
+     nullptr,
+     SCE_F_COMMENT,
+     false,
+     false,
+     nullptr,
+     fortranOriginal,
+     {SyntaxMenuFamily::Standalone, 29}},
+    // Pinned lexGN / NP2LEX_GN.
+    {wxTRANSLATE("GN Build Script"),
+     gnExtensions,
+     gnLists,
+     gnStyles,
+     {},
+     SCLEX_GN,
+     SyntaxLanguage::Gn,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_GN_COMMENT,
+     false,
+     false,
+     nullptr,
+     gnOriginal,
+     {SyntaxMenuFamily::Standalone, 30}},
+    // Pinned lexGradle / NP2LEX_GRADLE.
+    {wxTRANSLATE("Gradle Build Script"),
+     gradleExtensions,
+     gradleLists,
+     gradleStyles,
+     {},
+     SCLEX_GROOVY,
+     SyntaxLanguage::Gradle,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_GROOVY_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     gradleOriginal,
+     {SyntaxMenuFamily::Standalone, 32}},
+    // Pinned lexGraphViz / NP2LEX_GRAPHVIZ.
+    {wxTRANSLATE("GraphViz Dot"),
+     graphvizExtensions,
+     graphvizLists,
+     graphvizStyles,
+     {},
+     SCLEX_GRAPHVIZ,
+     SyntaxLanguage::GraphViz,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_GRAPHVIZ_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     graphvizOriginal,
+     {SyntaxMenuFamily::Standalone, 33}},
+    // Pinned lexGroovy / NP2LEX_GROOVY.
+    {wxTRANSLATE("Groovy Script"),
+     groovyExtensions,
+     groovyLists,
+     groovyStyles,
+     {},
+     SCLEX_GROOVY,
+     SyntaxLanguage::Groovy,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_GROOVY_TASKMARKER,
+     false,
+     false,
+     "groovy",
+     groovyOriginal,
+     {SyntaxMenuFamily::Standalone, 34}},
+    // Pinned lexHaskell / NP2LEX_HASKELL.
+    {wxTRANSLATE("Haskell Source"),
+     haskellExtensions,
+     haskellLists,
+     haskellStyles,
+     {},
+     SCLEX_HASKELL,
+     SyntaxLanguage::Haskell,
+     true,
+     "--",
+     "{-",
+     "-}",
+     SCE_HA_COMMENTBLOCK,
+     true,
+     false,
+     nullptr,
+     haskellOriginal,
+     {SyntaxMenuFamily::Standalone, 35}},
+    // Pinned lexHaxe / NP2LEX_HAXE.
+    {wxTRANSLATE("Haxe Script"),
+     haxeExtensions,
+     haxeLists,
+     haxeStyles,
+     {},
+     SCLEX_HAXE,
+     SyntaxLanguage::Haxe,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_HAXE_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     haxeOriginal,
+     {SyntaxMenuFamily::Standalone, 36}},
+    // Pinned lexInnoSetup / NP2LEX_INNOSETUP.
+    {wxTRANSLATE("Inno Setup Script"),
+     innoExtensions,
+     innoLists,
+     innoStyles,
+     {},
+     SCLEX_INNOSETUP,
+     SyntaxLanguage::InnoSetup,
+     true,
+     ";",
+     nullptr,
+     nullptr,
+     SCE_INNO_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     innoOriginal,
+     {SyntaxMenuFamily::Standalone, 38}},
+    // Pinned lexJamfile / NP2LEX_JAMFILE.
+    {wxTRANSLATE("Jamfile"),
+     jamfileExtensions,
+     jamfileLists,
+     jamfileStyles,
+     {},
+     SCLEX_JAMFILE,
+     SyntaxLanguage::Jamfile,
+     true,
+     "#",
+     "#|",
+     "|#",
+     SCE_JAM_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     jamfileOriginal,
+     {SyntaxMenuFamily::Standalone, 39}},
+    // Pinned lexJulia / NP2LEX_JULIA.
+    {wxTRANSLATE("Julia Script"),
+     juliaExtensions,
+     juliaLists,
+     juliaStyles,
+     {},
+     SCLEX_JULIA,
+     SyntaxLanguage::Julia,
+     true,
+     "#",
+     "#=",
+     "=#",
+     SCE_JULIA_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     juliaOriginal,
+     {SyntaxMenuFamily::Standalone, 43}},
+    // Pinned lexLaTeX / NP2LEX_LATEX.
+    {wxTRANSLATE("LaTeX File"),
+     latexExtensions,
+     latexLists,
+     latexStyles,
+     {},
+     SCLEX_LATEX,
+     SyntaxLanguage::LaTeX,
+     true,
+     "%",
+     "\\begin{comment}",
+     "\\end{comment}",
+     SCE_L_COMMENT2,
+     false,
+     false,
+     nullptr,
+     latexOriginal,
+     {SyntaxMenuFamily::Standalone, 45},
+     wxTRANSLATE("LaTeX File"),
+     true},
+    // Pinned lexLisp / NP2LEX_LISP.
+    {wxTRANSLATE("Lisp Script"),
+     lispExtensions,
+     lispLists,
+     lispStyles,
+     {},
+     SCLEX_LISP,
+     SyntaxLanguage::Lisp,
+     true,
+     ";",
+     "#|",
+     "|#",
+     SCE_LISP_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     lispOriginal,
+     {SyntaxMenuFamily::Standalone, 46}},
+    // Pinned lexLLVM / NP2LEX_LLVM.
+    {wxTRANSLATE("LLVM IR"),
+     llvmExtensions,
+     llvmLists,
+     llvmStyles,
+     {},
+     SCLEX_LLVM,
+     SyntaxLanguage::Llvm,
+     true,
+     ";",
+     nullptr,
+     nullptr,
+     SCE_LLVM_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     llvmOriginal,
+     {SyntaxMenuFamily::Standalone, 47}},
+    // Pinned lexMathematica / NP2LEX_MATHEMATICA.
+    {wxTRANSLATE("Mathematica"),
+     mathematicaExtensions,
+     mathematicaLists,
+     mathematicaStyles,
+     {},
+     SCLEX_MATHEMATICA,
+     SyntaxLanguage::Mathematica,
+     true,
+     nullptr,
+     "(*",
+     "*)",
+     SCE_MATHEMATICA_COMMENT,
+     false,
+     false,
+     nullptr,
+     mathematicaOriginal,
+     {SyntaxMenuFamily::Math, 0}},
+    // Pinned lexMatlab / NP2LEX_MATLAB.
+    {wxTRANSLATE("MATLAB Code"),
+     matlabExtensions,
+     matlabLists,
+     matlabStyles,
+     {},
+     SCLEX_MATLAB,
+     SyntaxLanguage::Matlab,
+     true,
+     "%",
+     "%{",
+     "%}",
+     SCE_MAT_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     matlabOriginal,
+     {SyntaxMenuFamily::Math, 1},
+     wxTRANSLATE("MATLAB Code"),
+     true},
+    // Pinned lexNim / NP2LEX_NIM.
+    {wxTRANSLATE("Nim Script"),
+     nimExtensions,
+     nimLists,
+     nimStyles,
+     {},
+     SCLEX_NIM,
+     SyntaxLanguage::Nim,
+     true,
+     "#",
+     "#[",
+     "]#",
+     SCE_NIM_TASKMARKER,
+     true,
+     false,
+     nullptr,
+     nimOriginal,
+     {SyntaxMenuFamily::Standalone, 53}},
+    // Pinned lexNsis / NP2LEX_NSIS.
+    {wxTRANSLATE("Nsis Setup Script"),
+     nsisExtensions,
+     nsisLists,
+     nsisStyles,
+     {},
+     SCLEX_NSIS,
+     SyntaxLanguage::Nsis,
+     true,
+     "#",
+     "/*",
+     "*/",
+     SCE_NSIS_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     nsisOriginal,
+     {SyntaxMenuFamily::Standalone, 54}},
+    // Pinned lexOCaml / NP2LEX_OCAML.
+    {wxTRANSLATE("OCaml Source"),
+     ocamlExtensions,
+     ocamlLists,
+     ocamlStyles,
+     {},
+     SCLEX_OCAML,
+     SyntaxLanguage::OCaml,
+     true,
+     nullptr,
+     "(*",
+     "*)",
+     SCE_OCAML_COMMENT,
+     true,
+     false,
+     nullptr,
+     ocamlOriginal,
+     {SyntaxMenuFamily::Standalone, 55}},
+    // Pinned lexPascal / NP2LEX_PASCAL.
+    {wxTRANSLATE("Pascal Source"),
+     pascalExtensions,
+     pascalLists,
+     pascalStyles,
+     {},
+     SCLEX_PASCAL,
+     SyntaxLanguage::Pascal,
+     true,
+     "//",
+     "{",
+     "}",
+     SCE_PAS_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     pascalOriginal,
+     {SyntaxMenuFamily::Standalone, 56}},
+    // Pinned lexPHP / NP2LEX_PHP.
+    {wxTRANSLATE("PHP Script"),
+     phpExtensions,
+     phpLists,
+     phpStyles,
+     {},
+     SCLEX_PHPSCRIPT,
+     SyntaxLanguage::Php,
+     true,
+     "//",
+     "/*",
+     "*/",
+     0,
+     false,
+     false,
+     "php",
+     phpOriginal,
+     {SyntaxMenuFamily::Html, 1}},
+    // Pinned lexPowerBuilder / NP2LEX_POWERBUILDER.
+    {wxTRANSLATE("PowerBuilder Source"),
+     powerbuilderExtensions,
+     powerbuilderLists,
+     powerbuilderStyles,
+     {},
+     SCLEX_POWERBUILDER,
+     SyntaxLanguage::PowerBuilder,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_POWERBUILDER_COMMENTBLOCK,
+     true,
+     false,
+     nullptr,
+     powerbuilderOriginal,
+     {SyntaxMenuFamily::Standalone, 59}},
+    // Pinned lexRLang / NP2LEX_RLANG.
+    {wxTRANSLATE("R Code"),
+     rExtensions,
+     rLists,
+     rStyles,
+     {},
+     SCLEX_RLANG,
+     SyntaxLanguage::R,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_R_TASKMARKER,
+     false,
+     false,
+     "Rscript",
+     rOriginal,
+     {SyntaxMenuFamily::Standalone, 62}},
+    // Pinned lexRebol / NP2LEX_REBOL.
+    {wxTRANSLATE("Rebol Script"),
+     rebolExtensions,
+     rebolLists,
+     rebolStyles,
+     {},
+     SCLEX_REBOL,
+     SyntaxLanguage::Rebol,
+     true,
+     ";",
+     "comment {",
+     "}",
+     SCE_REBOL_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     rebolOriginal,
+     {SyntaxMenuFamily::Standalone, 63},
+     wxTRANSLATE("Rebol Script"),
+     true},
+    // Pinned lexResourceScript / NP2LEX_RESOURCESCRIPT.
+    {wxTRANSLATE("Resource Script"),
+     resourceExtensions,
+     resourceLists,
+     resourceStyles,
+     originalDialectOneProperties,
+     SCLEX_CPP,
+     SyntaxLanguage::ResourceScript,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_C_COMMENTDOC_TAG_XML,
+     false,
+     false,
+     nullptr,
+     resourceOriginal,
+     {SyntaxMenuFamily::Standalone, 64}},
+    // Pinned lexSAS / NP2LEX_SAS.
+    {wxTRANSLATE("SAS File"),
+     sasExtensions,
+     sasLists,
+     sasStyles,
+     {},
+     SCLEX_SAS,
+     SyntaxLanguage::Sas,
+     true,
+     nullptr,
+     "/*",
+     "*/",
+     SCE_SAS_COMMENTBLOCK,
+     true,
+     false,
+     nullptr,
+     sasOriginal,
+     {SyntaxMenuFamily::Standalone, 67}},
+    // Pinned lexScala / NP2LEX_SCALA.
+    {wxTRANSLATE("Scala Script"),
+     scalaExtensions,
+     scalaLists,
+     scalaStyles,
+     {},
+     SCLEX_SCALA,
+     SyntaxLanguage::Scala,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_SCALA_TASKMARKER,
+     true,
+     false,
+     "scala",
+     scalaOriginal,
+     {SyntaxMenuFamily::Standalone, 68}},
+    // Pinned lexTexinfo / NP2LEX_TEXINFO.
+    {wxTRANSLATE("Texinfo File"),
+     texinfoExtensions,
+     texinfoLists,
+     texinfoStyles,
+     {},
+     SCLEX_TEXINFO,
+     SyntaxLanguage::Texinfo,
+     true,
+     "@c ",
+     "@ignore",
+     "@end ignore",
+     SCE_TEXINFO_COMMENT2,
+     false,
+     false,
+     nullptr,
+     texinfoOriginal,
+     {SyntaxMenuFamily::Standalone, 73},
+     wxTRANSLATE("Texinfo File"),
+     true},
+    // Pinned lexTypst / NP2LEX_TYPST.
+    {wxTRANSLATE("Typst File"),
+     typstExtensions,
+     typstLists,
+     typstStyles,
+     {},
+     SCLEX_TYPST,
+     SyntaxLanguage::Typst,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_TYPST_COMMENT_BLOCK,
+     false,
+     false,
+     nullptr,
+     typstOriginal,
+     {SyntaxMenuFamily::Standalone, 77}},
+    // Pinned lexVBScript / NP2LEX_VBSCRIPT.
+    {wxTRANSLATE("VBScript"),
+     vbsExtensions,
+     vbsLists,
+     vbsStyles,
+     vbScriptProperties,
+     SCLEX_VISUALBASIC,
+     SyntaxLanguage::VbScript,
+     true,
+     "\'",
+     nullptr,
+     nullptr,
+     SCE_VB_COMMENTLINE,
+     false,
+     false,
+     nullptr,
+     vbsOriginal,
+     {SyntaxMenuFamily::VisualBasic, 2}},
+    // Pinned lexVerilog / NP2LEX_VERILOG.
+    {wxTRANSLATE("Verilog HDL Source"),
+     verilogExtensions,
+     verilogLists,
+     verilogStyles,
+     {},
+     SCLEX_VERILOG,
+     SyntaxLanguage::Verilog,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_V_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     verilogOriginal,
+     {SyntaxMenuFamily::Standalone, 79}},
+    // Pinned lexVHDL / NP2LEX_VHDL.
+    {wxTRANSLATE("VHDL Source"),
+     vhdlExtensions,
+     vhdlLists,
+     vhdlStyles,
+     {},
+     SCLEX_VHDL,
+     SyntaxLanguage::Vhdl,
+     true,
+     "--",
+     "/*",
+     "*/",
+     SCE_VHDL_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     vhdlOriginal,
+     {SyntaxMenuFamily::Standalone, 80}},
+    // Pinned lexVim / NP2LEX_VIM.
+    {wxTRANSLATE("Vim Script"),
+     vimExtensions,
+     vimLists,
+     vimStyles,
+     {},
+     SCLEX_VIM,
+     SyntaxLanguage::Vim,
+     true,
+     "\"",
+     nullptr,
+     nullptr,
+     SCE_VIM_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     vimOriginal,
+     {SyntaxMenuFamily::Standalone, 81}},
+    // Pinned lexVisualBasic / NP2LEX_VISUALBASIC.
+    {wxTRANSLATE("Visual Basic"),
+     vbExtensions,
+     vbLists,
+     vbStyles,
+     {},
+     SCLEX_VISUALBASIC,
+     SyntaxLanguage::VisualBasic,
+     true,
+     "\'",
+     nullptr,
+     nullptr,
+     SCE_VB_COMMENTLINE,
+     false,
+     false,
+     nullptr,
+     vbOriginal,
+     {SyntaxMenuFamily::VisualBasic, 0}},
+    // Pinned lexWASM / NP2LEX_WASM.
+    {wxTRANSLATE("WebAssembly"),
+     wasmExtensions,
+     wasmLists,
+     wasmStyles,
+     {},
+     SCLEX_WASM,
+     SyntaxLanguage::Wasm,
+     true,
+     ";;",
+     "(;",
+     ";)",
+     SCE_WASM_COMMENTBLOCK,
+     false,
+     false,
+     nullptr,
+     wasmOriginal,
+     {SyntaxMenuFamily::Standalone, 84}},
+    // Pinned lexWinHex / NP2LEX_WINHEX.
+    {wxTRANSLATE("WinHex Script"),
+     winhexExtensions,
+     winhexLists,
+     winhexStyles,
+     {},
+     SCLEX_WINHEX,
+     SyntaxLanguage::WinHex,
+     true,
+     "//",
+     nullptr,
+     nullptr,
+     SCE_WINHEX_COMMENTLINE,
+     false,
+     false,
+     nullptr,
+     winhexOriginal,
+     {SyntaxMenuFamily::Standalone, 85}},
+    {wxTRANSLATE("Apache Config"),
+     apacheExtensions,
+     configLists,
+     configStyles,
+     {},
+     SCLEX_CONFIG,
+     SyntaxLanguage::ApacheConfig,
+     true,
+     "#",
+     nullptr,
+     nullptr,
+     SCE_CONF_COMMENT,
+     false,
+     false,
+     nullptr,
+     configOriginal,
+     {SyntaxMenuFamily::Html, 8}},
+    {wxTRANSLATE("Octave"),
+     octaveExtensions,
+     matlabLists,
+     matlabStyles,
+     originalDialectOneProperties,
+     SCLEX_MATLAB,
+     SyntaxLanguage::Octave,
+     true,
+     "%",
+     "%{",
+     "%}",
+     SCE_MAT_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     matlabOriginal,
+     {SyntaxMenuFamily::Math, 2},
+     wxTRANSLATE("Octave"),
+     true},
+    {wxTRANSLATE("Scilab"),
+     scilabExtensions,
+     matlabLists,
+     matlabStyles,
+     scilabProperties,
+     SCLEX_MATLAB,
+     SyntaxLanguage::Scilab,
+     true,
+     "//",
+     "/*",
+     "*/",
+     SCE_MAT_TASKMARKER,
+     false,
+     false,
+     nullptr,
+     matlabOriginal,
+     {SyntaxMenuFamily::Math, 3}},
+    {wxTRANSLATE("VBA / VB 6.0"),
+     vbaExtensions,
+     vbLists,
+     vbStyles,
+     originalDialectOneProperties,
+     SCLEX_VISUALBASIC,
+     SyntaxLanguage::Vba,
+     true,
+     "'",
+     nullptr,
+     nullptr,
+     SCE_VB_COMMENTLINE,
+     false,
+     false,
+     nullptr,
+     vbOriginal,
+     {SyntaxMenuFamily::VisualBasic, 1}},
 
 });
 
@@ -1151,7 +2304,7 @@ std::vector<int> OriginalFavoriteSchemeIds(const wxString& configuration) {
 std::vector<SyntaxLanguage> FavoriteSyntaxSchemes(const wxString& configuration) {
     std::vector<SyntaxLanguage> languages;
     for (const int identity : OriginalFavoriteSchemeIds(configuration)) {
-        if (identity <= 0) continue;
+        if (identity <= 0 || identity == SyntaxFor(SyntaxLanguage::SecondText).original.schemeId) continue;
         if (const auto language = SyntaxFromOriginalSchemeId(identity);
             language && std::ranges::find(languages, *language) == languages.end())
             languages.push_back(*language);
@@ -1164,6 +2317,13 @@ SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language) {
     if (language >= Html && language <= Jspx) return Html;
     if (language >= Xml && language <= Plist) return Xml;
     switch (language) {
+    case ApacheConfig:
+        return Config;
+    case Octave:
+    case Scilab:
+        return Matlab;
+    case Vba:
+        return VisualBasic;
     case Scss:
     case Less:
     case Hss:
@@ -1250,8 +2410,120 @@ const char* SyntaxSettingsSection(SyntaxLanguage language) {
         return swiftSettingsSection;
     case Zig:
         return zigSettingsSection;
+    case SecondText:
+        return secondtextSettingsSection;
+    case Abaqus:
+        return abaqusSettingsSection;
+    case ActionScript:
+        return actionscriptSettingsSection;
+    case Smali:
+        return smaliSettingsSection;
+    case AnsiArt:
+        return ansiSettingsSection;
+    case Apdl:
+        return apdlSettingsSection;
+    case Assembly:
+        return asmSettingsSection;
+    case Asymptote:
+        return asymptoteSettingsSection;
+    case AutoIt3:
+        return autoit3SettingsSection;
+    case AviSynth:
+        return avisynthSettingsSection;
+    case Awk:
+        return awkSettingsSection;
+    case Blockdiag:
+        return blockdiagSettingsSection;
+    case Cangjie:
+        return cangjieSettingsSection;
+    case Cil:
+        return cilSettingsSection;
+    case CoffeeScript:
+        return coffeescriptSettingsSection;
+    case Config:
+        return configSettingsSection;
+    case D:
+        return dSettingsSection;
+    case Dart:
+        return dartSettingsSection;
+    case Elixir:
+        return elixirSettingsSection;
+    case Erlang:
+        return erlangSettingsSection;
+    case FSharp:
+        return fsharpSettingsSection;
+    case Fortran:
+        return fortranSettingsSection;
+    case Gn:
+        return gnSettingsSection;
+    case Gradle:
+        return gradleSettingsSection;
+    case GraphViz:
+        return graphvizSettingsSection;
+    case Groovy:
+        return groovySettingsSection;
+    case Haskell:
+        return haskellSettingsSection;
+    case Haxe:
+        return haxeSettingsSection;
+    case InnoSetup:
+        return innoSettingsSection;
+    case Jamfile:
+        return jamfileSettingsSection;
+    case Julia:
+        return juliaSettingsSection;
+    case LaTeX:
+        return latexSettingsSection;
+    case Lisp:
+        return lispSettingsSection;
+    case Llvm:
+        return llvmSettingsSection;
+    case Mathematica:
+        return mathematicaSettingsSection;
+    case Matlab:
+        return matlabSettingsSection;
+    case Nim:
+        return nimSettingsSection;
+    case Nsis:
+        return nsisSettingsSection;
+    case OCaml:
+        return ocamlSettingsSection;
+    case Pascal:
+        return pascalSettingsSection;
+    case Php:
+        return phpSettingsSection;
+    case PowerBuilder:
+        return powerbuilderSettingsSection;
+    case R:
+        return rSettingsSection;
+    case Rebol:
+        return rebolSettingsSection;
+    case ResourceScript:
+        return resourceSettingsSection;
+    case Sas:
+        return sasSettingsSection;
+    case Scala:
+        return scalaSettingsSection;
+    case Texinfo:
+        return texinfoSettingsSection;
+    case Typst:
+        return typstSettingsSection;
+    case VbScript:
+        return vbsSettingsSection;
+    case Verilog:
+        return verilogSettingsSection;
+    case Vhdl:
+        return vhdlSettingsSection;
+    case Vim:
+        return vimSettingsSection;
+    case VisualBasic:
+        return vbSettingsSection;
+    case Wasm:
+        return wasmSettingsSection;
+    case WinHex:
+        return winhexSettingsSection;
     case PlainText:
-        return "Text File";
+        return textSettingsSection;
     default:
         std::unreachable();
     }
@@ -1287,10 +2559,24 @@ std::span<const SyntaxStyle> MarkupEmbeddedStyles() {
     return markupEmbeddedStyles;
 }
 
-SyntaxComments SyntaxCommentsFor(SyntaxLanguage language, int style) {
+SyntaxComments SyntaxCommentsFor(SyntaxLanguage language, int style, int lineState) {
     const auto& syntax = SyntaxFor(language);
-    if (syntax.lexer != SCLEX_HTML) return {syntax.lineComment, syntax.blockCommentOpen, syntax.blockCommentClose};
+    // Original EditAutoC.cpp line-state flags, shared with the pinned lexers.
+    constexpr int InnoPreprocessor = 1 << 5;
+    constexpr int InnoCodeSection = 1 << 6;
+    constexpr int Vim9Script = 1 << 3;
+    if (language == SyntaxLanguage::InnoSetup) {
+        if (lineState & InnoCodeSection) return {"//", "{", "}"};
+        if (lineState & InnoPreprocessor) return {";", "/*", "*/"};
+        return {";", nullptr, nullptr};
+    }
+    if (language == SyntaxLanguage::Vim) return {lineState & Vim9Script ? "#" : "\"", nullptr, nullptr};
+    if (language == SyntaxLanguage::GraphViz || language == SyntaxLanguage::Blockdiag)
+        return lineState ? SyntaxComments{"//", "<!--", "-->"} : SyntaxComments{"//", "/*", "*/"};
+    if (syntax.lexer != SCLEX_HTML && syntax.lexer != SCLEX_PHPSCRIPT)
+        return {syntax.lineComment, syntax.blockCommentOpen, syntax.blockCommentClose, syntax.blockCommentNewLine};
     // EditAutoC.cpp::GetCurrentHtmlTextBlockEx and EditToggleComment{Line,Block}.
+    if (style >= SCE_PHP_DEFAULT) return {"//", "/*", "*/"};
     if (style >= css_style(SCE_CSS_DEFAULT)) return {nullptr, "/*", "*/"};
     if (style >= js_style(SCE_JS_DEFAULT)) return {"//", "/*", "*/"};
     if (style >= SCE_HB_DEFAULT) return {"'", nullptr, nullptr};
