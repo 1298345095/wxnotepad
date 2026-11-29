@@ -10,6 +10,51 @@ namespace {
 void Require(bool value, const char* message) {
     if (!value) throw TestEditor::Failure(message);
 }
+void Choose(EditorFrame* frame, int originalSchemeId) {
+    const auto language = SyntaxFromOriginalSchemeId(originalSchemeId);
+    Require(language.has_value(), "original comment scheme is reachable");
+    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", LanguageName(*language));
+    Require(id != wxNOT_FOUND, "original comment scheme is in the native menu");
+    NativeSearch::Command(frame, id);
+}
+void Toggle(EditorFrame* frame, bool block) {
+    const int id = frame->GetMenuBar()->FindMenuItem("Edit", block ? "Toggle Block Comment" : "Toggle Line Comment");
+    Require(id != wxNOT_FOUND, "comment command is in the Edit menu");
+    NativeSearch::Command(frame, id);
+}
+void NewlineComments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        int schemeId;
+        const char* commented;
+        intptr_t anchor;
+        intptr_t caret;
+    };
+    // Literal expectations follow pinned EditEncloseSelectionNewLine and the
+    // original scheme identities; no catalog delimiter derives the answers.
+    constexpr Fixture fixtures[] = {
+        {39, "#cs\nalpha\n#ce\n", 4, 9},       {42, "\\begin{comment}\nalpha\n\\end{comment}\n", 16, 21},
+        {74, "comment {\nalpha\n}\n", 10, 15}, {57, "@ignore\nalpha\n@end ignore\n", 8, 13},
+        {40, "%{\nalpha\n%}\n", 3, 8},
+    };
+    for (const auto& fixture : fixtures) {
+        Choose(frame, fixture.schemeId);
+        TestEditor::ResetStream(editor, "alpha", 0, 5, Scintilla::EndOfLine::Lf);
+        Toggle(frame, true);
+        Require(TestEditor::Text(editor) == fixture.commented, "original block markers occupy separate full lines");
+        TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret, "original newline block selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "alpha" && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "newline block insertion is one undo restoring save point");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == fixture.commented, "newline block insertion is one redo");
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Require(TestEditor::Text(editor) == "alpha\n", "newline uncomment removes both complete delimiter lines");
+        TestEditor::RequireSelection(editor, 0, 5, "newline uncomment preserves selected source");
+    }
+}
 void LineMarkerBoundaries(EditorControl* editor) {
     using enum Scintilla::Message;
     // Pinned Edit.cpp::EditToggleLineComments uses _strnicmp and the trailing
@@ -40,6 +85,7 @@ public:
         auto* frame = new EditorFrame(settings_.get());
         CallAfter([this, frame] {
             try {
+                NewlineComments(frame);
                 LineMarkerBoundaries(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
