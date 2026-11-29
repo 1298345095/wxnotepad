@@ -1,0 +1,543 @@
+{
+  "revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+  "executable": "F:\\wxnotepad-evidence\\launch-format-implementation-2026-11-26\\280\\original-01\\original-portable\\Notepad4.exe",
+  "executable_sha256": "c4ae363348fe833b39c9d9b77f1f0b85565f140f7c5e52c51a0b91cf896227d9",
+  "schemes": [
+    {
+      "scheme_id": 197,
+      "name": "2nd Text File",
+      "original_s_argument": "2nd Text File",
+      "original_command": 0,
+      "lexer": 1,
+      "group": 0
+    },
+    {
+      "scheme_id": 78,
+      "name": "ABAQUS",
+      "original_s_argument": "ABAQUS",
+      "original_command": 0,
+      "lexer": 61,
+      "group": 0
+    },
+    {
+      "scheme_id": 11,
+      "name": "ActionScript",
+      "original_s_argument": "ActionScript",
+      "original_command": 0,
+      "lexer": 211,
+      "group": 0
+    },
+    {
+      "scheme_id": 55,
+      "name": "Android Smali",
+      "original_s_argument": "Android Smali",
+      "original_command": 0,
+      "lexer": 205,
+      "group": 0
+    },
+    {
+      "scheme_id": 196,
+      "name": "ANSI Art",
+      "original_s_argument": "ANSI Art",
+      "original_command": 0,
+      "lexer": 1,
+      "group": 0
+    },
+    {
+      "scheme_id": 77,
+      "name": "ANSYS APDL",
+      "original_s_argument": "ANSYS APDL",
+      "original_command": 0,
+      "lexer": 61,
+      "group": 0
+    },
+    {
+      "scheme_id": 23,
+      "name": "Assembler Source",
+      "original_s_argument": "Assembler Source",
+      "original_command": 0,
+      "lexer": 34,
+      "group": 0
+    },
+    {
+      "scheme_id": 8,
+      "name": "Asymptote Code",
+      "original_s_argument": "Asymptote Code",
+      "original_command": 0,
+      "lexer": 85,
+      "group": 0
+    },
+    {
+      "scheme_id": 39,
+      "name": "AutoIt3 Script",
+      "original_s_argument": "AutoIt3 Script",
+      "original_command": 0,
+      "lexer": 60,
+      "group": 0
+    },
+    {
+      "scheme_id": 87,
+      "name": "AviSynth Script",
+      "original_s_argument": "AviSynth Script",
+      "original_command": 0,
+      "lexer": 104,
+      "group": 0
+    },
+    {
+      "scheme_id": 51,
+      "name": "Awk Script",
+      "original_s_argument": "Awk Script",
+      "original_command": 0,
+      "lexer": 222,
+      "group": 1
+    },
+    {
+      "scheme_id": 79,
+      "name": "blockdiag",
+      "original_s_argument": "blockdiag",
+      "original_command": 0,
+      "lexer": 206,
+      "group": 1
+    },
+    {
+      "scheme_id": 85,
+      "name": "Cangjie Source",
+      "original_s_argument": "Cangjie Source",
+      "original_command": 0,
+      "lexer": 227,
+      "group": 1
+    },
+    {
+      "scheme_id": 9,
+      "name": "CIL Assembly",
+      "original_s_argument": "CIL Assembly",
+      "original_command": 0,
+      "lexer": 127,
+      "group": 1
+    },
+    {
+      "scheme_id": 94,
+      "name": "CoffeeScript",
+      "original_s_argument": "CoffeeScript",
+      "original_command": 0,
+      "lexer": 102,
+      "group": 1
+    },
+    {
+      "scheme_id": 49,
+      "name": "Config File",
+      "original_s_argument": "Config File",
+      "original_command": 0,
+      "lexer": 17,
+      "group": 1
+    },
+    {
+      "scheme_id": 7,
+      "name": "D Source",
+      "original_s_argument": "D Source",
+      "original_command": 0,
+      "lexer": 79,
+      "group": 1
+    },
+    {
+      "scheme_id": 73,
+      "name": "Dart Source",
+      "original_s_argument": "Dart Source",
+      "original_command": 0,
+      "lexer": 138,
+      "group": 1
+    },
+    {
+      "scheme_id": 19,
+      "name": "Elixir Source",
+      "original_s_argument": "Elixir Source",
+      "original_command": 0,
+      "lexer": 53,
+      "group": 1
+    },
+    {
+      "scheme_id": 18,
+      "name": "Erlang Source",
+      "original_s_argument": "Erlang Source",
+      "original_command": 0,
+      "lexer": 53,
+      "group": 1
+    },
+    {
+      "scheme_id": 22,
+      "name": "F# Source",
+      "original_s_argument": "F# Source",
+      "original_command": 0,
+      "lexer": 132,
+      "group": 2
+    },
+    {
+      "scheme_id": 41,
+      "name": "Fortran Source",
+      "original_s_argument": "Fortran Source",
+      "original_command": 0,
+      "lexer": 36,
+      "group": 2
+    },
+    {
+      "scheme_id": 72,
+      "name": "GN Build Script",
+      "original_s_argument": "GN Build Script",
+      "original_command": 0,
+      "lexer": 215,
+      "group": 2
+    },
+    {
+      "scheme_id": 16,
+      "name": "Gradle Build Script",
+      "original_s_argument": "Gradle Build Script",
+      "original_command": 0,
+      "lexer": 220,
+      "group": 2
+    },
+    {
+      "scheme_id": 53,
+      "name": "GraphViz Dot",
+      "original_s_argument": "GraphViz Dot",
+      "original_command": 0,
+      "lexer": 206,
+      "group": 2
+    },
+    {
+      "scheme_id": 13,
+      "name": "Groovy Script",
+      "original_s_argument": "Groovy Script",
+      "original_command": 0,
+      "lexer": 220,
+      "group": 2
+    },
+    {
+      "scheme_id": 84,
+      "name": "Haskell Source",
+      "original_s_argument": "Haskell Source",
+      "original_command": 0,
+      "lexer": 68,
+      "group": 2
+    },
+    {
+      "scheme_id": 12,
+      "name": "Haxe Script",
+      "original_s_argument": "Haxe Script",
+      "original_command": 0,
+      "lexer": 219,
+      "group": 2
+    },
+    {
+      "scheme_id": 47,
+      "name": "Inno Setup Script",
+      "original_s_argument": "Inno Setup Script",
+      "original_command": 0,
+      "lexer": 76,
+      "group": 2
+    },
+    {
+      "scheme_id": 52,
+      "name": "Jamfile",
+      "original_s_argument": "Jamfile",
+      "original_command": 0,
+      "lexer": 221,
+      "group": 2
+    },
+    {
+      "scheme_id": 66,
+      "name": "Julia Script",
+      "original_s_argument": "Julia Script",
+      "original_command": 0,
+      "lexer": 133,
+      "group": 3
+    },
+    {
+      "scheme_id": 42,
+      "name": "LaTeX File",
+      "original_s_argument": "LaTeX File",
+      "original_command": 0,
+      "lexer": 14,
+      "group": 3
+    },
+    {
+      "scheme_id": 58,
+      "name": "Lisp Script",
+      "original_s_argument": "Lisp Script",
+      "original_command": 0,
+      "lexer": 21,
+      "group": 3
+    },
+    {
+      "scheme_id": 60,
+      "name": "LLVM IR",
+      "original_s_argument": "LLVM IR",
+      "original_command": 0,
+      "lexer": 209,
+      "group": 3
+    },
+    {
+      "scheme_id": 64,
+      "name": "Mathematica",
+      "original_s_argument": "Mathematica",
+      "original_command": 0,
+      "lexer": 225,
+      "group": 3
+    },
+    {
+      "scheme_id": 40,
+      "name": "MATLAB Code",
+      "original_s_argument": "MATLAB Code",
+      "original_command": 0,
+      "lexer": 32,
+      "group": 3
+    },
+    {
+      "scheme_id": 81,
+      "name": "Nim Script",
+      "original_s_argument": "Nim Script",
+      "original_command": 0,
+      "lexer": 126,
+      "group": 3
+    },
+    {
+      "scheme_id": 56,
+      "name": "Nsis Setup Script",
+      "original_s_argument": "Nsis Setup Script",
+      "original_command": 0,
+      "lexer": 43,
+      "group": 3
+    },
+    {
+      "scheme_id": 83,
+      "name": "OCaml Source",
+      "original_s_argument": "OCaml Source",
+      "original_command": 0,
+      "lexer": 65,
+      "group": 3
+    },
+    {
+      "scheme_id": 24,
+      "name": "Pascal Source",
+      "original_s_argument": "Pascal Source",
+      "original_command": 0,
+      "lexer": 18,
+      "group": 3
+    },
+    {
+      "scheme_id": 29,
+      "name": "PHP Script",
+      "original_s_argument": "PHP Script",
+      "original_command": 0,
+      "lexer": 69,
+      "group": 4
+    },
+    {
+      "scheme_id": 20,
+      "name": "PowerBuilder Source",
+      "original_s_argument": "PowerBuilder Source",
+      "original_command": 0,
+      "lexer": 214,
+      "group": 4
+    },
+    {
+      "scheme_id": 63,
+      "name": "R Code",
+      "original_s_argument": "R Code",
+      "original_command": 0,
+      "lexer": 86,
+      "group": 4
+    },
+    {
+      "scheme_id": 74,
+      "name": "Rebol Script",
+      "original_s_argument": "Rebol Script",
+      "original_command": 0,
+      "lexer": 71,
+      "group": 4
+    },
+    {
+      "scheme_id": 5,
+      "name": "Resource Script",
+      "original_s_argument": "Resource Script",
+      "original_command": 0,
+      "lexer": 3,
+      "group": 4
+    },
+    {
+      "scheme_id": 65,
+      "name": "SAS File",
+      "original_s_argument": "SAS File",
+      "original_command": 0,
+      "lexer": 125,
+      "group": 4
+    },
+    {
+      "scheme_id": 14,
+      "name": "Scala Script",
+      "original_s_argument": "Scala Script",
+      "original_command": 0,
+      "lexer": 212,
+      "group": 4
+    },
+    {
+      "scheme_id": 57,
+      "name": "Texinfo File",
+      "original_s_argument": "Texinfo File",
+      "original_command": 0,
+      "lexer": 202,
+      "group": 4
+    },
+    {
+      "scheme_id": 17,
+      "name": "Typst File",
+      "original_s_argument": "Typst File",
+      "original_command": 0,
+      "lexer": 217,
+      "group": 4
+    },
+    {
+      "scheme_id": 30,
+      "name": "VBScript",
+      "original_s_argument": "VBScript",
+      "original_command": 0,
+      "lexer": 8,
+      "group": 4
+    },
+    {
+      "scheme_id": 44,
+      "name": "Verilog HDL Source",
+      "original_s_argument": "Verilog HDL Source",
+      "original_command": 0,
+      "lexer": 56,
+      "group": 5
+    },
+    {
+      "scheme_id": 43,
+      "name": "VHDL Source",
+      "original_s_argument": "VHDL Source",
+      "original_command": 0,
+      "lexer": 64,
+      "group": 5
+    },
+    {
+      "scheme_id": 59,
+      "name": "Vim Script",
+      "original_s_argument": "Vim Script",
+      "original_command": 0,
+      "lexer": 207,
+      "group": 5
+    },
+    {
+      "scheme_id": 21,
+      "name": "Visual Basic",
+      "original_s_argument": "Visual Basic",
+      "original_command": 0,
+      "lexer": 8,
+      "group": 5
+    },
+    {
+      "scheme_id": 70,
+      "name": "WebAssembly",
+      "original_s_argument": "WebAssembly",
+      "original_command": 0,
+      "lexer": 213,
+      "group": 5
+    },
+    {
+      "scheme_id": 86,
+      "name": "WinHex Script",
+      "original_s_argument": "WinHex Script",
+      "original_command": 0,
+      "lexer": 226,
+      "group": 5
+    },
+    {
+      "scheme_id": 49,
+      "name": "Apache Config",
+      "original_s_argument": "Config File",
+      "original_command": 40738,
+      "lexer": 17,
+      "group": 5
+    },
+    {
+      "scheme_id": 40,
+      "name": "Octave",
+      "original_s_argument": "MATLAB Code",
+      "original_command": 40724,
+      "lexer": 32,
+      "group": 5
+    },
+    {
+      "scheme_id": 40,
+      "name": "Scilab",
+      "original_s_argument": "MATLAB Code",
+      "original_command": 40725,
+      "lexer": 32,
+      "group": 5
+    },
+    {
+      "scheme_id": 21,
+      "name": "VBA / VB 6.0",
+      "original_s_argument": "Visual Basic",
+      "original_command": 40736,
+      "lexer": 8,
+      "group": 5
+    }
+  ],
+  "files": {
+    "all_schemes_styles_0.tsv": {
+      "rows": 80,
+      "sha256": "9fff8934ef825ebaff7b2be2cf57eddcf8b1370c60a3342a72f731819fa23764"
+    },
+    "all_schemes_operations_0.tsv": {
+      "rows": 104,
+      "sha256": "7917d584be2abfd6eb1cf848f09039a76741ce460ad7a0c76a8d490b97d4ee01"
+    },
+    "all_schemes_styles_1.tsv": {
+      "rows": 80,
+      "sha256": "1a21190fddbbdd45731c1ff722f7c2cde8765bf7fc8b2a928cea90992a4d5534"
+    },
+    "all_schemes_operations_1.tsv": {
+      "rows": 102,
+      "sha256": "df490a0444c1f4ffb8f8f5372418ce662752c4f9232749b7a8b7ed37342a19cb"
+    },
+    "all_schemes_styles_2.tsv": {
+      "rows": 80,
+      "sha256": "7fd63632f70a49e785cf030aa0d23af35a12c1af81b6e8b90f23be128dce4309"
+    },
+    "all_schemes_operations_2.tsv": {
+      "rows": 105,
+      "sha256": "2702bbe11ada5c3888cde895c23bec67f8e662916f5a04ca3bc1bdbe18d94bfa"
+    },
+    "all_schemes_styles_3.tsv": {
+      "rows": 80,
+      "sha256": "3cd9fcff5c360dc2f0ceffc5d6e2683ccc8aec5f1c73017970a8b2faf10a68b7"
+    },
+    "all_schemes_operations_3.tsv": {
+      "rows": 107,
+      "sha256": "42d4c70b765e52012c5750c5b7142e5a0c880bb57032acbaa3b72a57e8cd0390"
+    },
+    "all_schemes_styles_4.tsv": {
+      "rows": 80,
+      "sha256": "51a3c2357484c9c51f94313afebb1ac2ae4a5458e5443df7e21d28b86d7ad102"
+    },
+    "all_schemes_operations_4.tsv": {
+      "rows": 107,
+      "sha256": "54f552d8a85400a486c00827696ebc79c9fc725ae30176744a10f1593ddafcf7"
+    },
+    "all_schemes_styles_5.tsv": {
+      "rows": 80,
+      "sha256": "6a70b464918c19092c31a56b7b04dd73f66e06d0f4b6891da28d726a7ce43654"
+    },
+    "all_schemes_operations_5.tsv": {
+      "rows": 119,
+      "sha256": "b47c72ce9ba61f4ead2a5c045f0e78cc7789ea10023df444fa1fcfcff257c817"
+    }
+  },
+  "sources": {
+    "capture_all_schemes.py": "9aaa9d6d5402df68189fb067317367b4d0e98cda0bde7b8e93d8a372126c4678",
+    "all_schemes_samples.py": "c48f098fc9b0563717da4ef0f0c1eec4e90214b24df31bce21deb8f98af83eeb",
+    "original_host.py": "f2adf36db178a580cdec0c2a813f88436cd3f490d9faee4c5ce99c51b15cb818",
+    "script_language_capture.py": "f8be30c00cf69d106036155886947550484ecca12c1824a5f1e8a74692c6a3e6"
+  }
+}
