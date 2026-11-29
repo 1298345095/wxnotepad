@@ -226,12 +226,13 @@ private:
             return item;
         };
         add(root, SyntaxLanguage::PlainText);
+        add(root, SyntaxLanguage::SecondText);
         const auto favorites = tree_->AppendItem(root, _("Favorite Schemes"));
         for (const auto language : FavoriteSyntaxSchemes(settings_.favoriteSchemes))
             add(favorites, language);
         std::vector<SyntaxLanguage> languages;
         for (const auto& definition : SyntaxCatalog())
-            if (definition.language != SyntaxLanguage::PlainText &&
+            if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
                 SyntaxSettingsLanguage(definition.language) == definition.language)
                 languages.push_back(definition.language);
         std::ranges::sort(languages, [](auto first, auto second) {
