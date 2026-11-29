@@ -55,8 +55,10 @@ void CheckOriginalRules() {
     Check("sample.cgi", "#!/usr/bin/env escript\n", Erlang);
     Check("sample.cgi", "#!/usr/bin/env php\n", Php);
     // Original case-folding precedes a capitalized Rscript comparison, leaving
-    // this interpreter unrecognized; ordinary sharp-comment sniffing picks Shell.
-    Check("sample.unknown", "#!/usr/bin/env Rscript\n", Bash);
+    // this interpreter unrecognized. The first shebang is excluded from the
+    // ordinary sharp-comment count in Style_AutoDetect as well.
+    if (DetectLanguage("sample.unknown", "#!/usr/bin/env Rscript\n"))
+        throw std::runtime_error("pinned Rscript shebang stays unrecognized");
     Check("sample.unknown", "# ordinary config comment\n", Config);
     Check("sample.unknown", "---\nkey: value\n", Yaml);
     Check("sample.unknown", "{\n  \"key\": 1\n}\n", Json);
