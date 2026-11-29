@@ -8,6 +8,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 
 class CompletionCacheData(unittest.TestCase):
+    def test_apache_extra_list_preserves_directives_and_sections(self):
+        from update_completion_cache import generate_apache
+
+        # Pinned EditAutoC_Data0.h stores Apache completion separately from
+        # lexConfig's empty keyword table. ServerNa has exactly one candidate.
+        source = b"""static const char * const kwApache[NP2_KEYWORDS_COUNT] = {
+"Directory VirtualHost "
+, // Directive
+"ServerAdmin ServerAlias ServerName ServerRoot "
+, nullptr, nullptr
+};
+"""
+        output = generate_apache(source)
+        self.assertIn("static const NP2_KEYWORDS kwApache = {", output)
+        self.assertIn('"Directory VirtualHost "', output)
+        self.assertIn('"ServerAdmin ServerAlias ServerName ServerRoot "', output)
+        self.assertIn("src/EditAutoC_Data0.h", output)
+
     def test_scheme_identity_and_separate_masks(self):
         from update_completion_cache import generate_cache
 
