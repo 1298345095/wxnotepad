@@ -136,6 +136,22 @@ void DefaultScheme() {
     Require(resource.Save(true) && Ini(ini).Contains("DefaultScheme=5"),
             "the original Resource Script default survives settings round-trip");
     frame->Destroy();
+    TestFiles::WriteBytes(ini, "[Styles]\nDefaultScheme=999\n");
+    SettingsStore unavailable(TestFiles::Filename(ini));
+    frame = new EditorFrame(&unavailable);
+    Require(StatusMetadata(frame).Contains("Plain Text"),
+            "an unavailable original identity cannot alias an internal language ordinal");
+    Picker unknown;
+    unknown.action = [](wxDialog& dialog, wxTreeCtrl&) {
+        auto* control = wxDynamicCast(wxWindow::FindWindowByName("Default scheme", &dialog), wxCheckBox);
+        Require(control && control->GetValue(), "chooser displays the supported runtime fallback as default");
+        NativeSearch::Click(&dialog, wxID_OK);
+    };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Syntax Scheme..."));
+    Require(unknown.error.empty(), unknown.error.utf8_str());
+    Require(unavailable.Save(true) && Ini(ini).Contains("DefaultScheme=999"),
+            "an untouched unavailable default survives settings round-trip");
+    frame->Destroy();
     TestFiles::WriteBytes(ini, "[Styles]\nDefaultScheme=54\n");
     SettingsStore json(TestFiles::Filename(ini));
     frame = new EditorFrame(&json);
