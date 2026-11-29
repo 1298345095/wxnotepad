@@ -183,11 +183,29 @@ def main():
             assert windows, "The owned app has a native capture window"
             capture_and_check(fixture.dialogs, app, windows[-1], evidence / (name + ".png"), system_dialog=True)
 
-        def dialog_signal(name, window, target, expected_text, modal=False):
+        def focus_draft(name, target, expected_text):
+            started = time.monotonic()
+            deadline = started + 10
             assert target.get_component_iface().grab_focus(), "Focus editable native control"
-            text = target.get_text_iface()
-            assert text.set_caret_offset(3)
-            before = entry_receipt(target)
+            assert target.get_text_iface().set_caret_offset(3)
+            initial = receipt = entry_receipt(target)
+            try:
+                # GTK accepts the request before physical focus is delivered.
+                # Observe completion once; do not reissue focus after a signal.
+                while not receipt["focused"] and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                    receipt = entry_receipt(target)
+                assert receipt["focused"], receipt
+                assert receipt["text"] == expected_text and receipt["caret"] == 3, receipt
+                return receipt
+            finally:
+                (evidence / (name + "-focus-ready.json")).write_text(
+                    json.dumps({"initial": initial, "ready": receipt, "elapsed": time.monotonic() - started}, indent=2),
+                    encoding="utf-8",
+                )
+
+        def dialog_signal(name, window, target, expected_text, modal=False):
+            before = focus_draft(name, target, expected_text)
             assert before["focused"], before
             screenshot(name + "-before-light")
             control(1)
@@ -255,9 +273,7 @@ def main():
             assert "size:13" in initial["text"], ("Global Light style selected", initial)
             draft = "font:$(Code); size:17; fore:#123456; back:#FFFFFF"
             fixture.dialogs.set_input(style, "Style settings", draft)
-            assert target.get_component_iface().grab_focus()
-            assert target.get_text_iface().set_caret_offset(3)
-            before = entry_receipt(target)
+            before = focus_draft(outcome, target, draft)
             control(1)
             time.sleep(0.5)
             after = entry_receipt(target)
