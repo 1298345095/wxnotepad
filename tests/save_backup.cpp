@@ -17,6 +17,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef __WXMSW__
 #include <shlobj.h>
@@ -94,6 +95,7 @@ std::vector<fs::path> MatchingNames(const fs::path& directory, const fs::path& p
 class OwnedBackups {
 public:
     OwnedBackups() = default;
+    explicit OwnedBackups(std::vector<fs::path> owned) : paths(std::move(owned)) {}
     OwnedBackups(const OwnedBackups&) = delete;
     OwnedBackups& operator=(const OwnedBackups&) = delete;
     OwnedBackups(OwnedBackups&&) = delete;
