@@ -55,6 +55,39 @@ void NewlineComments(EditorFrame* frame) {
         TestEditor::RequireSelection(editor, 0, 5, "newline uncomment preserves selected source");
     }
 }
+void ContextComments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        int schemeId;
+        const char* source;
+        intptr_t start;
+        intptr_t end;
+        bool block;
+        const char* commented;
+    };
+    // These contexts are the original switch cases in EditToggleCommentLine
+    // and EditToggleCommentBlock: line state for Inno/Vim, style for PHP.
+    constexpr Fixture fixtures[] = {
+        {47, "[Code]\nvalue\n", 7, 12, false, "[Code]\n// value\n"},
+        {47, "[Setup]\nvalue\n", 8, 13, false, "[Setup]\n; value\n"},
+        {47, "[Code]\nvalue\n", 7, 12, true, "[Code]\n{value}\n"},
+        {59, "vim9script\nvar value = 1\n", 11, 24, false, "vim9script\n# var value = 1\n"},
+        {59, "let value = 1\n", 0, 13, false, "\" let value = 1\n"},
+        {29, "<?php\n$value = 1;\n", 6, 17, false, "<?php\n// $value = 1;\n"},
+        {29, "<?php\n$value = 1;\n", 6, 17, true, "<?php\n/*$value = 1;*/\n"},
+    };
+    for (const auto& fixture : fixtures) {
+        Choose(frame, fixture.schemeId);
+        TestEditor::ResetStream(editor, fixture.source, fixture.start, fixture.end, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, fixture.block);
+        Require(TestEditor::Text(editor) == fixture.commented, "comment command uses original current context");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == fixture.source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "context comment is one undo restoring original source and save point");
+    }
+}
 void LineMarkerBoundaries(EditorControl* editor) {
     using enum Scintilla::Message;
     // Pinned Edit.cpp::EditToggleLineComments uses _strnicmp and the trailing
@@ -86,6 +119,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NewlineComments(frame);
+                ContextComments(frame);
                 LineMarkerBoundaries(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
