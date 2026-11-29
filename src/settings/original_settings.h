@@ -27,6 +27,8 @@ struct OriginalTabs {
 
 enum class ColorMode { System = 0, Light = 1, Dark = 2 };
 
+enum class AsmLineCommentChar { Semicolon = 0, Sharp = 1, Slash = 2, At = 3 };
+
 enum class TitlePathNameFormat { NameOnly = 0, NameFirst = 1, FullPath = 2 };
 enum class SelectionAction : unsigned char { Google, Bing, Wikipedia, Custom1, Custom2 };
 
@@ -91,6 +93,7 @@ struct OriginalSettings {
     int longLineMode = 1;
     int selectOption = SelectOption_Default;
     int autoInsertMask = AutoInsertMask_Default;
+    AsmLineCommentChar asmLineCommentChar = AsmLineCommentChar::Semicolon;
     WordCompletionSettings completion;
     int markOccurrences = MarkOccurrenceOption_Default;
     bool saveFindReplace = false;
