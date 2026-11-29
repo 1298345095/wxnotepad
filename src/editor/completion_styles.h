@@ -8,6 +8,7 @@ struct CompletionStyles {
     std::array<uint32_t, 8> wordCharacters{}, characterPrefixes{}, rawStrings{}, genericTypes{}, ignoredWords{},
         comments{}, strings{}, plainText{};
     int lexer = 0;
+    SyntaxLanguage language = SyntaxLanguage::PlainText;
     int escapeCharacterStart = 0;
     int escapeCharacterStyle = 0;
     int characterLiteralStyle = 0;
