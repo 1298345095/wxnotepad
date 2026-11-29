@@ -10,6 +10,12 @@ namespace {
 void Require(bool value, const char* message) {
     if (!value) throw TestEditor::Failure(message);
 }
+void Text(EditorControl* editor, const char* expected, const char* message) {
+    const auto actual = TestEditor::Text(editor);
+    if (actual != expected)
+        DiagnosticPrint::Print(stderr, "Expected comment text <{}>; actual <{}>\n", expected, actual);
+    Require(actual == expected, message);
+}
 void Choose(EditorFrame* frame, int originalSchemeId) {
     const auto language = SyntaxFromOriginalSchemeId(originalSchemeId);
     Require(language.has_value(), "original comment scheme is reachable");
@@ -30,19 +36,25 @@ void NewlineComments(EditorFrame* frame) {
         const char* commented;
         intptr_t anchor;
         intptr_t caret;
+        const char* toggled;
+        intptr_t toggledAnchor;
+        intptr_t toggledCaret;
     };
     // Literal expectations follow pinned EditEncloseSelectionNewLine and the
     // original scheme identities; no catalog delimiter derives the answers.
     constexpr Fixture fixtures[] = {
-        {39, "#cs\nalpha\n#ce\n", 4, 9},       {42, "\\begin{comment}\nalpha\n\\end{comment}\n", 16, 21},
-        {74, "comment {\nalpha\n}\n", 10, 15}, {57, "@ignore\nalpha\n@end ignore\n", 8, 13},
-        {40, "%{\nalpha\n%}\n", 3, 8},
+        {39, "#cs\nalpha\n#ce\n", 4, 9, "alpha\n", 0, 5},
+        {42, "\\begin{comment}\nalpha\n\\end{comment}\n", 16, 21,
+         "\\begin{comment}\n\\begin{comment}\nalpha\n\\end{comment}\n\n\\end{comment}\n", 32, 37},
+        {74, "comment {\nalpha\n}\n", 10, 15, "alpha\n", 0, 5},
+        {57, "@ignore\nalpha\n@end ignore\n", 8, 13, "@ignore\n@ignore\nalpha\n@end ignore\n\n@end ignore\n", 16, 21},
+        {40, "%{\nalpha\n%}\n", 3, 8, "alpha\n", 0, 5},
     };
     for (const auto& fixture : fixtures) {
         Choose(frame, fixture.schemeId);
         TestEditor::ResetStream(editor, "alpha", 0, 5, Scintilla::EndOfLine::Lf);
         Toggle(frame, true);
-        Require(TestEditor::Text(editor) == fixture.commented, "original block markers occupy separate full lines");
+        Text(editor, fixture.commented, "original block markers occupy separate full lines");
         TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret, "original newline block selection");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "alpha" && !editor->Send(GetModify) && !editor->Send(CanUndo),
@@ -51,9 +63,99 @@ void NewlineComments(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.commented, "newline block insertion is one redo");
         editor->Send(Colourise, 0, -1);
         Toggle(frame, true);
-        Require(TestEditor::Text(editor) == "alpha\n", "newline uncomment removes both complete delimiter lines");
-        TestEditor::RequireSelection(editor, 0, 5, "newline uncomment preserves selected source");
+        // Independent pinned original capture: original-lf-comments.json.
+        // LaTeX/Texinfo delimiter styles prevent removal, so they wrap again.
+        Text(editor, fixture.toggled, "styled newline toggle matches the independently captured original");
+        TestEditor::RequireSelection(editor, fixture.toggledAnchor, fixture.toggledCaret,
+                                     "styled newline toggle retains original selection");
+        editor->Send(Undo);
+        Text(editor, fixture.commented, "one undo restores the first newline comment");
+        TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret, "newline toggle undo selection");
+        editor->Send(Redo);
+        Text(editor, fixture.toggled, "one redo restores the second original newline toggle");
+        TestEditor::RequireSelection(editor, fixture.toggledAnchor, fixture.toggledCaret,
+                                     "newline toggle redo selection");
     }
+}
+void ContextComments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        int schemeId;
+        const char* source;
+        intptr_t start;
+        intptr_t end;
+        bool block;
+        const char* commented;
+    };
+    // These contexts are the original switch cases in EditToggleCommentLine
+    // and EditToggleCommentBlock: line state for Inno/Vim, style for PHP.
+    constexpr Fixture fixtures[] = {
+        {47, "[Code]\nvalue\n", 7, 12, false, "[Code]\n// value\n"},
+        {47, "[Setup]\nvalue\n", 8, 13, false, "[Setup]\n; value\n"},
+        {47, "[Code]\nvalue\n", 7, 12, true, "[Code]\n{value}\n"},
+        {59, "vim9script\nvar value = 1\n", 11, 24, false, "vim9script\n# var value = 1\n"},
+        {59, "let value = 1\n", 0, 13, false, "\" let value = 1\n"},
+        {29, "<?php\n$value = 1;\n", 6, 17, false, "<?php\n// $value = 1;\n"},
+        {29, "<?php\n$value = 1;\n", 6, 17, true, "<?php\n/*$value = 1;*/\n"},
+    };
+    for (const auto& fixture : fixtures) {
+        Choose(frame, fixture.schemeId);
+        TestEditor::ResetStream(editor, fixture.source, fixture.start, fixture.end, Scintilla::EndOfLine::Lf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, fixture.block);
+        Text(editor, fixture.commented, "comment command uses original current context");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == fixture.source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "context comment is one undo restoring original source and save point");
+    }
+}
+void NewlineBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Choose(frame, 39);
+    struct Fixture {
+        Scintilla::EndOfLine eol;
+        const char* text;
+        intptr_t anchor;
+        intptr_t caret;
+        const char* commented;
+        intptr_t newAnchor;
+        intptr_t newCaret;
+    };
+    constexpr Fixture fixtures[] = {
+        {Scintilla::EndOfLine::Lf, "abcdef", 2, 4, "ab\n#cs\ncd\n#ce\nef", 7, 9},
+        {Scintilla::EndOfLine::Cr, "abcdef", 4, 2, "ab\r#cs\rcd\r#ce\ref", 9, 7},
+        {Scintilla::EndOfLine::CrLf, "abcdef", 2, 4, "ab\r\n#cs\r\ncd\r\n#ce\r\nef", 9, 11},
+        {Scintilla::EndOfLine::Lf, "", 0, 0, "#cs\n#ce\n", 4, 4},
+        {Scintilla::EndOfLine::Lf, "alpha", 2, 2, "al\n#cs\n\n#ce\npha", 7, 7},
+    };
+    for (const auto& fixture : fixtures) {
+        TestEditor::ResetStream(editor, fixture.text, fixture.anchor, fixture.caret, fixture.eol);
+        Toggle(frame, true);
+        Text(editor, fixture.commented, "original partial-line and empty newline insertion");
+        TestEditor::RequireSelection(editor, fixture.newAnchor, fixture.newCaret,
+                                     "original newline caret and reversed selection adjustment");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "partial-line newline insertion remains one undo");
+    }
+    TestEditor::ResetStream(editor, "  #cs\nalpha\n #ce\nnext", 6, 11, Scintilla::EndOfLine::Lf);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame, true);
+    Require(TestEditor::Text(editor) == "alpha\nnext", "newline removal includes delimiter indentation and EOL");
+    TestEditor::RequireSelection(editor, 0, 5, "indented newline removal selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "  #cs\nalpha\n #ce\nnext" && !editor->Send(GetModify),
+            "both indented delimiter lines are restored by one undo");
+    TestEditor::ResetStream(editor, "alpha", 0, 5, Scintilla::EndOfLine::Lf);
+    editor->Send(SetReadOnly, 1);
+    Toggle(frame, true);
+    Require(TestEditor::Text(editor) == "alpha" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "newline enclosure uses original core read-only protection");
+    TestEditor::RequireSelection(editor, 4, 5, "read-only newline enclosure retains original selection repair");
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
 }
 void LineMarkerBoundaries(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -86,6 +188,8 @@ public:
         CallAfter([this, frame] {
             try {
                 NewlineComments(frame);
+                ContextComments(frame);
+                NewlineBoundaries(frame);
                 LineMarkerBoundaries(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
