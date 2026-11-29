@@ -27,14 +27,14 @@ void CheckDetection() {
     Check("sample.cgi", python, Python);
     Check("sample.unknown", python, Python);
     Check("sample.conf", python, Python);
-    Check("sample.conf", "", PlainText);
+    Check("sample.conf", "", Config);
     Check("CMakeLists.txt", python, CMake);
     Check("Makefile.in", python, Makefile);
     Check("sample.cpp.in", python, Cpp);
     Check("sample.conf.in", python, Python);
     Check("sample.unknown", "[section]\nkey=value\n", Ini);
     Check(".settings", "#define FEATURE\n[section]\nkey=value\n", Ini);
-    Check(".settings", "#notpreprocessor\n[section]\nkey=value\n", std::nullopt);
+    Check(".settings", "#notpreprocessor\n[section]\nkey=value\n", Config);
 
     SyntaxDetectionOptions options;
     options.noCgiGuess = true;

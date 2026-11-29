@@ -85,6 +85,11 @@ def generate_special(data):
         r"AddList(words, SyntaxFor(SyntaxLanguage::Html), \1);",
         body,
     )
+    body = re.sub(
+        r"pWList.AddList\(lexJavaScript.pszKeyWords\[(.*?)\]\);",
+        r"AddList(words, SyntaxFor(SyntaxLanguage::JavaScript), \1);",
+        body,
+    )
     body = body.replace("pWList.AddListEx(", "words.AddKeywords(").replace("pWList.AddList(", "words.AddKeywords(")
     body = body.replace("np2_LexKeyword", "ExtraWords()")
     body = body.replace("autoCompletionConfig.bLaTeXInputMethod", "settings_.latexInputMethod")

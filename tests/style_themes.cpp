@@ -2,10 +2,13 @@
 #include "native_paint_helpers.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_scheme.h"
+#include "editor/display_units.h"
 #include <wx/ffile.h>
 #include <wx/filename.h>
 #include <wx/dcmemory.h>
 #include <SciLexer.h>
+#include <cmath>
+#include <string>
 
 namespace {
 using Scintilla::Message;
@@ -202,12 +205,119 @@ private:
                         editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x896745,
                     "explicit custom colours override native fallbacks and remain inherited by token styles");
             Pixels(frame, "custom", 0x896745);
+            PhpEmbeddedStyles(frame);
+            TextArtAndRebolStyles(frame);
             result_ = 0;
         } catch (const std::exception& error) {
             std::println(stderr, "style themes: {}", error.what());
         }
         frame->SetWindowStyleFlag(frame->GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
         frame->Close();
+    }
+    void PhpEmbeddedStyles(EditorFrame* frame) {
+        auto* editor = frame->Editor();
+        auto* bar = frame->GetMenuBar();
+        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "PHP Script"));
+        const std::string source = "<div class='page'><?php function demo() {} ?>"
+                                   "<style>body { color: red; }</style><script>const value = 1;</script></div>";
+        TestEditor::ResetStream(editor, source.c_str(), 9, 2);
+        const auto history = editor->Send(Message::GetUndoActions);
+        // Independent pinned stlHTML/stlJS/stlCSS/stlPHP and DarkTheme.ini values,
+        // in the native control's BGR representation. PHP copies HTML only through PHP Tag.
+        struct Expected {
+            const char* token;
+            int style;
+            unsigned light;
+            unsigned dark;
+        };
+        constexpr Expected expected[] = {
+            {"div", SCE_H_TAG, 0x008064, 0x008064},
+            {"<?php", SCE_H_QUESTION, 0x8b008b, 0x8b008b},
+            {"function", SCE_PHP_WORD, 0x0080ff, 0x0080ff},
+            {"const", SCE_STYLE_OFFSET_JS + SCE_JS_WORD, 0xff0000, 0x50b000},
+            {"color", SCE_STYLE_OFFSET_CSS + SCE_CSS_PROPERTY, 0x0040ff, 0x0040ff},
+            {"{ color", SCE_STYLE_OFFSET_CSS + SCE_CSS_OPERATOR, 0xb000b0, 0xa449a3},
+        };
+        for (const bool dark : {false, true}) {
+            NativeSearch::Command(frame, bar->FindMenuItem("Settings", dark ? "Dark" : "Light"));
+            editor->Send(Message::Colourise, 0, -1);
+            for (const auto& token : expected) {
+                const auto position = source.find(token.token);
+                Require(position != std::string::npos &&
+                            editor->Send(Message::GetStyleIndexAt, position) == token.style,
+                        "mixed PHP retains the original HTML, PHP, embedded JavaScript and CSS lexer styles");
+                Require(editor->Send(Message::StyleGetFore, token.style) == (dark ? token.dark : token.light),
+                        "PHP applies each embedded language's original Default/Dark token palette");
+                Require(editor->Send(Message::StyleGetBack, token.style) ==
+                            editor->Send(Message::StyleGetBack, DefaultStyle),
+                        "PHP embedded token backgrounds inherit the active document palette");
+            }
+            Require(editor->Send(Message::StyleGetBack, SCE_H_CDATA) == (dark ? 0x303030 : 0xc5c5c5),
+                    "PHP copies the original HTML style prefix including themed CDATA background");
+            Require(TestEditor::Text(editor) == source && editor->Send(Message::GetAnchor) == 9 &&
+                        editor->Send(Message::GetCurrentPos) == 2 && editor->Send(Message::GetUndoActions) == history,
+                    "PHP theme changes preserve bytes, reversed selection and undo history");
+        }
+        auto customized = editor->Fonts();
+        customized.Scheme(SyntaxLanguage::Html).tokenStyles["HTML Tag"] = "fore:#123456";
+        customized.Scheme(SyntaxLanguage::JavaScript).tokenStyles["Keyword"] = "fore:#234567";
+        customized.Scheme(SyntaxLanguage::Css).tokenStyles["Property"] = "fore:#345678";
+        editor->SetFontSettings(customized);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Php);
+        Require(editor->Send(Message::StyleGetFore, SCE_H_TAG) == 0x563412 &&
+                    editor->Send(Message::StyleGetFore, SCE_STYLE_OFFSET_JS + SCE_JS_WORD) == 0x674523 &&
+                    editor->Send(Message::StyleGetFore, SCE_STYLE_OFFSET_CSS + SCE_CSS_PROPERTY) == 0x785634,
+                "PHP embedded styles reuse the user's HTML, JavaScript and CSS profile customizations");
+    }
+    void TextArtAndRebolStyles(EditorFrame* frame) {
+        auto* editor = frame->Editor();
+        FontSettings fonts;
+        Require(fonts.Scheme(SyntaxLanguage::AnsiArt).defaultStyle == "font:Lucida Console",
+                "fresh ANSI Art settings retain the pinned original default font override");
+        fonts.globalStyles["Extra Line Spacing"] = "size:9";
+        editor->SetFontSettings(fonts);
+        // Style-only application intentionally does not change completion's active scheme.
+        ApplySyntaxStyles(*editor, SyntaxLanguage::AnsiArt);
+        const auto spacing = [editor](int pixels) {
+            const int expected = static_cast<int>(
+                std::lround(static_cast<double>(pixels * editor->GetDPI().y * editor->Send(Message::GetZoom)) /
+                            (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale)));
+            Require(editor->Send(Message::GetExtraAscent) == expected - expected / 2 &&
+                        editor->Send(Message::GetExtraDescent) == expected / 2,
+                    "ANSI Art spacing uses its original own profile and retains DPI/zoom scaling");
+        };
+        for (const int zoom : {100, 200}) {
+            editor->Send(Message::SetZoom, zoom);
+            spacing(1); // stlDefault.cpp ANSI Extra Line Spacing=size:-1, independent of global size:9.
+        }
+#ifdef __WXMSW__
+        std::string face(static_cast<size_t>(editor->Send(Message::StyleGetFont, DefaultStyle)) + 1, char{});
+        editor->Send(Message::StyleGetFont, DefaultStyle, reinterpret_cast<intptr_t>(face.data()));
+        Require(std::string(face.c_str()) == "Lucida Console", "native ANSI Art default uses its original font");
+#endif
+        fonts.Scheme(SyntaxLanguage::AnsiArt).tokenStyles["Extra Line Spacing"] = "size:7";
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::AnsiArt);
+        spacing(7);
+        fonts.Scheme(SyntaxLanguage::AnsiArt).defaultStyle.clear();
+        fonts.codeStyle = "font:$(Code); size:17";
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::AnsiArt);
+        Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1700,
+                "explicit empty ANSI default still inherits the global code font style");
+        ApplySyntaxStyles(*editor, SyntaxLanguage::SecondText);
+        spacing(9);
+        editor->Send(Message::SetZoom, 100);
+        fonts.globalStyles["Link"] = "fore:#123456; back:#456789; bold; italic; underline";
+        fonts.Scheme(SyntaxLanguage::Rebol).tokenStyles["URL"] = "fore:#FFFFFF";
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Rebol);
+        for (const auto style : {SCE_REBOL_URL, SCE_REBOL_EMAIL})
+            Require(editor->Send(Message::StyleGetFore, style) == 0x563412 &&
+                        editor->Send(Message::StyleGetBack, style) == 0x896745 &&
+                        editor->Send(Message::StyleGetBold, style) && editor->Send(Message::StyleGetItalic, style) &&
+                        editor->Send(Message::StyleGetUnderline, style),
+                    "Rebol URL/email copy the complete global Link style as in the original");
     }
     void Whitespace(EditorFrame* frame) {
         auto* editor = frame->Editor();

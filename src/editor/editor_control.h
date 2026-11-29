@@ -25,6 +25,7 @@
 #include <string_view>
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
+enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
 struct SyntaxOriginalMetadata;
 namespace Scintilla {
@@ -78,7 +79,8 @@ public:
     bool ModifyNumber(bool increase);
     // False reports the original unsupported rectangular-selection operation.
     bool ToggleLineComments(const char* prefix, bool spaceAfterComment);
-    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast);
+    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine = false,
+                             bool alternative = false);
     bool EncloseSelection(const wxString& before, const wxString& after);
     bool ConvertUrl(UrlConversion command);
     // Original EditURLEncodeSelection(false), without changing any selection or document state.
@@ -166,7 +168,7 @@ public:
     void SetCurrentBlockHighlighted(bool enabled);
     LineHighlightMode GetCurrentLineHighlightMode() const { return lineHighlightMode_; }
     void SetCurrentLineHighlightMode(LineHighlightMode mode);
-    void ApplyStylePixelSettings();
+    void ApplyStylePixelSettings(std::optional<SyntaxLanguage> language = std::nullopt);
     const CaretAppearance& GetCaretAppearance() const { return caretAppearance_; }
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
@@ -219,6 +221,7 @@ private:
     bool foldMarginWidthDirty_ = true;
     bool highlightCurrentBlock_ = true;
     std::shared_ptr<const FontSettings> fontSettings_;
+    std::optional<SyntaxLanguage> styleLanguage_;
     bool autoShrinkScrollWidth_ = false;
     Scintilla::Wrap wordWrapMode_ = Scintilla::Wrap::Auto;
     WrapContinuationIndent wordWrapIndent_ = WrapContinuationIndent::None;

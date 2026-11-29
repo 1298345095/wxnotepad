@@ -50,6 +50,9 @@ case NP2LEX_AUTOIT3:
   return AddWordResult_Finish;
  }
  break;
+case NP2LEX_ACTIONSCRIPT:
+ pWList.AddList(lexJavaScript.pszKeyWords[JavaScriptKeywordIndex_JSDoc]);
+ break;
 }
 return AddWordResult_None;
 }
@@ -61,6 +64,8 @@ void EditCompleteUpdateConfig() noexcept {
         self.assertIn("ch == '#' && iCurrentStyle == SCE_AU3_DEFAULT", output)
         self.assertIn("AddList(words, *pLex, AutoIt3KeywordIndex_Directive)", output)
         self.assertIn("return AddWordResult_Finish", output)
+        self.assertIn("AddList(words, SyntaxFor(SyntaxLanguage::JavaScript), JavaScriptKeywordIndex_JSDoc)", output)
+        self.assertNotIn("lexJavaScript", output)
 
     def test_keyword_indent_preserves_matlab_indent_only(self):
         from update_completion_cache import generate_indentation

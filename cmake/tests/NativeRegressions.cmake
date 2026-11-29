@@ -979,3 +979,7 @@ foreach(group RANGE 0 5)
     add_test(NAME original_all_schemes_${group} COMMAND syntax_all_schemes ${group})
     set_tests_properties(original_all_schemes_${group} PROPERTIES TIMEOUT 60)
 endforeach()
+
+add_editor_test(all_scheme_comments original_all_scheme_comments 60)
+
+add_editor_test(assembly_comment_preferences original_assembly_comment_preferences 60)
