@@ -66,6 +66,10 @@ extent, while every captured style byte and fold remains stable. The new driver
 therefore acknowledges real paints and compares all bytes/folds/line states;
 it does not apply the older shared helper's full-extent assumption. That shared
 helper and its existing callers retain their checks.
+The new replay also supplies a native command-and-paint callback for scheme
+selection, completion, comments, Undo and Redo. Existing language fixtures keep
+the same default command callback and its original sequence. This avoids
+repeating the older EOF-marker poll inside commands for each new operation.
 
 Recreate the frozen data with the repository's existing local Python environment:
 
