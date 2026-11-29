@@ -60,35 +60,6 @@ def xdo(*args):
     return result.stdout.strip()
 
 
-def probe_gesture_target(focus):
-    if backend != "x11" or os.environ.get("WXNOTEPAD_CLIPBOARD_PROTOCOL_PROBE") != "1":
-        return
-    started = time.monotonic_ns() // 1000
-    target = process = "unknown"
-    try:
-        observed = subprocess.run(
-            ["xdotool", "getwindowfocus"], env=environment, capture_output=True, text=True, timeout=0.25
-        )
-        if observed.returncode == 0:
-            target = observed.stdout.strip()
-            if target.isdecimal():
-                owner = subprocess.run(
-                    ["xdotool", "getwindowpid", target],
-                    env=environment,
-                    capture_output=True,
-                    text=True,
-                    timeout=0.25,
-                )
-                process = owner.stdout.strip() if owner.returncode == 0 else f"unavailable:{owner.returncode}"
-    except subprocess.TimeoutExpired:
-        process = "probe-timeout"
-    driver_trace(
-        focus,
-        "driver.gesture-target",
-        f"xid={target};pid={process};query_us={time.monotonic_ns() // 1000 - started}",
-    )
-
-
 def acknowledge(focus, deadline_us=None):
     # Readers may already have the request open. Replace it so their ReadAll
     # observes a stable snapshot while new readers observe completion.
@@ -610,7 +581,6 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                     # Native events can make the receiver publish its next
                     # request before xdotool exits. Claim this one first.
                     acknowledge(focus)
-                    probe_gesture_target(focus)
                     xdo("key", "--clearmodifiers", "Shift_L")
                 elif backend == "x11":
                     windows = xdo(
@@ -620,8 +590,6 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                         time.sleep(0.03)
                         continue
                     window = windows[0]
-                    if os.environ.get("WXNOTEPAD_CLIPBOARD_PROTOCOL_PROBE") == "1":
-                        driver_trace(focus, "driver.clipboard-focus-target", f"kind={request};xid={window}")
                     acknowledge(focus)
                     xdo("windowfocus", "--sync", window)
                 else:

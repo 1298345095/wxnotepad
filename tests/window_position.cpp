@@ -29,6 +29,27 @@ template <typename Ready> void Await(Ready ready, const char* message) {
     } while (std::chrono::steady_clock::now() < deadline);
     Require(false, message);
 }
+bool RectanglePresented(EditorFrame& frame, const wxRect& expected, [[maybe_unused]] bool coordinates) {
+    if (frame.GetSize() != expected.GetSize()) return false;
+#ifdef __WXGTK__
+    if (coordinates) {
+        // wxGTK updates its requested size before the WM applies the resize.
+        auto* widget = GTK_WIDGET(frame.GetHandle());
+        auto* window = gtk_widget_get_window(widget);
+        GdkRectangle native{};
+        gdk_window_get_frame_extents(window, &native);
+        if (wxRect(native.x, native.y, native.width, native.height) != expected) return false;
+        // GDK's cached client size and GTK's allocation can both still be old.
+        // Wait for the allocation used by wxGTK's size callback to match X11.
+        XWindowAttributes client{};
+        const int scale = gdk_window_get_scale_factor(window);
+        return XGetWindowAttributes(GDK_WINDOW_XDISPLAY(window), GDK_WINDOW_XID(window), &client) &&
+               gtk_widget_get_allocated_width(widget) * scale == client.width &&
+               gtk_widget_get_allocated_height(widget) * scale == client.height;
+    }
+#endif
+    return true;
+}
 wxString PositionSection(EditorFrame& frame) {
 #ifdef __WXGTK__
     if (GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default())) return "wxnotepad Wayland Window";
@@ -55,6 +76,12 @@ void ObserveRectangle(EditorFrame& frame, const char* phase) {
                  outer.x, outer.y, outer.width, outer.height, gtk_widget_get_allocated_width(widget),
                  gtk_widget_get_allocated_height(widget), gdk_window_get_width(window), gdk_window_get_height(window),
                  static_cast<unsigned>(gdk_window_get_state(window)));
+    if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(widget))) {
+        XWindowAttributes client{};
+        const bool obtained = XGetWindowAttributes(GDK_WINDOW_XDISPLAY(window), GDK_WINDOW_XID(window), &client);
+        std::println(stderr, "position-observation phase={} x11-client={}x{} scale={} obtained={}", phase, client.width,
+                     client.height, gdk_window_get_scale_factor(window), obtained);
+    }
 #endif
 }
 void SavedRectangle(const wxString& path, wxSize size, const wxString& section, const char* phase = "normal") {
@@ -131,21 +158,8 @@ public:
                 Require(ready, "owned window is presented");
                 const auto section = PositionSection(*frame);
                 const bool coordinates = section != "wxnotepad Wayland Window";
-                Await(
-                    [&] {
-                        if (frame->GetSize() != wxSize(640, 480)) return false;
-#ifdef __WXGTK__
-                        if (coordinates) {
-                            GdkRectangle native{};
-                            gdk_window_get_frame_extents(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())),
-                                                         &native);
-                            return wxRect(native.x, native.y, native.width, native.height) ==
-                                   wxRect(100, 120, 640, 480);
-                        }
-#endif
-                        return true;
-                    },
-                    "normal rectangle is presented");
+                Await([&] { return RectanglePresented(*frame, {100, 120, 640, 480}, coordinates); },
+                      "normal rectangle is presented");
                 Choose(*frame, "Sticky Window Position");
                 IniDocument ini(path_);
                 Require(ini.Load() && ini.ReadBool("StickyWindowPosition", false, "Settings2"),
@@ -156,7 +170,8 @@ public:
                         "history clearing is disabled while sticky is active");
                 frame->SetSize(160, 180, 700, 510);
                 ObserveRectangle(*frame, "after-move-request");
-                Await([&] { return frame->GetSize() == wxSize(700, 510); }, "moved rectangle is presented");
+                Await([&] { return RectanglePresented(*frame, {160, 180, 700, 510}, coordinates); },
+                      "moved rectangle is presented");
                 ObserveRectangle(*frame, "after-move-await");
                 Choose(*frame, "Save Settings Now");
                 ObserveRectangle(*frame, "after-sticky-save");

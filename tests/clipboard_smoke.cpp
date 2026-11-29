@@ -6,7 +6,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
-#include "clipboard_protocol_probe.h"
+#include "clipboard_peer_observation.h"
 #include "native_focus_helpers.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
@@ -92,7 +92,6 @@ public:
     Peer(const Peer&) = delete;
     Peer& operator=(const Peer&) = delete;
     ~Peer() {
-        ClipboardProtocolProbe::Record("editor.peer-destructor-begin");
         if (std::uncaught_exceptions() > 0)
             NativeFailure::Capture("clipboard", {static_cast<long>(wxGetProcessId()), process_});
         try {
@@ -103,10 +102,8 @@ public:
             std::fputs("Clipboard peer shutdown failed: unknown exception\n", stderr);
         }
         wxFileName::Rmdir(directory_, wxPATH_RMDIR_RECURSIVE);
-        ClipboardProtocolProbe::Record("editor.peer-destructor-returned");
     }
     wxString Request(const wxString& command) {
-        ClipboardProtocolProbe::Record("editor.request-begin", command);
 #ifdef __WXMSW__
         const bool peerGrant =
             NativeFocus::GrantTo(static_cast<HWND>(frame_->GetHandle()), static_cast<DWORD>(process_));
@@ -119,13 +116,11 @@ public:
         Require(wxRenameFile(directory_ + "/request.tmp", directory_ + "/request", true), "publish peer request");
         const auto responseDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         const auto received = ClipboardPeerResponse::Wait(directory_ + "/response", responseDeadline);
-        ClipboardProtocolProbe::Record("editor.response-wait-returned",
-                                       wxString::Format("command=%s received=%d", command, received.has_value()));
         if (!received) {
-            ClipboardProtocolProbe::Failure("endpoint=editor phase=response command=" + command);
             wxString stage;
             wxFFile file(directory_ + "/peer-stage", "rb");
             if (file.IsOpened()) file.ReadAll(&stage, wxConvUTF8);
+            ClipboardPeerObservation::Failure("editor.response", editor_, process_);
             std::println(stderr, "Peer timeout: alive={:d} request={:d} response.tmp={:d} stage={}",
                          wxProcess::Exists(static_cast<int>(process_)), wxFileExists(directory_ + "/request"),
                          wxFileExists(directory_ + "/response.tmp"), stage.utf8_string().c_str());
@@ -144,7 +139,6 @@ public:
         if (command == "copy") SettleClipboard();
         if (command == "paste") response.Replace("\r\n", "\n");
         const auto title = frame_->GetTitle();
-        ClipboardProtocolProbe::Record("editor.focus-begin", command);
         const auto focusTitle = wxString::Format("wxnotepad clipboard focus: editor [%lu]", wxGetProcessId());
         frame_->SetTitle(focusTitle);
         wxString privateFocusFile;
@@ -200,9 +194,7 @@ public:
                                      command.ToStdString());
         }
         frame_->SetTitle(title);
-        ClipboardProtocolProbe::Record("editor.focus-returned", command);
         SettleClipboard();
-        ClipboardProtocolProbe::Record("editor.request-returned", command);
         return response;
     }
 
@@ -2626,27 +2618,18 @@ public:
                 RunClipboardScenario(frame, editor, peer);
                 result_ = 0;
             } catch (const std::exception& error) {
-                ClipboardProtocolProbe::Record("editor.scenario-exception", wxString::FromUTF8(error.what()));
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
             }
-            ClipboardProtocolProbe::Record("editor.frame-destroy-begin");
             frame->Destroy();
-            ClipboardProtocolProbe::Record("editor.frame-destroy-returned");
             ExitMainLoop();
-            ClipboardProtocolProbe::Record("editor.exit-main-loop-returned");
         });
         return true;
     }
     int OnRun() override {
-        ClipboardProtocolProbe::Record("editor.on-run-begin");
         wxApp::OnRun();
-        ClipboardProtocolProbe::Record("editor.on-run-returned");
         return result_;
     }
-    int OnExit() override {
-        ClipboardProtocolProbe::Record("editor.on-exit");
-        return result_;
-    }
+    int OnExit() override { return result_; }
 
 private:
     void InitFocusProbe(EditorFrame* frame) {
