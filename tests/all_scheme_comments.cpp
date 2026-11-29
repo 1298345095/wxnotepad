@@ -36,13 +36,19 @@ void NewlineComments(EditorFrame* frame) {
         const char* commented;
         intptr_t anchor;
         intptr_t caret;
+        const char* toggled;
+        intptr_t toggledAnchor;
+        intptr_t toggledCaret;
     };
     // Literal expectations follow pinned EditEncloseSelectionNewLine and the
     // original scheme identities; no catalog delimiter derives the answers.
     constexpr Fixture fixtures[] = {
-        {39, "#cs\nalpha\n#ce\n", 4, 9},       {42, "\\begin{comment}\nalpha\n\\end{comment}\n", 16, 21},
-        {74, "comment {\nalpha\n}\n", 10, 15}, {57, "@ignore\nalpha\n@end ignore\n", 8, 13},
-        {40, "%{\nalpha\n%}\n", 3, 8},
+        {39, "#cs\nalpha\n#ce\n", 4, 9, "alpha\n", 0, 5},
+        {42, "\\begin{comment}\nalpha\n\\end{comment}\n", 16, 21,
+         "\\begin{comment}\n\\begin{comment}\nalpha\n\\end{comment}\n\n\\end{comment}\n", 32, 37},
+        {74, "comment {\nalpha\n}\n", 10, 15, "alpha\n", 0, 5},
+        {57, "@ignore\nalpha\n@end ignore\n", 8, 13, "@ignore\n@ignore\nalpha\n@end ignore\n\n@end ignore\n", 16, 21},
+        {40, "%{\nalpha\n%}\n", 3, 8, "alpha\n", 0, 5},
     };
     for (const auto& fixture : fixtures) {
         Choose(frame, fixture.schemeId);
@@ -57,8 +63,18 @@ void NewlineComments(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.commented, "newline block insertion is one redo");
         editor->Send(Colourise, 0, -1);
         Toggle(frame, true);
-        Text(editor, "alpha\n", "newline uncomment removes both complete delimiter lines");
-        TestEditor::RequireSelection(editor, 0, 5, "newline uncomment preserves selected source");
+        // Independent pinned original capture: original-lf-comments.json.
+        // LaTeX/Texinfo delimiter styles prevent removal, so they wrap again.
+        Text(editor, fixture.toggled, "styled newline toggle matches the independently captured original");
+        TestEditor::RequireSelection(editor, fixture.toggledAnchor, fixture.toggledCaret,
+                                     "styled newline toggle retains original selection");
+        editor->Send(Undo);
+        Text(editor, fixture.commented, "one undo restores the first newline comment");
+        TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret, "newline toggle undo selection");
+        editor->Send(Redo);
+        Text(editor, fixture.toggled, "one redo restores the second original newline toggle");
+        TestEditor::RequireSelection(editor, fixture.toggledAnchor, fixture.toggledCaret,
+                                     "newline toggle redo selection");
     }
 }
 void ContextComments(EditorFrame* frame) {
