@@ -785,10 +785,18 @@ class Acceptance:
                         expected = {"en": "All Files (*)", "zh_CN": "所有文件 (*)", "zh_TW": "所有檔案 (*)"}[code]
                     filters = self.dialogs.file_filters(window)
                     assert expected in filters, (expected, filters)
-                    text_filter = {"en": "Plain Text (*.txt)", "zh_CN": "纯文本 (*.txt)", "zh_TW": "純文字 (*.txt)"}[
-                        code
-                    ]
+                    text_filter = {
+                        "en": "Plain Text (*.txt;*.text;*.wtx;*.doc)",
+                        "zh_CN": "纯文本 (*.txt;*.text;*.wtx;*.doc)",
+                        "zh_TW": "純文字 (*.txt;*.text;*.wtx;*.doc)",
+                    }[code]
                     assert text_filter in filters, (text_filter, filters)
+                    second_text_filter = {
+                        "en": "2nd Text File (*.log;*.asc;*.map;*.bnf)",
+                        "zh_CN": "第二文本文件 (*.log;*.asc;*.map;*.bnf)",
+                        "zh_TW": "第二文字檔案 (*.log;*.asc;*.map;*.bnf)",
+                    }[code]
+                    assert second_text_filter in filters, (second_text_filter, filters)
                     (self.logs / f"filters-{suffix}.json").write_text(
                         json.dumps(filters, ensure_ascii=False), encoding="utf-8"
                     )
