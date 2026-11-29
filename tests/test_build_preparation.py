@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("core_build", ROOT / "tools/build.py")
 BUILD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILD)
+CI_SPEC = importlib.util.spec_from_file_location("preparation_ci", ROOT / ".github/scripts/ci.py")
+CI = importlib.util.module_from_spec(CI_SPEC)
+CI_SPEC.loader.exec_module(CI)
 
 
 class PreparationTest(unittest.TestCase):
@@ -75,6 +79,62 @@ class PreparationTest(unittest.TestCase):
         corrupt.write_bytes(self.reference.read_bytes() + b"corrupted")
         with self.assertRaisesRegex(RuntimeError, "SHA-256 does not match"):
             BUILD.prepare(self.root / "bad-build", None, corrupt)
+
+    def test_removed_patch_rebuilds_ninja_lexer_and_unchanged_stamp_stays_incremental(self):
+        # A removed catalogue restriction must restore the enabled original
+        # engine in the executable, even though Git's archive timestamp is old.
+        lexer = self.source / "scintilla/LexerModule.cxx"
+        lexer.write_bytes(b"int EnabledLexer() { return 61; }\n")
+        self.git("add", ".")
+        tree = self.git("write-tree").strip()
+        revision = self.git("commit-tree", "--no-gpg-sign", tree, "-m", "Add original lexer catalogue").strip()
+        self.git("archive", "--format=tar", f"--output={self.reference}", revision, "scintilla", "License.txt")
+        self.enterContext(patch.object(BUILD, "REVISION", revision))
+        (self.root / "patches/source.sha256").write_text(
+            hashlib.sha256(self.reference.read_bytes()).hexdigest() + "\n", encoding="utf-8"
+        )
+        patch_path = self.root / "patches/original-core.patch"
+        retained_patch = patch_path.read_text(encoding="utf-8")
+        patch_path.write_text(
+            retained_patch + "--- a/scintilla/LexerModule.cxx\n+++ b/scintilla/LexerModule.cxx\n@@ -1 +1 @@\n"
+            "-int EnabledLexer() { return 61; }\n+int EnabledLexer() { return 1; }\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        destination = self.root / "incremental preparation"
+        destination.mkdir()
+        staged = BUILD.prepare(destination, self.source, None)
+        driver = self.root / "native driver"
+        driver.mkdir()
+        (driver / "main.cpp").write_text(
+            "int EnabledLexer();\nint main() { return EnabledLexer(); }\n", encoding="utf-8"
+        )
+        (driver / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.25)\nproject(PreparedLexer LANGUAGES CXX)\n"
+            f'add_executable(lexer_probe main.cpp "{staged.as_posix()}/scintilla/LexerModule.cxx")\n',
+            encoding="utf-8",
+        )
+        build = self.root / "native build"
+
+        def cmake(*arguments):
+            result = subprocess.run(CI.cmake_command(arguments), capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        cmake("-S", driver, "-B", build, "-G", "Ninja")
+        cmake("--build", build)
+        executable = build / ("lexer_probe.exe" if sys.platform == "win32" else "lexer_probe")
+        self.assertEqual(subprocess.run([executable]).returncode, 1)
+        patch_path.write_text(retained_patch, encoding="utf-8", newline="\n")
+        BUILD.prepare(destination, self.source, None)
+        self.assertEqual((staged / "scintilla/LexerModule.cxx").read_bytes(), lexer.read_bytes())
+        cmake("--build", build)
+        self.assertEqual(subprocess.run([executable]).returncode, 61)
+        previous_source_time = (staged / "scintilla/LexerModule.cxx").stat().st_mtime_ns
+        previous_binary_time = executable.stat().st_mtime_ns
+        BUILD.prepare(destination, self.source, None)
+        cmake("--build", build)
+        self.assertEqual((staged / "scintilla/LexerModule.cxx").stat().st_mtime_ns, previous_source_time)
+        self.assertEqual(executable.stat().st_mtime_ns, previous_binary_time)
 
     def test_process_line_ending_settings_preserve_patched_source(self):
         for index, (autocrlf, eol) in enumerate([("true", "lf"), ("false", "crlf")]):
