@@ -983,3 +983,10 @@ endforeach()
 add_editor_test(all_scheme_comments original_all_scheme_comments 60)
 
 add_editor_test(assembly_comment_preferences original_assembly_comment_preferences 60)
+
+add_test(NAME original_scheme_added_base_filter_reachability_1 COMMAND syntax_save)
+set_tests_properties(original_scheme_added_base_filter_reachability_1 PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_BASE_FILTER_REACHABILITY=1;WXNOTEPAD_BASE_FILTER_GROUP=added-first")
+add_test(NAME original_scheme_added_base_filter_reachability_2 COMMAND syntax_save)
+set_tests_properties(original_scheme_added_base_filter_reachability_2 PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_BASE_FILTER_REACHABILITY=1;WXNOTEPAD_BASE_FILTER_GROUP=added-second")
