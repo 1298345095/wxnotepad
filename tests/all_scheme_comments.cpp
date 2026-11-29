@@ -10,6 +10,12 @@ namespace {
 void Require(bool value, const char* message) {
     if (!value) throw TestEditor::Failure(message);
 }
+void Text(EditorControl* editor, const char* expected, const char* message) {
+    const auto actual = TestEditor::Text(editor);
+    if (actual != expected)
+        DiagnosticPrint::Print(stderr, "Expected comment text <{}>; actual <{}>\n", expected, actual);
+    Require(actual == expected, message);
+}
 void Choose(EditorFrame* frame, int originalSchemeId) {
     const auto language = SyntaxFromOriginalSchemeId(originalSchemeId);
     Require(language.has_value(), "original comment scheme is reachable");
@@ -42,7 +48,7 @@ void NewlineComments(EditorFrame* frame) {
         Choose(frame, fixture.schemeId);
         TestEditor::ResetStream(editor, "alpha", 0, 5, Scintilla::EndOfLine::Lf);
         Toggle(frame, true);
-        Require(TestEditor::Text(editor) == fixture.commented, "original block markers occupy separate full lines");
+        Text(editor, fixture.commented, "original block markers occupy separate full lines");
         TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret, "original newline block selection");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "alpha" && !editor->Send(GetModify) && !editor->Send(CanUndo),
@@ -51,7 +57,7 @@ void NewlineComments(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.commented, "newline block insertion is one redo");
         editor->Send(Colourise, 0, -1);
         Toggle(frame, true);
-        Require(TestEditor::Text(editor) == "alpha\n", "newline uncomment removes both complete delimiter lines");
+        Text(editor, "alpha\n", "newline uncomment removes both complete delimiter lines");
         TestEditor::RequireSelection(editor, 0, 5, "newline uncomment preserves selected source");
     }
 }
@@ -82,7 +88,7 @@ void ContextComments(EditorFrame* frame) {
         TestEditor::ResetStream(editor, fixture.source, fixture.start, fixture.end, Scintilla::EndOfLine::Lf);
         editor->Send(Colourise, 0, -1);
         Toggle(frame, fixture.block);
-        Require(TestEditor::Text(editor) == fixture.commented, "comment command uses original current context");
+        Text(editor, fixture.commented, "comment command uses original current context");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == fixture.source && !editor->Send(GetModify) && !editor->Send(CanUndo),
                 "context comment is one undo restoring original source and save point");
@@ -111,7 +117,7 @@ void NewlineBoundaries(EditorFrame* frame) {
     for (const auto& fixture : fixtures) {
         TestEditor::ResetStream(editor, fixture.text, fixture.anchor, fixture.caret, fixture.eol);
         Toggle(frame, true);
-        Require(TestEditor::Text(editor) == fixture.commented, "original partial-line and empty newline insertion");
+        Text(editor, fixture.commented, "original partial-line and empty newline insertion");
         TestEditor::RequireSelection(editor, fixture.newAnchor, fixture.newCaret,
                                      "original newline caret and reversed selection adjustment");
         editor->Send(Undo);
