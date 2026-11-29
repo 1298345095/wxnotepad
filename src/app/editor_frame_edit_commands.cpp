@@ -272,9 +272,32 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
 
 void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     const auto comments = [this] {
-        return SyntaxCommentsFor(document_.Language(),
-                                 static_cast<int>(editor_->Send(Scintilla::Message::GetStyleIndexAt,
-                                                                editor_->Send(Scintilla::Message::GetCurrentPos))));
+        using Scintilla::Message;
+        const auto line = editor_->Send(Message::LineFromPosition, editor_->Send(Message::GetSelectionStart));
+        return SyntaxCommentsFor(
+            document_.Language(),
+            static_cast<int>(editor_->Send(Message::GetStyleIndexAt, editor_->Send(Message::GetCurrentPos))),
+            static_cast<int>(editor_->Send(Message::GetLineState, line)));
+    };
+    const auto available = [this](uint32_t attribute) {
+        return (SyntaxFor(document_.Language()).original.lexerAttributes & attribute) == 0;
+    };
+    const auto toggle = [this, comments, available](bool block) {
+        if (!available(block ? SyntaxLexerAttribute::NoBlockComment : SyntaxLexerAttribute::NoLineComment)) return;
+        const auto& syntax = SyntaxFor(document_.Language());
+        const auto rules = comments();
+        bool accepted = true;
+        if (rules.line && (!block || !rules.open)) {
+            const auto& preferences = settings_ ? settings_->values : defaults_;
+            accepted = editor_->ToggleLineComments(
+                rules.line, (preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0);
+        } else if (rules.open) {
+            accepted = editor_->ToggleBlockComments(rules.open, rules.close, syntax.commentStyleLast,
+                                                    rules.blockNewLine, !block);
+        }
+        if (!accepted)
+            wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
+                         wxOK | wxICON_WARNING, this);
     };
     const int lineComment = wxWindow::NewControlId();
     auto lineCommentItem = std::make_unique<wxMenuItem>(edit, lineComment, _("T&oggle Line Comment\tCtrl+/"));
@@ -283,34 +306,17 @@ void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     // wxMSW collects the item's extra accelerators when it is appended.
     edit->Append(lineCommentItem.get());
     lineCommentItem.release();
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(false); }, lineComment);
     Bind(
-        wxEVT_MENU,
-        [this, comments](wxCommandEvent&) {
-            const auto* prefix = comments().line;
-            if (!prefix) return;
-            const auto& preferences = settings_ ? settings_->values : defaults_;
-            if (!editor_->ToggleLineComments(prefix,
-                                             (preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
-        },
+        wxEVT_UPDATE_UI,
+        [available](wxUpdateUIEvent& event) { event.Enable(available(SyntaxLexerAttribute::NoLineComment)); },
         lineComment);
-    Bind(
-        wxEVT_UPDATE_UI, [comments](wxUpdateUIEvent& event) { event.Enable(comments().line != nullptr); }, lineComment);
     const int blockComment = wxWindow::NewControlId();
     edit->Append(blockComment, _("Toggle Block &Comment\tCtrl+Q"));
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(true); }, blockComment);
     Bind(
-        wxEVT_MENU,
-        [this, comments](wxCommandEvent&) {
-            const auto& syntax = SyntaxFor(document_.Language());
-            const auto rules = comments();
-            if (rules.open && !editor_->ToggleBlockComments(rules.open, rules.close, syntax.commentStyleLast))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
-        },
-        blockComment);
-    Bind(
-        wxEVT_UPDATE_UI, [comments](wxUpdateUIEvent& event) { event.Enable(comments().open != nullptr); },
+        wxEVT_UPDATE_UI,
+        [available](wxUpdateUIEvent& event) { event.Enable(available(SyntaxLexerAttribute::NoBlockComment)); },
         blockComment);
 }
 
