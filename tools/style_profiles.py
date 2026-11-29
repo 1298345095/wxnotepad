@@ -15,7 +15,8 @@ GENERATOR_NAME = "style_profiles.py"
 
 
 def style_records(text, symbol, names):
-    table = text.split(f"static const EDITSTYLE Styles_{symbol}[] = {{", 1)[1].split("};", 1)[0]
+    style_symbol = "Text" if symbol == "SecondText" else symbol
+    table = text.split(f"static const EDITSTYLE Styles_{style_symbol}[] = {{", 1)[1].split("};", 1)[0]
     table = re.sub(r"//[^\n]*", "", table)
     records = []
     for entry in re.finditer(r"EDITSTYLE_DEFAULT|\{([^{}]+)\}", table, re.DOTALL):
