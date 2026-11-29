@@ -79,7 +79,8 @@ public:
     bool ModifyNumber(bool increase);
     // False reports the original unsupported rectangular-selection operation.
     bool ToggleLineComments(const char* prefix, bool spaceAfterComment);
-    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast);
+    bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast, bool newLine = false,
+                             bool alternative = false);
     bool EncloseSelection(const wxString& before, const wxString& after);
     bool ConvertUrl(UrlConversion command);
     // Original EditURLEncodeSelection(false), without changing any selection or document state.
