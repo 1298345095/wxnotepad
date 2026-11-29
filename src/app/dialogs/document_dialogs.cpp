@@ -51,6 +51,7 @@ SchemeFilters FileSchemeFilters(SyntaxLanguage current, const wxString& path, co
     };
     add(currentBase, true);
     if (currentBase != SyntaxLanguage::PlainText) add(SyntaxLanguage::PlainText, false);
+    if (currentBase != SyntaxLanguage::SecondText) add(SyntaxLanguage::SecondText, false);
     for (const auto language : FavoriteSyntaxSchemes(favorites)) {
         if (language != currentBase) add(language, false);
     }

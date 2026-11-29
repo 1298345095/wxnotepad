@@ -547,6 +547,11 @@ msgstr "管理(&M)...\tAlt+F9"
 msgid "&Manually delete backups."
 msgstr "手動刪除備份(&M)。"
 
+#. TRANSLATORS: Original Scheme/Shell Script family, including Bash, C Shell and m4.
+#: src/syntax/syntax_catalog.cpp
+msgid "&Math"
+msgstr "數學(&M)"
+
 # Original Notepad4 zh-Hant: IDD_SORT/IDC_SORT_MERGE_DUP; adapted where needed.
 #: src/app/dialogs/sort_lines_dialog.cpp
 msgid "&Merge duplicate lines."
@@ -917,6 +922,10 @@ msgstr "大寫(&U)\tCtrl+Shift+U"
 msgid "&View"
 msgstr "檢視(&V)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Visual Basic"
+msgstr "Visual Basic(&V)"
+
 # Original Notepad4 zh-Hant: IDM_LINE_SELECTION_MODE_VS; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Visual Studio"
@@ -1027,6 +1036,10 @@ msgstr "1/3 頁(&3)"
 msgid "1/&4 Page"
 msgstr "1/4 頁(&4)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "2nd Text File"
+msgstr "第二文字檔案"
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "<- &Remove"
 msgstr "<- 移除(&R)"
@@ -1044,9 +1057,21 @@ msgstr "進階設定(&D)"
 msgid "AAFS — Activate Arabic &form shaping"
 msgstr "AAFS — 啟用阿拉伯文字形塑形(&1)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "ABAQUS"
+msgstr "ABAQUS"
+
 #: src/editor/special_insert.h
 msgid "ALM — &Arabic letter mark"
 msgstr "ALM — 阿拉伯字母標記(&K)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSI Art"
+msgstr "ANSI 藝術"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSYS APDL"
+msgstr "ANSYS APDL"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "ASP JavaScript"
@@ -1072,10 +1097,18 @@ msgstr "ASP.NET VB"
 msgid "ASS — Activate &symmetric swapping"
 msgstr "ASS — 啟用對稱字元交換(&S)"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Action"
+msgstr "動作"
+
 #. TRANSLATORS: Original Action on Selection submenu; actions use selected or caret-local text.
 #: src/app/editor_frame_commands.cpp
 msgid "Action on &Selection"
 msgstr "對選取內容執行動作(&S)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ActionScript"
+msgstr "ActionScript"
 
 #: src/app/dialogs/file_favorites_dialog.cpp src/app/editor_frame_favorites.cpp
 msgid "Add to Favorites"
@@ -1122,6 +1155,10 @@ msgstr "目前桌面不支援視窗置頂。"
 msgid "Anchor"
 msgstr "錨點"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Android Smali"
+msgstr "Android Smali"
+
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Angle brackets <>"
 msgstr "角括號 <>"
@@ -1129,6 +1166,10 @@ msgstr "角括號 <>"
 #: src/syntax/generated/style_profiles.h
 msgid "Annotation"
 msgstr "註解"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Apache Config"
+msgstr "Apache 設定"
 
 # Original Notepad4 zh-Hant: IDR_MAINWND/Settings/Appearance submenu; adapted where needed.
 #: src/app/editor_frame_settings_commands.cpp
@@ -1159,6 +1200,10 @@ msgstr "作為 &OEM\tCtrl+Shift+O"
 msgid "As &UTF-8\tShift+F8"
 msgstr "作為 &UTF-8\tShift+F8"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Assembler Source"
+msgstr "組合語言原始碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Assignment"
 msgstr "指派"
@@ -1166,6 +1211,10 @@ msgstr "指派"
 #: src/app/dialogs/style_customization.cpp
 msgid "Associated file&name extensions:"
 msgstr "關聯的檔案副檔名(&N):"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Asymptote Code"
+msgstr "Asymptote 程式碼"
 
 #: src/syntax/generated/style_profiles.h
 msgid "At Rule"
@@ -1212,6 +1261,10 @@ msgstr "自動縮短水平捲軸"
 msgid "AutoHotkey Script"
 msgstr "AutoHotkey 指令碼"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "AutoIt3 Script"
+msgstr "AutoIt3 指令碼"
+
 #. TRANSLATORS: IDD_AUTOSAVE title; this dialog configures periodic backup copies.
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "AutoSave Settings"
@@ -1230,6 +1283,14 @@ msgstr "自動"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Automatically insert"
 msgstr "自動插入"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "AviSynth Script"
+msgstr "AviSynth 指令碼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Awk Script"
+msgstr "Awk 指令碼"
 
 # Original Notepad4 zh-Hant: IDM_VIEW_HIGHLIGHTCURRENTLINE_BACK; adapted where needed.
 #: src/app/editor_frame_view_commands.cpp
@@ -1382,6 +1443,10 @@ msgid "CDATA"
 msgstr "CDATA"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "CIL Assembly"
+msgstr "CIL 組合語言"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "CMake"
 msgstr "CMake"
 
@@ -1389,6 +1454,14 @@ msgstr "CMake"
 #: src/syntax/syntax_catalog.cpp
 msgid "CMake Script"
 msgstr "CMake 指令碼"
+
+#: src/syntax/generated/style_profiles.h
+msgid "COMDAT"
+msgstr "COMDAT"
+
+#: src/syntax/generated/style_profiles.h
+msgid "CPU Instruction"
+msgstr "CPU 指令"
 
 # Original Notepad4 zh-Hant: IDD_WARNLINEENDS/IDC_EOL_SUM_CRLF (count adapted); adapted where needed.
 #: src/app/dialogs/document_dialogs.cpp
@@ -1430,6 +1503,14 @@ msgstr "CSV 選項"
 #: src/syntax/generated/style_profiles.h
 msgid "CallTip"
 msgstr "呼叫提示"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Callback"
+msgstr "回呼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Cangjie Source"
+msgstr "倉頡原始碼"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Caret"
@@ -1484,6 +1565,10 @@ msgstr "變更檔案擁有者的寫入權限，也會影響該使用者的其他
 #: src/app/language_commands.cpp
 msgid "Changing the UI language requires a restart of wxnotepad, restart now?"
 msgstr "變更介面語言需要重新啟動 wxnotepad，是否立即重新啟動？"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Chapter"
+msgstr "章"
 
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Character"
@@ -1584,10 +1669,18 @@ msgstr "程式碼區塊"
 msgid "Code Folding"
 msgstr "程式碼折疊"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Code Quotation"
+msgstr "程式碼引用"
+
 #: src/app/dialogs/document_dialogs.cpp
 #, c-format
 msgid "Code page %d (unavailable)"
 msgstr "字碼頁 %d（無法使用）"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "CoffeeScript"
+msgstr "CoffeeScript"
 
 #. TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based visual column / line columns, including tab expansion.
 #: src/app/editor_frame_status.cpp
@@ -1707,6 +1800,10 @@ msgstr "壓縮空白(&W)\tAlt+W"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Con&vert"
 msgstr "轉換(&V)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Config File"
+msgstr "設定檔案"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Constant"
@@ -2066,6 +2163,10 @@ msgstr "自訂工具列"
 msgid "Cyrillic"
 msgstr "西里爾語"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "D Source"
+msgstr "D 原始碼"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_DELETELINE; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "D&elete Line\tCtrl+Shift+D"
@@ -2074,6 +2175,10 @@ msgstr "刪除行(&E)\tCtrl+Shift+D"
 #: src/syntax/syntax_catalog.cpp
 msgid "DTD"
 msgstr "DTD"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Dart Source"
+msgstr "Dart 原始碼"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Data Section"
@@ -2170,6 +2275,10 @@ msgid "Directive"
 msgstr "指示詞"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Directive Operand"
+msgstr "指示詞運算元"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Display Math"
 msgstr "獨立公式"
 
@@ -2229,6 +2338,10 @@ msgstr "離開 wxnotepad(&X)"
 #: src/app/dialogs/style_customization.cpp
 msgid "E&xport..."
 msgstr "匯出(&X)..."
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Elixir Source"
+msgstr "Elixir 原始碼"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Emoji"
@@ -2290,6 +2403,10 @@ msgstr "請輸入新我的最愛項目的名稱："
 msgid "Enumeration"
 msgstr "列舉"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Erlang Source"
+msgstr "Erlang 原始碼"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_ESCAPECCHARS; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Esca&pe C Chars\tCtrl+Alt+E"
@@ -2318,6 +2435,10 @@ msgid "Evaluate the selected JavaScript expression in Math scope."
 msgstr "在 Math 範圍內計算選取的 JavaScript 運算式。"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Event"
+msgstr "事件"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Example List"
 msgstr "範例清單"
 
@@ -2335,6 +2456,14 @@ msgstr "現有 wxnotepad 視窗忙碌中或開啟了對話方塊。是否開啟�
 msgid "Export Schemes"
 msgstr "匯出語法高亮設定"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Extended Instruction"
+msgstr "延伸指令"
+
+#: src/syntax/generated/style_profiles.h
+msgid "External Filter"
+msgstr "外部濾鏡"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Extra Esc &Key Function"
 msgstr "額外 Esc 鍵功能(&K)"
@@ -2342,6 +2471,14 @@ msgstr "額外 Esc 鍵功能(&K)"
 #: src/syntax/generated/style_profiles.h
 msgid "Extra Line Spacing"
 msgstr "額外行間距"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "F# Source"
+msgstr "F# 原始碼"
+
+#: src/syntax/generated/style_profiles.h
+msgid "FPU Instruction"
+msgstr "FPU 指令"
 
 #: src/editor/special_insert.h
 msgid "FSI — &First strong isolate"
@@ -2359,8 +2496,17 @@ msgstr "我的最愛名稱"
 msgid "Favorites"
 msgstr "我的最愛"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Feature"
+msgstr "特性"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Field"
+msgstr "欄位"
+
 #: src/app/dialogs/recent_files_dialog.cpp
 #: src/app/dialogs/tab_settings_dialog.cpp
+#: src/syntax/generated/style_profiles.h
 msgid "File"
 msgstr "檔案"
 
@@ -2508,6 +2654,10 @@ msgstr "格式指定符"
 msgid "Formatted String"
 msgstr "格式化字串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Fortran Source"
+msgstr "Fortran 原始碼"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Full &Path Name"
 msgstr "完整路徑名稱(&P)"
@@ -2540,6 +2690,10 @@ msgid "Function Definition"
 msgstr "函式定義"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "GN Build Script"
+msgstr "GN 建置指令碼"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "GitHub GFM"
 msgstr "GitHub GFM"
 
@@ -2555,6 +2709,10 @@ msgstr "全域"
 #: src/app/dialogs/style_customization.cpp
 msgid "Global Styles"
 msgstr "全域樣式"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Global Variable"
+msgstr "全域變數"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Go"
@@ -2620,6 +2778,18 @@ msgstr "跳到上一個同層程式碼區塊(&R)\tCtrl+Alt+,"
 msgid "Goto Selec&tion End\tCtrl+Shift+."
 msgstr "跳到選取範圍結尾(&T)\tCtrl+Shift+."
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Gradle Build Script"
+msgstr "Gradle 建置指令碼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "GraphViz Dot"
+msgstr "GraphViz Dot"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Groovy Script"
+msgstr "Groovy 指令碼"
+
 # Original Notepad4 zh-Hant: IDD_SORT/IDC_SORT_GROUPBY_FILE_TYPE; adapted where needed.
 #: src/app/dialogs/sort_lines_dialog.cpp
 msgid "Group by file &type."
@@ -2681,6 +2851,14 @@ msgstr "強制換行"
 #: src/syntax/generated/style_profiles.h
 msgid "Hash %var"
 msgstr "雜湊 %var"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Haskell Source"
+msgstr "Haskell 原始碼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Haxe Script"
+msgstr "Haxe 指令碼"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Header 1"
@@ -2844,12 +3022,24 @@ msgid "Ini Config File"
 msgstr "Ini 設定檔案"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Inline Asm"
+msgstr "行內組合語言"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Inline Code"
 msgstr "行內程式碼"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Inline Expansion"
+msgstr "行內展開"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Inline Math"
 msgstr "行內公式"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Inno Setup Script"
+msgstr "Inno Setup 指令碼"
 
 # Original Notepad4 zh-Hant: IDD_ENCLOSESELECTION (after selection label); adapted where needed.
 #: src/app/dialogs/enclose_selection_dialog.cpp
@@ -2879,6 +3069,14 @@ msgstr "指令"
 msgid "Interface"
 msgstr "介面"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Internal Filter"
+msgstr "內部濾鏡"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Intrinsic"
+msgstr "內建函式"
+
 #: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
 msgid "Invalid regular expression"
 msgstr "無效的正規表示式"
@@ -2887,6 +3085,10 @@ msgstr "無效的正規表示式"
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Invert light (dark background)"
 msgstr "反轉亮度（深色背景）"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Issue"
+msgstr "問題"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "JSON"
@@ -2908,6 +3110,10 @@ msgstr "JSPX"
 #: src/syntax/syntax_catalog.cpp
 msgid "JSX"
 msgstr "JSX"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Jamfile"
+msgstr "Jamfile"
 
 #. TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
 #: src/app/dialogs/document_dialogs.cpp
@@ -2939,6 +3145,10 @@ msgstr "JavaScript"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Join &Paragraphs\tCtrl+Shift+J"
 msgstr "聯結段落(&P)\tCtrl+Shift+J"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Julia Script"
+msgstr "Julia 指令碼"
 
 # Original Notepad4 zh-Hant: IDD_ALIGN/IDC_ALIGN_JUSTIFY_PAR; adapted where needed.
 #: src/app/dialogs/align_lines_dialog.cpp
@@ -2974,6 +3184,10 @@ msgid "LF: %llu line."
 msgid_plural "LF: %llu lines."
 msgstr[0] "LF：%llu 行。"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "LLVM IR"
+msgstr "LLVM IR"
+
 #: src/editor/special_insert.h
 msgid "LRE — Start of left-to-right &embedding"
 msgstr "LRE — 開始從左到右內嵌(&E)"
@@ -2993,6 +3207,10 @@ msgstr "LRO — 開始從左到右覆寫(&O)"
 #: src/editor/special_insert.h
 msgid "LS — L&ine Separator"
 msgstr "LS — 行分隔符號(&I)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "LaTeX File"
+msgstr "LaTeX 檔案"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Label"
@@ -3120,6 +3338,14 @@ msgstr "連結文字"
 msgid "Linux: -option and --option; / starts an absolute file path."
 msgstr "Linux：-選項和 --選項；/ 表示絕對檔案路徑的開頭。"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Lisp Script"
+msgstr "Lisp 指令碼"
+
+#: src/syntax/generated/style_profiles.h
+msgid "List Code"
+msgstr "列表程式碼"
+
 # Original Notepad4 zh-Hant: IDS_STATUSITEM_FORMAT (line/column; placeholders adapted); adapted where needed.
 #: src/app/process_observer.cpp
 #, c-format
@@ -3160,9 +3386,21 @@ msgstr "Lua"
 msgid "Lua Script"
 msgstr "Lua 指令碼"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "MATLAB Code"
+msgstr "MATLAB 程式碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Macro"
 msgstr "巨集"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Macro Function"
+msgstr "巨集函式"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Macro Keyword"
+msgstr "巨集關鍵字"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Magic Constant"
@@ -3241,6 +3479,14 @@ msgstr "成對的括弧"
 msgid "Matching Brace Error"
 msgstr "孤立的括弧"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Math"
+msgstr "數學"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Mathematica"
+msgstr "Mathematica"
+
 # Original Notepad4 zh-Hant: IDD_FILEMRU (maximum files label); adapted where needed.
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Maximum recent &files:"
@@ -3303,6 +3549,10 @@ msgstr "行變更"
 msgid "Module"
 msgstr "模組"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Money"
+msgstr "貨幣"
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "Move &Down"
 msgstr "下移(&D)"
@@ -3351,6 +3601,10 @@ msgstr "新的 &GUID"
 msgid "New &Window\tAlt+N"
 msgstr "新增視窗(&W)\tAlt+N"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Nim Script"
+msgstr "Nim 指令碼"
+
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "No Wrap"
 msgstr "不換行"
@@ -3387,6 +3641,10 @@ msgstr "正常"
 msgid "Nowdoc String"
 msgstr "Nowdoc 字串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Nsis Setup Script"
+msgstr "Nsis 安裝指令碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Number"
 msgstr "數字"
@@ -3396,9 +3654,17 @@ msgstr "數字"
 msgid "O&pen Document With..."
 msgstr "開啟文件方式(&P)..."
 
+#: src/syntax/syntax_catalog.cpp
+msgid "OCaml Source"
+msgstr "OCaml 原始碼"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "OEM United States (DOS-437)"
 msgstr "OEM United States (DOS-437)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Octave"
+msgstr "Octave"
 
 #. TRANSLATORS: Enter full screen when starting the editor (IDM_VIEW_FULLSCREEN_ON_START).
 #: src/app/editor_frame_settings_commands.cpp
@@ -3489,6 +3755,10 @@ msgstr "使用此動作的命令開啟所選文字。"
 msgid "Operator"
 msgstr "運算子"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Option"
+msgstr "選項"
+
 #. TRANSLATORS: New wxnotepad missing-operand error; %s is the literal option token, such as /s or -e.
 #: src/app/main.cpp
 #, c-format
@@ -3522,6 +3792,10 @@ msgstr "PDF — 結束方向格式設定(&P)"
 msgid "PDI — Po&p directional isolate"
 msgstr "PDI — 結束方向隔離(&Q)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "PHP Script"
+msgstr "PHP 指令碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "PHP Tag"
 msgstr "PHP 標記"
@@ -3541,6 +3815,10 @@ msgstr "POD（原文）"
 #: src/editor/special_insert.h
 msgid "PS — Para&graph Separator"
 msgstr "PS — 段落分隔符號(&G)"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Package"
+msgstr "套件"
 
 #. TRANSLATORS: IDS_PRINT_PAGENUM footer; %s is the already localized page number.
 #: src/app/editor_print_job.cpp
@@ -3562,6 +3840,10 @@ msgstr "頁面設定(&T)..."
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Page Setup"
 msgstr "頁面設定"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Pair"
+msgstr "索引鍵值配對"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Pandoc"
@@ -3592,6 +3874,10 @@ msgstr "圓括號 ()"
 msgid "Parsing Error"
 msgstr "剖析錯誤"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Pascal Source"
+msgstr "Pascal 原始碼"
+
 #. TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
 #: src/syntax/syntax_catalog.cpp
 msgid "Perl Script"
@@ -3616,8 +3902,16 @@ msgid "Position Setting"
 msgstr "位置設定"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "PowerBuilder Source"
+msgstr "PowerBuilder 原始碼"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "PowerShell Script"
 msgstr "PowerShell 指令碼"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Pragma"
+msgstr "編譯指示"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Predefined Variable"
@@ -3713,6 +4007,10 @@ msgstr "Python"
 msgid "Python Script"
 msgstr "Python 指令碼"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "R Code"
+msgstr "R 程式碼"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_REPLACE; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "R&eplace...\tCtrl+H"
@@ -3764,6 +4062,10 @@ msgstr "唯讀檔案(&F)"
 #: src/app/editor_frame.cpp
 msgid "Read only file"
 msgstr "唯讀檔案"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Rebol Script"
+msgstr "Rebol 指令碼"
 
 # Original Notepad4 zh-Hant: IDM_FILE_RECENT; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -3877,6 +4179,10 @@ msgstr "保留字"
 msgid "Reset All"
 msgstr "重設所有"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Resource Script"
+msgstr "資源指令碼"
+
 #: src/app/new_window.cpp
 msgid "Restart failed"
 msgstr "重新啟動失敗"
@@ -3906,6 +4212,10 @@ msgstr "右："
 msgid "Ruby Script"
 msgstr "Ruby 指令碼"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Rule"
+msgstr "規則"
+
 #. TRANSLATORS: IDD_RUN dialog title.
 #: src/app/run_command.cpp
 msgid "Run Command"
@@ -3929,6 +4239,10 @@ msgstr "行排序(&O)...\tAlt+O"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "S&wap\tCtrl+K"
 msgstr "交換(&W)\tCtrl+K"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "SAS File"
+msgstr "SAS 檔案"
 
 #. TRANSLATORS: Original Sass SCSS stylesheet scheme title.
 #: src/syntax/syntax_catalog.cpp
@@ -4061,6 +4375,10 @@ msgstr "請先儲存文件，再變更檔案權限。"
 msgid "Save with Original Time"
 msgstr "以原始時間戳儲存"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Scala Script"
+msgstr "Scala 指令碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Scalar $var"
 msgstr "純量 $var"
@@ -4090,6 +4408,10 @@ msgstr "語法"
 #: src/app/dialogs/style_customization.cpp
 msgid "Scheme styles"
 msgstr "語法高亮樣式"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Scilab"
+msgstr "Scilab"
 
 # Original Notepad4 zh-Hant: IDM_EDIT_INSERT_SHEBANG; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
@@ -4247,7 +4569,6 @@ msgstr "設定(&I)"
 msgid "Settings saved"
 msgstr "設定已儲存"
 
-#. TRANSLATORS: Original Scheme/Shell Script family, including Bash, C Shell and m4.
 #: src/syntax/syntax_catalog.cpp
 msgid "Shell Scri&pt"
 msgstr "Shell 指令碼(&P)"
@@ -4392,6 +4713,10 @@ msgstr "註解後加空白"
 msgid "Spec&ial"
 msgstr "特殊(&I)"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Special Character"
+msgstr "特殊字元"
+
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Square brackets []"
 msgstr "方括號 []"
@@ -4399,6 +4724,14 @@ msgstr "方括號 []"
 #: src/app/editor_frame_commands.cpp
 msgid "Standard &Encode"
 msgstr "標準編碼(&E)"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Standard Function"
+msgstr "標準函式"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Standard Type"
+msgstr "標準型別"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Strikethrough"
@@ -4454,12 +4787,20 @@ msgid "Style settings"
 msgstr "樣式設定"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Subection"
+msgstr "節"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Subscript"
 msgstr "下標"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Substitution"
 msgstr "取代"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Subsubection"
+msgstr "小節"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Superscript"
@@ -4511,6 +4852,10 @@ msgstr "語法高亮方案"
 #: src/app/language_commands.cpp
 msgid "System Language"
 msgstr "系統語言"
+
+#: src/syntax/generated/style_profiles.h
+msgid "System Task and Function"
+msgstr "系統工作與函式"
 
 # Original Notepad4 zh-Hant: IDM_EDIT_LINECOMMENT; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
@@ -4617,6 +4962,10 @@ msgstr "Tcl 指令碼"
 #: src/syntax/generated/style_profiles.h
 msgid "Template Literal"
 msgstr "範本常值"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Texinfo File"
+msgstr "Texinfo 檔案"
 
 #. TRANSLATORS: Original Tools/Text Transliteration submenu.
 #: src/app/editor_frame_transliteration.cpp
@@ -4756,6 +5105,10 @@ msgstr "時間/日期（長形式）(&L)\tCtrl+Shift+F5"
 msgid "Time/Date (&Short Form)\tCtrl+F5"
 msgstr "時間/日期（短形式）(&S)\tCtrl+F5"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Title"
+msgstr "標題"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_TITLECASE; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Title &Case\tCtrl+Alt+I"
@@ -4857,6 +5210,10 @@ msgid "Triple Quoted String"
 msgstr "三引號字串"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Tuple"
+msgstr "元組"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Type"
 msgstr "類型"
 
@@ -4867,6 +5224,10 @@ msgstr "類型關鍵字"
 #: src/syntax/syntax_catalog.cpp
 msgid "TypeScript"
 msgstr "TypeScript"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Typst File"
+msgstr "Typst 檔案"
 
 # Original Notepad4 zh-Hant: IDM_EDIT_URLDECODE; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
@@ -5029,6 +5390,10 @@ msgstr "使用大工具列(&G)"
 msgid "Use Scheme Tab Settings"
 msgstr "使用語法 Tab 設定"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "VBA / VB 6.0"
+msgstr "VBA / VB 6.0"
+
 #: src/syntax/generated/style_profiles.h
 msgid "VBS Comment"
 msgstr "VBS 註解"
@@ -5053,6 +5418,14 @@ msgstr "VBS 運算子"
 msgid "VBS String"
 msgstr "VBS 字串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "VBScript"
+msgstr "VBScript"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "VHDL Source"
+msgstr "VHDL 原始碼"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Value"
 msgstr "值"
@@ -5062,8 +5435,20 @@ msgid "Variable"
 msgstr "變數"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Verbatim Segment"
+msgstr "原文片段"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Verbatim String"
 msgstr "逐字字串"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Verilog HDL Source"
+msgstr "Verilog HDL 原始碼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Vim Script"
+msgstr "Vim 指令碼"
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Visible rows"
@@ -5073,6 +5458,10 @@ msgstr "可見行數"
 #: src/app/editor_frame_view_commands.cpp
 msgid "Visual &Brace Matching\tCtrl+Shift+V"
 msgstr "突顯符合括號(&V)\tCtrl+Shift+V"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Visual Basic"
+msgstr "Visual Basic"
 
 #: src/editor/special_insert.h
 msgid "WJ — &Word joiner"
@@ -5087,6 +5476,10 @@ msgstr "Wayland 套用視窗大小和最大化狀態；座標和預設定位無�
 msgid "Web Source Code"
 msgstr "網頁原始碼"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "WebAssembly"
+msgstr "WebAssembly"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Western European"
 msgstr "西歐"
@@ -5100,6 +5493,10 @@ msgstr "依空白"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Whole &word"
 msgstr "完整單詞(&O)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "WinHex Script"
+msgstr "WinHex 指令碼"
 
 #. TRANSLATORS: Original Notepad4.rc Window Options submenu under Settings.
 #: src/app/editor_frame_settings_commands.cpp
@@ -5296,6 +5693,10 @@ msgstr "縮放比例"
 #, c-format
 msgid "Zoom level (%d%% to %d%%):"
 msgstr "縮放比例（%d%% 至 %d%%）："
+
+#: src/syntax/syntax_catalog.cpp
+msgid "blockdiag"
+msgstr "blockdiag"
 
 #. TRANSLATORS: Original IDS_WIKI_SEARCH_URL default; preserve the literal %s placeholder.
 #: src/app/selection_actions.cpp

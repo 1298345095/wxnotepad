@@ -113,6 +113,8 @@ jobs:
             2>&1 | tee .ci/reports/scheme-import-config.log
           python -X utf8 tests/markdown_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/scheme-import-markdown.log
+          python -X utf8 tests/all_schemes_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-all-schemes.log
       - name: Record ordinary compilation cache statistics
         if: ${{ !cancelled() && steps.compiler_cache.outcome == 'success' && steps.build.outcome != 'skipped' }}
         shell: bash
@@ -381,6 +383,8 @@ jobs:
             2>&1 | tee .ci/reports/coverage/scheme-import-config.log
           .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/markdown_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/coverage/scheme-import-markdown.log
+          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/all_schemes_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/coverage/scheme-import-all-schemes.log
       - name: Enable Linux native core dumps
         shell: bash
         run: |

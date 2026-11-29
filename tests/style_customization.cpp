@@ -3,6 +3,7 @@
 #include "native_dialog_helpers.h"
 #include "settings/settings_store.h"
 #include "file_helpers.h"
+#include "all_scheme_workflow_helpers.h"
 #include "font_dialog_helpers.h"
 #include "app/localization.h"
 #include "native_tree_input.h"
@@ -319,6 +320,25 @@ void ImportExport(EditorFrame* frame, SettingsStore& settings) {
         Require(wxCopyFile(TestFiles::Filename(exported), wxFileName(evidence, "export.ini").GetFullPath()),
                 "retain actual scheme export for independent original interoperability capture");
 }
+void AllSchemeTree(EditorFrame* frame) {
+    Picker picker;
+    picker.action = [](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl&) {
+        wxTreeItemIdValue cookie;
+        auto item = tree.GetFirstChild(tree.GetRootItem(), cookie);
+        for (const auto* caption : {"Global Styles", "Text File", "2nd Text File", "Favorite Schemes"}) {
+            Require(item.IsOk() && tree.GetItemText(item) == wxGetTranslation(caption),
+                    "original global/text/second-text roots precede favorite and alphabetic schemes");
+            item = tree.GetNextChild(tree.GetRootItem(), cookie);
+        }
+        for (const auto& scheme : AllSchemeWorkflows::Bases)
+            SelectStyle(tree, wxGetTranslation(scheme.section), "Default");
+        NativeSearch::Click(&dialog, wxID_CANCEL);
+    };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes..."));
+    Require(picker.error.empty(), picker.error.utf8_str());
+    Require(picker.shown == 1, "all original base profiles expose an editable default in the real customization tree");
+}
+
 void DynamicSchemeImportExport(EditorFrame* frame) {
     for (const auto& [name, style] : {std::pair{"Ruby Script", SCE_RB_COMMENTLINE},
                                       {"Perl Script", SCE_PL_COMMENTLINE},
@@ -640,6 +660,7 @@ public:
                     if (wxGetEnv("WXNOTEPAD_CUSTOMIZE_GDI", &gdi))
                         NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Legacy GDI"));
 #endif
+                    AllSchemeTree(frame);
                     Transaction(frame, *settings_);
                     ImportCancelWithoutPreview(frame, *settings_);
                     Extensions(frame);
