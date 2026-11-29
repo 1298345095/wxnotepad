@@ -387,6 +387,34 @@ def package_pids(executable):
     return pids
 
 
+def stop_scene(executable, previous_pids, peers, failure, cleanup_note):
+    cleanup_errors = []
+    for peer in peers:
+        if peer:
+            try:
+                peer.stop()
+            except Exception as error:
+                cleanup_errors.append(error)
+    # A child can be alive before wait_child returns its attached observer.
+    try:
+        pending_pids = package_pids(executable) - previous_pids
+    except Exception as error:
+        cleanup_errors.append(error)
+        pending_pids = set()
+    for pid in pending_pids:
+        try:
+            peer = Child(pid)
+            peer.terminate()
+            peer.wait(timeout=5)
+        except Exception as error:
+            cleanup_errors.append(error)
+    if cleanup_errors:
+        if failure is None:
+            raise cleanup_errors[0]
+        for error in cleanup_errors:
+            failure.add_note(f"{cleanup_note}: {error!r}")
+
+
 def pending_peer(dialogs, executable, exclude):
     """Identify only a visible peer belonging to this disposable package."""
     deadline = time.monotonic() + 15

@@ -16,7 +16,7 @@ from localization_package import (
     settings,
     wait_child,
 )
-from startup_multifile_process import package_pids
+from startup_multifile_process import package_pids, stop_scene
 
 # Last column: original New Window text when the parent uses -e, selects
 # UTF-8 current encoding, and default remains CP1252. Original relaunch
@@ -53,34 +53,6 @@ def unchanged(before, after, *, same_text=True):
         if not same_text and field == "length":
             continue
         assert after[field] == before[field], (field, before, after)
-
-
-def stop_scene(executable, previous_pids, app, child, failure):
-    cleanup_errors = []
-    for peer in (app, child):
-        if peer:
-            try:
-                peer.stop()
-            except Exception as error:
-                cleanup_errors.append(error)
-    # A child can be alive before wait_child returns its attached observer.
-    try:
-        pending_pids = package_pids(executable) - previous_pids
-    except Exception as error:
-        cleanup_errors.append(error)
-        pending_pids = set()
-    for pid in pending_pids:
-        try:
-            peer = Child(pid)
-            peer.terminate()
-            peer.wait(timeout=5)
-        except Exception as error:
-            cleanup_errors.append(error)
-    if cleanup_errors:
-        if failure is None:
-            raise cleanup_errors[0]
-        for error in cleanup_errors:
-            failure.add_note(f"Owned single-byte scene cleanup: {error!r}")
 
 
 def run(args):
@@ -173,7 +145,7 @@ def run(args):
                         error.add_note(f"Single-byte scene capture: {capture_error!r}")
                     raise
                 finally:
-                    stop_scene(executable, previous_pids, app, child, failure)
+                    stop_scene(executable, previous_pids, (app, child), failure, "Owned single-byte scene cleanup")
                 print(f"PASS: packaged {code} CP{page} default/config, New Window, Restart and exact Save", flush=True)
         for page, alias, source, text, original_child in CODECS:
             children = root / f"children-cli-{page}"
@@ -239,7 +211,7 @@ def run(args):
                     error.add_note(f"CLI scene capture: {capture_error!r}")
                 raise
             finally:
-                stop_scene(executable, previous_pids, app, child, failure)
+                stop_scene(executable, previous_pids, (app, child), failure, "Owned single-byte scene cleanup")
             print(f"PASS: CLI {alias} parent Unicode export and original New Window source/current rules", flush=True)
         (args.evidence / root.name / "processes.json").write_text(
             json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
