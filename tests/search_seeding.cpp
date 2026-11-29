@@ -87,6 +87,7 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
 #endif
     bool received = false;
 #ifdef __WXGTK__
+    const bool x11 = GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(editor->GetHandle())));
     const auto gestureStartedUs = g_get_monotonic_time();
     gint64 releaseReceivedUs = -1;
     gint64 pendingTotalUs = 0;
@@ -97,35 +98,47 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
     bool observedRelease = false;
     NativeKeys::KeyReleaseObserver observation(WXK_SHIFT, observedRelease, nullptr);
 #endif
-    wxEvtHandler nativeEvents;
-    nativeEvents.Bind(wxEVT_KEY_UP, [&](wxKeyEvent& event) {
-        if (event.GetKeyCode() == WXK_SHIFT) {
-            received = true;
+    class GestureEvents final : public wxEvtHandler {
+    public:
+        explicit GestureEvents(EditorControl* editor) : editor_(editor) { editor_->PushEventHandler(this); }
+        ~GestureEvents() override { editor_->PopEventHandler(false); }
+
+    private:
+        EditorControl* editor_;
+    };
+    {
+        GestureEvents nativeEvents(editor);
+        nativeEvents.Bind(wxEVT_KEY_UP, [&](wxKeyEvent& event) {
+            if (event.GetKeyCode() == WXK_SHIFT) {
+                received = true;
 #ifdef __WXGTK__
-            releaseReceivedUs = g_get_monotonic_time();
+                releaseReceivedUs = g_get_monotonic_time();
 #endif
+            }
+            event.Skip();
+        });
+        {
+            wxFFile request(path, "wb");
+            request.Write("gesture");
         }
-        event.Skip();
-    });
-    editor->PushEventHandler(&nativeEvents);
-    {
-        wxFFile request(path, "wb");
-        request.Write("gesture");
-    }
-    {
 #ifdef __WXGTK__
         const PendingNativeActivity activity(keepNativeQueuePending);
 #endif
         TestClock::StopWatch clock;
         while (!received && clock.Time() < 3000) {
 #ifdef __WXGTK__
-            const auto pendingStartedUs = g_get_monotonic_time();
-            wxTheApp->ProcessPendingEvents();
-            const auto pendingElapsedUs = g_get_monotonic_time() - pendingStartedUs;
-            pendingTotalUs += pendingElapsedUs;
-            pendingMaxUs = std::max(pendingMaxUs, pendingElapsedUs);
+            if (!x11) {
+                const auto pendingStartedUs = g_get_monotonic_time();
+                wxTheApp->ProcessPendingEvents();
+                const auto pendingElapsedUs = g_get_monotonic_time() - pendingStartedUs;
+                pendingTotalUs += pendingElapsedUs;
+                pendingMaxUs = std::max(pendingMaxUs, pendingElapsedUs);
+            }
             const auto nativeStartedUs = g_get_monotonic_time();
-            gtk_main_iteration_do(FALSE);
+            if (x11)
+                NativeSearch::DispatchX11Iteration();
+            else
+                gtk_main_iteration_do(FALSE);
             const auto nativeElapsedUs = g_get_monotonic_time() - nativeStartedUs;
             nativeTotalUs += nativeElapsedUs;
             nativeMaxUs = std::max(nativeMaxUs, nativeElapsedUs);
@@ -136,7 +149,6 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
             wxMilliSleep(10);
         }
     }
-    editor->PopEventHandler(false);
 #ifdef __WXGTK__
     const auto& lastEvent = observation.LastKeyEvent();
     std::println(stderr,
@@ -150,9 +162,15 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
                  static_cast<void*>(wxWindow::FindFocus()), static_cast<void*>(editor), frame->IsActive(),
                  editor->HasFocus());
     std::fflush(stderr);
-    if (!received) NativeKeys::ObserveShortcutReleaseFailure(frame, path, "gesture", WXK_SHIFT, received, lastEvent);
+    if (!received)
+        NativeKeys::ObserveShortcutReleaseFailure(frame, path, "gesture", WXK_SHIFT, received,
+                                                  observation.LastKeyEvent());
 #endif
     Require(received, "private native gesture must precede clipboard publication");
+#ifdef __WXGTK__
+    // Retain wx pending work after the native release, before publishing clipboard data.
+    if (x11) wxTheApp->ProcessPendingEvents();
+#endif
 }
 void SwitchDialog(wxWindow* link) {
     Require(link, "original Find/Replace toggle link must exist");

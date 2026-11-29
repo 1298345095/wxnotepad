@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   investigate:
-    name: Reproduce X11 coverage search seeding
+    name: Compare native release dispatch under coverage
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
@@ -25,6 +25,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -36,13 +37,7 @@ jobs:
       - name: Configure matching coverage build
         shell: bash
         run: python -X utf8 .github/scripts/ci.py configure --coverage
-      - name: Build original search-seeding target
-        shell: bash
-        run: |
-          set -euo pipefail
-          cmake --build .ci/build/coverage-cmake --config Release --parallel --target search_seeding \
-            2>&1 | tee .ci/reports/seeding-build.log
-      - name: Reproduce original case in private X11 sessions
+      - name: Compare control and candidate in private native sessions
         shell: bash
         run: python -X utf8 .github/scripts/diagnose_search_seeding.py
       - name: Preserve investigation evidence
