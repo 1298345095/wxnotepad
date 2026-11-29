@@ -1,0 +1,185 @@
+#include "syntax/syntax_detection.h"
+#include "diagnostics/print.h"
+#include "syntax_language_test_helpers.h"
+#include "native_paint_helpers.h"
+#include "native_renderer_helpers.h"
+#include "settings/settings_store.h"
+#include "native_dialog_helpers.h"
+#include <wx/wx.h>
+#include <array>
+#include <cstdio>
+#include <tuple>
+
+namespace {
+using Scintilla::Message;
+using TestLanguages::Choose;
+using TestLanguages::PaintScript;
+using TestLanguages::Require;
+
+std::array<TestLanguages::SchemeFixture, 2> Schemes() {
+    return {{{"Swift Source", LanguageForPath("sample.swift"), SCLEX_SWIFT, "swift",
+              R"(struct Sample {
+    func run() {
+        print(42)
+    }
+}
+)",
+              "//", "/*", "*/", "Swift Source"},
+             {"Zig Source", LanguageForPath("sample.zig"), SCLEX_ZIG, "zig",
+              R"(const Sample = struct {
+    fn run() void {
+        print(42);
+    }
+};
+)",
+              "//", nullptr, nullptr, "Zig Source"}}};
+}
+void Recognition(EditorFrame* frame) {
+    for (const auto& [suffix, lexer] :
+         {std::pair{"swift", SCLEX_SWIFT}, {"SWIFT", SCLEX_SWIFT}, {"zig", SCLEX_ZIG}, {"ZiG", SCLEX_ZIG}}) {
+        const auto path = TestFiles::TemporaryDirectory(std::string("recognition.") + suffix);
+        TestFiles::WriteBytes(path, "// source 界\n");
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "source document opens");
+        Require(frame->Editor()->Send(Message::GetLexer) == lexer,
+                "every original Swift/Zig extension selects its dedicated lexer");
+    }
+    SyntaxExtensions ambiguous = {{LanguageForPath("file.swift"), "shared"}, {LanguageForPath("file.zig"), "shared"}};
+    Require(LanguageForPath("file.shared", ambiguous) == LanguageForPath("file.swift") &&
+                LanguageForPath("file.shared", ambiguous, "82,75") == LanguageForPath("file.zig"),
+            "ambiguous associations retain original default and configured favorite priorities");
+    Require(LanguageForPath("file.unknown") == SyntaxLanguage::PlainText &&
+                LanguageForPath("file.cpp") == SyntaxLanguage::Cpp,
+            "unknown extensions and existing language recognition remain unchanged");
+}
+void Choosers(EditorFrame* frame, SettingsStore& settings) {
+    settings.values.favoriteSchemes = "75,82,2";
+    const std::array favorites = {"Swift Source", "Zig Source", "Java Source"};
+    TestLanguages::ScriptChoosers(frame, settings, Schemes(), favorites);
+}
+void OriginalOracle(EditorFrame* frame) {
+    const auto rows = TestLanguages::OriginalStyleFoldStates(
+        frame, std::filesystem::path(SWIFT_ZIG_REFERENCE),
+        [frame](const std::string& name, const std::string& text) {
+            const auto path = TestFiles::TemporaryDirectory(name);
+            TestFiles::WriteBytes(path, text);
+            Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
+                    "independent original script fixture opens");
+        },
+        PaintScript, "every original script style byte matches", "every original script fold level matches");
+    Require(rows == 16, "four complete/incomplete source fixtures each replay edit, Undo and Redo");
+}
+void Operations(EditorFrame* frame) {
+    const auto rows = TestLanguages::OriginalScriptOperations(
+        frame, std::filesystem::path(SWIFT_ZIG_OPERATIONS_REFERENCE), PaintScript);
+    Require(rows == 34, "all independent script completion, insertion, comment and protection operations run");
+}
+void Workflows(EditorFrame* frame, SettingsStore& settings) {
+    const auto font = frame->Editor()->Send(Message::StyleGetSizeFractional,
+                                            static_cast<uintptr_t>(Scintilla::StylesCommon::Default));
+    for (const auto& fixture : Schemes()) {
+        const auto numberStyle = fixture.lexer == SCLEX_SWIFT ? SCE_SWIFT_NUMBER : SCE_ZIG_NUMBER;
+        TestLanguages::ScriptWorkflow(frame, settings, fixture, font, numberStyle);
+    }
+    TestLanguages::NativeFiles(frame, Schemes());
+}
+void SchemeSwitches(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const auto& fixture : Schemes()) {
+        Choose(frame, "TypeScript");
+        Choose(frame, fixture.name);
+        Require(editor->Send(GetPropertyInt, reinterpret_cast<uintptr_t>("lexer.lang")) == 0,
+                "Swift/Zig installation clears preceding dialect properties");
+        TestEditor::ResetStream(editor, "alpha alpine al", 15, 15);
+        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Complete Word"));
+        Require(editor->Send(AutoCActive), "document completion opens the real native popup");
+        Choose(frame, "Plain Text");
+        Require(!editor->Send(AutoCActive) && !editor->Send(CanUndo),
+                "scheme switch clears completion without adding history");
+        TestEditor::ResetStream(editor, "pri", 3, 3);
+        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Complete Word"));
+        Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "pri",
+                "Plain Text does not retain Swift/Zig keyword lists");
+        Choose(frame, "C/C++");
+        TestEditor::ResetStream(editor, "comptime\n", 0, 0);
+        PaintScript(frame);
+        Require(editor->Send(GetStyleIndexAt, 0) == SCE_C_IDENTIFIER,
+                "returning to an existing lexer does not retain Zig keywords");
+        Choose(frame, "Automatic");
+        editor->Send(SetSavePoint);
+    }
+}
+void LargeDocuments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    constexpr size_t LargeDocumentBytes = 33U * 1024U * 1024U;
+    const std::string comment = "// " + std::string(124, 'x') + "\n";
+    for (const auto& fixture : Schemes()) {
+        Choose(frame, "Automatic");
+        const auto path = TestFiles::TemporaryDirectory(std::string("large.") + fixture.extension);
+        std::string bytes = fixture.text;
+        bytes.reserve(LargeDocumentBytes + comment.size());
+        while (bytes.size() <= LargeDocumentBytes)
+            bytes += comment;
+        TestFiles::WriteBytes(path, bytes);
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
+                "large source document opens through the actual application");
+        NativePaint::Complete(frame->Editor());
+        auto* editor = frame->Editor();
+        Require(editor->Send(GetLength) == static_cast<intptr_t>(bytes.size()) &&
+                    editor->Send(GetLexer) == fixture.lexer &&
+                    editor->Send(GetStyleIndexAt, 0) == (fixture.lexer == SCLEX_SWIFT ? SCE_SWIFT_WORD : SCE_ZIG_WORD),
+                "source documents above 32 MiB retain their original lexer and token styles");
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes && !editor->Send(CanUndo),
+                "large source Save preserves independently read bytes and history");
+    }
+}
+class SwiftZigApp final : public wxApp {
+public:
+    bool OnInit() override {
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef __WXMSW__
+        if (wxGetenv("WXNOTEPAD_SWIFT_ZIG_DPI96"))
+            Require(SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) != nullptr,
+                    "script fixture enters process-local complementary 96 DPI mode");
+#endif
+        wxInitAllImageHandlers();
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("Notepad4.ini")));
+        settings_->values.warnLineEndings = false;
+        settings_->values.detectIndentation = false;
+        settings_->values.wordWrap = false;
+        auto* frame = new EditorFrame(settings_.get());
+        TestRenderer::Select(frame->Editor());
+        frame->Show();
+        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
+            try {
+                Require(presented, "owned native script frame is presented");
+                Recognition(frame);
+                Choosers(frame, *settings_);
+                Choose(frame, "Automatic");
+                OriginalOracle(frame);
+                Operations(frame);
+                settings_->values.globalTabs = {7, 3, true};
+                Workflows(frame, *settings_);
+                SchemeSwitches(frame);
+                LargeDocuments(frame);
+                std::puts("PASS: original script styles/folds/edits/completion and document workflows");
+                result_ = 0;
+            } catch (const std::exception& error) {
+                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+            }
+            frame->Destroy();
+            ExitMainLoop();
+        });
+        return true;
+    }
+    int OnRun() override {
+        wxApp::OnRun();
+        return result_;
+    }
+
+private:
+    std::unique_ptr<SettingsStore> settings_;
+    int result_ = 1;
+};
+} // namespace
+wxIMPLEMENT_APP(SwiftZigApp);

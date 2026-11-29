@@ -1,4 +1,6 @@
 #include "app/editor_frame.h"
+#include <wx/app.h>
+#include <wx/settings.h>
 #include "app/new_window.h"
 #ifdef __WXMSW__
 #include "app/explorer_selections.h"
@@ -120,6 +122,36 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     });
     Bind(wxEVT_MOVE, [this](wxMoveEvent& event) {
         CaptureNormalWindowPosition();
+        event.Skip();
+    });
+    appliedNativeColorMode_ = SystemHighContrast() ? ColorMode::System : preferences.colorMode;
+    const bool appearanceApplied =
+        wxTheApp->SetAppearance(NativeAppearance(appliedNativeColorMode_)) == wxApp::AppearanceResult::Ok;
+    const bool nativeDark = wxSystemSettings::GetAppearance().IsDark();
+    colorModeUnavailable_ =
+        !appearanceApplied && !SystemHighContrast() &&
+        (preferences.colorMode == ColorMode::System || (preferences.colorMode == ColorMode::Dark) != nativeDark);
+    if (colorModeUnavailable_) {
+        // Keep the saved preference, but render the actual native-compatible
+        // profile when the desktop cannot apply it. Report only after showing.
+        appliedNativeColorMode_ = nativeDark ? ColorMode::Dark : ColorMode::Light;
+        Bind(wxEVT_SHOW, [this, pending = true](wxShowEvent& event) mutable {
+            if (event.IsShown() && std::exchange(pending, false))
+                CallAfter([this] {
+                    if (colorModeUnavailable_) ReportColorModeFailure();
+                });
+            event.Skip();
+        });
+    }
+    RefreshColorMode();
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        if (!colorModeRefreshPending_) {
+            colorModeRefreshPending_ = true;
+            CallAfter([this] {
+                colorModeRefreshPending_ = false;
+                RefreshColorMode();
+            });
+        }
         event.Skip();
     });
     editor_->SetFontSettings(preferences.fonts);
@@ -245,12 +277,24 @@ bool EditorFrame::MSWTranslateMessage(WXMSG* message) {
     const bool keyDown = message->message == WM_KEYDOWN || message->message == WM_SYSKEYDOWN;
     const auto handle = static_cast<HWND>(GetHandle());
     const bool interceptedKey = message->wParam == VK_F11 || message->wParam == VK_ESCAPE || message->wParam == VK_F9 ||
-                                message->wParam == 'P' || message->wParam == 'K';
+                                message->wParam == 'P' || message->wParam == 'K' || message->wParam == VK_OEM_PLUS ||
+                                message->wParam == VK_OEM_MINUS || message->wParam == VK_ADD ||
+                                message->wParam == VK_SUBTRACT;
     if (keyDown && interceptedKey && (message->hwnd == handle || ::IsChild(handle, message->hwnd))) {
         const int modifiers = (::GetKeyState(VK_CONTROL) < 0 ? wxMOD_CONTROL : 0) |
                               (::GetKeyState(VK_MENU) < 0 ? wxMOD_ALT : 0) |
                               (::GetKeyState(VK_SHIFT) < 0 ? wxMOD_SHIFT : 0) |
                               ((::GetKeyState(VK_LWIN) < 0 || ::GetKeyState(VK_RWIN) < 0) ? wxMOD_META : 0);
+        if (modifiers == (wxMOD_CONTROL | wxMOD_ALT)) {
+            if (message->wParam == VK_OEM_PLUS || message->wParam == VK_ADD) {
+                ModifyNumber(true);
+                return true;
+            }
+            if (message->wParam == VK_OEM_MINUS || message->wParam == VK_SUBTRACT) {
+                ModifyNumber(false);
+                return true;
+            }
+        }
         if (modifiers == (wxMOD_CONTROL | wxMOD_SHIFT)) {
             if (message->wParam == 'P') {
                 DefaultWindowPosition();
@@ -640,12 +684,13 @@ void EditorFrame::ShowSyntaxScheme(bool favorite) {
 
 void EditorFrame::CustomizeStyles() {
     auto& preferences = settings_ ? settings_->values : defaults_;
-    CustomizeSyntaxStyles(this, document_.Language(), preferences, settings_, [this, &preferences] {
+    styleDialogOpen_ = true;
+    CustomizeSyntaxStyles(this, document_.Language(), preferences, settings_, [this] { RefreshColorMode(); });
+    styleDialogOpen_ = false;
+    if (editor_->Fonts().theme != preferences.fonts.theme)
+        RefreshColorMode();
+    else
         editor_->SetFontSettings(preferences.fonts);
-        ApplySyntaxStyles(*editor_, document_.Language());
-        UpdatePositionStatus();
-    });
-    editor_->SetFontSettings(preferences.fonts);
     document_.SetSyntaxDetectionOptions(
         {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
          SyntaxFromOriginalSchemeId(preferences.defaultScheme).value_or(SyntaxLanguage::PlainText),

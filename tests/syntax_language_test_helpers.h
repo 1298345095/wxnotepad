@@ -8,6 +8,7 @@
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "native_completion_helpers.h"
+#include "native_paint_helpers.h"
 #include "native_key_helpers.h"
 #include "native_tree_input.h"
 #include "settings/settings_store.h"
@@ -21,11 +22,28 @@
 #include <sstream>
 #include <string_view>
 #include <utility>
+#include "tab_settings_helpers.h"
 
 namespace TestLanguages {
 using Scintilla::Message;
 inline void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
+}
+inline void PaintScript(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    NativePaint::Complete(editor);
+    const auto length = editor->Send(Message::GetLength);
+    if (editor->Send(Message::GetEndStyled) < length) {
+        // A source fixture can extend below the Windows viewport at high DPI.
+        // Scroll its final byte into view for real native incremental styling,
+        // then restore the original viewport and selection.
+        const auto firstLine = editor->Send(Message::GetFirstVisibleLine);
+        editor->Send(Message::ScrollRange, length, length);
+        NativePaint::Complete(editor);
+        editor->Send(Message::SetFirstVisibleLine, firstLine);
+        NativePaint::Complete(editor);
+    }
+    Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
 }
 inline void Choose(EditorFrame* frame, const char* name) {
     const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
@@ -424,5 +442,67 @@ void ScriptSchemeHistory(EditorFrame* frame, const SchemeFixture& fixture, Paint
     TestLanguages::FoldCommands(frame);
     Require(frame->ReloadCurrentFile().status == OpenStatus::Opened && editor->Send(GetLexer) == fixture.lexer,
             "script reload restores automatic lexer");
+}
+inline void ScriptWorkflow(EditorFrame* frame, SettingsStore& settings, const SchemeFixture& fixture, intptr_t font,
+                           int numberStyle) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetSavePoint);
+    Choose(frame, "Automatic");
+    const auto path = TestFiles::TemporaryDirectory(std::string("workflow.") + fixture.extension);
+    TestFiles::WriteBytes(path, fixture.text);
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "script workflow opens");
+    PaintScript(frame);
+    Require(editor->Send(GetTabWidth) == 7 && editor->Send(GetIndent) == 3 && !editor->Send(GetUseTabs),
+            "scripts inherit global tab settings");
+    TestLanguages::ResumeHighlighting(frame, fixture, path, font);
+    Require(editor->Send(StyleGetFore, numberStyle) == 0x0000ff,
+            "Default theme retains the pinned original number color");
+    const auto dark = frame->GetMenuBar()->FindMenuItem("Settings", "Dark");
+    Require(dark != wxNOT_FOUND, "Settings Appearance Color Mode Dark command exists");
+    TestSyntax::Command(frame, dark);
+    Require(editor->Send(StyleGetFore, numberStyle) == 0x4c4cf8 &&
+                editor->Send(StyleGetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default)) == font,
+            "Dark uses the distributed original number color and inherits the code font");
+    const auto light = frame->GetMenuBar()->FindMenuItem("Settings", "Light");
+    Require(light != wxNOT_FOUND, "Settings Appearance Color Mode Light command exists");
+    TestSyntax::Command(frame, light);
+
+    TestLanguages::ScriptSchemeHistory(frame, fixture, PaintScript);
+    TabDialog::Show(frame, [](wxDialog* dialog) {
+        Require(TabDialog::Option(dialog, "Use Global Tab Settings")->GetValue(),
+                "original language schemes inherit global tab settings by default");
+        TabDialog::Toggle(TabDialog::Option(dialog, "Use Global Tab Settings"), false);
+        Require(TabDialog::Width(dialog, "Scheme Tab Width")->GetValue() == 4 &&
+                    TabDialog::Width(dialog, "Scheme Indentation Width")->GetValue() == 4,
+                "original language schemes retain independent 4/4 defaults");
+        TabDialog::Width(dialog, "Scheme Tab Width")->SetValue(5);
+        TabDialog::Width(dialog, "Scheme Indentation Width")->SetValue(2);
+    });
+    Require(editor->Send(GetTabWidth) == 5 && editor->Send(GetIndent) == 2,
+            "native Tab Settings apply to each language scheme");
+    SettingsStore reloaded(settings.Path());
+    const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
+    Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
+            "native scheme tab overrides persist under the original identity");
+    const auto variables = TestFiles::TemporaryDirectory(std::string("variables.") + fixture.extension);
+    const std::string variableText = R"(# tab-width: 6; c-basic-offset: 2; indent-tabs-mode: nil
+)";
+    TestFiles::WriteBytes(variables, variableText + fixture.text);
+    Require(frame->Open(TestFiles::Filename(variables)).status == OpenStatus::Opened &&
+                editor->Send(GetTabWidth) == 6 && editor->Send(GetIndent) == 2 && !editor->Send(GetUseTabs),
+            "file variables override scheme tab settings");
+    TestLanguages::SaveNaming(frame, fixture, path);
+    const auto savedBytes = TestFiles::Bytes(path);
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                frame->ReloadAsUtf8().status == OpenStatus::Opened && editor->Send(GetLexer) == fixture.lexer &&
+                TestFiles::Bytes(path) == savedBytes && !editor->Send(CanUndo),
+            "source-encoding reload retains scheme, actual bytes and clean replacement history");
+    Require(frame->NewDocument(), "clean script permits New");
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), EncodingChoice{FileEncoding::Utf8, true},
+                                       fixture.language, false, 0, 0)
+                        .status == OpenStatus::Opened &&
+                editor->Send(GetLexer) == fixture.lexer && frame->DocumentHasUtf8Bom(),
+            "script restart restores override and BOM identity");
 }
 } // namespace TestLanguages

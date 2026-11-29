@@ -100,10 +100,10 @@ public:
                     return;
                 }
                 auto* bar = frame->GetMenuBar();
-                const int dark = bar->FindMenuItem("Scheme", "Dark");
-                const int light = bar->FindMenuItem("Scheme", "Default");
+                const int dark = bar->FindMenuItem("Settings", "Dark");
+                const int light = bar->FindMenuItem("Settings", "Light");
                 Require(dark != wxNOT_FOUND && light != wxNOT_FOUND,
-                        "original Scheme Style Theme Default/Dark commands exist");
+                        "Settings Appearance Color Mode Light/Dark commands exist");
                 auto* editor = frame->Editor();
                 TestEditor::ResetStream(editor, "alpha beta\r\n", 8, 2);
                 editor->Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>("edited"));
@@ -298,6 +298,14 @@ private:
         return quoted.values.fonts;
     }
     void ProfileSettings() {
+        {
+            const auto freshPath = wxFileName(directory_, "Fresh.ini").GetFullPath();
+            SettingsStore fresh(freshPath);
+            Require(fresh.Save(true), "fresh color preference saves through the public settings lifecycle");
+            IniDocument saved(freshPath);
+            Require(saved.Load() && saved.ReadInt("ColorMode", -1, "wxnotepad") == 0,
+                    "fresh installations explicitly persist System independently from StyleTheme");
+        }
         (void)QuotedProfile();
         {
             wxFFile file(path_, "wb");

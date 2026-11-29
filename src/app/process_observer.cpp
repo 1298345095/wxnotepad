@@ -6,6 +6,7 @@
 #include "diagnostics/print.h"
 #include "diagnostics/trace.h"
 #include <wx/app.h>
+#include <wx/settings.h>
 #include <wx/ffile.h>
 #include <wx/textfile.h>
 #include <wx/menu.h>
@@ -95,6 +96,13 @@ wxString ObserveMenu(const wxMenu& menu, const wxString& path) {
 ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
     : frame_(&frame), observation_(std::move(directory)), observer_(this) {
     frame_->Bind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+#ifdef __WXGTK__
+    // The wxFrame can survive native surface recreation between observer polls.
+    g_signal_connect(GTK_WIDGET(frame_->GetHandle()), "unrealize", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                         static_cast<ProcessObserver*>(data)->initialFramePresented_ = false;
+                     }),
+                     this);
+#endif
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); });
     CallAfter([this] {
         if (frame_) {
@@ -106,12 +114,20 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
 
 ProcessObserver::~ProcessObserver() {
     observer_.Stop();
-    if (frame_) frame_->Unbind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+    if (frame_) {
+#ifdef __WXGTK__
+        g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
+#endif
+        frame_->Unbind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+    }
 }
 
 void ProcessObserver::OnFrameDestroyed(wxWindowDestroyEvent& event) {
     if (event.GetEventObject() == frame_) {
         observer_.Stop();
+#ifdef __WXGTK__
+        g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
+#endif
         frame_ = nullptr;
     }
     event.Skip();
@@ -155,9 +171,12 @@ void ProcessObserver::Publish() {
     using enum Scintilla::Message;
     if (!frame_) return;
 #ifdef __WXGTK__
+    // Each native surface must first be presented. GTK discards old frame
+    // timings, so retain that proof until this surface is unrealized.
+    if (!initialFramePresented_) initialFramePresented_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
-    // acknowledgement pending so the normal timer retries after presentation.
-    if (!NativeFramePresented(frame_)) {
+    // acknowledgement pending so the normal timer retries initial presentation.
+    if (!initialFramePresented_) {
         publishPending_ = true;
         return;
     }
@@ -272,6 +291,10 @@ void ProcessObserver::Publish() {
                                  frame_->GetToolBar()->IsShown());
     for (int field = 0; field < StatusField::Count; ++field)
         contents += wxString::Format("status.%d.text\t", field) + frame_->GetStatusBar()->GetStatusText(field) + "\n";
+    contents += wxString::Format("native_dark\t%d\n", wxSystemSettings::GetAppearance().IsDark());
+    contents += wxString::Format("native_window_foreground\t%u\nnative_window_background\t%u\n",
+                                 static_cast<unsigned>(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetRGB()),
+                                 static_cast<unsigned>(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetRGB()));
     const auto* menuBar = frame_->GetMenuBar();
     for (size_t index = 0; index < menuBar->GetMenuCount(); ++index) {
         contents += wxString::Format("menu_top.%zu.label\t", index) + menuBar->GetMenuLabel(index) + "\n";

@@ -42,6 +42,8 @@ inline int UnshiftedPunctuation(int key) {
         return '.';
     case '"':
         return '\'';
+    case '+':
+        return '=';
     default:
         return key;
     }
@@ -568,6 +570,16 @@ inline wxString KeyName(int key) {
         return "slash";
     case WXK_NUMPAD_DIVIDE:
         return "KP_Divide";
+    case WXK_NUMPAD_ADD:
+        return "KP_Add";
+    case WXK_NUMPAD_SUBTRACT:
+        return "KP_Subtract";
+    case WXK_NUMLOCK:
+        return "Num_Lock";
+    case '=':
+        return "equal";
+    case '-':
+        return "minus";
     case '[':
         return "bracketleft";
     case ']':
@@ -591,6 +603,10 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
                                      (control ? wxMOD_CONTROL : 0) | (alt ? wxMOD_ALT : 0) | (shift ? wxMOD_SHIFT : 0));
 #ifdef __WXMSW__
     int nativeKey = key >= WXK_F1 && key <= WXK_F24 ? VK_F1 + key - WXK_F1 : key;
+    if (key == '=') nativeKey = VK_OEM_PLUS;
+    if (key == '-') nativeKey = VK_OEM_MINUS;
+    if (key == WXK_NUMPAD_ADD) nativeKey = VK_ADD;
+    if (key == WXK_NUMPAD_SUBTRACT) nativeKey = VK_SUBTRACT;
     // Match wxMSW's layout lookup and OEM fallback for punctuation accelerators.
     if (key == '[' || key == ']' || key == ',' || key == '.') {
         const SHORT mapped = VkKeyScanW(static_cast<wchar_t>(key));

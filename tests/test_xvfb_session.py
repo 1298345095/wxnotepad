@@ -7,12 +7,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONCURRENT_SESSIONS = 40  # The overlapping X11/Wayland startup that reproduced the failure.
-NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdotool")
+NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdotool", "xev", "setxkbmap", "xkbcomp")
 
 
 @unittest.skipUnless(
@@ -20,6 +21,58 @@ NATIVE_TOOLS = ("ctest", "Xvfb", "xauth", "xdpyinfo", "dbus-run-session", "xdoto
     "Requires the native Linux GUI validation tools",
 )
 class PrivateXvfb(unittest.TestCase):
+    def test_ctrl_alt_keypad_presses_reach_native_client_with_either_num_lock_state(self):
+        probe = textwrap.dedent("""\
+            import os, re, subprocess
+            configured = subprocess.check_output(["xkbcomp", "-xkb", os.environ["DISPLAY"], "-"], text=True)
+            mapping = subprocess.check_output(["setxkbmap", "-option", "", "-print"], text=True)
+            original = subprocess.check_output(["xkbcomp", "-w", "0", "-xkb", "-", "-"], input=mapping, text=True)
+            def other_keys(keymap):
+                return re.sub(r"key\\s+<(KPAD|KPSU)>\\s*\\{[^}]*\\};", "", keymap)
+            assert other_keys(configured) == other_keys(original), "non-keypad XKB types, symbols and actions changed"
+            with subprocess.Popen(
+                ["xev", "-event", "keyboard", "-name", "wxnotepad keypad probe"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ) as client:
+                try:
+                    window = subprocess.check_output(
+                        ["xdotool", "search", "--sync", "--name", "^wxnotepad keypad probe$"],
+                        text=True, timeout=3,
+                    ).strip()
+                    subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True, timeout=3)
+                    for num_lock in (False, True):
+                        if num_lock:
+                            subprocess.run(["xdotool", "key", "Num_Lock"], check=True, timeout=3)
+                        for key in ("KP_Add", "KP_Subtract"):
+                            subprocess.run(["xdotool", "key", "ctrl+alt+" + key], check=True, timeout=3)
+                finally:
+                    client.terminate()
+                    output, _ = client.communicate(timeout=3)
+            presses = []
+            for event in output.split("KeyPress event,")[1:]:
+                detail = re.search(
+                    r"state (0x[0-9a-f]+), keycode \\d+ \\(keysym [^,]+, (KP_Add|KP_Subtract)\\)",
+                    event.split("\\n\\n", 1)[0],
+                )
+                if detail:
+                    presses.append((int(detail[1], 16), detail[2]))
+            control_alt = 0xC
+            num_lock_mask = 0x10
+            assert presses == [
+                (control_alt | lock, key)
+                for lock in (0, num_lock_mask)
+                for key in ("KP_Add", "KP_Subtract")
+            ], output
+            """)
+        result = subprocess.run(
+            [sys.executable, ROOT / "tools/xvfb_session.py", sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_sequential_clients_connect_after_last_client_closes(self):
         probe = (
             "import ctypes\n"

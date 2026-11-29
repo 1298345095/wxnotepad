@@ -524,6 +524,21 @@ class Collector final {
                 return AddWordResult_Finish;
             }
             break;
+        case SCLEX_SWIFT:
+            if ((ch == '@' || ch == '#') && currentStyle == SCE_SWIFT_DEFAULT) {
+                constexpr size_t SwiftDirective = 1;
+                constexpr size_t SwiftAttribute = 2;
+                AddList(words, definition_, ch == '#' ? SwiftDirective : SwiftAttribute);
+                return AddWordResult_IgnoreLexer;
+            }
+            break;
+        case SCLEX_ZIG:
+            if (ch == '@' && currentStyle == SCE_ZIG_DEFAULT) {
+                constexpr size_t ZigBuiltinFunction = 2;
+                AddList(words, definition_, ZigBuiltinFunction);
+                return AddWordResult_IgnoreLexer;
+            }
+            break;
         case SCLEX_RUBY:
             if (ch == '$') {
                 constexpr size_t RubyPredefinedVariable = 4;

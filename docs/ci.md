@@ -40,6 +40,15 @@ build. Standalone resource measurements remain serial. Windows uses one desktop
 and clipboard, and runs its full registered suite serially on the hosted VM: the four tests
 excluded on the development machine's shared desktop are not silently excluded.
 
+After authenticating its allocated display, the session replaces the two XKB
+keypad video-mode symbols with ordinary keypad Add/Subtract symbols. A temporary
+symbols overlay applies the same mapping to Xvfb and nested Weston. All existing
+key types and other symbols remain, including function-key handling that preserves
+Shift for GTK accelerators on Wayland. The native client regression checks both
+keypad presses with Ctrl+Alt and Num Lock off/on, and compares the rest of the
+compiled keymap with the original. The GUI dependency profile explicitly installs
+`x11-xkb-utils` for `setxkbmap` and `xkbcomp`.
+
 The path-text clipboard fixture seeds distinct owned shaped bytes before each
 Copy command. Every command must replace that offer with the original literal
 filename/path without shape tags. This avoids reading inherited delayed-render
@@ -447,6 +456,13 @@ are classified as tests; their inclusion pattern also excludes them from the mai
 source scope. C++ fixtures remain in `sonar.sources` because CFamily does not
 analyze files classified through `sonar.tests`. Generated language-scheme tables
 retain their existing duplication exclusions and remain analyzed.
+
+Frozen original observations use the same duplication-only exclusion: the exact
+`tests/modify_number_fixtures.h` and `tests/evaluate_expression_reference.h` paths
+join the existing insertion/tag observation headers. Their repeated state rows
+are independent captured data, retained unchanged for native command and history
+comparisons. Capture tools, test drivers and shared test helpers still participate
+in duplication analysis; the 3% new-code limit is unchanged.
 
 The `tests/` tree is excluded from coverage metrics, including C++ fixtures that
 CFamily requires in source scope. Those fixtures still receive code analysis.

@@ -284,8 +284,10 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
         const intptr_t darkColour = make ? 0xFF8000 : fixture.lexer == SCLEX_PROPERTIES ? 0x304040 : 0x205808;
         const auto anchor = editor->Send(Message::GetAnchor);
         const auto caret = editor->Send(Message::GetCurrentPos);
-        for (const auto& [theme, colour] : {std::pair{"Dark", darkColour}, std::pair{"Default", lightColour}}) {
-            TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", theme));
+        for (const auto& [theme, colour] : {std::pair{"Dark", darkColour}, std::pair{"Light", lightColour}}) {
+            const int command = frame->GetMenuBar()->FindMenuItem("Settings", theme);
+            Require(command != wxNOT_FOUND, "Settings Appearance Color Mode exposes the requested Light/Dark mode");
+            TestSyntax::Command(frame, command);
             Require(editor->Send(colourQuery, tokenStyle) == colour,
                     "original INI/Make/Diff token groups participate in the common Default/Dark style path");
             Require(TestEditor::Text(editor) == fixture.text && !editor->Send(Message::CanUndo) &&

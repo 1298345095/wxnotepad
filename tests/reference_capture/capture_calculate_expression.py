@@ -32,7 +32,7 @@ SCI_UNDO = 2176
 WM_CLOSE = 0x10
 WM_INITMENU = 0x116
 
-CALCULATE = 40588
+CALCULATE = 40589 if "--evaluate" in sys.argv[3:] else 40588
 exe, output = map(Path, sys.argv[1:3])
 output.mkdir(parents=True, exist_ok=False)
 portable = output / "portable"
@@ -47,10 +47,30 @@ user.CloseDesktop.argtypes = [w.HANDLE]
 user.GetMenu.argtypes = [w.HWND]
 user.GetMenu.restype = w.HMENU
 user.GetMenuState.argtypes = [w.HMENU, w.UINT, w.UINT]
+user.GetWindowRect.argtypes = [w.HWND, c.POINTER(w.RECT)]
 name = "wxnotepad-calculate-reference-" + str(os.getpid())
 desktop = user.CreateDesktopW(name, None, None, 0, DESKTOP_OBJECT_ACCESS, None)
 assert desktop
 rows = []
+
+
+def popup(app):
+    rectangles = []
+
+    @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def window(hwnd, _):
+        pid = w.DWORD()
+        user.GetWindowThreadProcessId(hwnd, c.byref(pid))
+        name = c.create_unicode_buffer(100)
+        user.GetClassNameW(hwnd, name, len(name))
+        if pid.value == app.process.pid and name.value == "CallTip" and user.IsWindowVisible(hwnd):
+            rectangle = w.RECT()
+            assert user.GetWindowRect(hwnd, c.byref(rectangle))
+            rectangles.append([rectangle.left, rectangle.top, rectangle.right, rectangle.bottom])
+        return True
+
+    user.EnumDesktopWindows(desktop, window, 0)
+    return rectangles
 
 
 def invoke(app, rectangle=False):
@@ -122,18 +142,49 @@ try:
                 '"中文";foo',
                 '"😀";foo',
                 "1+\nfoo",
+                "1+\n)",
+                '"中";\n)',
+                '"😀";\n)',
                 "1+\rfoo",
                 "1+\u2028foo",
                 "1+" * 550 + "1",
             ]
+        if "--evaluate" in sys.argv[3:] or "--scope-comparison" in sys.argv[3:]:
+            expressions += [
+                "Math.sqrt(81)",
+                "var sqrt=function(){return 7};sqrt(81)",
+                "var PI=7;PI",
+                "var Math={sqrt:function(){return 7}};Math.sqrt(81)",
+                "1+" * 550 + "1",
+                "1+\nfoo",
+                '"中文";foo',
+                '"😀";foo',
+                r'"a\u0000b"',
+                r'"\u0000"',
+                '"x".repeat(3071)',
+                '"x".repeat(3072)',
+                "throw null",
+                "throw undefined",
+                "throw 7",
+            ]
         for expression in expressions:
             for reverse in [False, True]:
+                app.send(2201)  # Cancel the preceding native error notification.
                 data = ("pre " + expression + " tail").encode()
                 end = 4 + len(expression.encode())
                 app.reset(data, end if reverse else 4, 4 if reverse else end)
                 before = app.state()
                 invoke(app)
                 after = app.state()
+                after["calltip_active"] = app.send(2202)
+                after["calltip_start"] = app.send(2203)
+                after["notification_rectangles"] = popup(app)
+                if "--geometry" in sys.argv[3:] and after["calltip_active"] and len(data) < 200:
+                    calibrated = []
+                    for position in range(4, end + 1):
+                        app.send(2091, position << 2, app.put(b"calibration\0"))
+                        calibrated.append(dict(position=position, rectangles=popup(app)))
+                    after["notification_calibration"] = calibrated
                 app.command(IDM_FILE_SAVE)  # Save, not direct file reconstruction.
                 saved = document.read_bytes().hex()
                 app.send(SCI_UNDO)
@@ -155,7 +206,7 @@ try:
                 print(expression, reverse, bytes.fromhex(after["hex"]).decode(errors="replace"), flush=True)
         modes = ["empty", "readonly", "rectangle", "multiple"]
         if "--supplement" in sys.argv[3:]:
-            modes.append("multiple-main-first")
+            modes += ["multiple-main-first", "multiple-custom", "multiple-custom-main-first"]
         for mode in modes:
             app.reset(b"1+2\n3+4", 0, 0 if mode == "empty" else 3)
             if mode == "readonly":
@@ -168,6 +219,11 @@ try:
                 app.send(SCI_ADDSELECTION, 7, 4)
                 if mode == "multiple-main-first":
                     app.send(SCI_SETMAINSELECTION, 0)
+            if mode.startswith("multiple-custom"):
+                app.reset(b"1 gap 2", 1, 0)
+                app.send(SCI_ADDSELECTION, 6, 7)
+                app.send(SCI_SETMAINSELECTION, 0 if mode.endswith("main-first") else 1)
+                app.send(2811, 0, app.put(b"+\0"))
             before = app.state()
             menu = user.GetMenu(app.hwnd)
             user.SendMessageW(app.hwnd, WM_INITMENU, menu, 0)
@@ -188,6 +244,7 @@ try:
                     dialogs=len(dialogs),
                 )
             )
+            app.send(2811, 0, app.put(b"\0"))
     finally:
         app.close()
     if "--supplement" in sys.argv[3:]:
@@ -220,6 +277,8 @@ try:
                 before = app.state()
                 app.command(CALCULATE)
                 after = app.state()
+                after["calltip_active"] = app.send(2202)
+                after["calltip_start"] = app.send(2203)
                 app.command(IDM_FILE_SAVE)
                 saved = target.read_bytes().hex()
                 app.send(SCI_UNDO)
@@ -267,6 +326,8 @@ try:
         json.dumps(
             dict(
                 revision="89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+                command=CALCULATE,
+                desktop_name=name,
                 executable_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                 cases=rows,
             ),

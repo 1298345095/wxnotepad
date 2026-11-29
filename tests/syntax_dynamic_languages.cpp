@@ -1,11 +1,9 @@
 #include "syntax/syntax_detection.h"
 #include "diagnostics/print.h"
 #include "syntax_language_test_helpers.h"
-#include "native_paint_helpers.h"
 #include "native_renderer_helpers.h"
 #include "settings/settings_store.h"
 #include "native_dialog_helpers.h"
-#include "tab_settings_helpers.h"
 #include <wx/wx.h>
 #include <array>
 #include <cstdio>
@@ -14,24 +12,9 @@
 namespace {
 using Scintilla::Message;
 using TestLanguages::Choose;
+using TestLanguages::PaintScript;
 using TestLanguages::Require;
 
-void Paint(EditorFrame* frame) {
-    auto* editor = frame->Editor();
-    NativePaint::Complete(editor);
-    const auto length = editor->Send(Message::GetLength);
-    if (editor->Send(Message::GetEndStyled) < length) {
-        // The 21-line Ruby fixture can extend below the Windows viewport at
-        // high DPI. Scroll its final byte into view to receive real native
-        // incremental styling, then restore the original viewport and selection.
-        const auto firstLine = editor->Send(Message::GetFirstVisibleLine);
-        editor->Send(Message::ScrollRange, length, length);
-        NativePaint::Complete(editor);
-        editor->Send(Message::SetFirstVisibleLine, firstLine);
-        NativePaint::Complete(editor);
-    }
-    Require(editor->Send(Message::GetEndStyled) >= length, "native rendering styles the whole script fixture");
-}
 std::array<TestLanguages::SchemeFixture, 3> Schemes() {
     return {{{"Ruby Script", LanguageForPath("sample.rb"), SCLEX_RUBY, "rb",
               "module Sample\n  class Item\n    def run\n      puts 'hello'\n    end\n  end\nend\n", "#", nullptr,
@@ -110,76 +93,22 @@ void OriginalOracle(EditorFrame* frame) {
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
                     "independent original script fixture opens");
         },
-        Paint, "every original script style byte matches", "every original script fold level matches");
+        PaintScript, "every original script style byte matches", "every original script fold level matches");
     Require(rows == 24, "six complete/incomplete script fixtures each replay edit, Undo and Redo");
 }
 void Operations(EditorFrame* frame) {
-    const auto rows =
-        TestLanguages::OriginalScriptOperations(frame, std::filesystem::path(DYNAMIC_OPERATIONS_REFERENCE), Paint);
+    const auto rows = TestLanguages::OriginalScriptOperations(
+        frame, std::filesystem::path(DYNAMIC_OPERATIONS_REFERENCE), PaintScript);
     Require(rows == 44, "all independent script completion, insertion, comment and protection operations run");
 }
 void Workflows(EditorFrame* frame, SettingsStore& settings) {
-    using enum Scintilla::Message;
-    auto* editor = frame->Editor();
-    const auto font = editor->Send(StyleGetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default));
+    const auto font = frame->Editor()->Send(Message::StyleGetSizeFractional,
+                                            static_cast<uintptr_t>(Scintilla::StylesCommon::Default));
     for (const auto& fixture : Schemes()) {
-        editor->Send(SetSavePoint);
-        Choose(frame, "Automatic");
-        const auto path = TestFiles::TemporaryDirectory(std::string("workflow.") + fixture.extension);
-        TestFiles::WriteBytes(path, fixture.text);
-        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "script workflow opens");
-        Paint(frame);
-        Require(editor->Send(GetTabWidth) == 7 && editor->Send(GetIndent) == 3 && !editor->Send(GetUseTabs),
-                "scripts inherit global tab settings");
-        TestLanguages::ResumeHighlighting(frame, fixture, path, font);
         const auto numberStyle = fixture.language == SyntaxLanguage::Ruby   ? SCE_RB_NUMBER
                                  : fixture.language == SyntaxLanguage::Perl ? SCE_PL_NUMBER
                                                                             : SCE_TCL_NUMBER;
-        Require(editor->Send(StyleGetFore, numberStyle) == 0x0000ff,
-                "Default theme retains the pinned original number color");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Dark"));
-        Require(editor->Send(StyleGetFore, numberStyle) == 0x4c4cf8 &&
-                    editor->Send(StyleGetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default)) ==
-                        font,
-                "Dark uses the distributed original number color and inherits the code font");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Default"));
-
-        TestLanguages::ScriptSchemeHistory(frame, fixture, Paint);
-        TabDialog::Show(frame, [](wxDialog* dialog) {
-            Require(TabDialog::Option(dialog, "Use Global Tab Settings")->GetValue(),
-                    "original dynamic schemes inherit global tab settings by default");
-            TabDialog::Toggle(TabDialog::Option(dialog, "Use Global Tab Settings"), false);
-            Require(TabDialog::Width(dialog, "Scheme Tab Width")->GetValue() == 4 &&
-                        TabDialog::Width(dialog, "Scheme Indentation Width")->GetValue() == 4,
-                    "original dynamic schemes retain independent 4/4 defaults");
-            TabDialog::Width(dialog, "Scheme Tab Width")->SetValue(5);
-            TabDialog::Width(dialog, "Scheme Indentation Width")->SetValue(2);
-        });
-        Require(editor->Send(GetTabWidth) == 5 && editor->Send(GetIndent) == 2,
-                "native Tab Settings apply to each dynamic scheme");
-        SettingsStore reloaded(settings.Path());
-        const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
-        Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
-                "native scheme tab overrides persist under the original identity");
-        const auto variables = TestFiles::TemporaryDirectory(std::string("variables.") + fixture.extension);
-        const std::string variableText = R"(# tab-width: 6; c-basic-offset: 2; indent-tabs-mode: nil
-)";
-        TestFiles::WriteBytes(variables, variableText + fixture.text);
-        Require(frame->Open(TestFiles::Filename(variables)).status == OpenStatus::Opened &&
-                    editor->Send(GetTabWidth) == 6 && editor->Send(GetIndent) == 2 && !editor->Send(GetUseTabs),
-                "file variables override scheme tab settings");
-        TestLanguages::SaveNaming(frame, fixture, path);
-        const auto savedBytes = TestFiles::Bytes(path);
-        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
-                    frame->ReloadAsUtf8().status == OpenStatus::Opened && editor->Send(GetLexer) == fixture.lexer &&
-                    TestFiles::Bytes(path) == savedBytes && !editor->Send(CanUndo),
-                "source-encoding reload retains scheme, actual bytes and clean replacement history");
-        Require(frame->NewDocument(), "clean script permits New");
-        Require(frame->OpenRestartDocument(TestFiles::Filename(path), EncodingChoice{FileEncoding::Utf8, true},
-                                           fixture.language, false, 0, 0)
-                            .status == OpenStatus::Opened &&
-                    editor->Send(GetLexer) == fixture.lexer && frame->DocumentHasUtf8Bom(),
-                "script restart restores override and BOM identity");
+        TestLanguages::ScriptWorkflow(frame, settings, fixture, font, numberStyle);
     }
     TestLanguages::NativeFiles(frame, Schemes());
 }

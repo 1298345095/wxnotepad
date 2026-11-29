@@ -216,6 +216,10 @@ msgstr "&ClearType"
 msgid "&Closing tag (can be edited):"
 msgstr "闭合标签(可编辑)(&C):"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Color Mode"
+msgstr "颜色模式(&C)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_LINENUM / IDC_COLUMN_RANGE.
 #: src/app/dialogs/go_to_line_dialog.cpp
 #, c-format
@@ -261,12 +265,16 @@ msgstr "当前工具栏按钮(&C)："
 msgid "&Customize Schemes...\tCtrl+F12"
 msgstr "自定义语法高亮(&C)...\tCtrl+F12"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Dark"
+msgstr "深色(&D)"
+
 #: src/app/editor_frame_commands.cpp
 msgid "&Decode"
 msgstr "解码(&D)"
 
 #. TRANSLATORS: Original IDM_VIEW_FONTQUALITY_DEFAULT; default Windows font antialiasing.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp
 msgid "&Default"
 msgstr "默认(&D)"
 
@@ -349,6 +357,11 @@ msgstr "编码标识符(&E)\tCtrl+F8"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "&Ensure consistent line endings when saving."
 msgstr "保存时确保换行符一致(&E)。"
+
+# Original CMD_EVALUATE_JS_EXPR.
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
+msgstr "计算 JS 表达式(&E)"
 
 #: src/app/editor_frame_commands.cpp
 msgid "&Favorite Schemes..."
@@ -448,6 +461,10 @@ msgstr "左对齐(&L)。"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Legacy GDI"
 msgstr "传统 &GDI"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Light"
+msgstr "浅色(&L)"
 
 #: src/app/dialogs/long_line_settings_dialog.cpp
 msgid "&Limit for long lines:"
@@ -763,6 +780,10 @@ msgstr "保存时移除行尾空白(&S)。"
 #: src/app/editor_frame_commands.cpp
 msgid "&Syntax Scheme...\tF12"
 msgstr "选择语法高亮(&S)...\tF12"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&System"
+msgstr "跟随系统(&S)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_TABSETTINGS.
 #: src/app/editor_frame_settings_commands.cpp
@@ -1331,6 +1352,11 @@ msgstr "光标"
 msgid "Case &insensitive."
 msgstr "不区分大小写(&I)。"
 
+#. TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Central and Eastern European"
+msgstr "中欧和东欧"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDS_ERR_UNICODE2.
 #: src/app/editor_frame.cpp
 msgid "Certain characters in the current text are not supported by the selected encoding, and may be replaced by default placeholders when saving. It's recommended to choose another file encoding. Continue?"
@@ -1380,6 +1406,14 @@ msgstr "字符信息"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Chinese"
 msgstr "中文"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Simplified to &Traditional"
+msgstr "中文简体转繁体(&T)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Traditional to &Simplified"
+msgstr "中文繁体转简体(&S)"
 
 #: src/document/document_file.cpp
 msgid "Choose a file as the save destination."
@@ -1603,6 +1637,30 @@ msgstr "连续编号。"
 msgid "Control Character"
 msgstr "控制字符"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese hiragana to katakana."
+msgstr "将所选日语平假名转换为片假名。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese katakana to hiragana."
+msgstr "将所选日语片假名转换为平假名。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected fullwidth text to halfwidth."
+msgstr "将所选全角文字转换为半角。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected halfwidth text to fullwidth."
+msgstr "将所选半角文字转换为全角。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected simplified Chinese to traditional Chinese."
+msgstr "将选中的简体中文转换为繁体中文。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected traditional Chinese to simplified Chinese."
+msgstr "将选中的繁体中文转换为简体中文。"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDR_MAINWND / Copy to Clipboard submenu.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Cop&y to Clipboard"
@@ -1635,6 +1693,10 @@ msgstr "复制为富文本(&R)"
 #, c-format
 msgid "Could not access %s"
 msgstr "无法访问 %s"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Could not change color mode"
+msgstr "无法切换颜色模式"
 
 #. TRANSLATORS: IDM_FILE_READONLY_FILE update error; %s is the native Windows error.
 #: src/document/document_file.cpp
@@ -1809,8 +1871,8 @@ msgid "Could not save file"
 msgstr "无法保存文件"
 
 #. TRANSLATORS: wxnotepad title for a settings-file write failure.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
-#: src/app/language_commands.cpp src/app/window_position.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
+#: src/app/window_position.cpp
 msgid "Could not save settings"
 msgstr "无法保存设置"
 
@@ -1819,8 +1881,8 @@ msgid "Could not start another wxnotepad process."
 msgstr "无法启动另一个 wxnotepad 进程。"
 
 #. TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
-#: src/app/language_commands.cpp src/app/window_position.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
+#: src/app/window_position.cpp
 #, c-format
 msgid "Could not write %s"
 msgstr "无法写入 %s"
@@ -1906,6 +1968,11 @@ msgstr "自定义语法高亮 - 默认主题"
 msgid "Customize Toolbar"
 msgstr "自定义工具栏"
 
+#. TRANSLATORS: Original IDS_ENCODINGGROUP_CYRILLIC, encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Cyrillic"
+msgstr "西里尔语"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_DELETELINE.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "D&elete Line\tCtrl+Shift+D"
@@ -1914,10 +1981,6 @@ msgstr "删除行(&E)\tCtrl+Shift+D"
 #: src/syntax/syntax_catalog.cpp
 msgid "DTD"
 msgstr "DTD"
-
-#: src/app/editor_frame_commands.cpp
-msgid "Dar&k"
-msgstr "深色(&K)"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Data Section"
@@ -1982,6 +2045,10 @@ msgstr "默认换行模式"
 #: src/syntax/generated/style_profiles.h
 msgid "Definition List"
 msgstr "定义列表"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Delimited String"
+msgstr "分隔字符串"
 
 #. TRANSLATORS: Original IDD_CSV_OPTIONS delimiter group caption.
 #: src/app/dialogs/csv_options_dialog.cpp src/syntax/generated/style_profiles.h
@@ -2139,6 +2206,10 @@ msgstr "转义序列"
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Escape with backslash."
 msgstr "使用反斜线转义"
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
+msgstr "直接计算选中的 JavaScript 表达式。"
 
 #: src/app/editor_frame_commands.cpp
 msgid "Evaluate the selected JavaScript expression in Math scope."
@@ -2348,6 +2419,10 @@ msgstr "完整路径名称(&P)\tCtrl+Shift+F9"
 msgid "Full Scree&n Mode"
 msgstr "全屏模式(&N)"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Fullwidth Form to H&alfwidth"
+msgstr "全角转半角(&A)"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Function"
 msgstr "函数"
@@ -2485,6 +2560,10 @@ msgstr "HTML 未知标记"
 #: src/syntax/generated/style_profiles.h
 msgid "HTML Value"
 msgstr "HTML 值"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Halfwidth Form to Full&width"
+msgstr "半角转全角(&W)"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Hard Line Break"
@@ -2724,6 +2803,14 @@ msgstr "日文"
 msgid "Japanese (Shift-JIS)"
 msgstr "日文 (Shift-JIS)"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Hiragana to &Katakana"
+msgstr "日语平假名转片假名(&K)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Katakana to &Hiragana"
+msgstr "日语片假名转平假名(&H)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Java Source"
 msgstr "Java 源代码"
@@ -2794,9 +2881,22 @@ msgstr "LS — 行分隔符(&C)"
 msgid "Label"
 msgstr "标签"
 
+#. TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-1 (ISO 8859-1)"
+msgstr "Latin-1 (ISO 8859-1)"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (Windows-1252)"
 msgstr "Latin-1 (Windows-1252)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (Windows-1250)"
+msgstr "Latin-2 (Windows-1250)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-9 (ISO 8859-15)"
+msgstr "Latin-9 (ISO 8859-15)"
 
 #. TRANSLATORS: IDS_PRINT_HEADER and IDS_PRINT_FOOTER choice to omit the header or footer.
 #: src/app/dialogs/print_page_setup_dialog.cpp
@@ -3447,6 +3547,10 @@ msgstr "属性"
 #: src/syntax/syntax_catalog.cpp
 msgid "Property List"
 msgstr "Property List"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Protocol"
+msgstr "协议"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Prototype"
@@ -4127,10 +4231,6 @@ msgid "Square brackets []"
 msgstr "方括号 []"
 
 #: src/app/editor_frame_commands.cpp
-msgid "St&yle Theme"
-msgstr "样式主题(&Y)"
-
-#: src/app/editor_frame_commands.cpp
 msgid "Standard &Encode"
 msgstr "标准编码(&E)"
 
@@ -4197,6 +4297,11 @@ msgstr "替换"
 #: src/syntax/generated/style_profiles.h
 msgid "Superscript"
 msgstr "上标"
+
+#. TRANSLATORS: Original lexSwift / NP2LEX_SWIFT title, also used by F12 and file filters.
+#: src/syntax/syntax_catalog.cpp
+msgid "Swift Source"
+msgstr "Swift 源代码"
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Switch to Find"
@@ -4342,6 +4447,11 @@ msgstr "Tcl 脚本"
 msgid "Template Literal"
 msgstr "模板字面量"
 
+#. TRANSLATORS: Original Tools/Text Transliteration submenu.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Text &Transliteration"
+msgstr "文本转译(&T)"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Text Block"
 msgstr "文本块"
@@ -4365,6 +4475,10 @@ msgstr "命令中有未闭合的引号。"
 #: src/app/run_command.cpp
 msgid "The command ends with an unfinished escape."
 msgstr "命令以未完成的转义字符结尾。"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "The current desktop appearance prevents changing the color mode."
+msgstr "当前桌面外观阻止切换颜色模式。"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDS_FILECHANGENOTIFY2.
 #: src/app/editor_frame_file_watching.cpp
@@ -4459,7 +4573,7 @@ msgstr "此操作不能执行(行太长)。"
 #: src/app/dialogs/enclose_selection_dialog.cpp
 #: src/app/dialogs/insert_tag_dialog.cpp
 #: src/app/dialogs/modify_lines_dialog.cpp src/app/editor_frame_commands.cpp
-#: src/app/editor_frame_edit_commands.cpp
+#: src/app/editor_frame_edit_commands.cpp src/app/editor_frame_shortcuts.cpp
 msgid "This operation can't be performed within a rectangular selection."
 msgstr "此操作不能在矩形选区内执行。"
 
@@ -4826,6 +4940,10 @@ msgstr "Wayland 上无法获取窗口坐标或恢复默认位置。"
 msgid "Windows (CR+LF)"
 msgstr "Windows (CR+LF)"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1251"
+msgstr "Windows-1251"
+
 #. TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
 #: src/app/main.cpp
 msgid "Windows: /option, -option and --option."
@@ -4958,6 +5076,11 @@ msgstr "ZWNJ — 零宽非连接符(&N)"
 msgid "ZWSP — &Zero width space"
 msgstr "ZWSP — 零宽空格(&Z)"
 
+#. TRANSLATORS: Original lexZig / NP2LEX_ZIG title; Zig has no block-comment syntax.
+#: src/syntax/syntax_catalog.cpp
+msgid "Zig Source"
+msgstr "Zig 源代码"
+
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Zoom"
 msgstr "缩放"
@@ -5032,6 +5155,9 @@ msgstr "m4"
 #~ msgid "Could not resolve the favorite. Its target may be missing or the link unsupported."
 #~ msgstr "无法解析收藏。目标可能不存在，或链接不受支持。"
 
+#~ msgid "Dar&k"
+#~ msgstr "深色(&K)"
+
 #~ msgid "HSS"
 #~ msgstr "HSS"
 
@@ -5049,6 +5175,9 @@ msgstr "m4"
 
 #~ msgid "SQL"
 #~ msgstr "SQL"
+
+#~ msgid "St&yle Theme"
+#~ msgstr "样式主题(&Y)"
 
 #~ msgid "Text files (*.txt)"
 #~ msgstr "文本文件 (*.txt)"

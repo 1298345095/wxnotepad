@@ -23,6 +23,7 @@ from weston_scene import input_ready_toplevel, mapped_toplevel_position
 
 WESTON_LOG = "weston.log"
 SWITCH_WINDOW_KEY = "super+Tab"
+WINDOW_SWITCH_INTERVAL_SECONDS = 0.25
 FAILURE_HISTORY_EVENTS = 256
 FOCUS_UNTIL_PREFIX = "focus-until:"
 FRONT_UNTIL_PREFIX = "front-until:"
@@ -315,7 +316,13 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-issue12-display-") as folder:
                         "pointer:",
                     )
                 )
-            ) and time.monotonic() - last_switch > 0.25:
+            ) and (
+                # Confirming an already-active owned frame still performs the
+                # native focus call and deadline-gated ACK. It does not need the
+                # interval between window switches; key injection keeps it.
+                request.startswith(FOCUS_UNTIL_PREFIX)
+                or time.monotonic() - last_switch > WINDOW_SWITCH_INTERVAL_SECONDS
+            ):
                 driver_trace(focus, "driver.request", request.split(":", 1)[0])
                 if request == "peer-deferred":
                     # The readiness fixture holds a claim long enough to expose

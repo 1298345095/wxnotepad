@@ -1,4 +1,5 @@
 #pragma once
+#include <wx/app.h>
 #include <wx/cmndata.h>
 #include <wx/filefn.h>
 
@@ -18,6 +19,7 @@
 class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
+enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
 #ifdef __WXMSW__
@@ -156,6 +158,14 @@ private:
     void CreateDefaultToolbar();
     wxToolBar* OnCreateToolBar(long style, wxWindowID id, const wxString& name) override;
     void AppendToolbarCommands(wxMenu* appearance);
+    void AppendColorModeCommands(wxMenu* appearance);
+    static wxApp::Appearance NativeAppearance(ColorMode mode);
+    void RefreshColorMode();
+    void ReportColorModeFailure();
+    bool colorModeRefreshPending_ = false;
+    bool styleDialogOpen_ = false;
+    bool colorModeUnavailable_ = false;
+    ColorMode appliedNativeColorMode_ = ColorMode::System;
     void RebuildToolbar();
     void CustomizeToolbar();
     std::vector<int> toolbarButtons_;
@@ -175,12 +185,13 @@ private:
     wxMenu* CreateSearchMenu();
     wxMenu* CreateSettingsMenu();
     wxMenu* CreateToolsMenu();
+    void AppendTransliterationCommands(wxMenu* tools);
     void AppendCodeFormatting(wxMenu* web);
     void AppendDocumentTools(wxMenu* tools);
     void AppendRunCommand(wxMenu* tools);
     void ShowRunCommand();
     void RunSelectionAction(SelectionAction action);
-    void CalculateExpression();
+    void CalculateExpression(ExpressionScope scope);
     bool HandleSelectionActionKey(const wxKeyEvent& event);
     bool LaunchSelectionCommand(const wxString& command, const wxString& directory, wxString& error);
     void AppendEditingCommands(wxMenu* edit);
@@ -220,6 +231,7 @@ private:
     void ChooseUILanguage(uint16_t language);
     bool LaunchWindow(bool currentFile);
     bool HandleCommandKey(const wxKeyEvent& event);
+    void ModifyNumber(bool increase);
     bool HandleInsertionKey(const wxKeyEvent& event);
     bool HandleCaseConversionKey(const wxKeyEvent& event);
     bool HandleTabConversionKey(const wxKeyEvent& event);

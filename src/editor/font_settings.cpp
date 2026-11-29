@@ -11,6 +11,9 @@
 #include <charconv>
 #include <cstdlib>
 #include <optional>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
@@ -199,6 +202,7 @@ wxColour StyleSystemColour(wxSystemColour colour) {
     const auto rgb = ::GetSysColor(colour);
     return wxColour(GetRValue(rgb), GetGValue(rgb), GetBValue(rgb));
 #elif defined(__WXGTK__)
+    if (SystemHighContrast()) return wxSystemSettings::GetColour(colour);
     // GTK's text-view palette follows the application theme. Original Default
     // uses the standard black/white document palette even with dark chrome.
     if (colour == wxSYS_COLOUR_WINDOWTEXT) return *wxBLACK;
@@ -268,4 +272,24 @@ void ApplyFontSettings(EditorControl& editor, SyntaxLanguage language) {
                 background.Red() | (background.Green() << 8U) | (background.Blue() << 16U));
     ApplyStyle(editor, settings, style, BaseSize());
     ApplyStyle(editor, settings, scheme.defaultStyle, size);
+}
+
+bool SystemHighContrast() {
+#ifdef __WXMSW__
+    HIGHCONTRASTW contrast{sizeof(HIGHCONTRASTW)};
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+           (contrast.dwFlags & HCF_HIGHCONTRASTON);
+#elif defined(__WXGTK__)
+    // GTK_THEME can override CSS without updating gtk-theme-name. Treat an
+    // explicit native HighContrast variant as an accessibility palette too.
+    wxString forcedTheme;
+    if (wxGetEnv("GTK_THEME", &forcedTheme) && forcedTheme.Lower().Contains("highcontrast")) return true;
+    gchar* theme = nullptr;
+    g_object_get(gtk_settings_get_default(), "gtk-theme-name", &theme, nullptr);
+    const bool contrast = theme && wxString::FromUTF8(theme).Lower().Contains("highcontrast");
+    g_free(theme);
+    return contrast;
+#else
+    return false;
+#endif
 }

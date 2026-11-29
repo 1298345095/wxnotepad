@@ -18,6 +18,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <utility>
 #ifdef __WXMSW__
 #include <windows.h>
 #elif defined(__WXGTK__)
@@ -26,6 +27,7 @@
 
 namespace {
 using Scintilla::Message;
+constexpr int NewWindowArgumentCount = 6;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -295,18 +297,25 @@ class NewWindowTest final : public wxApp {
 public:
     bool OnInit() override {
         settings_ = std::make_unique<SettingsStore>();
-        auto* frame = new EditorFrame(settings_.get());
         const bool child = argc > 1 && wxString(argv[1]) == "-n";
-        if (child &&
-            (argc != 4 || wxString(argv[2]) != "--window-position" || !ApplyInitialWindowPosition(*frame, argv[3])))
-            return false;
+        if (child) {
+            long colorMode = 0;
+            if (argc != NewWindowArgumentCount || wxString(argv[2]) != "--window-position" ||
+                wxString(argv[4]) != "--startup-color-mode" || !wxString(argv[5]).ToLong(&colorMode) ||
+                colorMode < std::to_underlying(ColorMode::System) || colorMode > std::to_underlying(ColorMode::Dark))
+                return false;
+            settings_->values.colorMode = static_cast<ColorMode>(colorMode);
+        }
+        auto* frame = new EditorFrame(settings_.get());
+        if (child && !ApplyInitialWindowPosition(*frame, argv[3])) return false;
         frame->Show();
         NativeKeys::AfterPresentation(frame, [this, frame, child](bool ready) {
             try {
                 Require(ready, "test frame must reach native presentation");
                 if (child) {
-                    Require(argc == 4 && wxString(argv[1]) == "-n" && wxString(argv[2]) == "--window-position",
-                            "child must receive force-new and only its requested window position");
+                    Require(argc == NewWindowArgumentCount && wxString(argv[1]) == "-n" &&
+                                wxString(argv[2]) == "--window-position" && wxString(argv[4]) == "--startup-color-mode",
+                            "child must receive force-new, its requested window position and runtime color mode");
 #ifndef __WXMSW__
                     const auto requested = wxSplit(wxString(argv[3]), ',');
                     Require(requested.size() == 5 && requested[2] == "640" && requested[3] == "480",

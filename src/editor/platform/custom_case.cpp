@@ -1,11 +1,15 @@
 #include "editor/platform/custom_case.h"
 #include "editor/platform/character_hex.h"
+#include "editor/platform/chinese_conversion.h"
 #include "editor/platform/escape_text.h"
+#include "editor/platform/width_kana.h"
 #include "editor/platform/windows_case_data.h"
 #include <wx/string.h>
 #include <algorithm>
 #include <cwchar>
 #ifdef __WXMSW__
+#include "editor/platform/windows_nls.h"
+#include <utility>
 #include <windows.h>
 #endif
 
@@ -22,14 +26,8 @@ wxString LinguisticMap(const wxString& text, bool title) {
 #ifdef __WXMSW__
     const auto input = text.ToStdWstring();
     const DWORD flags = LCMAP_LINGUISTIC_CASING | (title ? LCMAP_TITLECASE : LCMAP_LOWERCASE);
-    const int count = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, input.data(), static_cast<int>(input.size()),
-                                    nullptr, 0, nullptr, nullptr, 0);
-    if (!count) return text;
-    std::wstring output(count, L'\0');
-    if (!LCMapStringEx(LOCALE_NAME_USER_DEFAULT, flags, input.data(), static_cast<int>(input.size()), output.data(),
-                       count, nullptr, nullptr, 0))
-        return text;
-    return wxString(output);
+    const auto output = WindowsNls::Map(input, flags);
+    return output ? wxString(*output) : text;
 #else
     wxString output;
     bool newWord = true;
@@ -105,6 +103,11 @@ wxString MapSentenceOrInvert(const wxString& input, int command) {
 } // namespace
 
 std::string MapCustomCase(std::string_view text, int command) {
+    if (command == CustomCaseCommand::SimplifiedChinese || command == CustomCaseCommand::TraditionalChinese)
+        return ConvertChinese(text, command == CustomCaseCommand::SimplifiedChinese);
+    if (command == CustomCaseCommand::Fullwidth || command == CustomCaseCommand::Halfwidth ||
+        command == CustomCaseCommand::Hiragana || command == CustomCaseCommand::Katakana)
+        return MapWidthKana(text, command);
     if (command == CustomCaseCommand::CharacterToHex) return CharacterToHex(text);
     if (command == CustomCaseCommand::HexToCharacter) return HexToCharacter(text);
     if (command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::UnescapeHtml)
@@ -133,14 +136,8 @@ std::string MapCustomCase(std::string_view text, int command) {
 std::wstring OriginalNlsUppercase(std::wstring_view text) {
     if (text.empty()) return {};
 #ifdef __WXMSW__
-    const int count = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, text.data(),
-                                    static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr, 0);
-    if (!count) return std::wstring(text);
-    std::wstring output(count, L'\0');
-    if (!LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE, text.data(), static_cast<int>(text.size()),
-                       output.data(), count, nullptr, nullptr, 0))
-        return std::wstring(text);
-    return output;
+    auto output = WindowsNls::Map(text, LCMAP_UPPERCASE);
+    return output ? std::move(*output) : std::wstring(text);
 #else
     std::wstring output;
     size_t index = 0;

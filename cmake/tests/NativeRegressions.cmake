@@ -809,3 +809,163 @@ if(UNIX)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_readiness.py")
     set_tests_properties(native_managed_x11_readiness PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif()
+
+add_gui_program(syntax_detection tests/syntax_detection.cpp editor_runtime)
+add_test(NAME syntax_detection_contracts COMMAND syntax_detection)
+set_tests_properties(syntax_detection_contracts PROPERTIES TIMEOUT 30)
+
+if(WIN32)
+    add_test(NAME native_base64_clipboard_error COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/base64_clipboard_error.py" "$<TARGET_FILE:base64_conversion>")
+    set_tests_properties(native_base64_clipboard_error PROPERTIES TIMEOUT 20)
+endif()
+
+add_test(NAME packaged_file_favorites COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_favorites_packaged.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/file-favorites")
+set_tests_properties(packaged_file_favorites PROPERTIES TIMEOUT 180)
+
+add_editor_test(code_format original_code_format 120)
+target_compile_definitions(code_format PRIVATE
+    "CODE_FORMAT_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_reference.tsv\""
+    "CODE_FORMAT_FILES_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_files_reference.tsv\"")
+add_test(NAME packaged_code_format_localization COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/code_format_localization.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/code-format-localization")
+set_tests_properties(packaged_code_format_localization PROPERTIES TIMEOUT 120)
+add_editor_test(calculate_expression original_calculate_expression 60)
+add_test(NAME packaged_calculate_expression COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/calculate_expression_packaged.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/calculation-package")
+set_tests_properties(packaged_calculate_expression PROPERTIES TIMEOUT 180)
+
+add_gui_program(window_position tests/window_position.cpp app_shell)
+add_test(NAME original_window_position COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position>")
+set_tests_properties(original_window_position PROPERTIES TIMEOUT 60)
+add_test(NAME original_window_position_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(original_window_position_process PROPERTIES TIMEOUT 90)
+add_test(NAME original_window_position_displays COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/window_position_displays.py" "$<TARGET_FILE:wxnotepad>")
+set_tests_properties(original_window_position_displays PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    add_gui_program(window_position_geometry tests/window_position_geometry.cpp app_shell)
+    target_link_options(window_position_geometry PRIVATE -Wl,--wrap=gdk_window_get_frame_extents)
+    add_test(NAME native_window_position_geometry COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_position_geometry>")
+    set_tests_properties(native_window_position_geometry PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
+endif()
+
+add_editor_test(modify_number original_modify_number 90)
+add_test(NAME original_modify_number_zh_cn COMMAND modify_number 2052)
+add_test(NAME original_modify_number_zh_tw COMMAND modify_number 1028)
+set_tests_properties(original_modify_number_zh_cn original_modify_number_zh_tw PROPERTIES TIMEOUT 90)
+add_test(NAME packaged_modify_number COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/modify_number_packaged.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/modify-number-package")
+set_tests_properties(packaged_modify_number PROPERTIES TIMEOUT 120)
+
+add_editor_test(width_kana original_width_kana 90)
+target_compile_definitions(width_kana PRIVATE
+    "WIDTH_KANA_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_reference.tsv\""
+    "WIDTH_KANA_STATES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_states.tsv\"")
+add_test(NAME packaged_width_kana COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/width_kana_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/width-kana-package")
+set_tests_properties(packaged_width_kana PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_color_modes COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-modes")
+set_tests_properties(packaged_color_modes PROPERTIES TIMEOUT 180)
+if(UNIX AND NOT APPLE)
+    add_test(NAME packaged_color_mode_external_theme COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-external-theme"
+        --scenario external-theme)
+    set_tests_properties(packaged_color_mode_external_theme PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_startup_refusal COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-startup-refusal"
+        --scenario startup-refusal)
+    set_tests_properties(packaged_color_mode_startup_refusal PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_gtk_high_contrast COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-gtk-high-contrast"
+        --scenario gtk-high-contrast)
+    set_tests_properties(packaged_color_mode_gtk_high_contrast PROPERTIES TIMEOUT 180)
+    add_test(NAME packaged_color_mode_portal COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/color_mode_portal.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/color-mode-portal")
+    set_tests_properties(packaged_color_mode_portal PROPERTIES TIMEOUT 180)
+endif()
+
+# Original Swift and Zig complete scheme/operation parity.
+add_editor_test(syntax_swift_zig original_swift_zig_schemes 90)
+set(swift_zig_references
+    "SWIFT_ZIG_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/swift_zig_reference.tsv\""
+    "SWIFT_ZIG_OPERATIONS_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/swift_zig_operations_reference.tsv\"")
+target_compile_definitions(syntax_swift_zig PRIVATE ${swift_zig_references})
+if(WIN32)
+    add_test(NAME original_swift_zig_dpi96 COMMAND syntax_swift_zig)
+    set_tests_properties(original_swift_zig_dpi96 PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SWIFT_ZIG_DPI96=1")
+    add_gui_program(directwrite_swift_zig tests/syntax_swift_zig.cpp app_shell)
+    target_compile_definitions(directwrite_swift_zig PRIVATE WXNOTEPAD_TEST_DIRECTWRITE ${swift_zig_references})
+    add_test(NAME original_swift_zig_directwrite COMMAND directwrite_swift_zig)
+    set_tests_properties(original_swift_zig_directwrite PROPERTIES TIMEOUT 90)
+    add_test(NAME original_swift_zig_directwrite_dpi96 COMMAND directwrite_swift_zig)
+    set_tests_properties(original_swift_zig_directwrite_dpi96 PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SWIFT_ZIG_DPI96=1")
+else()
+    add_test(NAME original_swift_zig_scale2 COMMAND syntax_swift_zig)
+    set_tests_properties(original_swift_zig_scale2 PROPERTIES TIMEOUT 90
+        ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
+endif()
+add_test(NAME original_swift_zig_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/swift_zig_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/swift-zig-process")
+set_tests_properties(original_swift_zig_process PROPERTIES TIMEOUT 180)
+if(WIN32)
+    add_test(NAME original_swift_zig_process_gdi COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/swift_zig_process.py" "$<TARGET_FILE:wxnotepad>" --gdi
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/swift-zig-process-gdi")
+    set_tests_properties(original_swift_zig_process_gdi PROPERTIES TIMEOUT 180)
+endif()
+
+add_editor_test(single_byte_encoding original_single_byte_encoding 90)
+target_compile_definitions(single_byte_encoding PRIVATE
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_303\"")
+add_test(NAME original_single_byte_native_keys COMMAND single_byte_encoding)
+set_tests_properties(original_single_byte_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_single_byte_localized_${language} COMMAND single_byte_encoding)
+    set_tests_properties(original_single_byte_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+add_dependencies(single_byte_encoding wxnotepad_catalogs)
+add_test(NAME original_single_byte_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/single-byte-process")
+set_tests_properties(original_single_byte_process PROPERTIES TIMEOUT 90)
+
+add_test(NAME packaged_evaluate_expression COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/calculate_expression_packaged.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/evaluation-package" --evaluate)
+set_tests_properties(packaged_evaluate_expression PROPERTIES TIMEOUT 180)
+
+add_editor_test(chinese_conversion original_chinese_conversion 60)
+target_compile_definitions(chinese_conversion PRIVATE
+    "CHINESE_STATE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_reference.tsv\""
+    "CHINESE_FILE_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_files_reference.tsv\"")
+add_test(NAME packaged_chinese_conversion COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/chinese_conversion_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/chinese-conversion-package")
+set_tests_properties(packaged_chinese_conversion PROPERTIES TIMEOUT 180)

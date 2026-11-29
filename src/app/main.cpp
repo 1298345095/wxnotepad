@@ -31,6 +31,7 @@ struct StartupOptions : WindowRequest {
     bool help = false;
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
+    std::optional<ColorMode> colorMode;
     // Pinned Notepad4::lpFileList collects at most 32 arguments.
     static constexpr size_t MaximumFiles = 32;
     std::vector<wxString> files;
@@ -137,7 +138,13 @@ struct StartupOptions : WindowRequest {
                 publicWindowPosition = true;
             } else if (argument == "--read-only")
                 readOnly = true;
-            else if (argument == "--startup-encoding" && i < argc) {
+            else if (argument == "--startup-color-mode" && i < argc) {
+                long value = 0;
+                if (!wxString(argv[i++]).ToLong(&value) || value < std::to_underlying(ColorMode::System) ||
+                    value > std::to_underlying(ColorMode::Dark))
+                    return false;
+                colorMode = static_cast<ColorMode>(value);
+            } else if (argument == "--startup-encoding" && i < argc) {
                 if (!ParseEncoding(argv[i++])) return false;
             } else if (argument == "--startup-scheme" && i < argc) {
                 if (!ParseScheme(argv[i++])) return false;
@@ -334,6 +341,7 @@ public:
             }
             return true;
         }
+        if (options.colorMode) settings_->values.colorMode = *options.colorMode;
         SetAppearance(Appearance::System);
         options.startupId = WindowRouting::StartupId(desktopStartupId_, waylandActivationToken_);
         WindowRouting::SetStartupId(options.startupId);

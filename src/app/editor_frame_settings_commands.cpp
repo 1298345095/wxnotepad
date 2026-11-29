@@ -1,9 +1,11 @@
 #include "app/editor_frame.h"
+#include <wx/app.h>
 #include "app/command_ids.h"
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
+#include <wx/settings.h>
 #include <wx/translation.h>
 #include "app/dialogs/auto_completion_settings_dialog.h"
 #include "app/dialogs/auto_save_settings_dialog.h"
@@ -422,6 +424,7 @@ void EditorFrame::AppendWindowTitleOptions(wxMenu* settings) {
 
 void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
     auto* appearance = new wxMenu;
+    AppendColorModeCommands(appearance);
     for (const auto& [label, member] :
          {std::pair{wxTRANSLATE("Show &Menu	Alt+F11"), &OriginalSettings::showMenu},
           std::pair{wxTRANSLATE("Show &Toolbar	Ctrl+F11"), &OriginalSettings::showToolbar},
@@ -502,4 +505,94 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
     appearance->AppendSeparator();
     AppendUILanguageCommands(appearance);
     view->AppendSubMenu(appearance, _("Appea&rance"));
+}
+
+wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
+    return mode == ColorMode::System ? wxApp::Appearance::System
+           : mode == ColorMode::Dark ? wxApp::Appearance::Dark
+                                     : wxApp::Appearance::Light;
+}
+
+void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
+    auto* modes = new wxMenu;
+    for (const auto& [mode, label] :
+         {std::pair{ColorMode::System, _("&System")}, std::pair{ColorMode::Light, _("&Light")},
+          std::pair{ColorMode::Dark, _("&Dark")}}) {
+        const int id = wxWindow::NewControlId();
+        modes->AppendRadioItem(id, label);
+        Bind(
+            wxEVT_MENU,
+            [this, mode](wxCommandEvent&) {
+                auto& preferences = settings_ ? settings_->values : defaults_;
+                if (preferences.colorMode == mode && !colorModeUnavailable_) return;
+                const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
+                if (wxTheApp->SetAppearance(NativeAppearance(effectiveNativeMode)) ==
+                    wxApp::AppearanceResult::Failure) {
+                    UpdateWindowUI(wxUPDATE_UI_RECURSE);
+                    ReportColorModeFailure();
+                    return;
+                }
+                colorModeUnavailable_ = false;
+                appliedNativeColorMode_ = effectiveNativeMode;
+                preferences.colorMode = mode;
+                RefreshColorMode();
+                // SetAppearance updates native controls. Propagate to every owned
+                // top-level window, including modeless Find and open modal dialogs.
+                for (auto* window : wxTopLevelWindows)
+                    window->SendSysColourChangedEvents();
+                UpdateWindowUI(wxUPDATE_UI_RECURSE);
+            },
+            id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this, mode](wxUpdateUIEvent& event) {
+                event.Check((settings_ ? settings_->values : defaults_).colorMode == mode);
+            },
+            id);
+    }
+    appearance->AppendSubMenu(modes, _("&Color Mode"));
+}
+
+void EditorFrame::RefreshColorMode() {
+    auto& preferences = settings_ ? settings_->values : defaults_;
+    const bool contrast = SystemHighContrast();
+    const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
+    if (!colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {
+        if (wxTheApp->SetAppearance(NativeAppearance(desiredNativeMode)) == wxApp::AppearanceResult::Ok) {
+            appliedNativeColorMode_ = desiredNativeMode;
+        } else if (!contrast &&
+                   (preferences.colorMode == ColorMode::System ||
+                    (preferences.colorMode == ColorMode::Dark) != wxSystemSettings::GetAppearance().IsDark())) {
+            colorModeUnavailable_ = true;
+            if (IsShown()) CallAfter([this] { ReportColorModeFailure(); });
+        }
+    }
+    // In System, wx tracks the real desktop preference independently of forced
+    // app modes. After a refusal, native appearance is only a rendering fallback;
+    // it never replaces the saved choice or pretends to be the OS preference.
+    const bool dark = preferences.colorMode == ColorMode::System || colorModeUnavailable_
+                          ? wxSystemSettings::GetAppearance().IsDark()
+                          : preferences.colorMode == ColorMode::Dark;
+    const auto theme = dark ? StyleTheme::Dark : StyleTheme::Default;
+    bool saved = true;
+    std::optional<FontSettings> temporaryProfile;
+    if (!contrast && preferences.fonts.theme != theme) {
+        if (settings_ && styleDialogOpen_) {
+            // Keep the edited profile and its Cancel baseline until the dialog
+            // closes. The editor still follows the desktop immediately.
+            temporaryProfile = settings_->LoadStyleProfile(theme);
+        } else if (settings_)
+            saved = settings_->SwitchStyleTheme(theme);
+    }
+    editor_->SetFontSettings(temporaryProfile ? *temporaryProfile : preferences.fonts);
+    ApplySyntaxStyles(*editor_, document_.Language());
+    if (GetStatusBar()) UpdatePositionStatus();
+    if (!saved)
+        wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()), _("Could not save settings"),
+                     wxOK | wxICON_ERROR, this);
+}
+
+void EditorFrame::ReportColorModeFailure() {
+    wxMessageBox(_("The current desktop appearance prevents changing the color mode."),
+                 _("Could not change color mode"), wxOK | wxICON_ERROR, this);
 }

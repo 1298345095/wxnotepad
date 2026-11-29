@@ -1,9 +1,11 @@
 # New Window platform behavior
 
 File → New Window and Alt+N start the current executable with native arguments:
-`--window-position x,y,width,height,maximized`. The child uses ordinary startup
-settings. The active document and process observation session remain in the
-parent. The child's working directory is the parent's original startup directory.
+`--window-position x,y,width,height,maximized` and `--startup-color-mode mode`.
+The child uses ordinary startup settings and inherits the parent's runtime color
+mode without saving it first. The active document and process observation session
+remain in the parent. The child's working directory is the parent's original
+startup directory.
 
 On Windows, the original Notepad4 `GetRelaunchParameters(NewWindow | EmptyWindow)`
 algorithm transfers `WINDOWPLACEMENT.rcNormalPosition`, adds 10 pixels on both

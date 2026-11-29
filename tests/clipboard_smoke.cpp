@@ -6,6 +6,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
+#include "clipboard_peer_observation.h"
 #include "native_focus_helpers.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
@@ -119,6 +120,7 @@ public:
             wxString stage;
             wxFFile file(directory_ + "/peer-stage", "rb");
             if (file.IsOpened()) file.ReadAll(&stage, wxConvUTF8);
+            ClipboardPeerObservation::Failure("editor.response", editor_, process_);
             std::println(stderr, "Peer timeout: alive={:d} request={:d} response.tmp={:d} stage={}",
                          wxProcess::Exists(static_cast<int>(process_)), wxFileExists(directory_ + "/request"),
                          wxFileExists(directory_ + "/response.tmp"), stage.utf8_string().c_str());

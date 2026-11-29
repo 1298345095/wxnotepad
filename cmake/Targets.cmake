@@ -25,6 +25,8 @@ add_library(notepad4_core OBJECT ${core_sources} ${lexlib_sources}
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPerl.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTCL.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSV.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSwift.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexZig.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSS.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSQL.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJSON.cxx"
@@ -72,6 +74,7 @@ add_library(editor_runtime STATIC
     src/editor/strip_characters.cpp
     src/editor/tab_conversion.cpp
     src/editor/number_radix.cpp
+    src/editor/modify_number.cpp
     src/editor/occurrence_marking.cpp
     src/editor/auto_insertion.cpp
     src/editor/typing_assistance.cpp
@@ -87,6 +90,8 @@ add_library(editor_runtime STATIC
     src/syntax/syntax_detection.cpp
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
+    src/editor/platform/chinese_conversion.cpp
+    src/editor/platform/width_kana.cpp
     src/editor/platform/character_hex.cpp
     src/editor/platform/escape_text.cpp
     src/editor/platform/sort_collation.cpp
@@ -169,6 +174,7 @@ add_library(app_shell STATIC
     src/app/file_change_monitor.cpp
     src/app/editor_frame_file_watching.cpp
     src/app/editor_frame_commands.cpp
+    src/app/editor_frame_transliteration.cpp
     src/app/editor_frame_edit_commands.cpp
     src/app/editor_frame_view_commands.cpp
     src/app/editor_frame_settings_commands.cpp

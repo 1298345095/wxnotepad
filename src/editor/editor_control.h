@@ -74,6 +74,8 @@ public:
     bool TabsToSpaces(bool onlyIndent = false);
     // Original EditConvertNumRadix main-selection operation; false reports a rectangle.
     bool ConvertNumberRadix(unsigned radix);
+    // Original EditModifyNumber; false reports an unsupported rectangle.
+    bool ModifyNumber(bool increase);
     // False reports the original unsupported rectangular-selection operation.
     bool ToggleLineComments(const char* prefix, bool spaceAfterComment);
     bool ToggleBlockComments(const char* open, const char* close, int commentStyleLast);

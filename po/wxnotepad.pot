@@ -203,6 +203,10 @@ msgstr ""
 msgid "&Closing tag (can be edited):"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Color Mode"
+msgstr ""
+
 #: src/app/dialogs/go_to_line_dialog.cpp
 #, c-format
 msgid "&Column (empty or 1 - %lld):"
@@ -244,12 +248,16 @@ msgstr ""
 msgid "&Customize Schemes...\tCtrl+F12"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Dark"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "&Decode"
 msgstr ""
 
 #. TRANSLATORS: Original IDM_VIEW_FONTQUALITY_DEFAULT; default Windows font antialiasing.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp
 msgid "&Default"
 msgstr ""
 
@@ -322,6 +330,10 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "&Ensure consistent line endings when saving."
+msgstr ""
+
+#: src/app/editor_frame_commands.cpp
+msgid "&Evaluate JS Expression"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -411,6 +423,10 @@ msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Legacy GDI"
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Light"
 msgstr ""
 
 #: src/app/dialogs/long_line_settings_dialog.cpp
@@ -696,6 +712,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "&Syntax Scheme...\tF12"
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&System"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -1241,6 +1261,11 @@ msgstr ""
 msgid "Case &insensitive."
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Central and Eastern European"
+msgstr ""
+
 #: src/app/editor_frame.cpp
 msgid "Certain characters in the current text are not supported by the selected encoding, and may be replaced by default placeholders when saving. It's recommended to choose another file encoding. Continue?"
 msgstr ""
@@ -1287,6 +1312,14 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Chinese"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Simplified to &Traditional"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Chinese Traditional to &Simplified"
 msgstr ""
 
 #: src/document/document_file.cpp
@@ -1503,6 +1536,30 @@ msgstr ""
 msgid "Control Character"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese hiragana to katakana."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Japanese katakana to hiragana."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected fullwidth text to halfwidth."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected halfwidth text to fullwidth."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected simplified Chinese to traditional Chinese."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected traditional Chinese to simplified Chinese."
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Cop&y to Clipboard"
 msgstr ""
@@ -1531,6 +1588,10 @@ msgstr ""
 #: src/app/dialogs/style_customization.cpp
 #, c-format
 msgid "Could not access %s"
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Could not change color mode"
 msgstr ""
 
 #. TRANSLATORS: IDM_FILE_READONLY_FILE update error; %s is the native Windows error.
@@ -1706,8 +1767,8 @@ msgid "Could not save file"
 msgstr ""
 
 #. TRANSLATORS: wxnotepad title for a settings-file write failure.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
-#: src/app/language_commands.cpp src/app/window_position.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
+#: src/app/window_position.cpp
 msgid "Could not save settings"
 msgstr ""
 
@@ -1716,8 +1777,8 @@ msgid "Could not start another wxnotepad process."
 msgstr ""
 
 #. TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
-#: src/app/editor_frame_commands.cpp src/app/editor_frame_settings_commands.cpp
-#: src/app/language_commands.cpp src/app/window_position.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
+#: src/app/window_position.cpp
 #, c-format
 msgid "Could not write %s"
 msgstr ""
@@ -1799,16 +1860,17 @@ msgstr ""
 msgid "Customize Toolbar"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODINGGROUP_CYRILLIC, encoding-selection category.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Cyrillic"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "D&elete Line\tCtrl+Shift+D"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "DTD"
-msgstr ""
-
-#: src/app/editor_frame_commands.cpp
-msgid "Dar&k"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -1873,6 +1935,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "Definition List"
+msgstr ""
+
+#: src/syntax/generated/style_profiles.h
+msgid "Delimited String"
 msgstr ""
 
 #. TRANSLATORS: Original IDD_CSV_OPTIONS delimiter group caption.
@@ -2027,6 +2093,10 @@ msgstr ""
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_BACKSLASH_ESCAPE checkbox; backslash means the literal '\\'.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Escape with backslash."
+msgstr ""
+
+#: src/app/editor_frame_commands.cpp
+msgid "Evaluate the selected JavaScript expression directly."
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -2228,6 +2298,10 @@ msgstr ""
 msgid "Full Scree&n Mode"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Fullwidth Form to H&alfwidth"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Function"
 msgstr ""
@@ -2352,6 +2426,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "HTML Value"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Halfwidth Form to Full&width"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -2585,6 +2663,14 @@ msgstr ""
 msgid "Japanese (Shift-JIS)"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Hiragana to &Katakana"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Japanese Katakana to &Hiragana"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Java Source"
 msgstr ""
@@ -2654,8 +2740,21 @@ msgstr ""
 msgid "Label"
 msgstr ""
 
+#. TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-1 (ISO 8859-1)"
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (Windows-1252)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (Windows-1250)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-9 (ISO 8859-15)"
 msgstr ""
 
 #. TRANSLATORS: IDS_PRINT_HEADER and IDS_PRINT_FOOTER choice to omit the header or footer.
@@ -3294,6 +3393,10 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Property List"
+msgstr ""
+
+#: src/syntax/generated/style_profiles.h
+msgid "Protocol"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -3941,10 +4044,6 @@ msgid "Square brackets []"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
-msgid "St&yle Theme"
-msgstr ""
-
-#: src/app/editor_frame_commands.cpp
 msgid "Standard &Encode"
 msgstr ""
 
@@ -4006,6 +4105,11 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "Superscript"
+msgstr ""
+
+#. TRANSLATORS: Original lexSwift / NP2LEX_SWIFT title, also used by F12 and file filters.
+#: src/syntax/syntax_catalog.cpp
+msgid "Swift Source"
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -4146,6 +4250,11 @@ msgstr ""
 msgid "Template Literal"
 msgstr ""
 
+#. TRANSLATORS: Original Tools/Text Transliteration submenu.
+#: src/app/editor_frame_transliteration.cpp
+msgid "Text &Transliteration"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Text Block"
 msgstr ""
@@ -4168,6 +4277,10 @@ msgstr ""
 #. TRANSLATORS: Linux IDD_RUN parser error; a trailing backslash has no following character.
 #: src/app/run_command.cpp
 msgid "The command ends with an unfinished escape."
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "The current desktop appearance prevents changing the color mode."
 msgstr ""
 
 #: src/app/editor_frame_file_watching.cpp
@@ -4256,7 +4369,7 @@ msgstr ""
 #: src/app/dialogs/enclose_selection_dialog.cpp
 #: src/app/dialogs/insert_tag_dialog.cpp
 #: src/app/dialogs/modify_lines_dialog.cpp src/app/editor_frame_commands.cpp
-#: src/app/editor_frame_edit_commands.cpp
+#: src/app/editor_frame_edit_commands.cpp src/app/editor_frame_shortcuts.cpp
 msgid "This operation can't be performed within a rectangular selection."
 msgstr ""
 
@@ -4595,6 +4708,10 @@ msgstr ""
 msgid "Windows (CR+LF)"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1251"
+msgstr ""
+
 #. TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
 #: src/app/main.cpp
 msgid "Windows: /option, -option and --option."
@@ -4724,6 +4841,11 @@ msgstr ""
 
 #: src/editor/special_insert.h
 msgid "ZWSP — &Zero width space"
+msgstr ""
+
+#. TRANSLATORS: Original lexZig / NP2LEX_ZIG title; Zig has no block-comment syntax.
+#: src/syntax/syntax_catalog.cpp
+msgid "Zig Source"
 msgstr ""
 
 #: src/app/dialogs/print_page_setup_dialog.cpp

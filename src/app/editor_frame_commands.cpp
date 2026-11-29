@@ -1,4 +1,5 @@
 #include "app/editor_frame.h"
+#include "app/expression_evaluator.h"
 #include "app/command_ids.h"
 #include "app/dialogs/document_dialogs.h"
 #include "app/editor_printing.h"
@@ -104,7 +105,7 @@ wxMenu* EditorFrame::CreateToolsMenu() {
     const int calculate = wxWindow::NewControlId();
     selection->Append(calculate, _("&Calculate Expression"),
                       _("Evaluate the selected JavaScript expression in Math scope."));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(); }, calculate);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(ExpressionScope::Math); }, calculate);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
@@ -152,8 +153,17 @@ wxMenu* EditorFrame::CreateToolsMenu() {
             id);
     }
     tools->AppendSubMenu(base64, _("&Base64"));
+    AppendTransliterationCommands(tools);
     auto* web = new wxMenu;
     AppendCodeFormatting(web);
+    web->AppendSeparator();
+    const int evaluate = wxWindow::NewControlId();
+    web->Append(evaluate, _("&Evaluate JS Expression"), _("Evaluate the selected JavaScript expression directly."));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { CalculateExpression(ExpressionScope::Global); }, evaluate);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
+        evaluate);
     // TRANSLATORS: Original Tools/Web Tools submenu.
     tools->AppendSubMenu(web, _("&Web Tools"));
     return tools;
@@ -544,34 +554,6 @@ wxMenu* EditorFrame::CreateLanguageMenu() {
             event.Check((settings_ ? settings_->values : defaults_).fonts.Scheme(document_.Language()).useCode);
         },
         useCode);
-    auto* themes = new wxMenu;
-    for (const auto& [theme, label] :
-         {std::pair{StyleTheme::Default, _("&Default")}, std::pair{StyleTheme::Dark, _("Dar&k")}}) {
-        const int id = wxWindow::NewControlId();
-        themes->AppendCheckItem(id, label);
-        Bind(
-            wxEVT_MENU,
-            [this, theme](wxCommandEvent&) {
-                if (!settings_ || settings_->values.fonts.theme == theme) return;
-                const auto& preferences = settings_->values;
-                const bool saved = settings_->SwitchStyleTheme(theme);
-                editor_->SetFontSettings(preferences.fonts);
-                ApplySyntaxStyles(*editor_, document_.Language());
-                UpdatePositionStatus();
-                UpdateWindowUI(wxUPDATE_UI_RECURSE);
-                if (!saved)
-                    wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()),
-                                 _("Could not save settings"), wxOK | wxICON_ERROR, this);
-            },
-            id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this, theme](wxUpdateUIEvent& event) {
-                event.Check((settings_ ? settings_->values : defaults_).fonts.theme == theme);
-            },
-            id);
-    }
-    languages->AppendSubMenu(themes, _("St&yle Theme"));
     languages->AppendSeparator();
     const auto addLanguage = [this](wxMenu* menu, const wxString& label, std::optional<SyntaxLanguage> language) {
         const int id = wxWindow::NewControlId();

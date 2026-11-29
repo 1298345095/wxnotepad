@@ -29,6 +29,27 @@ template <typename Ready> void Await(Ready ready, const char* message) {
     } while (std::chrono::steady_clock::now() < deadline);
     Require(false, message);
 }
+bool RectanglePresented(EditorFrame& frame, const wxRect& expected, [[maybe_unused]] bool coordinates) {
+    if (frame.GetSize() != expected.GetSize()) return false;
+#ifdef __WXGTK__
+    if (coordinates) {
+        // wxGTK updates its requested size before the WM applies the resize.
+        auto* widget = GTK_WIDGET(frame.GetHandle());
+        auto* window = gtk_widget_get_window(widget);
+        GdkRectangle native{};
+        gdk_window_get_frame_extents(window, &native);
+        if (wxRect(native.x, native.y, native.width, native.height) != expected) return false;
+        // GDK's cached client size and GTK's allocation can both still be old.
+        // Wait for the allocation used by wxGTK's size callback to match X11.
+        XWindowAttributes client{};
+        const int scale = gdk_window_get_scale_factor(window);
+        return XGetWindowAttributes(GDK_WINDOW_XDISPLAY(window), GDK_WINDOW_XID(window), &client) &&
+               gtk_widget_get_allocated_width(widget) * scale == client.width &&
+               gtk_widget_get_allocated_height(widget) * scale == client.height;
+    }
+#endif
+    return true;
+}
 wxString PositionSection(EditorFrame& frame) {
 #ifdef __WXGTK__
     if (GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default())) return "wxnotepad Wayland Window";
@@ -110,21 +131,8 @@ public:
                 Require(ready, "owned window is presented");
                 const auto section = PositionSection(*frame);
                 const bool coordinates = section != "wxnotepad Wayland Window";
-                Await(
-                    [&] {
-                        if (frame->GetSize() != wxSize(640, 480)) return false;
-#ifdef __WXGTK__
-                        if (coordinates) {
-                            GdkRectangle native{};
-                            gdk_window_get_frame_extents(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())),
-                                                         &native);
-                            return wxRect(native.x, native.y, native.width, native.height) ==
-                                   wxRect(100, 120, 640, 480);
-                        }
-#endif
-                        return true;
-                    },
-                    "normal rectangle is presented");
+                Await([&] { return RectanglePresented(*frame, {100, 120, 640, 480}, coordinates); },
+                      "normal rectangle is presented");
                 Choose(*frame, "Sticky Window Position");
                 IniDocument ini(path_);
                 Require(ini.Load() && ini.ReadBool("StickyWindowPosition", false, "Settings2"),
@@ -134,7 +142,8 @@ public:
                 Require(clear != wxNOT_FOUND && !frame->GetMenuBar()->IsEnabled(clear),
                         "history clearing is disabled while sticky is active");
                 frame->SetSize(160, 180, 700, 510);
-                Await([&] { return frame->GetSize() == wxSize(700, 510); }, "moved rectangle is presented");
+                Await([&] { return RectanglePresented(*frame, {160, 180, 700, 510}, coordinates); },
+                      "moved rectangle is presented");
                 Choose(*frame, "Save Settings Now");
                 SavedRectangle(path_, {640, 480}, section);
                 Choose(*frame, "Sticky Window Position");

@@ -58,7 +58,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for tool in Xvfb xauth xdpyinfo dbus-run-session xdotool ctest; do command -v "$tool"; done
+          for tool in Xvfb xauth xdpyinfo dbus-run-session xdotool ctest xev setxkbmap xkbcomp; do command -v "$tool"; done
           timeout 90s python -X utf8 tests/test_xvfb_session.py -v \
             2>&1 | tee .ci/reports/display-startup-tests.log
       - name: Set up compiler cache
@@ -105,6 +105,8 @@ jobs:
             2>&1 | tee .ci/reports/scheme-import-batch-powershell-autohotkey.log
           python -X utf8 tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
+          python -X utf8 tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-swift-zig.log
           python -X utf8 tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/scheme-import-ini-make-diff.log
           python -X utf8 tests/config_scheme_import_cli.py --source .ci/build/upstream \
@@ -346,7 +348,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for tool in Xvfb xauth xdpyinfo dbus-run-session xdotool ctest; do command -v "$tool"; done
+          for tool in Xvfb xauth xdpyinfo dbus-run-session xdotool ctest xev setxkbmap xkbcomp; do command -v "$tool"; done
           .ci/coverage-venv/bin/python -m coverage run -m unittest discover -s tests -p 'test_*.py' -v \
             2>&1 | tee .ci/reports/coverage/python-tests.log
       - name: Measure Linux debug-symbol packaging
@@ -371,6 +373,8 @@ jobs:
             2>&1 | tee .ci/reports/coverage/scheme-import-batch-powershell-autohotkey.log
           .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
+          .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/coverage/scheme-import-swift-zig.log
           .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
             2>&1 | tee .ci/reports/coverage/scheme-import-ini-make-diff.log
           .ci/coverage-venv/bin/python -X utf8 -m coverage run tests/config_scheme_import_cli.py --source .ci/build/upstream \
