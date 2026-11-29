@@ -52,6 +52,7 @@ class EditorControl final : public wxControl {
 public:
     explicit EditorControl(wxWindow* parent, int selectionOptions = SelectOption_Default);
     ~EditorControl() override;
+    void Refresh(bool eraseBackground = true, const wxRect* rect = nullptr) override;
     intptr_t Send(Scintilla::Message message, uintptr_t wParam = 0, intptr_t lParam = 0);
     // Use an already obtained clipboard offer without dispatching native events.
     bool CanPasteText(bool clipboardHasText) const noexcept;
