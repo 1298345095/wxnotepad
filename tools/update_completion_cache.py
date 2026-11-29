@@ -132,13 +132,31 @@ def generate_indentation(data):
     )
 
 
+def generate_apache(data):
+    text = data.decode("utf-8").replace("\r\n", "\n")
+    declaration = "static const char * const kwApache[NP2_KEYWORDS_COUNT] = {"
+    body = text.split(declaration, 1)[1].split("\n};", 1)[0]
+    return "\n".join(
+        [
+            "// clang-format off",
+            *provenance("update_completion_cache.py", "src/EditAutoC_Data0.h", data),
+            "static const NP2_KEYWORDS kwApache = {" + body,
+            "};",
+            "// clang-format on",
+            "",
+        ]
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     args = parser.parse_args()
     autoc = read_pinned(args.source, "src/EditAutoC.cpp")
     lexer = read_pinned(args.source, "src/EditLexer.h")
+    extra = read_pinned(args.source, "src/EditAutoC_Data0.h")
     output = ROOT / "src/editor/generated"
+    (output / "apache_completion.h").write_text(generate_apache(extra), encoding="utf-8", newline="\n")
     (output / "keyword_indentation.h").write_text(generate_indentation(autoc), encoding="utf-8", newline=chr(10))
     (output / "special_completion.h").write_text(generate_special(autoc), encoding="utf-8", newline="\n")
     (output / "completion_cache.h").write_text(generate_cache(autoc), encoding="utf-8", newline="\n")

@@ -86,6 +86,7 @@ static constexpr bool IsSpecialStartChar(int ch, int chPrev) noexcept {
 }
 
 #include "editor/completion_extra_words.h"
+#include "editor/generated/apache_completion.h"
 #include "syntax/generated/css_scheme_data.h"
 #include "syntax/generated/vbs_scheme_data.h"
 #include "syntax/generated/php_scheme_data.h"
@@ -127,6 +128,7 @@ class Collector final {
         if (definition_.language == Xsd) return &kwXmlSchema;
         if (definition_.language == Xslt) return &kwXmlStylesheet;
         if (definition_.language == Plist) return &kwPList;
+        if (definition_.language == ApacheConfig) return &kwApache;
         return nullptr;
     }
     static constexpr bool IsEscapeCharacter(int ch) noexcept {
