@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from language_process_helpers import LanguageScene, language_settings
-from localization_package import Process, bundle_application, environment, menu_id
+from localization_package import bundle_application, menu_id
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)
@@ -75,28 +75,7 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
                 with scene.reopen(caption, PINNED_LEXERS[suffix], PINNED_COMMENT_STYLES[suffix]) as reopened:
                     reopened.send("save")
                     assert path.read_bytes() == original
-                # Keep the original comment input and check its original content detection.
-                unknown = root / "unknown.extension"
-                unknown.write_bytes(original)
-                fallback = Process(
-                    executable,
-                    root / f"default-{scene.name}",
-                    environment(executable, scene.children, code),
-                    unknown,
-                )
-                try:
-                    assert fallback.state["lexer"] == PINNED_CONTENT_LEXER, fallback.state
-                    content_detection = dict(fallback.state)
-                    assert unknown.read_bytes() == original
-                    # The configured default applies only when all detection stages miss.
-                    neutral = root / "neutral.extension"
-                    neutral.write_bytes("unclassified 界\r\n".encode("utf-8-sig"))
-                    fallback.send("open", str(neutral))
-                    assert caption in fallback.state["document_status"], fallback.state
-                    fallback.close()
-                finally:
-                    fallback.stop()
-                fallback = fallback.state
+                content_detection, fallback = scene.content_detection_fallback(caption, original, PINNED_CONTENT_LEXER)
                 (args.evidence / root.name / f"{code}-{suffix}.json").write_text(
                     json.dumps(
                         {
