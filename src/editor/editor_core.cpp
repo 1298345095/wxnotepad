@@ -267,9 +267,18 @@ void EditorControl::Core::RecoverFromResourceFailure(Scintilla::Status status) n
     window_.foldMarginWidthDirty_ = true;
 }
 
-EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_(window) {
+EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_(window), idleTimer_(&workEvents_) {
     wMain = static_cast<wxWindow*>(&window_);
     Initialise();
+    workEvents_.Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
+            RunNativeOperation([this] {
+                IdleWork();
+                if (!Idle()) SetIdle(false);
+            });
+        },
+        idleTimer_.GetId());
     // Original Notepad4.cpp: wrapped Home/End visit visual then logical boundaries.
     WndProc(Message::AssignCmdKey, static_cast<uintptr_t>(std::to_underlying(Scintilla::Keys::Home)),
             static_cast<intptr_t>(std::to_underlying(Message::VCHomeWrap)));
@@ -1099,24 +1108,19 @@ void EditorControl::Core::FineTickerCancel(TickReason reason) noexcept {
 }
 
 bool EditorControl::Core::SetIdle(bool on) noexcept {
-    // wxSTC 3.3.3 ScintillaWX::SetIdle: let the original core finish pending
-    // wrapping and styling through the host's normal idle event loop.
+    // ScintillaWin uses a low-priority 10ms timer, separate from SC_WORK_IDLE.
+    // A lexer may leave its EOF newline unstyled; RequestMore would busy-loop.
+    if (on && workFinalising_) return false;
     if (idler.state != on) {
-        if (on)
-            window_.Bind(wxEVT_IDLE, &EditorControl::OnIdle, &window_);
-        else
-            window_.Unbind(wxEVT_IDLE, &EditorControl::OnIdle, &window_);
-        idler.state = on;
+        if (on) {
+            constexpr int IdleIntervalMilliseconds = 10;
+            idler.state = idleTimer_.Start(IdleIntervalMilliseconds);
+        } else {
+            idleTimer_.Stop();
+            idler.state = false;
+        }
     }
     return idler.state;
-}
-
-void EditorControl::Core::OnIdle(wxIdleEvent& event) {
-    IdleWork();
-    if (Idle())
-        event.RequestMore();
-    else
-        SetIdle(false);
 }
 
 void EditorControl::Core::QueueIdleWork(core::WorkItems items, Sci::Position upTo) noexcept {

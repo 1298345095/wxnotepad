@@ -43,7 +43,6 @@ public:
     void Draw(wxDC& dc);
     Scintilla::Position FormatPrintRange(const Scintilla::Internal::PrintSurface& printer, bool draw,
                                          Scintilla::CharacterRangeFull range, Scintilla::Rectangle area);
-    void OnIdle(wxIdleEvent& event);
     void RequestScrollWidthUpdate() noexcept { scrollWidthDirty_ = true; }
     void Resize();
     void UpdateWrapLayout();
@@ -143,6 +142,7 @@ private:
     mutable bool scrollWidthDirty_ = true;
     std::optional<wxRect> requestedDamage_;
     wxEvtHandler workEvents_;
+    wxTimer idleTimer_;
     bool workScheduled_ = false;
     bool workFinalising_ = false;
 };

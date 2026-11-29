@@ -742,10 +742,6 @@ void EditorControl::OnPaint(wxPaintEvent&) {
     initialPositionPending_ = false;
 }
 
-void EditorControl::OnIdle(wxIdleEvent& event) {
-    RunNativeEvent([this, &event] { core_->OnIdle(event); });
-}
-
 void EditorControl::OnSize(wxSizeEvent& event) {
     core_->Resize();
     if (initialPositionPending_) core_->WndProc(Message::ScrollCaret, 0, 0);
