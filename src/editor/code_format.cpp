@@ -5,6 +5,7 @@
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -53,12 +54,52 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
     return SpaceOption_None;
 }
 
-void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
-                EditorControl& editor) {
-    char fmtbuf[128];
-    std::string braceStack(1, '\0'); // sentinel
-    memset(fmtbuf, 0, 4);
+class PrettyFormatter {
+public:
+    PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
+                    EditorControl& editor)
+        : output(output), syntax(syntax), styledText(styledText), textLength(textLength), editor(editor),
+          textBuffer(styledText + textLength + 1), stylePrev(styledText[0]), styleBefore(stylePrev) {
+        eolWidth = static_cast<unsigned>(editor.Send(Scintilla::Message::GetEOLMode));
+        eol >>= 8 * (eolWidth >> 1);
+        eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
+    }
 
+    void Run() {
+        for (size_t offset = 0; offset < textLength; ++offset) {
+            FlushFullBuffer();
+            const uint8_t style = styledText[offset];
+            if (style == 0) {
+                styleBefore = 0;
+                continue;
+            }
+            const uint8_t ch = textBuffer[offset];
+            int spaceOption = style <= syntax.original.commentStyleMarker ? CommentSpacing(ch, offset)
+                                                                          : TransitionSpacing(style, ch, offset);
+            unsigned operatorLen = 0;
+            if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
+                spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
+            EmitBefore(spaceOption);
+            EmitCharacter(style, ch, offset, operatorLen, spaceOption);
+            EmitAfter(style, spaceOption);
+            stylePrev = style;
+            styleBefore = style;
+        }
+        if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
+    }
+
+private:
+    static constexpr uint8_t braceObject = '{' + 1;
+    static constexpr uint8_t braceTemplate = '{' + 2;
+    static constexpr uint8_t bracketArray = '[' + 1;
+    std::string& output;
+    const SyntaxDefinition& syntax;
+    const char* styledText;
+    size_t textLength;
+    EditorControl& editor;
+    const char* textBuffer;
+    std::array<char, 128> fmtbuf{};
+    std::string braceStack = std::string(1, '\0'); // sentinel
     unsigned fmtlen = 0;
     uint32_t blockLevel = 0;
     uint32_t indentPrev = 0;
@@ -66,234 +107,230 @@ void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char*
     uint8_t chPrevNonWhite = 0;
     bool commentEndEOL = false;
     bool defaultCase = false;
-
     unsigned eol = '\r' | ('\n' << 8);
-    unsigned eolWidth = static_cast<unsigned>(editor.Send(Scintilla::Message::GetEOLMode));
-    eol >>= 8 * (eolWidth >> 1);
-    eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
-
-    constexpr unsigned maxFmtLen = sizeof(fmtbuf) - 4 - 4; // \r\n + 4 + \r\n
-    constexpr uint8_t braceObject = '{' + 1;
-    constexpr uint8_t braceTemplate = '{' + 2;
-    constexpr uint8_t bracketArray = '[' + 1;
-
+    unsigned eolWidth = 0;
     uint8_t braceTop = '\0';
-    uint8_t stylePrev = styledText[0];
-    uint8_t styleBefore = stylePrev;
-    const char* const textBuffer = styledText + textLength + 1;
-    for (size_t offset = 0; offset < textLength; offset++) {
-        if (fmtlen >= maxFmtLen) {
-            // keep last character and eol in the buffer
-            output += std::string_view{fmtbuf, fmtlen - 4};
-            memcpy(fmtbuf, &fmtbuf[fmtlen - 4], 4);
-            fmtlen = 4;
-        }
+    uint8_t stylePrev;
+    uint8_t styleBefore;
 
-        const uint8_t style = styledText[offset];
-        if (style == 0) {
-            styleBefore = 0;
-            continue;
-        }
+    void FlushFullBuffer() {
+        constexpr unsigned maxFmtLen = 128 - 4 - 4; // \r\n + 4 + \r\n
+        if (fmtlen < maxFmtLen) return;
+        // Keep the last character and EOL in the buffer.
+        output += std::string_view{fmtbuf.data(), fmtlen - 4};
+        memcpy(fmtbuf.data(), &fmtbuf[fmtlen - 4], 4);
+        fmtlen = 4;
+    }
 
+    int CommentSpacing(uint8_t ch, size_t offset) {
+        if (ch == '/' && (chPrev == '\n' || styleBefore == 0 || styleBefore > syntax.original.commentStyleMarker) &&
+            textBuffer[offset + 1] == '/') {
+            commentEndEOL = true; // fix indentation after comment line
+        } else if (styledText[offset + 1] == 0 && (textBuffer[offset + 1] == '\n' || textBuffer[offset + 1] == '\r')) {
+            commentEndEOL = true; // keep new line after block comment
+            return SpaceOption_NewLineAfter;
+        }
+        return SpaceOption_None;
+    }
+
+    bool StartsCase(uint8_t style, uint8_t ch, size_t offset) const {
+        return style == SCE_JS_WORD && syntax.lexer == SCLEX_JAVASCRIPT && (ch == 'c' || ch == 'd') &&
+               (textBuffer[offset + 1] == 'a' || textBuffer[offset + 1] == 'e') &&
+               (textBuffer[offset + 2] == 's' || textBuffer[offset + 2] == 'f');
+    }
+
+    int AfterParenthesis(uint8_t style, uint8_t ch) {
+        if (syntax.lexer == SCLEX_JSON ||
+            (stylePrev != syntax.original.operatorStyle && stylePrev != syntax.original.operatorStyle2))
+            return SpaceOption_None;
+        if (syntax.lexer == SCLEX_CSS) {
+            if (ch == '+' || ch == '-' || (ch != ':' && style != SCE_CSS_OPERATOR))
+                return SpaceOption_SpaceBefore; // CSS property: function() value; :not([class]):hover
+        } else if (style != SCE_JS_OPERATOR && style != SCE_JS_OPERATOR2) {
+            ++indentPrev; // if (), for (), while () statement
+            return SpaceOption_NewLineBefore | SpaceOption_DanglingStmt;
+        }
+        return SpaceOption_None;
+    }
+
+    int TransitionSpacing(uint8_t style, uint8_t ch, size_t offset) {
+        if (style == styleBefore) return SpaceOption_None;
+        int spaceOption = AddStyleSeparator(syntax, ch, chPrev, style);
+        if (StartsCase(style, ch, offset)) {
+            defaultCase = true;
+            spaceOption |= SpaceOption_NewLineBefore;
+        }
+        if (chPrev == ')') {
+            spaceOption |= AfterParenthesis(style, ch);
+        } else if ((stylePrev == SCE_CSS_AT_RULE && syntax.lexer == SCLEX_CSS) ||
+                   (stylePrev == SCE_JS_WORD && syntax.lexer == SCLEX_JAVASCRIPT &&
+                    (style <= SCE_JS_OPERATOR_PF || ch == '{' || ch == '[' || ch == '!' || ch == '~' ||
+                     (ch == '(' && chPrev != 't')))) {
+            spaceOption |= SpaceOption_SpaceBefore; // not set(), get();
+        }
+        return spaceOption;
+    }
+
+    int ColonSpacing() {
+        int spaceOption = SpaceOption_SpaceAfter; // property: value
+        if (syntax.lexer != SCLEX_JAVASCRIPT) return spaceOption;
+        if (defaultCase && braceTop == '{') {
+            defaultCase = false;
+            spaceOption |= SpaceOption_NewLineAfter;
+        } else if (stylePrev != SCE_JS_KEY && stylePrev != SCE_JS_LABEL &&
+                   (stylePrev != SCE_JS_WORD || chPrev != 't')) {
+            spaceOption |= SpaceOption_SpaceBefore; // ternary operator, not set: / get:
+        }
+        return spaceOption;
+    }
+
+    bool StartsObject() const {
+        return chPrevNonWhite == '=' || chPrevNonWhite == '(' || chPrevNonWhite == ',' || chPrevNonWhite == '[' ||
+               (chPrevNonWhite == ':' && (braceTop == braceObject || braceTop == bracketArray));
+    }
+
+    int OpenBraceSpacing(uint8_t style, uint8_t ch) {
         int spaceOption = SpaceOption_None;
-        unsigned operatorLen = 0;
-        const uint8_t ch = textBuffer[offset];
-        if (style <= syntax.original.commentStyleMarker) {
-            if (ch == '/' && (chPrev == '\n' || styleBefore == 0 || styleBefore > syntax.original.commentStyleMarker) &&
-                textBuffer[offset + 1] == '/') {
-                commentEndEOL = true; // fix indentation after comment line
-            } else if (styledText[offset + 1] == 0 &&
-                       (textBuffer[offset + 1] == '\n' || textBuffer[offset + 1] == '\r')) {
-                commentEndEOL = true; // keep new line after block comment
-                spaceOption = SpaceOption_NewLineAfter;
-            }
-        } else if (style != styleBefore) {
-            spaceOption = AddStyleSeparator(syntax, ch, chPrev, style);
-            if (style == SCE_JS_WORD && syntax.lexer == SCLEX_JAVASCRIPT && (ch == 'c' || ch == 'd')) {
-                if ((textBuffer[offset + 1] == 'a' || textBuffer[offset + 1] == 'e') &&
-                    (textBuffer[offset + 2] == 's' || textBuffer[offset + 2] == 'f')) {
-                    defaultCase = true;
-                    spaceOption |= SpaceOption_NewLineBefore;
-                }
-            }
-            if (chPrev == ')') {
-                if (syntax.lexer != SCLEX_JSON &&
-                    (stylePrev == syntax.original.operatorStyle || stylePrev == syntax.original.operatorStyle2)) {
-                    if (syntax.lexer == SCLEX_CSS) {
-                        if ((ch == '+' || ch == '-') ||
-                            (ch != ':' && style != SCE_CSS_OPERATOR)) { // :not([class]):hover
-                            spaceOption |= SpaceOption_SpaceBefore;     // CSS property: function() value
-                        }
-                    } else if (style != SCE_JS_OPERATOR && style != SCE_JS_OPERATOR2) {
-                        spaceOption |= SpaceOption_NewLineBefore | SpaceOption_DanglingStmt;
-                        indentPrev++; // if (), for (), while () statement
-                    }
-                }
-            } else if ((stylePrev == SCE_CSS_AT_RULE && syntax.lexer == SCLEX_CSS) ||
-                       (stylePrev == SCE_JS_WORD && syntax.lexer == SCLEX_JAVASCRIPT &&
-                        (style <= SCE_JS_OPERATOR_PF || ch == '{' || ch == '[' || ch == '!' || ch == '~' ||
-                         (ch == '(' && chPrev != 't')))) {
-                // not set(), get();
-                spaceOption |= SpaceOption_SpaceBefore;
+        if (ch == '{' && (chPrev == ')' || syntax.lexer == SCLEX_CSS))
+            spaceOption |= SpaceOption_SpaceBefore; // if (...){}, CSS: selector {rule}
+        if (syntax.lexer != SCLEX_JAVASCRIPT) {
+            if (ch == '{' || syntax.lexer == SCLEX_JSON)
+                spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
+            return spaceOption;
+        }
+        spaceOption |= SpaceOption_PushBrace;
+        if (chPrev == '$' && style == styleBefore) {
+            braceTop = braceTemplate; // ${}
+        } else if (StartsObject()) {
+            braceTop = ch + 1;
+            spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
+        } else {
+            braceTop = ch;
+            if (ch == '{') {
+                spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
+                if (stylePrev >= SCE_JS_IDENTIFIER) spaceOption |= SpaceOption_SpaceBefore;
             }
         }
-        if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2) {
-            if (ch == ':') {
-                spaceOption |= SpaceOption_SpaceAfter; // property: value
-                if (syntax.lexer == SCLEX_JAVASCRIPT) {
-                    if (defaultCase && braceTop == '{') {
-                        defaultCase = false;
-                        spaceOption |= SpaceOption_NewLineAfter;
-                    } else if (stylePrev != SCE_JS_KEY && stylePrev != SCE_JS_LABEL &&
-                               (stylePrev != SCE_JS_WORD || chPrev != 't')) {
-                        spaceOption |= SpaceOption_SpaceBefore; // ternary operator, not set: / get:
-                    }
-                }
-            } else if (ch == ',') {
-                if (syntax.lexer == SCLEX_JSON || braceTop == braceObject || braceTop == bracketArray) {
-                    spaceOption |= SpaceOption_NewLineAfter;
-                } else {
-                    spaceOption |= SpaceOption_SpaceAfter;
-                }
-            } else if (ch == ';') {
-                if (braceTop == '(') {
-                    spaceOption |= SpaceOption_SpaceAfter; // for (;;)
-                } else {
-                    spaceOption |= SpaceOption_NewLineAfter;
-                }
-            } else if (ch == '{' || ch == '[') {
-                if (ch == '{' && (chPrev == ')' || syntax.lexer == SCLEX_CSS)) {
-                    spaceOption |= SpaceOption_SpaceBefore; // if (...){}, CSS: selector {rule}
-                }
-                if (syntax.lexer == SCLEX_JAVASCRIPT) {
-                    spaceOption |= SpaceOption_PushBrace;
-                    if (chPrev == '$' && style == styleBefore) {
-                        braceTop = braceTemplate; // ${}
-                    } else if (chPrevNonWhite == '=' || chPrevNonWhite == '(' || chPrevNonWhite == ',' ||
-                               chPrevNonWhite == '[' ||
-                               (chPrevNonWhite == ':' && (braceTop == braceObject || braceTop == bracketArray))) {
-                        braceTop = ch + 1;
-                        spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
-                    } else {
-                        braceTop = ch;
-                        if (ch == '{') {
-                            spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
-                            if (stylePrev >= SCE_JS_IDENTIFIER) {
-                                spaceOption |= SpaceOption_SpaceBefore;
-                            }
-                        }
-                    }
-                } else if (ch == '{' || syntax.lexer == SCLEX_JSON) {
-                    spaceOption |= SpaceOption_NewLineAfter | SpaceOption_IndentAfter;
-                }
-            } else if (ch == '}' || ch == ']') {
-                if ((ch == '}' && braceTop != braceTemplate) ||
-                    (ch == ']' && (braceTop == bracketArray || syntax.lexer == SCLEX_JSON))) {
-                    spaceOption |= SpaceOption_NewLineBefore | SpaceOption_NewLineAfter;
-                    if (blockLevel > 0) {
-                        --blockLevel;
-                    }
-                }
-                if (syntax.lexer == SCLEX_JAVASCRIPT && static_cast<uint8_t>(ch - braceTop) < 3) {
-                    spaceOption |= SpaceOption_PopBrace;
-                }
-            } else if (syntax.lexer != SCLEX_JSON) {
-                if (syntax.lexer == SCLEX_CSS) {
-                    const uint8_t chNext = textBuffer[offset + 1];
-                    if (style == SCE_CSS_OPERATOR2 || ch == '>' // child combinator
-                        || (ch == '&' && chNext != ':' && chNext != '.' &&
-                            chNext != ')')              // nesting selector, &:hover, &.class, :not(&)
-                        || (ch == '~' && chNext != '=') // subsequent-sibling combinator
-                        || (ch == '|' && chNext == '|') // column combinator
-                        // next-sibling combinator
-                        || (ch == '+' && styledText[offset + 1] != SCE_CSS_NUMBER &&
-                            styledText[offset + 1] != SCE_CSS_DIMENSION)) {
-                        spaceOption |= SpaceOption_SpaceAfter;
-                        if (ch == '|') {
-                            operatorLen = 2;
-                        }
-                        if (chPrev != '(') { // :has(> img)
-                            spaceOption |= SpaceOption_SpaceBefore;
-                        }
-                    } else if (ch == '!') {
-                        spaceOption |= SpaceOption_SpaceBefore; // !important
-                    }
-                } else {
-                    if (ch == '(') {
-                        braceTop = '(';
-                        spaceOption |= SpaceOption_PushBrace;
-                    } else if (ch == ')') {
-                        if (braceTop == '(') {
-                            spaceOption |= SpaceOption_PopBrace;
-                        }
-                    } else if (ch != '.' && ch != '~' && ch != '$') {
-                        // https://tc39.es/ecma262/#sec-punctuators
-                        // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators
-                        // !		!=		!==
-                        // %		%=
-                        // &	&&	&=		&&=
-                        // *	**	*=		**=
-                        // +	++	+=
-                        // -	--	-=
-                        // /		/=
-                        // <	<<	<=		<<=
-                        // =	=>	==		===
-                        // >	>>	>=		>>=	>>>		>>>=
-                        // ?	?.	??		??=
-                        // ^		^=
-                        // |	||	|=		||=
-                        uint8_t chNext = textBuffer[offset + 1];
-                        if (chNext == '=' || (ch != '!' && ch == chNext)) {
-                            operatorLen = 2;
-                            spaceOption |= SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
-                            chNext = textBuffer[offset + 2];
-                            if (chNext == '=' || chNext == '>') {
-                                operatorLen = 3;
-                                if (chNext == '>' && textBuffer[offset + 3] == '=') {
-                                    operatorLen = 4;
-                                }
-                            }
-                        } else if (ch == '+' || ch == '-') {
-                            // detect unary / binary operator, similar to FollowExpression()
-                            if (stylePrev == SCE_JS_WORD) {
-                                spaceOption |= SpaceOption_SpaceBefore;
-                            } else if (chPrevNonWhite == ')' || chPrevNonWhite == ']' ||
-                                       (stylePrev >= SCE_JS_NUMBER && stylePrev <= SCE_JS_OPERATOR_PF) ||
-                                       (stylePrev >= SCE_JS_IDENTIFIER && stylePrev <= SCE_JS_CONSTANT)) {
-                                spaceOption |= SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
-                            }
-                        } else if (ch == '*' && stylePrev == SCE_JS_WORD) {
-                            // yield*, function*
-                            spaceOption |= SpaceOption_SpaceAfter;
-                        } else if (ch != '!' && (ch != '?' || chNext != '.')) {
-                            spaceOption |= SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
-                            if (ch == '=' && chNext == '>') {
-                                operatorLen = 2;
-                            }
-                        }
-                    }
-                }
-            }
-            if (chPrev == '\n' &&
-                (ch == ',' || ch == ')'                      // JavaScript: function({})
-                 || ch == ';'                                // JavaScript: {};
-                 || ch == '='                                // JavaScript: let {} = value, const {} = value
-                 || ch == ':'                                // JavaScript: ternary operator
-                 || (ch == '.' && syntax.lexer != SCLEX_CSS) // JavaScript: {}.property, [].property; CSS: .class {rule}
-                 || ((ch == ']' || ch == '}') && chPrevNonWhite == ch - 2))) { // empty [], {}
-                chPrev = '\0';
-                fmtlen -= eolWidth;
-                if ((spaceOption & SpaceOption_NewLineBefore) == 0) {
-                    chPrev = fmtbuf[fmtlen - 1];
-                }
-            }
-            if (spaceOption & SpaceOption_PushBrace) {
-                braceStack.push_back(static_cast<char>(braceTop));
-            } else if (spaceOption & SpaceOption_PopBrace) {
-                braceStack.pop_back();
-                braceTop = braceStack.back();
-            }
+        return spaceOption;
+    }
+
+    int CloseBraceSpacing(uint8_t ch) {
+        int spaceOption = SpaceOption_None;
+        if ((ch == '}' && braceTop != braceTemplate) ||
+            (ch == ']' && (braceTop == bracketArray || syntax.lexer == SCLEX_JSON))) {
+            spaceOption |= SpaceOption_NewLineBefore | SpaceOption_NewLineAfter;
+            if (blockLevel > 0) --blockLevel;
         }
+        if (syntax.lexer == SCLEX_JAVASCRIPT && static_cast<uint8_t>(ch - braceTop) < 3)
+            spaceOption |= SpaceOption_PopBrace;
+        return spaceOption;
+    }
+
+    int CssOperatorSpacing(uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) const {
+        const uint8_t chNext = textBuffer[offset + 1];
+        if (style == SCE_CSS_OPERATOR2 || ch == '>'                           // child combinator
+            || (ch == '&' && chNext != ':' && chNext != '.' && chNext != ')') // nesting selector
+            || (ch == '~' && chNext != '=')                                   // subsequent-sibling combinator
+            || (ch == '|' && chNext == '|')                                   // column combinator
+            || (ch == '+' && styledText[offset + 1] != SCE_CSS_NUMBER &&
+                styledText[offset + 1] != SCE_CSS_DIMENSION)) { // next-sibling combinator
+            if (ch == '|') operatorLen = 2;
+            return SpaceOption_SpaceAfter | (chPrev != '(' ? SpaceOption_SpaceBefore : 0); // :has(> img)
+        }
+        return ch == '!' ? SpaceOption_SpaceBefore : SpaceOption_None; // !important
+    }
+
+    int SignSpacing() const {
+        // Detect unary / binary operator, similar to FollowExpression().
+        if (stylePrev == SCE_JS_WORD) return SpaceOption_SpaceBefore;
+        if (chPrevNonWhite == ')' || chPrevNonWhite == ']' ||
+            (stylePrev >= SCE_JS_NUMBER && stylePrev <= SCE_JS_OPERATOR_PF) ||
+            (stylePrev >= SCE_JS_IDENTIFIER && stylePrev <= SCE_JS_CONSTANT))
+            return SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
+        return SpaceOption_None;
+    }
+
+    int JsPunctuationSpacing(uint8_t ch, size_t offset, unsigned& operatorLen) const {
+        uint8_t chNext = textBuffer[offset + 1];
+        if (chNext == '=' || (ch != '!' && ch == chNext)) {
+            operatorLen = 2;
+            chNext = textBuffer[offset + 2];
+            if (chNext == '=' || chNext == '>') {
+                operatorLen = 3;
+                if (chNext == '>' && textBuffer[offset + 3] == '=') operatorLen = 4;
+            }
+            return SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
+        }
+        if (ch == '+' || ch == '-') {
+            return SignSpacing();
+        } else if (ch == '*' && stylePrev == SCE_JS_WORD) {
+            return SpaceOption_SpaceAfter; // yield*, function*
+        } else if (ch != '!' && (ch != '?' || chNext != '.')) {
+            if (ch == '=' && chNext == '>') operatorLen = 2;
+            return SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
+        }
+        return SpaceOption_None;
+    }
+
+    int OtherOperatorSpacing(uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) {
+        if (syntax.lexer == SCLEX_JSON) return SpaceOption_None;
+        if (syntax.lexer == SCLEX_CSS) return CssOperatorSpacing(style, ch, offset, operatorLen);
+        if (ch == '(') {
+            braceTop = '(';
+            return SpaceOption_PushBrace;
+        }
+        if (ch == ')') return braceTop == '(' ? SpaceOption_PopBrace : SpaceOption_None;
+        if (ch == '.' || ch == '~' || ch == '$') return SpaceOption_None;
+        return JsPunctuationSpacing(ch, offset, operatorLen);
+    }
+
+    void RemoveTrailingNewline(uint8_t ch, int spaceOption) {
+        if (chPrev != '\n') return;
+        if (ch == ',' || ch == ')' || ch == ';' || ch == '=' || ch == ':' || (ch == '.' && syntax.lexer != SCLEX_CSS) ||
+            ((ch == ']' || ch == '}') && chPrevNonWhite == ch - 2)) {
+            // JavaScript punctuation following {}, [], or an empty pair.
+            chPrev = '\0';
+            fmtlen -= eolWidth;
+            if ((spaceOption & SpaceOption_NewLineBefore) == 0) chPrev = fmtbuf[fmtlen - 1];
+        }
+    }
+
+    int OperatorSpacing(int spaceOption, uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) {
+        switch (ch) {
+        case ':':
+            spaceOption |= ColonSpacing();
+            break;
+        case ',':
+            spaceOption |= syntax.lexer == SCLEX_JSON || braceTop == braceObject || braceTop == bracketArray
+                               ? SpaceOption_NewLineAfter
+                               : SpaceOption_SpaceAfter;
+            break;
+        case ';':
+            spaceOption |= braceTop == '(' ? SpaceOption_SpaceAfter : SpaceOption_NewLineAfter;
+            break;
+        case '{':
+        case '[':
+            spaceOption |= OpenBraceSpacing(style, ch);
+            break;
+        case '}':
+        case ']':
+            spaceOption |= CloseBraceSpacing(ch);
+            break;
+        default:
+            spaceOption |= OtherOperatorSpacing(style, ch, offset, operatorLen);
+            break;
+        }
+        RemoveTrailingNewline(ch, spaceOption);
+        if (spaceOption & SpaceOption_PushBrace) {
+            braceStack.push_back(static_cast<char>(braceTop));
+        } else if (spaceOption & SpaceOption_PopBrace) {
+            braceStack.pop_back();
+            braceTop = braceStack.back();
+        }
+        return spaceOption;
+    }
+
+    void EmitBefore(int spaceOption) {
         if (chPrev > ' ') {
             if (spaceOption & SpaceOption_NewLineBefore) {
                 chPrev = '\n';
@@ -303,47 +340,47 @@ void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char*
                 fmtbuf[fmtlen++] = ' ';
             }
         }
-        if (chPrev == '\n') {
-            uint32_t count = (spaceOption & SpaceOption_DanglingStmt) ? indentPrev : blockLevel;
-            indentPrev = count;
-            char indent = '\t';
-            if (!editor.Send(Scintilla::Message::GetUseTabs)) {
-                indent = ' ';
-                count *= static_cast<unsigned>(editor.Send(Scintilla::Message::GetTabWidth));
-            }
-            if (count != 0) {
-                output += std::string_view{fmtbuf, fmtlen};
-                fmtlen = 0;
-                output.append(count, indent);
-            }
+        if (chPrev != '\n') return;
+        uint32_t count = (spaceOption & SpaceOption_DanglingStmt) ? indentPrev : blockLevel;
+        indentPrev = count;
+        char indent = '\t';
+        if (!editor.Send(Scintilla::Message::GetUseTabs)) {
+            indent = ' ';
+            count *= static_cast<unsigned>(editor.Send(Scintilla::Message::GetTabWidth));
         }
+        if (count != 0) {
+            output += std::string_view{fmtbuf.data(), fmtlen};
+            fmtlen = 0;
+            output.append(count, indent);
+        }
+    }
+
+    void EmitCharacter(uint8_t style, uint8_t ch, size_t& offset, unsigned operatorLen, int& spaceOption) {
         if (ch == '\r' || ch == '\n') {
             spaceOption |= SpaceOption_NewLineAfter;
-            if (ch == '\r' && textBuffer[offset + 1] == '\n') {
-                offset += 1;
-            }
-        } else {
-            if (ch > ' ' && style > syntax.original.commentStyleMarker) {
-                chPrevNonWhite = ch;
-            }
-            if (operatorLen > 1) {
-                memcpy(&fmtbuf[fmtlen], textBuffer + offset, operatorLen);
-                fmtlen += operatorLen;
-                offset += operatorLen - 1;
-                chPrevNonWhite = chPrev = fmtbuf[fmtlen - 1];
-            } else {
-                chPrev = ch;
-                fmtbuf[fmtlen++] = static_cast<char>(ch);
-            }
+            if (ch == '\r' && textBuffer[offset + 1] == '\n') ++offset;
+            return;
         }
+        if (ch > ' ' && style > syntax.original.commentStyleMarker) chPrevNonWhite = ch;
+        if (operatorLen > 1) {
+            memcpy(&fmtbuf[fmtlen], textBuffer + offset, operatorLen);
+            fmtlen += operatorLen;
+            offset += operatorLen - 1;
+            chPrevNonWhite = chPrev = fmtbuf[fmtlen - 1];
+        } else {
+            chPrev = ch;
+            fmtbuf[fmtlen++] = static_cast<char>(ch);
+        }
+    }
+
+    void EmitAfter(uint8_t style, int spaceOption) {
         if (spaceOption & SpaceOption_NewLineAfter) {
             blockLevel += spaceOption & SpaceOption_IndentAfter;
             chPrev = '\n';
-            // don't add indentation inside comment and string
+            // Don't add indentation inside comments and strings.
             if ((!commentEndEOL && style <= syntax.original.commentStyleMarker) ||
-                (style >= syntax.original.stringStyleFirst && style <= syntax.original.stringStyleLast)) {
+                (style >= syntax.original.stringStyleFirst && style <= syntax.original.stringStyleLast))
                 chPrev = '\r';
-            }
             commentEndEOL = false;
             defaultCase = false;
             memcpy(&fmtbuf[fmtlen], &eol, 2);
@@ -352,12 +389,46 @@ void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char*
             chPrev = ' ';
             fmtbuf[fmtlen++] = ' ';
         }
+    }
+};
+
+void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
+                EditorControl& editor) {
+    PrettyFormatter(output, syntax, styledText, textLength, editor).Run();
+}
+
+std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax) {
+    auto* styledText = packed.data();
+    const auto* textBuffer = styledText + textLength + 1;
+    size_t index = 0;
+    int chPrev = 0;
+    int stylePrev = static_cast<uint8_t>(styledText[0]);
+    for (size_t offset = 0; offset < textLength; ++offset) {
+        const uint8_t style = styledText[offset];
+        if (style <= syntax.original.commentStyleMarker) {
+            stylePrev = style;
+            continue;
+        }
+        const uint8_t ch = textBuffer[offset];
+        constexpr uint8_t backslash = 0x5c;
+        if (ch == backslash && style != syntax.original.escapeCharacterStyle) {
+            const uint8_t next = textBuffer[offset + 1];
+            if (next == '\n' || next == '\r') {
+                offset += (next == '\r' && textBuffer[offset + 2] == '\n') ? 2 : 1;
+                continue;
+            }
+        }
+        const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
+        if (spaceOption & SpaceOption_SpaceBefore) styledText[index++] = ' ';
+        chPrev = ch;
+        styledText[index++] = static_cast<char>(ch);
+        if (spaceOption & SpaceOption_SpaceAfter) {
+            chPrev = ' ';
+            styledText[index++] = ' ';
+        }
         stylePrev = style;
-        styleBefore = style;
     }
-    if (fmtlen != 0) {
-        output += std::string_view{fmtbuf, fmtlen};
-    }
+    return {styledText, index};
 }
 
 } // namespace
@@ -383,39 +454,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string_view result;
         bool changed = false;
         if (command == CodeFormatting::Compress) {
-            auto* styledText = packed.data();
-            const auto* textBuffer = styledText + textLength + 1;
-            size_t index = 0;
-            int chPrev = 0;
-            int stylePrev = static_cast<uint8_t>(styledText[0]);
-            for (size_t offset = 0; offset < textLength; ++offset) {
-                const uint8_t style = styledText[offset];
-                if (style > syntax.original.commentStyleMarker) {
-                    const uint8_t ch = textBuffer[offset];
-                    constexpr uint8_t backslash = 0x5c;
-                    if (ch == backslash && style != syntax.original.escapeCharacterStyle) {
-                        const uint8_t next = textBuffer[offset + 1];
-                        if (next == '\n' || next == '\r') {
-                            offset += (next == '\r' && textBuffer[offset + 2] == '\n') ? 2 : 1;
-                            continue;
-                        }
-                    }
-                    int spaceOption = SpaceOption_None;
-                    if (style != stylePrev) {
-                        spaceOption = AddStyleSeparator(syntax, ch, chPrev, style);
-                        if (spaceOption & SpaceOption_SpaceBefore) styledText[index++] = ' ';
-                    }
-                    chPrev = ch;
-                    styledText[index++] = static_cast<char>(ch);
-                    if (spaceOption & SpaceOption_SpaceAfter) {
-                        chPrev = ' ';
-                        styledText[index++] = ' ';
-                    }
-                }
-                stylePrev = style;
-            }
-            changed = index < textLength;
-            result = {styledText, index};
+            result = CompressCode(packed, textLength, syntax);
+            changed = result.size() < textLength;
         } else {
             CodePretty(output, syntax, packed.data(), textLength, *this);
             changed = output.size() != textLength;

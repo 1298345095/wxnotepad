@@ -22,15 +22,20 @@
 #endif
 
 void EditorFrame::CreateMenus() {
-    auto* menus = new wxMenuBar;
-    menus->Append(CreateFileMenu(), _("&File"));
-    menus->Append(CreateEditMenu(), _("&Edit"));
-    menus->Append(CreateSearchMenu(), _("&Search"));
-    menus->Append(CreateViewMenu(), _("&View"));
-    menus->Append(CreateLanguageMenu(), _("Sche&me"));
-    menus->Append(CreateSettingsMenu(), _("Sett&ings"));
-    menus->Append(CreateToolsMenu(), _("&Tools"));
-    SetMenuBar(menus);
+    auto menus = std::make_unique<wxMenuBar>();
+    const auto append = [&menus](std::unique_ptr<wxMenu> menu, const wxString& label) {
+        menus->Append(menu.get(), label);
+        menu.release();
+    };
+    append(CreateFileMenu(), _("&File"));
+    append(CreateEditMenu(), _("&Edit"));
+    append(CreateSearchMenu(), _("&Search"));
+    append(CreateViewMenu(), _("&View"));
+    append(CreateLanguageMenu(), _("Sche&me"));
+    append(CreateSettingsMenu(), _("Sett&ings"));
+    append(CreateToolsMenu(), _("&Tools"));
+    SetMenuBar(menus.get());
+    menus.release();
     // As in Notepad4.cpp::WM_CONTEXTMENU, the application owns the popup.
     editor_->Bind(wxEVT_CONTEXT_MENU, &EditorFrame::ShowEditorContextMenu, this);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->Send(Scintilla::Message::Clear); }, wxID_DELETE);
@@ -94,13 +99,13 @@ void EditorFrame::ShowEditorContextMenu(wxContextMenuEvent& event) {
     editor_->PopupMenu(&menu, editor_->ScreenToClient(screen));
 }
 
-wxMenu* EditorFrame::CreateToolsMenu() {
-    auto* tools = new wxMenu;
-    AppendDocumentTools(tools);
-    AppendRunCommand(tools);
+std::unique_ptr<wxMenu> EditorFrame::CreateToolsMenu() {
+    auto tools = std::make_unique<wxMenu>();
+    AppendDocumentTools(tools.get());
+    AppendRunCommand(tools.get());
     tools->AppendSeparator();
-    auto* selection = new wxMenu;
-    AppendOpenTargetCommands(selection);
+    auto selection = std::make_unique<wxMenu>();
+    AppendOpenTargetCommands(selection.get());
     selection->AppendSeparator();
     const int calculate = wxWindow::NewControlId();
     selection->Append(calculate, _("&Calculate Expression"),
@@ -129,8 +134,9 @@ wxMenu* EditorFrame::CreateToolsMenu() {
             id);
     }
     // TRANSLATORS: Original Action on Selection submenu; actions use selected or caret-local text.
-    tools->AppendSubMenu(selection, _("Action on &Selection"));
-    auto* base64 = new wxMenu;
+    tools->AppendSubMenu(selection.get(), _("Action on &Selection"));
+    selection.release();
+    auto base64 = std::make_unique<wxMenu>();
     for (const auto& [label, command] :
          {std::pair{wxTRANSLATE("Standard &Encode"), Base64Conversion::Encode},
           std::pair{wxTRANSLATE("URL &Safe Encode"), Base64Conversion::UrlSafeEncode},
@@ -152,10 +158,11 @@ wxMenu* EditorFrame::CreateToolsMenu() {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
-    tools->AppendSubMenu(base64, _("&Base64"));
-    AppendTransliterationCommands(tools);
-    auto* web = new wxMenu;
-    AppendCodeFormatting(web);
+    tools->AppendSubMenu(base64.get(), _("&Base64"));
+    base64.release();
+    AppendTransliterationCommands(tools.get());
+    auto web = std::make_unique<wxMenu>();
+    AppendCodeFormatting(web.get());
     web->AppendSeparator();
     const int evaluate = wxWindow::NewControlId();
     web->Append(evaluate, _("&Evaluate JS Expression"), _("Evaluate the selected JavaScript expression directly."));
@@ -165,7 +172,8 @@ wxMenu* EditorFrame::CreateToolsMenu() {
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
         evaluate);
     // TRANSLATORS: Original Tools/Web Tools submenu.
-    tools->AppendSubMenu(web, _("&Web Tools"));
+    tools->AppendSubMenu(web.get(), _("&Web Tools"));
+    web.release();
     return tools;
 }
 
@@ -197,7 +205,7 @@ void EditorFrame::AppendReloadEncodingCommands(wxMenu* reload) {
 }
 
 void EditorFrame::AppendEncodingCommands(wxMenu* file) {
-    auto* encoding = new wxMenu;
+    auto encoding = std::make_unique<wxMenu>();
     struct Command {
         const char* label;
         EncodingChoice choice;
@@ -241,66 +249,12 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
         },
         defaults);
     file->AppendSeparator();
-    file->AppendSubMenu(encoding, _("&Encoding"));
+    file->AppendSubMenu(encoding.get(), _("&Encoding"));
+    encoding.release();
 }
 
-wxMenu* EditorFrame::CreateFileMenu() {
-    auto* file = new wxMenu;
-    file->Append(wxID_NEW, _("&New\tCtrl+N"));
-    const int newWindow = std::to_underlying(AppCommand::NewWindow);
-    file->Append(newWindow, _("New &Window\tAlt+N"));
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            if (!NewWindow())
-                wxMessageBox(_("Could not start another wxnotepad process."), _("Could not open new window"),
-                             wxOK | wxICON_ERROR, this);
-        },
-        newWindow);
-    file->Append(wxID_OPEN, _("&Open...\tCtrl+O"));
-    auto* openAs = new wxMenu;
-    const int openGbk = wxWindow::NewControlId();
-    openAs->Append(openGbk, _("Open As &GBK..."));
-    const int openUtf16 = wxWindow::NewControlId();
-    openAs->Append(openUtf16, _("Open As UTF-16LE..."));
-    for (const auto& [label, encoding] : {std::pair{wxTRANSLATE("Open As Windows-1252..."), FileEncoding::Windows1252},
-                                          std::pair{wxTRANSLATE("Open As DOS-437..."), FileEncoding::Dos437}}) {
-        const int id = wxWindow::NewControlId();
-        openAs->Append(id, wxGetTranslation(label));
-        Bind(
-            wxEVT_MENU,
-            [this, encoding](wxCommandEvent&) {
-                const auto result = OpenAs(encoding);
-                if (result.status == OpenStatus::Failed)
-                    wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
-            },
-            id);
-    }
-    // TRANSLATORS: File submenu grouping explicit-codec Open commands; extension to IDR_MAINWND.
-    file->AppendSubMenu(openAs, _("Open &As"));
-    file->Append(wxID_SAVE, _("&Save\tCtrl+S"));
-    file->Append(wxID_SAVEAS, _("Save &As...\tF6"));
-    const int saveBackup = wxWindow::NewControlId();
-    // TRANSLATORS: Saves a separate backup without changing the current file (IDM_FILE_SAVEBACKUP).
-    file->Append(saveBackup, _("Save Back&up"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { document_.SaveBackup(); }, saveBackup);
-    file->Append(std::to_underlying(AppCommand::SaveCopy), _("Save Cop&y...\tCtrl+F6"));
-    const int saveOriginalTime = wxWindow::NewControlId();
-    file->Append(saveOriginalTime, _("Save with Original Time"));
-    const int updateTime = wxWindow::NewControlId();
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            const auto result = Save({}, SaveTimeMode::Original);
-            if (result.status == SaveStatus::Failed)
-                wxMessageBox(result.error, _("Could not save file"), wxOK | wxICON_ERROR, this);
-        },
-        saveOriginalTime);
-    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(document_.IsModified()); }, saveOriginalTime);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { UpdateFileTime(); }, updateTime);
-    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, updateTime);
-    file->AppendSeparator();
-    auto* mode = new wxMenu;
+int EditorFrame::AppendFileModeCommands(wxMenu* file) {
+    auto mode = std::make_unique<wxMenu>();
     const int readOnlyFile = wxWindow::NewControlId();
 #ifdef __WXMSW__
     // TRANSLATORS: IDM_FILE_READONLY_FILE help; distinguish the disk attribute from F10 editor protection.
@@ -340,22 +294,12 @@ wxMenu* EditorFrame::CreateFileMenu() {
         readOnlyFile);
     const int readOnly = wxWindow::NewControlId();
     mode->AppendCheckItem(readOnly, _("&Read Only Mode\tF10"));
-    file->AppendSubMenu(mode, _("File &Mode"));
-    revertId_ = wxWindow::NewControlId();
-    file->Append(revertId_, _("&Revert\tF5"));
-    auto* reload = new wxMenu;
-    AppendReloadEncodingCommands(reload);
-    file->AppendSubMenu(reload, _("&Reload"));
-    AppendEncodingCommands(file);
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            const auto result = Revert();
-            if (result.status == OpenStatus::Failed)
-                wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
-        },
-        revertId_);
-    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, revertId_);
+    file->AppendSubMenu(mode.get(), _("File &Mode"));
+    mode.release();
+    return readOnly;
+}
+
+void EditorFrame::BindFileCommands(int readOnly, int openGbk, int openUtf16) {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ToggleReadOnlyMode(); }, readOnly);
     Bind(
         wxEVT_UPDATE_UI,
@@ -411,9 +355,87 @@ wxMenu* EditorFrame::CreateFileMenu() {
         },
         std::to_underlying(AppCommand::SaveCopy));
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, std::to_underlying(AppCommand::SaveCopy));
-    auto* endings = new wxMenu;
-    AppendLineEndingCommands(endings);
-    file->AppendSubMenu(endings, _("Line Endin&gs"));
+}
+
+std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
+    auto file = std::make_unique<wxMenu>();
+    file->Append(wxID_NEW, _("&New\tCtrl+N"));
+    const int newWindow = std::to_underlying(AppCommand::NewWindow);
+    file->Append(newWindow, _("New &Window\tAlt+N"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            if (!NewWindow())
+                wxMessageBox(_("Could not start another wxnotepad process."), _("Could not open new window"),
+                             wxOK | wxICON_ERROR, this);
+        },
+        newWindow);
+    file->Append(wxID_OPEN, _("&Open...\tCtrl+O"));
+    auto openAs = std::make_unique<wxMenu>();
+    const int openGbk = wxWindow::NewControlId();
+    openAs->Append(openGbk, _("Open As &GBK..."));
+    const int openUtf16 = wxWindow::NewControlId();
+    openAs->Append(openUtf16, _("Open As UTF-16LE..."));
+    for (const auto& [label, encoding] : {std::pair{wxTRANSLATE("Open As Windows-1252..."), FileEncoding::Windows1252},
+                                          std::pair{wxTRANSLATE("Open As DOS-437..."), FileEncoding::Dos437}}) {
+        const int id = wxWindow::NewControlId();
+        openAs->Append(id, wxGetTranslation(label));
+        Bind(
+            wxEVT_MENU,
+            [this, encoding](wxCommandEvent&) {
+                const auto result = OpenAs(encoding);
+                if (result.status == OpenStatus::Failed)
+                    wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
+            },
+            id);
+    }
+    // TRANSLATORS: File submenu grouping explicit-codec Open commands; extension to IDR_MAINWND.
+    file->AppendSubMenu(openAs.get(), _("Open &As"));
+    openAs.release();
+    file->Append(wxID_SAVE, _("&Save\tCtrl+S"));
+    file->Append(wxID_SAVEAS, _("Save &As...\tF6"));
+    const int saveBackup = wxWindow::NewControlId();
+    // TRANSLATORS: Saves a separate backup without changing the current file (IDM_FILE_SAVEBACKUP).
+    file->Append(saveBackup, _("Save Back&up"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { document_.SaveBackup(); }, saveBackup);
+    file->Append(std::to_underlying(AppCommand::SaveCopy), _("Save Cop&y...\tCtrl+F6"));
+    const int saveOriginalTime = wxWindow::NewControlId();
+    file->Append(saveOriginalTime, _("Save with Original Time"));
+    const int updateTime = wxWindow::NewControlId();
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            const auto result = Save({}, SaveTimeMode::Original);
+            if (result.status == SaveStatus::Failed)
+                wxMessageBox(result.error, _("Could not save file"), wxOK | wxICON_ERROR, this);
+        },
+        saveOriginalTime);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(document_.IsModified()); }, saveOriginalTime);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { UpdateFileTime(); }, updateTime);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, updateTime);
+    file->AppendSeparator();
+    const int readOnly = AppendFileModeCommands(file.get());
+    revertId_ = wxWindow::NewControlId();
+    file->Append(revertId_, _("&Revert\tF5"));
+    auto reload = std::make_unique<wxMenu>();
+    AppendReloadEncodingCommands(reload.get());
+    file->AppendSubMenu(reload.get(), _("&Reload"));
+    reload.release();
+    AppendEncodingCommands(file.get());
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            const auto result = Revert();
+            if (result.status == OpenStatus::Failed)
+                wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
+        },
+        revertId_);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, revertId_);
+    BindFileCommands(readOnly, openGbk, openUtf16);
+    auto endings = std::make_unique<wxMenu>();
+    AppendLineEndingCommands(endings.get());
+    file->AppendSubMenu(endings.get(), _("Line Endin&gs"));
+    endings.release();
     file->AppendSeparator();
     // TRANSLATORS: Opens paper, margin and print style settings (IDM_FILE_PAGESETUP).
     file->Append(wxID_PAGE_SETUP, _("Page Se&tup..."));
@@ -449,8 +471,8 @@ wxMenu* EditorFrame::CreateFileMenu() {
         wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, containingFolder);
     file->Append(updateTime, _("Update File Time"));
     file->AppendSeparator();
-    AppendFileFavorites(file);
-    AppendRecentFilesCommand(file);
+    AppendFileFavorites(file.get());
+    AppendRecentFilesCommand(file.get());
     file->AppendSeparator();
     // TRANSLATORS: IDR_MAINWND IDM_FILE_EXIT; close through the existing unsaved-document workflow.
     file->Append(wxID_EXIT, _("E&xit\tAlt+F4"));
@@ -501,8 +523,8 @@ void EditorFrame::AppendLineEndingCommands(wxMenu* edit) {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowLineEndingOptions(); }, lineEndingOptions);
 }
 
-wxMenu* EditorFrame::CreateLanguageMenu() {
-    auto* languages = new wxMenu;
+std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
+    auto languages = std::make_unique<wxMenu>();
     // TRANSLATORS: IDM_VIEW_SCHEME / IDM_VIEW_SCHEME_FAVORITE, before code-style options.
     const int selectScheme = std::to_underlying(AppCommand::SyntaxScheme);
     languages->Append(selectScheme, _("&Syntax Scheme...\tF12"));
@@ -574,18 +596,19 @@ wxMenu* EditorFrame::CreateLanguageMenu() {
             [this, language](wxUpdateUIEvent& event) { event.Check(document_.LanguageOverride() == language); }, id);
         return id;
     };
-    automaticLanguageId_ = addLanguage(languages, _("&Automatic"), std::nullopt);
+    automaticLanguageId_ = addLanguage(languages.get(), _("&Automatic"), std::nullopt);
     for (const auto& group : SyntaxMenuFamilies()) {
         const auto members = SyntaxMenuMembers(group.family);
         if (members.empty()) continue;
-        auto* family = new wxMenu;
+        auto family = std::make_unique<wxMenu>();
         for (const auto* definition : members)
-            addLanguage(family, "&" + wxGetTranslation(definition->name), definition->language);
-        languages->AppendSubMenu(family, wxGetTranslation(group.label));
+            addLanguage(family.get(), "&" + wxGetTranslation(definition->name), definition->language);
+        languages->AppendSubMenu(family.get(), wxGetTranslation(group.label));
+        family.release();
     }
     languages->AppendSeparator();
     for (const auto* definition : SyntaxMenuMembers(SyntaxMenuFamily::Standalone))
-        addLanguage(languages,
+        addLanguage(languages.get(),
                     "&" + wxGetTranslation(definition->name) +
                         (definition->language == SyntaxLanguage::Csv ? "..." : ""),
                     definition->language);

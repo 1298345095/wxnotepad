@@ -29,6 +29,25 @@ void Run(EditorFrame* frame) {
 }
 
 void ConfigureOptions(EditorFrame* frame, const std::array<std::string, 12>& fields);
+void CompareOracle(EditorControl* editor, const std::array<std::string, 12>& fields) {
+    Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[3]), "CSV edit/Undo/Redo bytes match original");
+    const auto styles = TestLanguages::Unhex(fields[4]);
+    for (size_t position = 0; position < styles.size(); ++position) {
+        if (editor->Send(Message::GetStyleIndexAt, position) != static_cast<unsigned char>(styles[position])) {
+            std::fprintf(stderr, "%s %s at %zu\n", fields[0].c_str(), fields[2].c_str(), position);
+            throw TestEditor::Failure("all CSV style bytes match the independent original");
+        }
+    }
+    for (size_t column = 5; column < 7; ++column) {
+        std::istringstream values(fields[column]);
+        size_t index = 0;
+        for (std::string value; std::getline(values, value, ','); ++index)
+            Require(editor->Send(column == 5 ? Message::GetLineState : Message::GetFoldLevel, index) ==
+                        std::stoll(value),
+                    "all CSV line states and fold levels match the independent original");
+        Require(index == static_cast<size_t>(editor->Send(Message::GetLineCount)), "original states cover every line");
+    }
+}
 void Oracle(EditorFrame* frame, bool options = false) {
     std::ifstream input(std::filesystem::path(options ? CSV_OPTIONS_REFERENCE : CSV_REFERENCE));
     Require(input.is_open(), "independent original CSV fixture opens");
@@ -58,32 +77,11 @@ void Oracle(EditorFrame* frame, bool options = false) {
         }
         NativePaint::Complete(editor);
         editor->Send(Message::Colourise, editor->Send(Message::GetEndStyled), -1);
-        const auto compare = [&] {
-            Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[3]),
-                    "CSV edit/Undo/Redo bytes match original");
-            const auto styles = TestLanguages::Unhex(fields[4]);
-            for (size_t position = 0; position < styles.size(); ++position) {
-                if (editor->Send(Message::GetStyleIndexAt, position) != static_cast<unsigned char>(styles[position])) {
-                    std::fprintf(stderr, "%s %s at %zu\n", fields[0].c_str(), fields[2].c_str(), position);
-                    throw TestEditor::Failure("all CSV style bytes match the independent original");
-                }
-            }
-            for (size_t column = 5; column < 7; ++column) {
-                std::istringstream values(fields[column]);
-                size_t index = 0;
-                for (std::string value; std::getline(values, value, ','); ++index)
-                    Require(editor->Send(column == 5 ? Message::GetLineState : Message::GetFoldLevel, index) ==
-                                std::stoll(value),
-                            "all CSV line states and fold levels match the independent original");
-                Require(index == static_cast<size_t>(editor->Send(Message::GetLineCount)),
-                        "original states cover every line");
-            }
-        };
-        compare();
+        CompareOracle(editor, fields);
         editor->Send(Message::ClearDocumentStyle);
         editor->Send(Message::StartStyling, 0);
         editor->Send(Message::Colourise, 0, -1);
-        compare();
+        CompareOracle(editor, fields);
         ++count;
     }
     Require(count == (options ? 40 : 32), "all original CSV/TSV base/edit/Undo/Redo snapshots execute");
@@ -189,7 +187,7 @@ void ConfigureOptions(EditorFrame* frame, const std::array<std::string, 12>& fie
     auto* editor = frame->Editor();
     const auto text = TestEditor::Text(editor);
     editor->Send(Message::SetSel, 3, 1);
-    VisitCsv(frame, [&](wxDialog* dialog) {
+    VisitCsv(frame, [&fields, &delimiters, &qualifiers](wxDialog* dialog) {
         Radio(dialog, delimiters.at(std::stoul(fields[7]) - 100));
         Radio(dialog, qualifiers.at(std::stoul(fields[8]) - 110));
         NativeSearch::Toggle(Checkbox(dialog, "Backslash escape"), fields[9] == "1");
@@ -402,7 +400,9 @@ public:
 #ifdef __WXMSW__
         EndMenu();
 #else
-        if (auto* widget = gtk_grab_get_current(); widget && GTK_IS_MENU(widget)) gtk_menu_popdown(GTK_MENU(widget));
+        auto* widget = gtk_grab_get_current();
+        if (!widget) return;
+        if (GTK_IS_MENU(widget)) gtk_menu_popdown(GTK_MENU(widget));
 #endif
     }
 };

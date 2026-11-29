@@ -39,19 +39,16 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     if (undo || redo) {
         const auto found = actions_.find(undo ? action - 1 : action);
         if (found != actions_.end()) changed_ = found->second;
+    } else if (insertion) {
+        if (expected_ && expected_->position == position && expected_->length == length) changed_ = expected_->ranges;
     } else {
-        if (insertion) {
-            if (expected_ && expected_->position == position && expected_->length == length)
-                changed_ = expected_->ranges;
-        } else {
-            auto removed = std::make_shared<NativeByteRanges>();
-            for (const auto& range : *current_) {
-                const auto start = std::max(position, range.start);
-                const auto end = std::min(position + length, range.end);
-                if (start < end) Append(*removed, start - position, end - position);
-            }
-            if (!removed->empty()) changed_ = std::move(removed);
+        auto removed = std::make_shared<NativeByteRanges>();
+        for (const auto& range : *current_) {
+            const auto start = std::max(position, range.start);
+            const auto end = std::min(position + length, range.end);
+            if (start < end) Append(*removed, start - position, end - position);
         }
+        if (!removed->empty()) changed_ = std::move(removed);
     }
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.

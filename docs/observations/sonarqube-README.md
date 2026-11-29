@@ -8,7 +8,8 @@ baselines and dispositions below describe the earlier project and the applicatio
 revisions named in each section. Current-project findings are reviewed separately
 against their current issue keys; the continuation record appears at the end.
 
-Latest review: [PR #262 GCC 15 formatted output](#pr-262-gcc-15-formatted-output).
+Latest review: [2026-11-29 main High / Blocker remediation](sonarqube-2026-11-29-high-blocker.md).
+Previous review: [PR #262 GCC 15 formatted output](#pr-262-gcc-15-formatted-output).
 Previous review: [PR #247 native workflows](#pr-247-native-workflows).
 Earlier review: [PR #225 analysis follow-up](#pr-225-analysis-follow-up), following
 [Array and raw-literal cleanup](#array-and-raw-literal-cleanup),

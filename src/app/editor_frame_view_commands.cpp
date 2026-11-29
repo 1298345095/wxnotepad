@@ -3,6 +3,7 @@
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
+#include <memory>
 #include <wx/translation.h>
 #include "app/command_ids.h"
 #include "app/dialogs/word_wrap_settings_dialog.h"
@@ -11,17 +12,17 @@
 #include "syntax/syntax_scheme.h"
 #include <array>
 
-wxMenu* EditorFrame::CreateViewMenu() {
-    auto* view = new wxMenu;
+std::unique_ptr<wxMenu> EditorFrame::CreateViewMenu() {
+    auto view = std::make_unique<wxMenu>();
     const int codeFont = wxWindow::NewControlId();
     const int textFont = wxWindow::NewControlId();
     view->Append(codeFont, _("Default &Code Font...	Alt+F12"));
     view->Append(textFont, _("Default &Text Font..."));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ChooseDefaultFont(true); }, codeFont);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ChooseDefaultFont(false); }, textFont);
-    AppendCaretCommands(view);
+    AppendCaretCommands(view.get());
     view->AppendSeparator();
-    AppendDisplayCommands(view);
+    AppendDisplayCommands(view.get());
     view->AppendSeparator();
     const int matchBraces = wxWindow::NewControlId();
     view->AppendCheckItem(matchBraces, _("Visual &Brace Matching\tCtrl+Shift+V"));
@@ -29,8 +30,8 @@ wxMenu* EditorFrame::CreateViewMenu() {
         wxEVT_MENU, [this](wxCommandEvent&) { editor_->SetVisualBraceMatching(!editor_->VisualBraceMatching()); },
         matchBraces);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->VisualBraceMatching()); }, matchBraces);
-    AppendCurrentLineCommands(view);
-    auto* occurrences = new wxMenu;
+    AppendCurrentLineCommands(view.get());
+    auto occurrences = std::make_unique<wxMenu>();
     for (const auto& [label, bit] : {std::pair{wxTRANSLATE("&Off"), MarkOccurrenceOption_Enabled},
                                      std::pair{wxTRANSLATE("Match &Case"), MarkOccurrenceOption_MatchCase},
                                      std::pair{wxTRANSLATE("Match &Whole Word Only"), MarkOccurrenceOption_WholeWord},
@@ -51,14 +52,15 @@ wxMenu* EditorFrame::CreateViewMenu() {
             },
             id);
     }
-    view->AppendSubMenu(occurrences, _("Mark &Occurrences"));
-    AppendCallTipCommands(view);
+    view->AppendSubMenu(occurrences.get(), _("Mark &Occurrences"));
+    occurrences.release();
+    AppendCallTipCommands(view.get());
     view->AppendSeparator();
-    AppendMarginCommands(view);
+    AppendMarginCommands(view.get());
     view->AppendSeparator();
-    AppendFoldCommands(view);
+    AppendFoldCommands(view.get());
     view->AppendSeparator();
-    AppendZoomCommands(view);
+    AppendZoomCommands(view.get());
     const int fullScreen = wxWindow::NewControlId();
 #ifdef __WXMSW__
     // TRANSLATORS: Toggle full screen; Esc exits it (IDM_VIEW_TOGGLE_FULLSCREEN).
@@ -72,7 +74,7 @@ wxMenu* EditorFrame::CreateViewMenu() {
 }
 
 void EditorFrame::AppendCallTipCommands(wxMenu* view) {
-    auto* modes = new wxMenu;
+    auto modes = std::make_unique<wxMenu>();
     // TRANSLATORS: Disable hexadecimal color previews (IDM_VIEW_SHOWCALLTIP_OFF).
     const std::array<wxString, 5> labels{_("&Off"), "RGBA", "ARGB", "BGRA", "ABGR"};
     for (size_t index = 0; index < labels.size(); ++index) {
@@ -82,7 +84,7 @@ void EditorFrame::AppendCallTipCommands(wxMenu* view) {
         if ((settings_ ? settings_->values : defaults_).showCallTip == mode) item->Check(true);
         Bind(
             wxEVT_MENU,
-            [this, modes, id, mode](wxCommandEvent&) {
+            [this, modes = modes.get(), id, mode](wxCommandEvent&) {
                 (settings_ ? settings_->values : defaults_).showCallTip = mode;
                 editor_->SetColorCallTipMode(mode);
                 modes->Check(id, true);
@@ -90,12 +92,14 @@ void EditorFrame::AppendCallTipCommands(wxMenu* view) {
             id);
     }
     // TRANSLATORS: View submenu for hexadecimal color previews (IDM_VIEW_SHOWCALLTIP_*).
-    view->AppendSubMenu(modes, _("Show CallTip"));
+    view->AppendSubMenu(modes.get(), _("Show CallTip"));
+    modes.release();
 }
 
 void EditorFrame::AppendZoomCommands(wxMenu* view) {
-    auto* zoom = new wxMenu;
-    const auto addZoom = [this, zoom](int id, const wxString& label, Scintilla::Message message, uintptr_t value = 0) {
+    auto zoom = std::make_unique<wxMenu>();
+    const auto addZoom = [this, zoom = zoom.get()](int id, const wxString& label, Scintilla::Message message,
+                                                   uintptr_t value = 0) {
         zoom->Append(id, label);
         Bind(wxEVT_MENU, [this, message, value](wxCommandEvent&) { editor_->Send(message, value); }, id);
     };
@@ -106,7 +110,8 @@ void EditorFrame::AppendZoomCommands(wxMenu* view) {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowZoomLevelDialog(this, *editor_); }, zoomLevel);
     addZoom(wxWindow::NewControlId(), _("&Reset Zoom\tCtrl+\\"), Scintilla::Message::SetZoom,
             DisplayUnits::ZoomPercentScale);
-    view->AppendSubMenu(zoom, _("&Zoom"));
+    view->AppendSubMenu(zoom.get(), _("&Zoom"));
+    zoom.release();
 }
 
 void EditorFrame::AppendDisplayCommands(wxMenu* view) {
@@ -216,8 +221,8 @@ void EditorFrame::AppendFoldCommands(wxMenu* view) {
     view->AppendCheckItem(show, _("Show Code &Folding\tCtrl+Shift+Alt+F"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SetCodeFoldingVisible(!editor_->CodeFoldingVisible()); }, show);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->CodeFoldingVisible()); }, show);
-    auto* folds = new wxMenu;
-    const auto addFoldCommand = [this, folds](const wxString& label, FoldCommand command, int level = 0) {
+    auto folds = std::make_unique<wxMenu>();
+    const auto addFoldCommand = [this, folds = folds.get()](const wxString& label, FoldCommand command, int level = 0) {
         const int id = command == FoldCommand::DefaultLevels ? std::to_underlying(AppCommand::FoldDefaultLevels)
                                                              : wxWindow::NewControlId();
         if (command == FoldCommand::CurrentBlock) currentBlockFoldId_ = id;
@@ -246,7 +251,8 @@ void EditorFrame::AppendFoldCommands(wxMenu* view) {
     // TRANSLATORS: The tenth fold depth, with 0 as the menu mnemonic (IDM_VIEW_FOLD_LEVEL10).
     addFoldCommand(_("Level 1&0"), NumericLevel, 9);
     // TRANSLATORS: View submenu for expanding or collapsing code folds (IDM_VIEW_FOLD_*).
-    view->AppendSubMenu(folds, _("&Toggle Folds"));
+    view->AppendSubMenu(folds.get(), _("&Toggle Folds"));
+    folds.release();
 }
 
 void EditorFrame::AppendCurrentLineCommands(wxMenu* view) {
@@ -259,8 +265,8 @@ void EditorFrame::AppendCurrentLineCommands(wxMenu* view) {
     Bind(
         wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->CurrentBlockHighlighted()); },
         highlight);
-    auto* currentLine = new wxMenu;
-    const auto addMode = [this, currentLine](const wxString& label, LineHighlightMode mode) {
+    auto currentLine = std::make_unique<wxMenu>();
+    const auto addMode = [this, currentLine = currentLine.get()](const wxString& label, LineHighlightMode mode) {
         const int id = wxWindow::NewControlId();
         currentLine->AppendRadioItem(id, label);
         Bind(wxEVT_MENU, [this, mode](wxCommandEvent&) { editor_->SetCurrentLineHighlightMode(mode); }, id);
@@ -287,11 +293,12 @@ void EditorFrame::AppendCurrentLineCommands(wxMenu* view) {
             event.Check(editor_->Send(Scintilla::Message::GetCaretLineHighlightSubLine) != 0);
         },
         subline);
-    view->AppendSubMenu(currentLine, _("Highlight C&urrent Line"));
+    view->AppendSubMenu(currentLine.get(), _("Highlight C&urrent Line"));
+    currentLine.release();
 }
 
 void EditorFrame::AppendCaretCommands(wxMenu* view) {
-    auto* caret = new wxMenu;
+    auto caret = std::make_unique<wxMenu>();
     const int overstrike = wxWindow::NewControlId();
     caret->AppendCheckItem(overstrike, _("Block (&OVR Mode)"));
     Bind(
@@ -351,7 +358,8 @@ void EditorFrame::AppendCaretCommands(wxMenu* view) {
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Check(!editor_->GetCaretAppearance().blockAfterSelection); }, selection);
-    view->AppendSubMenu(caret, _("C&aret Style"));
+    view->AppendSubMenu(caret.get(), _("C&aret Style"));
+    caret.release();
 }
 
 void EditorFrame::ToggleIndentationGuides() {

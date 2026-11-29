@@ -39,6 +39,10 @@ public:
         : source_(keepQueued ? g_idle_add(+[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr) : 0) {
         Require(!keepQueued || source_ != 0, "keep real native activity queued during the operation");
     }
+    PendingNativeActivity(const PendingNativeActivity&) = delete;
+    PendingNativeActivity& operator=(const PendingNativeActivity&) = delete;
+    PendingNativeActivity(PendingNativeActivity&&) = delete;
+    PendingNativeActivity& operator=(PendingNativeActivity&&) = delete;
     ~PendingNativeActivity() {
         if (source_) g_source_remove(source_);
     }

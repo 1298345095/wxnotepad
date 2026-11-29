@@ -183,13 +183,7 @@ void ReferenceCases(EditorFrame* frame, const int* commands) {
     }
     std::puts("PASS: original selection endpoint/mode/virtual-space, wrap/fold and history reference samples");
 }
-void KeyboardCases(EditorFrame* frame, const int* commands) {
-    using enum Scintilla::Message;
-    auto* editor = frame->Editor();
-    const std::array<int, 4> modes = {{frame->GetMenuBar()->FindMenuItem("Settings", "None"),
-                                       frame->GetMenuBar()->FindMenuItem("Settings", "Visual Studio"),
-                                       frame->GetMenuBar()->FindMenuItem("Settings", "Normal"),
-                                       frame->GetMenuBar()->FindMenuItem("Settings", "Old Visual Studio")}};
+void SelectionAccelerators(EditorFrame* frame, const int* commands) {
     for (int index = 0; index < 5; ++index) {
         const auto accelerator =
             std::unique_ptr<wxAcceleratorEntry>(frame->GetMenuBar()->FindItem(commands[index])->GetAccel());
@@ -202,6 +196,15 @@ void KeyboardCases(EditorFrame* frame, const int* commands) {
                                                                                  : 0)),
                     "selection menu labels retain original keys and exact modifiers");
     }
+}
+void KeyboardCases(EditorFrame* frame, const int* commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const std::array<int, 4> modes = {{frame->GetMenuBar()->FindMenuItem("Settings", "None"),
+                                       frame->GetMenuBar()->FindMenuItem("Settings", "Visual Studio"),
+                                       frame->GetMenuBar()->FindMenuItem("Settings", "Normal"),
+                                       frame->GetMenuBar()->FindMenuItem("Settings", "Old Visual Studio")}};
+    SelectionAccelerators(frame, commands);
     for (int command = 0; command < 3; ++command) {
         for (int mode = 0; mode < (command == 2 ? 4 : 1); ++mode) {
             const auto row = std::find_if(SelectionReference::fixtures.begin(), SelectionReference::fixtures.end(),

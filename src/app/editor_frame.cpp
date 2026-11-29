@@ -99,6 +99,25 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
     editor_->Send(Scintilla::Message::SetFontQuality, preferences.fontQuality);
 #endif
+    BindInitialWindowEvents();
+    InitializeColorMode(preferences);
+    RestoreEditorPreferences(preferences);
+    document_.New();
+    indentation_.Apply(*editor_, document_.Language());
+    CreateMenus();
+    ApplyAlwaysOnTop();
+    CreateDefaultToolbar();
+    SetIcons(ApplicationIcons());
+    CreatePositionStatus();
+    ApplyBarVisibility();
+    search_.SetWrapConfirmation([this](SearchDirection direction) { return SearchMessage(direction); });
+    BindDocumentEvents();
+    RestoreWindowPosition();
+    UpdateDocumentState();
+    editor_->SetFocus();
+}
+
+void EditorFrame::BindInitialWindowEvents() {
     Bind(wxEVT_SHOW, [this, firstShow = true](wxShowEvent& event) mutable {
         if (event.IsShown()) {
 #ifdef __WXMSW__
@@ -124,6 +143,9 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
         CaptureNormalWindowPosition();
         event.Skip();
     });
+}
+
+void EditorFrame::InitializeColorMode(const OriginalSettings& preferences) {
     appliedNativeColorMode_ = SystemHighContrast() ? ColorMode::System : preferences.colorMode;
     const bool appearanceApplied =
         wxTheApp->SetAppearance(NativeAppearance(appliedNativeColorMode_)) == wxApp::AppearanceResult::Ok;
@@ -154,6 +176,9 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
         }
         event.Skip();
     });
+}
+
+void EditorFrame::RestoreEditorPreferences(const OriginalSettings& preferences) {
     editor_->SetFontSettings(preferences.fonts);
     editor_->SetAutoInsertMask(preferences.autoInsertMask);
     editor_->SetCompletionSettings(preferences.completion);
@@ -171,42 +196,36 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
         ApplyLongLineColour(*editor_);
     }
     indentation_.Apply(*editor_, document_.Language());
-    if (settings) {
-        document_.SetSaveCleanup({settings->values.fixLineEndings, settings->values.fixTrailingBlanks});
-        defaultEolMode_ = settings->values.defaultEOLMode;
-        RestoreSearchSettings(search_, settings->values);
-        editor_->SetLineSelectionMode(static_cast<LineSelectionMode>(settings->values.lineSelection));
-        const auto mode = settings->values.defaultEOLMode == 0   ? Scintilla::EndOfLine::CrLf
-                          : settings->values.defaultEOLMode == 1 ? Scintilla::EndOfLine::Lf
-                                                                 : Scintilla::EndOfLine::Cr;
+    if (settings_) {
+        document_.SetSaveCleanup({settings_->values.fixLineEndings, settings_->values.fixTrailingBlanks});
+        defaultEolMode_ = settings_->values.defaultEOLMode;
+        RestoreSearchSettings(search_, settings_->values);
+        editor_->SetLineSelectionMode(static_cast<LineSelectionMode>(settings_->values.lineSelection));
+        const auto mode = settings_->values.defaultEOLMode == 0   ? Scintilla::EndOfLine::CrLf
+                          : settings_->values.defaultEOLMode == 1 ? Scintilla::EndOfLine::Lf
+                                                                  : Scintilla::EndOfLine::Cr;
         document_.SetDefaultEolMode(mode);
         editor_->Send(Scintilla::Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(mode)));
-        warnLineEndings_ = settings->values.warnLineEndings;
-        editor_->Send(Scintilla::Message::SetZoom, settings->values.zoomLevel);
-        editor_->SetCaretAppearance(settings->values.caret);
+        warnLineEndings_ = settings_->values.warnLineEndings;
+        editor_->Send(Scintilla::Message::SetZoom, settings_->values.zoomLevel);
+        editor_->SetCaretAppearance(settings_->values.caret);
         editor_->SetCurrentLineHighlightMode(
-            static_cast<LineHighlightMode>(settings->values.highlightCurrentLine % 10));
-        editor_->Send(Scintilla::Message::SetCaretLineHighlightSubLine, settings->values.highlightCurrentLine >= 10);
-        editor_->SetLineNumbersVisible(settings->values.showLineNumbers);
-        editor_->SetBookmarkMarginVisible(settings->values.showBookmarkMargin);
-        editor_->SetChangeHistoryOptions(settings->values.changeHistoryMarker);
-        editor_->SetVisualBraceMatching(settings->values.matchBraces);
-        editor_->Send(Scintilla::Message::SetViewEOL, settings->values.viewEOLs);
-        wordWrap_.Restore(settings->values);
+            static_cast<LineHighlightMode>(settings_->values.highlightCurrentLine % 10));
+        editor_->Send(Scintilla::Message::SetCaretLineHighlightSubLine, settings_->values.highlightCurrentLine >= 10);
+        editor_->SetLineNumbersVisible(settings_->values.showLineNumbers);
+        editor_->SetBookmarkMarginVisible(settings_->values.showBookmarkMargin);
+        editor_->SetChangeHistoryOptions(settings_->values.changeHistoryMarker);
+        editor_->SetVisualBraceMatching(settings_->values.matchBraces);
+        editor_->Send(Scintilla::Message::SetViewEOL, settings_->values.viewEOLs);
+        wordWrap_.Restore(settings_->values);
         editor_->Send(Scintilla::Message::SetViewWS,
-                      static_cast<uintptr_t>(std::to_underlying(settings->values.viewWhiteSpace
+                      static_cast<uintptr_t>(std::to_underlying(settings_->values.viewWhiteSpace
                                                                     ? Scintilla::WhiteSpace::VisibleAlways
                                                                     : Scintilla::WhiteSpace::Invisible)));
     }
-    document_.New();
-    indentation_.Apply(*editor_, document_.Language());
-    CreateMenus();
-    ApplyAlwaysOnTop();
-    CreateDefaultToolbar();
-    SetIcons(ApplicationIcons());
-    CreatePositionStatus();
-    ApplyBarVisibility();
-    search_.SetWrapConfirmation([this](SearchDirection direction) { return SearchMessage(direction); });
+}
+
+void EditorFrame::BindDocumentEvents() {
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         UpdatePositionStatus();
         CallAfter([this] { RebuildToolbar(); });
@@ -250,9 +269,6 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
         event.Skip();
     });
 #endif
-    RestoreWindowPosition();
-    UpdateDocumentState();
-    editor_->SetFocus();
 }
 
 EditorFrame::~EditorFrame() {

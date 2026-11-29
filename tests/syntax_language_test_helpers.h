@@ -172,6 +172,17 @@ inline void NativeFiles(EditorFrame* frame, std::span<const SchemeFixture> schem
     }
 }
 using TestFiles::Unhex;
+inline void OriginalStyleBytes(EditorControl* editor, const std::string& styles, const std::string& name,
+                               const std::string& state, const char* styleMessage) {
+    for (size_t position = 0; position < styles.size(); ++position) {
+        if (editor->Send(Message::GetStyleIndexAt, position) != static_cast<unsigned char>(styles[position])) {
+            std::println(stderr, "fixture={} state={} position={:d} expected={:d} actual={:d}", name.c_str(),
+                         state.c_str(), position, static_cast<unsigned char>(styles[position]),
+                         editor->Send(Message::GetStyleIndexAt, position));
+            throw TestEditor::Failure(styleMessage);
+        }
+    }
+}
 template <class OpenFixture, class PaintDocument>
 size_t OriginalStyleFoldStates(EditorFrame* frame, const std::filesystem::path& reference, OpenFixture openFixture,
                                PaintDocument paintDocument, const char* styleMessage, const char* foldMessage) {
@@ -193,7 +204,7 @@ size_t OriginalStyleFoldStates(EditorFrame* frame, const std::filesystem::path& 
         std::getline(row, deleted, '\t');
         std::getline(row, textHex, '\t');
         std::getline(row, styleHex, '\t');
-        std::getline(row, foldText, '	');
+        std::getline(row, foldText, '\t');
         std::string lineStates;
         std::getline(row, lineStates);
         auto* editor = frame->Editor();
@@ -214,14 +225,7 @@ size_t OriginalStyleFoldStates(EditorFrame* frame, const std::filesystem::path& 
         Require(TestEditor::Text(editor) == text, "incremental edit/Undo/Redo bytes must match the original");
         const auto styles = Unhex(styleHex);
         Require(styles.size() == text.size(), "original styles must cover every UTF-8 byte");
-        for (size_t position = 0; position < styles.size(); ++position) {
-            if (editor->Send(Message::GetStyleIndexAt, position) != static_cast<unsigned char>(styles[position])) {
-                std::println(stderr, "fixture={} state={} position={:d} expected={:d} actual={:d}", name.c_str(),
-                             state.c_str(), position, static_cast<unsigned char>(styles[position]),
-                             editor->Send(Message::GetStyleIndexAt, position));
-                throw TestEditor::Failure(styleMessage);
-            }
-        }
+        OriginalStyleBytes(editor, styles, name, state, styleMessage);
         std::istringstream folds(foldText);
         size_t foldLine = 0;
         while (std::getline(folds, line, ',')) {
@@ -306,10 +310,102 @@ public:
     int count = 0;
 };
 template <class PaintDocument>
-size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path& reference,
-                                PaintDocument paintDocument) {
+void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintDocument& paintDocument) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    std::istringstream row(line);
+    constexpr size_t InitialCaretColumn = 13;
+    constexpr size_t InitialAnchorColumn = 14;
+    constexpr size_t ReadOnlyColumn = 15;
+    constexpr size_t SelectionModeColumn = 16;
+    constexpr size_t NoticeColumn = 17;
+    constexpr size_t EnabledColumn = 18;
+    constexpr size_t UndoAnchorColumn = 19;
+    constexpr size_t UndoCaretColumn = 20;
+    constexpr size_t RedoAnchorColumn = 21;
+    constexpr size_t RedoCaretColumn = 22;
+    std::array<std::string, RedoCaretColumn + 1> fields;
+    for (auto& field : fields)
+        std::getline(row, field, '\t');
+    std::println(stderr, "script operation {:?} {:?} {:?}", fields[0], fields[1], fields[2]);
+    editor->Send(AutoCCancel);
+    Choose(frame, fields[0].c_str());
+    const auto before = TestLanguages::Unhex(fields[2]);
+    const auto caret = std::stol(fields[InitialCaretColumn]);
+    editor->Send(SetReadOnly, 0);
+    // Each original operation has a fresh editor. Match EditNewText's reset,
+    // including selection snapshots retained separately from the byte history.
+    const auto history = editor->Send(GetUndoSelectionHistory);
+    editor->Send(SetUndoSelectionHistory, 0);
+    TestEditor::ResetStream(editor, before.c_str(), std::stol(fields[InitialAnchorColumn]), caret,
+                            Scintilla::EndOfLine::CrLf);
+    editor->Send(SetUndoSelectionHistory, static_cast<uintptr_t>(history));
+    editor->Send(SetSelectionMode, std::stoul(fields[SelectionModeColumn]));
+    if (fields[SelectionModeColumn] == "1") {
+        editor->Send(SetRectangularSelectionAnchor, std::stoul(fields[InitialAnchorColumn]));
+        editor->Send(SetRectangularSelectionCaret, caret);
+    }
+    editor->Send(SetReadOnly, std::stoul(fields[ReadOnlyColumn]));
+    paintDocument(frame);
+    RectangleFeedback feedback;
+    const auto character = std::stoi(fields[3]);
+    if (character == 13) {
+        editor->Send(NewLine);
+    } else if (character) {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = character;
+        event.m_uniChar = character;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        wxYield();
+    } else {
+        const auto command = fields[1] == "completion" ? "Complete Word" : fields[1].c_str();
+        const auto identifier = frame->GetMenuBar()->FindMenuItem("Edit", command);
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        const bool enabled = fields[EnabledColumn] == "1";
+        Require(frame->GetMenuBar()->IsEnabled(identifier) == enabled,
+                "original script commands retain their supported/unsupported native menu state");
+        if (enabled) TestSyntax::Command(frame, identifier);
+    }
+    Require(feedback.count == std::stoi(fields[NoticeColumn]), "original rectangular-selection feedback count");
+    Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[4]), "original completion/typing bytes");
+    TestEditor::RequireSelection(editor, std::stol(fields[5]), std::stol(fields[6]), "original typing selection");
+    std::vector<std::string> expected;
+    std::istringstream words(fields[7]);
+    std::string word;
+    while (std::getline(words, word, ','))
+        expected.push_back(TestLanguages::Unhex(word));
+    const auto actual = NativeCompletion::Candidates(editor);
+    if (actual != expected)
+        for (const auto& candidate : actual)
+            std::println(stderr, "actual candidate [{}]", candidate.c_str());
+    Require(actual == expected, "original manual/automatic native completion order");
+    if (!expected.empty() && fields[1] == "completion") {
+        editor->Send(AutoCSelect, 0, reinterpret_cast<intptr_t>(expected.front().c_str()));
+#ifdef __WXMSW__
+        NativeCompletion::Key(editor, VK_RETURN);
+#else
+        NativeCompletion::Key(editor, GDK_KEY_Return);
+#endif
+    }
+    Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[8]), "original completion confirmation bytes");
+    TestEditor::RequireSelection(editor, std::stol(fields[9]), std::stol(fields[10]), "original confirmed caret");
+    editor->Send(AutoCCancel);
+    TestSyntax::Command(frame, wxID_UNDO);
+    Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[11]), "original single-step Undo bytes");
+    TestEditor::RequireSelection(editor, std::stol(fields[UndoAnchorColumn]), std::stol(fields[UndoCaretColumn]),
+                                 "original Undo caret/anchor");
+    TestSyntax::Command(frame, wxID_REDO);
+    Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[12]), "original Redo bytes");
+    TestEditor::RequireSelection(editor, std::stol(fields[RedoAnchorColumn]), std::stol(fields[RedoCaretColumn]),
+                                 "original Redo caret/anchor");
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetSelectionMode, 0);
+    editor->Send(SetSavePoint);
+}
+template <class PaintDocument>
+size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path& reference,
+                                PaintDocument paintDocument) {
 #ifdef __WXGTK__
     // Completion needs acknowledged native focus, including when wx's logical
     // focus still names this editor after a scheme chooser has closed.
@@ -326,95 +422,7 @@ size_t OriginalScriptOperations(EditorFrame* frame, const std::filesystem::path&
     size_t rows = 0;
     while (std::getline(input, line)) {
         if (line.empty() || line.front() == '#') continue;
-        std::istringstream row(line);
-        constexpr size_t InitialCaretColumn = 13;
-        constexpr size_t InitialAnchorColumn = 14;
-        constexpr size_t ReadOnlyColumn = 15;
-        constexpr size_t SelectionModeColumn = 16;
-        constexpr size_t NoticeColumn = 17;
-        constexpr size_t EnabledColumn = 18;
-        constexpr size_t UndoAnchorColumn = 19;
-        constexpr size_t UndoCaretColumn = 20;
-        constexpr size_t RedoAnchorColumn = 21;
-        constexpr size_t RedoCaretColumn = 22;
-        std::array<std::string, RedoCaretColumn + 1> fields;
-        for (auto& field : fields)
-            std::getline(row, field, '\t');
-        std::println(stderr, "script operation {:?} {:?} {:?}", fields[0], fields[1], fields[2]);
-        editor->Send(AutoCCancel);
-        Choose(frame, fields[0].c_str());
-        const auto before = TestLanguages::Unhex(fields[2]);
-        const auto caret = std::stol(fields[InitialCaretColumn]);
-        editor->Send(SetReadOnly, 0);
-        // Each original operation has a fresh editor. Match EditNewText's reset,
-        // including selection snapshots retained separately from the byte history.
-        const auto history = editor->Send(GetUndoSelectionHistory);
-        editor->Send(SetUndoSelectionHistory, 0);
-        TestEditor::ResetStream(editor, before.c_str(), std::stol(fields[InitialAnchorColumn]), caret,
-                                Scintilla::EndOfLine::CrLf);
-        editor->Send(SetUndoSelectionHistory, static_cast<uintptr_t>(history));
-        editor->Send(SetSelectionMode, std::stoul(fields[SelectionModeColumn]));
-        if (fields[SelectionModeColumn] == "1") {
-            editor->Send(SetRectangularSelectionAnchor, std::stoul(fields[InitialAnchorColumn]));
-            editor->Send(SetRectangularSelectionCaret, caret);
-        }
-        editor->Send(SetReadOnly, std::stoul(fields[ReadOnlyColumn]));
-        paintDocument(frame);
-        RectangleFeedback feedback;
-        const auto character = std::stoi(fields[3]);
-        if (character == 13) {
-            editor->Send(NewLine);
-        } else if (character) {
-            wxKeyEvent event(wxEVT_CHAR);
-            event.m_keyCode = character;
-            event.m_uniChar = character;
-            event.SetEventObject(editor);
-            editor->GetEventHandler()->ProcessEvent(event);
-            wxYield();
-        } else {
-            const auto command = fields[1] == "completion" ? "Complete Word" : fields[1].c_str();
-            const auto identifier = frame->GetMenuBar()->FindMenuItem("Edit", command);
-            frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-            const bool enabled = fields[EnabledColumn] == "1";
-            Require(frame->GetMenuBar()->IsEnabled(identifier) == enabled,
-                    "original script commands retain their supported/unsupported native menu state");
-            if (enabled) TestSyntax::Command(frame, identifier);
-        }
-        Require(feedback.count == std::stoi(fields[NoticeColumn]), "original rectangular-selection feedback count");
-        Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[4]), "original completion/typing bytes");
-        TestEditor::RequireSelection(editor, std::stol(fields[5]), std::stol(fields[6]), "original typing selection");
-        std::vector<std::string> expected;
-        std::istringstream words(fields[7]);
-        std::string word;
-        while (std::getline(words, word, ','))
-            expected.push_back(TestLanguages::Unhex(word));
-        const auto actual = NativeCompletion::Candidates(editor);
-        if (actual != expected)
-            for (const auto& candidate : actual)
-                std::println(stderr, "actual candidate [{}]", candidate.c_str());
-        Require(actual == expected, "original manual/automatic native completion order");
-        if (!expected.empty() && fields[1] == "completion") {
-            editor->Send(AutoCSelect, 0, reinterpret_cast<intptr_t>(expected.front().c_str()));
-#ifdef __WXMSW__
-            NativeCompletion::Key(editor, VK_RETURN);
-#else
-            NativeCompletion::Key(editor, GDK_KEY_Return);
-#endif
-        }
-        Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[8]), "original completion confirmation bytes");
-        TestEditor::RequireSelection(editor, std::stol(fields[9]), std::stol(fields[10]), "original confirmed caret");
-        editor->Send(AutoCCancel);
-        TestSyntax::Command(frame, wxID_UNDO);
-        Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[11]), "original single-step Undo bytes");
-        TestEditor::RequireSelection(editor, std::stol(fields[UndoAnchorColumn]), std::stol(fields[UndoCaretColumn]),
-                                     "original Undo caret/anchor");
-        TestSyntax::Command(frame, wxID_REDO);
-        Require(TestEditor::Text(editor) == TestLanguages::Unhex(fields[12]), "original Redo bytes");
-        TestEditor::RequireSelection(editor, std::stol(fields[RedoAnchorColumn]), std::stol(fields[RedoCaretColumn]),
-                                     "original Redo caret/anchor");
-        editor->Send(SetReadOnly, 0);
-        editor->Send(SetSelectionMode, 0);
-        editor->Send(SetSavePoint);
+        OriginalScriptOperation(frame, line, paintDocument);
         ++rows;
     }
     return rows;

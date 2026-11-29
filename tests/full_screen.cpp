@@ -11,7 +11,6 @@
 #include <print>
 #ifdef __WXGTK__
 #include <gdk/gdkx.h>
-#undef None
 #endif
 
 namespace {
@@ -111,7 +110,7 @@ void AwaitOwnedWindow(EditorFrame* frame) {
 #ifdef __WXGTK__
     if (IsManagedX11(frame))
         Await(
-            [&] {
+            [frame] {
                 return gtk_widget_get_mapped(GTK_WIDGET(frame->GetHandle())) && frame->IsActive() &&
                        frame->GetSize() == NormalSize;
             },
@@ -132,7 +131,7 @@ int ViewCommand(EditorFrame* frame) {
 
 void CancelPopup(EditorFrame* frame, Scintilla::Message active, const char* message) {
     auto* editor = frame->Editor();
-    Await([&] { return editor->Send(active) != 0; }, "editor activates the requested popup");
+    Await([editor, active] { return editor->Send(active) != 0; }, "editor activates the requested popup");
 #ifdef __WXMSW__
     if (!NativeSearch::WindowsShortcut(editor, VK_ESCAPE, {{VK_CONTROL, 0}, {VK_MENU, 0}, {VK_SHIFT, 0}}))
         NativeCompletion::Key(editor, VK_ESCAPE);
@@ -173,15 +172,18 @@ void CheckMaximized(EditorFrame* frame) {
 #endif
     const auto normalBounds = frame->GetScreenRect();
     frame->Maximize();
-    Await([&] { return NativeMaximized(frame) && (!compareBounds || frame->GetScreenRect() != normalBounds); },
-          "the native window manager maximizes this frame");
+    Await(
+        [frame, compareBounds, &normalBounds] {
+            return NativeMaximized(frame) && (!compareBounds || frame->GetScreenRect() != normalBounds);
+        },
+        "the native window manager maximizes this frame");
     const auto maximizedBounds = frame->GetScreenRect();
     for (int cycle = 0; cycle != 2; ++cycle) {
         NativeSearch::Command(frame, ViewCommand(frame));
-        Await([&] { return NativeFullScreen(frame); }, "View command enters fullscreen from maximized state");
+        Await([frame] { return NativeFullScreen(frame); }, "View command enters fullscreen from maximized state");
         NativeKeys::Shortcut(frame, WXK_F11, false);
         Await(
-            [&] {
+            [frame, compareBounds, &maximizedBounds] {
                 return !NativeFullScreen(frame) && NativeMaximized(frame) &&
                        (!compareBounds || frame->GetScreenRect() == maximizedBounds);
             },
@@ -228,7 +230,7 @@ void CheckCycle(EditorFrame* frame) {
     };
     Require(NativeMenuVisible(frame) && frame->GetStatusBar()->IsShown(), "normal frame has both existing bars");
     NativeKeys::Shortcut(frame, WXK_F11, false);
-    Await([&] { return NativeFullScreen(frame); }, "unmodified F11 enters native fullscreen");
+    Await([frame] { return NativeFullScreen(frame); }, "unmodified F11 enters native fullscreen");
     Require(NativeMenuVisible(frame) && frame->GetStatusBar()->IsShown(), "F11 retains both existing bars");
     expectDocument();
     NativeKeys::Shortcut(frame, WXK_F11, true, false, true);
@@ -240,7 +242,8 @@ void CheckCycle(EditorFrame* frame) {
     editor->Send(CallTipShow, caret, reinterpret_cast<intptr_t>("sample CallTip"));
     CancelPopup(frame, CallTipActive, "Escape cancels a CallTip before leaving fullscreen");
     NativeKeys::Shortcut(frame, WXK_ESCAPE, false);
-    Await([&] { return !NativeFullScreen(frame) && frame->GetSize() == size; }, "Escape restores the normal size");
+    Await([frame, &size] { return !NativeFullScreen(frame) && frame->GetSize() == size; },
+          "Escape restores the normal size");
 #ifdef __WXGTK__
     if (!IsWayland(frame))
 #endif
@@ -281,7 +284,7 @@ void CheckSettings(EditorFrame* frame, const wxString& path) {
     Require(!NativeFullScreen(frame), "changing On Startup does not enter fullscreen on the current frame");
     NativeSearch::Command(frame, startup->GetId());
     NativeKeys::Shortcut(frame, WXK_F11, false);
-    Await([&] { return NativeFullScreen(frame); }, "F11 works while the existing menu is hidden");
+    Await([frame] { return NativeFullScreen(frame); }, "F11 works while the existing menu is hidden");
     NativeSearch::Command(frame, saveNow);
     const auto transient = SavedSettings(path);
     Require(transient.Contains("SaveSettings=0\r\n") && !transient.Contains("FullScreenMode="),
@@ -360,11 +363,11 @@ private:
         NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
             try {
                 Require(ready, "reopened native window received initial presentation");
-                Await([&] { return NativeFullScreen(frame); }, "reopening applies original On Startup policy");
+                Await([frame] { return NativeFullScreen(frame); }, "reopening applies original On Startup policy");
                 Require(!NativeMenuVisible(frame) && !frame->GetStatusBar()->IsShown(),
                         "startup fullscreen retains saved hidden bars");
                 NativeKeys::Shortcut(frame, WXK_ESCAPE, false);
-                Await([&] { return !NativeFullScreen(frame) && frame->GetSize() == NormalSize; },
+                Await([frame] { return !NativeFullScreen(frame) && frame->GetSize() == NormalSize; },
                       "Escape exits startup fullscreen to the restored normal size");
                 std::puts("PASS: native Full Screen Mode checks, save now, close, reload and Escape");
             } catch (const std::exception& error) {

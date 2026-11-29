@@ -56,6 +56,36 @@ class Monitor(c.Structure):
     _fields_ = [("size", w.DWORD), ("screen", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
 
 
+def send_owned_command(user, frame, process, callback, identity):
+    if identity == CMD_COPYWINPOS:
+        assert user.OpenClipboard(frame)
+        try:
+            assert user.EmptyClipboard()
+        finally:
+            user.CloseClipboard()
+    pending = threading.Thread(target=lambda: user.SendMessageW(frame, WM_COMMAND, identity, 0), daemon=True)
+    pending.start()
+    deadline = time.monotonic() + 4
+    while pending.is_alive() and time.monotonic() < deadline:
+        pending.join(0.05)
+
+        def dismiss(hwnd, _):
+            owner = w.DWORD()
+            user.GetWindowThreadProcessId(hwnd, c.byref(owner))
+            name = c.create_unicode_buffer(128)
+            user.GetClassNameW(hwnd, name, len(name))
+            if owner.value == process.pid and name.value == "#32770":
+                title = c.create_unicode_buffer(256)
+                user.GetWindowTextW(hwnd, title, len(title))
+                print(f"Dismissing owned command {identity} information dialog: {title.value}", flush=True)
+                user.PostMessageW(hwnd, WM_CLOSE, 0, 0)  # Owned Save Settings Now information dialog.
+            return True
+
+        user.EnumWindows(callback(dismiss), 0)
+    assert not pending.is_alive(), f"original command {identity} did not finish"
+    time.sleep(0.1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("original", type=Path)
@@ -126,33 +156,7 @@ def main():
         )
 
     def command(identity):
-        if identity == CMD_COPYWINPOS:
-            assert user.OpenClipboard(frame)
-            try:
-                assert user.EmptyClipboard()
-            finally:
-                user.CloseClipboard()
-        pending = threading.Thread(target=lambda: user.SendMessageW(frame, WM_COMMAND, identity, 0), daemon=True)
-        pending.start()
-        deadline = time.monotonic() + 4
-        while pending.is_alive() and time.monotonic() < deadline:
-            pending.join(0.05)
-
-            def dismiss(hwnd, _):
-                owner = w.DWORD()
-                user.GetWindowThreadProcessId(hwnd, c.byref(owner))
-                name = c.create_unicode_buffer(128)
-                user.GetClassNameW(hwnd, name, len(name))
-                if owner.value == process.pid and name.value == "#32770":
-                    title = c.create_unicode_buffer(256)
-                    user.GetWindowTextW(hwnd, title, len(title))
-                    print(f"Dismissing owned command {identity} information dialog: {title.value}", flush=True)
-                    user.PostMessageW(hwnd, WM_CLOSE, 0, 0)  # Owned Save Settings Now information dialog.
-                return True
-
-            user.EnumWindows(callback(dismiss), 0)
-        assert not pending.is_alive(), f"original command {identity} did not finish"
-        time.sleep(0.1)
+        send_owned_command(user, frame, process, callback, identity)
 
     def clipboard():
         return read_unicode_clipboard(user, kernel, frame)

@@ -105,7 +105,7 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
 }
 
 void EditorFrame::AppendSelectionOptions(wxMenu* view) {
-    auto* selection = new wxMenu;
+    auto selection = std::make_unique<wxMenu>();
     for (const auto& [label, bit] :
          {std::pair{wxTRANSLATE("Enable &Multiple Selection"), SelectOption_EnableMultipleSelection},
           std::pair{wxTRANSLATE("Copy Selection As Find Text"), SelectOption_CopySelectionAsFindText},
@@ -145,50 +145,43 @@ void EditorFrame::AppendSelectionOptions(wxMenu* view) {
             },
             id);
     }
-    AppendLineSelectionCommands(selection);
-    view->AppendSubMenu(selection, _("Select and &Edit Options"));
+    AppendLineSelectionCommands(selection.get());
+    view->AppendSubMenu(selection.get(), _("Select and &Edit Options"));
+    selection.release();
 }
 
-wxMenu* EditorFrame::CreateSettingsMenu() {
-    auto* view = new wxMenu;
-    AppendIndentationOptions(view);
-    const int wordWrapSettings = wxWindow::NewControlId();
-    view->Append(wordWrapSettings, _("Word Wrap Settings..."));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowWordWrapSettings(); }, wordWrapSettings);
-    const int longLineSettings = wxWindow::NewControlId();
-    view->Append(longLineSettings, _("Long Line Settings..."));
+void EditorFrame::AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse) {
+    const int id = wxWindow::NewControlId();
+    menu->AppendCheckItem(id, label);
     Bind(
         wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            using enum Scintilla::Message;
-            auto& preferences = settings_ ? settings_->values : defaults_;
-            auto limit = static_cast<int>(editor_->Send(GetEdgeColumn));
-            int mode = preferences.longLineMode;
-            if (ShowLongLineSettingsDialog(this, limit, mode)) {
-                preferences.longLinesLimit = limit;
-                preferences.longLineMode = mode;
-                editor_->Send(SetEdgeColumn, limit);
-                editor_->Send(SetEdgeMode, mode);
-                ApplyLongLineColour(*editor_);
+        [this, reuse](wxCommandEvent&) {
+            auto& values = settings_ ? settings_->values : defaults_;
+            const bool nextReuse = reuse ? !values.reuseWindow : values.reuseWindow;
+            const bool nextSingle = reuse ? values.singleFileInstance : !values.singleFileInstance;
+            if (settings_) {
+                if (!settings_->SaveWindowRouting(nextReuse, nextSingle))
+                    // TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
+                    wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()),
+                                 // TRANSLATORS: wxnotepad title for a settings-file write failure.
+                                 _("Could not save settings"), wxOK | wxICON_ERROR, this);
+            } else {
+                values.reuseWindow = nextReuse;
+                values.singleFileInstance = nextSingle;
             }
         },
-        longLineSettings);
-    AppendCompletionOptions(view);
-    const int autoIndent = wxWindow::NewControlId();
-    view->AppendCheckItem(autoIndent, _("Auto &Indent"));
+        id);
     Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
-            preferences.autoIndent = !preferences.autoIndent;
-            editor_->SetAutoIndent(preferences.autoIndent);
+        wxEVT_UPDATE_UI,
+        [this, reuse](wxUpdateUIEvent& event) {
+            const auto& values = settings_ ? settings_->values : defaults_;
+            event.Check(reuse ? values.reuseWindow : values.singleFileInstance);
         },
-        autoIndent);
-    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->AutoIndentEnabled()); }, autoIndent);
-    AppendSelectionOptions(view);
-    view->AppendSeparator();
-    AppendAppearanceOptions(view);
-    auto* windowOptions = new wxMenu;
+        id);
+}
+
+void EditorFrame::AppendWindowOptions(wxMenu* view) {
+    auto windowOptions = std::make_unique<wxMenu>();
     const int alwaysOnTop = std::to_underlying(AppCommand::AlwaysOnTop);
     // TRANSLATORS: Original IDM_VIEW_ALWAYSONTOP, first in Window Options.
     auto* topmostItem = windowOptions->AppendCheckItem(alwaysOnTop, _("Always On &Top\tAlt+Shift+T"));
@@ -208,62 +201,15 @@ wxMenu* EditorFrame::CreateSettingsMenu() {
         },
         alwaysOnTop);
     windowOptions->AppendSeparator();
-    const auto appendRouting = [this](wxMenu* menu, const wxString& label, bool reuse) {
-        const int id = wxWindow::NewControlId();
-        menu->AppendCheckItem(id, label);
-        Bind(
-            wxEVT_MENU,
-            [this, reuse](wxCommandEvent&) {
-                auto& values = settings_ ? settings_->values : defaults_;
-                const bool nextReuse = reuse ? !values.reuseWindow : values.reuseWindow;
-                const bool nextSingle = reuse ? values.singleFileInstance : !values.singleFileInstance;
-                if (settings_) {
-                    if (!settings_->SaveWindowRouting(nextReuse, nextSingle))
-                        // TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
-                        wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()),
-                                     // TRANSLATORS: wxnotepad title for a settings-file write failure.
-                                     _("Could not save settings"), wxOK | wxICON_ERROR, this);
-                } else {
-                    values.reuseWindow = nextReuse;
-                    values.singleFileInstance = nextSingle;
-                }
-            },
-            id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this, reuse](wxUpdateUIEvent& event) {
-                const auto& values = settings_ ? settings_->values : defaults_;
-                event.Check(reuse ? values.reuseWindow : values.singleFileInstance);
-            },
-            id);
-    };
     // TRANSLATORS: Original IDM_VIEW_REUSEWINDOW menu caption under Window Options.
-    appendRouting(windowOptions, _("&Reuse Window"), true);
-    AppendWindowPositionCommands(windowOptions);
+    AppendRoutingOption(windowOptions.get(), _("&Reuse Window"), true);
+    AppendWindowPositionCommands(windowOptions.get());
     // TRANSLATORS: Original Notepad4.rc Window Options submenu under Settings.
-    view->AppendSubMenu(windowOptions, _("Window O&ptions"));
-    AppendWindowTitleOptions(view);
-    view->AppendSeparator();
-    // TRANSLATORS: Original IDM_VIEW_SINGLEFILEINSTANCE menu caption under Settings.
-    appendRouting(view, _("Single &File Instance"), false);
-    const int fileChanges = wxWindow::NewControlId();
-    view->AppendCheckItem(fileChanges, _("File &Change Notification...\tAlt+F5"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowFileChangeNotificationOptions(); }, fileChanges);
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Check(fileWatchingOptions_.mode != FileWatchingMode::None); },
-        fileChanges);
-    const int autoSave = wxWindow::NewControlId();
-    // TRANSLATORS: IDD_AUTOSAVE settings menu command; configure periodic backup copies.
-    view->Append(autoSave, _("AutoSave Settings..."));
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
-            if (ShowAutoSaveSettingsDialog(this, preferences.autoSave))
-                document_.ConfigureAutoSave(preferences.autoSave);
-        },
-        autoSave);
+    view->AppendSubMenu(windowOptions.get(), _("Window O&ptions"));
+    windowOptions.release();
+}
+
+void EditorFrame::AppendEscapeFunctionOptions(wxMenu* view) {
     auto escape = std::make_unique<wxMenu>();
     // Notepad4 89b8b36 IDM_VIEW_NOESCFUNC..IDM_VIEW_ESCEXIT, after AutoSave.
     for (const auto& [label, action] : {std::pair{wxTRANSLATE("&None"), EscapeFunction::None},
@@ -288,8 +234,73 @@ wxMenu* EditorFrame::CreateSettingsMenu() {
     const wxString escapeLabel = _("Extra Esc &Key Function");
     // Hand submenu ownership to wx only after all caller-side setup is complete.
     view->AppendSubMenu(escape.release(), escapeLabel);
+}
+
+std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
+    auto view = std::make_unique<wxMenu>();
+    AppendIndentationOptions(view.get());
+    const int wordWrapSettings = wxWindow::NewControlId();
+    view->Append(wordWrapSettings, _("Word Wrap Settings..."));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowWordWrapSettings(); }, wordWrapSettings);
+    const int longLineSettings = wxWindow::NewControlId();
+    view->Append(longLineSettings, _("Long Line Settings..."));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            using enum Scintilla::Message;
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto limit = static_cast<int>(editor_->Send(GetEdgeColumn));
+            int mode = preferences.longLineMode;
+            if (ShowLongLineSettingsDialog(this, limit, mode)) {
+                preferences.longLinesLimit = limit;
+                preferences.longLineMode = mode;
+                editor_->Send(SetEdgeColumn, limit);
+                editor_->Send(SetEdgeMode, mode);
+                ApplyLongLineColour(*editor_);
+            }
+        },
+        longLineSettings);
+    AppendCompletionOptions(view.get());
+    const int autoIndent = wxWindow::NewControlId();
+    view->AppendCheckItem(autoIndent, _("Auto &Indent"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            preferences.autoIndent = !preferences.autoIndent;
+            editor_->SetAutoIndent(preferences.autoIndent);
+        },
+        autoIndent);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->AutoIndentEnabled()); }, autoIndent);
+    AppendSelectionOptions(view.get());
+    view->AppendSeparator();
+    AppendAppearanceOptions(view.get());
+    AppendWindowOptions(view.get());
+    AppendWindowTitleOptions(view.get());
+    view->AppendSeparator();
+    // TRANSLATORS: Original IDM_VIEW_SINGLEFILEINSTANCE menu caption under Settings.
+    AppendRoutingOption(view.get(), _("Single &File Instance"), false);
+    const int fileChanges = wxWindow::NewControlId();
+    view->AppendCheckItem(fileChanges, _("File &Change Notification...\tAlt+F5"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowFileChangeNotificationOptions(); }, fileChanges);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Check(fileWatchingOptions_.mode != FileWatchingMode::None); },
+        fileChanges);
+    const int autoSave = wxWindow::NewControlId();
+    // TRANSLATORS: IDD_AUTOSAVE settings menu command; configure periodic backup copies.
+    view->Append(autoSave, _("AutoSave Settings..."));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            if (ShowAutoSaveSettingsDialog(this, preferences.autoSave))
+                document_.ConfigureAutoSave(preferences.autoSave);
+        },
+        autoSave);
+    AppendEscapeFunctionOptions(view.get());
     if (settings_) {
-        auto* other = new wxMenu;
+        auto other = std::make_unique<wxMenu>();
         const int saveRecent = wxWindow::NewControlId();
         other->AppendCheckItem(saveRecent, _("Remember &Recent Files"));
         Bind(
@@ -308,12 +319,13 @@ wxMenu* EditorFrame::CreateSettingsMenu() {
         Bind(
             wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(settings_->values.saveFindReplace); },
             saveFind);
-        view->AppendSubMenu(other, _("Other Sett&ings"));
+        view->AppendSubMenu(other.get(), _("Other Sett&ings"));
+        other.release();
     }
 #ifdef __WXMSW__
     view->AppendSeparator();
-    auto* advanced = new wxMenu;
-    auto* rendering = new wxMenu;
+    auto advanced = std::make_unique<wxMenu>();
+    auto rendering = std::make_unique<wxMenu>();
     for (const auto& [label, technology] : {std::pair{wxTRANSLATE("&Legacy GDI"), Scintilla::Technology::Default},
                                             std::pair{wxTRANSLATE("&Direct2D"), Scintilla::Technology::DirectWrite}}) {
         const int id = wxWindow::NewControlId();
@@ -333,8 +345,9 @@ wxMenu* EditorFrame::CreateSettingsMenu() {
             },
             id);
     }
-    advanced->AppendSubMenu(rendering, _("Ren&dering Technology"));
-    auto* qualityMenu = new wxMenu;
+    advanced->AppendSubMenu(rendering.get(), _("Ren&dering Technology"));
+    rendering.release();
+    auto qualityMenu = std::make_unique<wxMenu>();
     for (const auto& [label, quality] :
          {// TRANSLATORS: Original IDM_VIEW_FONTQUALITY_DEFAULT; default Windows font antialiasing.
           std::pair{wxTRANSLATE("&Default"), Scintilla::FontQuality::QualityDefault},
@@ -360,10 +373,12 @@ wxMenu* EditorFrame::CreateSettingsMenu() {
             id);
     }
     // TRANSLATORS: Original Notepad4.rc Font Quality submenu under Settings / Advanced Settings.
-    advanced->AppendSubMenu(qualityMenu, _("Font &Quality"));
-    view->AppendSubMenu(advanced, _("A&dvanced Settings"));
+    advanced->AppendSubMenu(qualityMenu.get(), _("Font &Quality"));
+    qualityMenu.release();
+    view->AppendSubMenu(advanced.get(), _("A&dvanced Settings"));
+    advanced.release();
 #endif
-    AppendSettingsCommands(view);
+    AppendSettingsCommands(view.get());
     return view;
 }
 
@@ -423,8 +438,8 @@ void EditorFrame::AppendWindowTitleOptions(wxMenu* settings) {
 }
 
 void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
-    auto* appearance = new wxMenu;
-    AppendColorModeCommands(appearance);
+    auto appearance = std::make_unique<wxMenu>();
+    AppendColorModeCommands(appearance.get());
     for (const auto& [label, member] :
          {std::pair{wxTRANSLATE("Show &Menu	Alt+F11"), &OriginalSettings::showMenu},
           std::pair{wxTRANSLATE("Show &Toolbar	Ctrl+F11"), &OriginalSettings::showToolbar},
@@ -445,10 +460,10 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
                 event.Check((settings_ ? settings_->values : defaults_).*member);
             },
             id);
-        if (member == &OriginalSettings::showToolbar) AppendToolbarCommands(appearance);
+        if (member == &OriginalSettings::showToolbar) AppendToolbarCommands(appearance.get());
     }
     appearance->AppendSeparator();
-    auto* fullScreen = new wxMenu;
+    auto fullScreen = std::make_unique<wxMenu>();
     const auto fullScreenOptions = {
         // TRANSLATORS: Enter full screen when starting the editor (IDM_VIEW_FULLSCREEN_ON_START).
         std::pair{wxTRANSLATE("On &Startup"), FullScreenMode_OnStartup},
@@ -475,8 +490,9 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
             id);
     }
     // TRANSLATORS: Appearance submenu for full screen preferences (IDM_VIEW_FULLSCREEN_*).
-    appearance->AppendSubMenu(fullScreen, _("Full Scree&n Mode"));
-    auto* scrollPastLastLine = new wxMenu;
+    appearance->AppendSubMenu(fullScreen.get(), _("Full Scree&n Mode"));
+    fullScreen.release();
+    auto scrollPastLastLine = std::make_unique<wxMenu>();
     // Keep Notepad4's full EndAtLastLine integer contract (One Page is zero).
     for (const auto& [label, mode] : {std::pair{wxTRANSLATE("&No"), 1}, std::pair{wxTRANSLATE("&One Page"), 0},
                                       std::pair{wxTRANSLATE("&Half Page"), 2}, std::pair{wxTRANSLATE("1/&3 Page"), 3},
@@ -493,7 +509,8 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
             },
             id);
     }
-    appearance->AppendSubMenu(scrollPastLastLine, _("Scroll Past &Last Line"));
+    appearance->AppendSubMenu(scrollPastLastLine.get(), _("Scroll Past &Last Line"));
+    scrollPastLastLine.release();
     const int shrinkScrollWidth = wxWindow::NewControlId();
     appearance->AppendCheckItem(shrinkScrollWidth, _("Auto-Shrink Horizontal Scrollbar"));
     Bind(
@@ -503,8 +520,9 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
         wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->AutoShrinkScrollWidth()); },
         shrinkScrollWidth);
     appearance->AppendSeparator();
-    AppendUILanguageCommands(appearance);
-    view->AppendSubMenu(appearance, _("Appea&rance"));
+    AppendUILanguageCommands(appearance.get());
+    view->AppendSubMenu(appearance.get(), _("Appea&rance"));
+    appearance.release();
 }
 
 wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
@@ -514,7 +532,7 @@ wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
 }
 
 void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
-    auto* modes = new wxMenu;
+    auto modes = std::make_unique<wxMenu>();
     for (const auto& [mode, label] :
          {std::pair{ColorMode::System, _("&System")}, std::pair{ColorMode::Light, _("&Light")},
           std::pair{ColorMode::Dark, _("&Dark")}}) {
@@ -550,7 +568,8 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
             },
             id);
     }
-    appearance->AppendSubMenu(modes, _("&Color Mode"));
+    appearance->AppendSubMenu(modes.get(), _("&Color Mode"));
+    modes.release();
 }
 
 void EditorFrame::RefreshColorMode() {

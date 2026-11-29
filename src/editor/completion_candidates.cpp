@@ -195,19 +195,22 @@ void CompletionCandidates::AddKeywords(const char* list) {
     }
 }
 
+void CompletionCandidates::AddSubwordPrefixes(std::string_view word, size_t end, std::span<const unsigned> starts) {
+    if (end < root_.size()) return;
+    AddWord(word.substr(0, end));
+    for (const auto start : starts) {
+        const auto length = end - start;
+        if (length >= root_.size()) AddWord(word.substr(start, length));
+    }
+}
+
 void CompletionCandidates::AddSubwords(std::string_view word) {
     std::array<unsigned, 8> starts;
     unsigned count = 0;
     for (size_t index = 0; index + 1 < word.size(); ++index) {
         const char ch = word[index];
         if (ch != '.' && ch != '-' && ch != ':') continue;
-        if (index >= root_.size()) {
-            AddWord(word.substr(0, index));
-            for (unsigned part = 0; part < count; ++part) {
-                const auto length = index - starts[part];
-                if (length >= root_.size()) AddWord(word.substr(starts[part], length));
-            }
-        }
+        AddSubwordPrefixes(word, index, std::span(starts).first(count));
         if (ch != '.' && (word[index + 1] == '>' || word[index + 1] == ':')) ++index;
         const auto suffix = word.substr(index + 1);
         if (MatchesPrefix(suffix)) {

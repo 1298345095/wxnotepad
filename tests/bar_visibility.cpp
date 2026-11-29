@@ -35,8 +35,8 @@ void HiddenMenuEditing(EditorFrame* frame, int menu, int status) {
     const auto appearance = menus->FindItem(menus->FindMenuItem("Settings", "Appearance"))->GetSubMenu();
     Require(menus->FindItem(menu)->GetMenu() == appearance && menus->FindItem(status)->GetMenu() == appearance,
             "both visibility controls belong to Settings Appearance");
-    Require(menus->FindItem(menu)->GetItemLabel().AfterFirst('	') == "Alt+F11" &&
-                menus->FindItem(status)->GetItemLabel().AfterFirst('	') == "Shift+F11",
+    Require(menus->FindItem(menu)->GetItemLabel().AfterFirst('\t') == "Alt+F11" &&
+                menus->FindItem(status)->GetItemLabel().AfterFirst('\t') == "Shift+F11",
             "menu labels expose the exact original gestures");
     auto* editor = frame->Editor();
     const std::string text = std::string(450, 'x') + "\nsecond";
@@ -64,7 +64,7 @@ void HiddenMenuEditing(EditorFrame* frame, int menu, int status) {
     NativeKeys::Shortcut(frame, WXK_F11, false, false, true);
     NativePaint::Complete(editor);
     Require(!MenuVisible(frame) && !frame->GetStatusBar()->IsShown(), "Shift F11 hides status only");
-    WaitForLayout([&] { return editor->GetSize().y > withStatus.y; },
+    WaitForLayout([editor, &withStatus] { return editor->GetSize().y > withStatus.y; },
                   "keyboard status toggle recalculates editor area");
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!menus->IsChecked(menu) && !menus->IsChecked(status), "hidden bars have unchecked commands");
@@ -181,22 +181,22 @@ public:
                 NativeSearch::Command(frame, status);
                 NativePaint::Complete(frame->Editor());
                 Require(!frame->GetStatusBar()->IsShown(), "native menu hides status bar");
-                WaitForLayout([&] { return frame->Editor()->GetSize().y > initial.y; },
+                WaitForLayout([frame, &initial] { return frame->Editor()->GetSize().y > initial.y; },
                               "hidden status bar gives editor its client area");
                 const auto withMenu = frame->Editor()->GetSize();
                 NativeSearch::Command(frame, menu);
                 Require(!MenuVisible(frame), "native menu hides menu bar");
-                WaitForLayout([&] { return frame->Editor()->GetSize().y > withMenu.y; },
+                WaitForLayout([frame, &withMenu] { return frame->Editor()->GetSize().y > withMenu.y; },
                               "hidden menu gives editor its client area");
                 NativeSearch::Command(frame, menu);
-                WaitForLayout([&] { return frame->Editor()->GetSize().y == withMenu.y; },
+                WaitForLayout([frame, &withMenu] { return frame->Editor()->GetSize().y == withMenu.y; },
                               "restored menu returns its native client area");
                 NativeSearch::Command(frame, status);
                 std::println("Native bar layout: initial editor={:d} status={:d}, hidden-status editor={:d}, restored "
                              "editor={:d} status={:d}, frame={:d} client={:d}",
                              initial.y, initialStatus.y, withMenu.y, frame->Editor()->GetSize().y,
                              frame->GetStatusBar()->GetSize().y, frame->GetSize().y, frame->GetClientSize().y);
-                WaitForLayout([&] { return frame->Editor()->GetSize().y == initial.y; },
+                WaitForLayout([frame, &initial] { return frame->Editor()->GetSize().y == initial.y; },
                               "restored status returns its native client area");
                 Require(MenuVisible(frame) && frame->GetStatusBar()->IsShown(), "native commands restore both bars");
                 HiddenMenuEditing(frame, menu, status);

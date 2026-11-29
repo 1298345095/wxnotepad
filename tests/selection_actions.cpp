@@ -4,6 +4,7 @@
 #include "file_helpers.h"
 #include "app/localization.h"
 #include "open_target_windows.h"
+#include "clipboard_publication.h"
 #include <wx/stdpaths.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -93,12 +94,13 @@ void SeedClipboard() {
     wxTheClipboard->UsePrimarySelection(false);
     wxClipboardLocker lock;
     Require(!!lock, "open owned clipboard publication");
-    auto* data = new wxDataObjectComposite;
-    data->Add(new wxTextDataObject(wxString::FromUTF8("selection action clipboard 中文")), true);
-    auto* custom = new wxCustomDataObject(ClipboardFormat());
+    auto data = std::make_unique<wxDataObjectComposite>();
+    data->Add(std::make_unique<wxTextDataObject>(wxString::FromUTF8("selection action clipboard 中文")).release(),
+              true);
+    auto custom = std::make_unique<wxCustomDataObject>(ClipboardFormat());
     custom->SetData(ClipboardBytes.size(), ClipboardBytes.data());
-    data->Add(custom);
-    Require(wxTheClipboard->SetData(data), "publish owned text and opaque clipboard bytes");
+    data->Add(custom.release());
+    Require(NativeClipboard::Publish(std::move(data)), "publish owned text and opaque clipboard bytes");
 }
 void CheckClipboard() {
     wxTheClipboard->UsePrimarySelection(false);

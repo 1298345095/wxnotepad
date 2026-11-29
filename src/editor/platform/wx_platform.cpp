@@ -692,7 +692,7 @@ private:
     void Paint(wxPaintEvent&) {
         wxPaintDC dc(this);
         if (!core_) return;
-        core_->RunNativeOperation([&] {
+        core_->RunNativeOperation([this, &dc] {
             auto surface = Scintilla::Internal::Surface::Allocate(core_->technology);
             surface->Init(&dc, this);
             if (!surface->Initialised())
@@ -712,7 +712,7 @@ private:
 
 void SCICALL EditorControl::Core::CreateCallTipWindow(Scintilla::Internal::PRectangle) noexcept {
     if (ct.wCallTip.Created()) return;
-    RunNativeOperation([&] {
+    RunNativeOperation([this] {
         auto* popup = new CallTipPopup(*this);
         ct.wCallTip = popup;
         ct.wDraw = popup;

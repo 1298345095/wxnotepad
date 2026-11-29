@@ -119,7 +119,7 @@ void CheckOwner(EditorFrame* frame, wxTopLevelWindow* dialog) {
     Require(gtk_window_get_transient_for(GTK_WINDOW(dialog->GetHandle())) == GTK_WINDOW(frame->GetHandle()),
             "native GTK dialog retains its existing transient-for owner");
 #endif
-    Await([&] { return ManagedClients(dialog, frame) && AbovePeer(dialog, frame); },
+    Await([dialog, frame] { return ManagedClients(dialog, frame) && AbovePeer(dialog, frame); },
           "native owned dialog stays above its editor owner");
 }
 
@@ -129,16 +129,17 @@ void CheckFind(EditorFrame* frame, int topmost) {
     Require(query, "real Find command opens its native query control");
     auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);
     Require(dialog && dialog->IsShown(), "real Find window is natively shown");
-    Await([&] { return wxWindow::FindFocus() == query; }, "real Find command focuses its query");
+    Await([query] { return wxWindow::FindFocus() == query; }, "real Find command focuses its query");
     CheckOwner(frame, dialog);
     for (const bool active : {false, true}) {
         NativeSearch::Command(frame, topmost);
-        Await([&] { return NativeTopmost(frame) == active; }, "topmost changes while the owned Find window is open");
+        Await([frame, active] { return NativeTopmost(frame) == active; },
+              "topmost changes while the owned Find window is open");
         Require(wxWindow::FindFocus() == query, "changing topmost retains native Find input focus");
         CheckOwner(frame, dialog);
     }
     dialog->Close();
-    Await([&] { return !dialog->IsShown(); }, "real Find Close hides its existing modeless window");
+    Await([dialog] { return !dialog->IsShown(); }, "real Find Close hides its existing modeless window");
 }
 
 class OwnedModal final : public wxModalDialogHook {
@@ -220,7 +221,8 @@ void Check(EditorFrame* frame) {
     auto* peer = new wxFrame(nullptr, wxID_ANY, "Owned topmost stacking peer", wxPoint(30, 30), wxSize(400, 300));
     peer->Show();
     try {
-        Await([&] { return peer->IsShownOnScreen() && ManagedClients(frame, peer); }, "owned stacking peer is shown");
+        Await([peer, frame] { return peer->IsShownOnScreen() && ManagedClients(frame, peer); },
+              "owned stacking peer is shown");
 #ifdef __WXGTK__
         wxString focusFile;
         NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
@@ -245,7 +247,8 @@ void Check(EditorFrame* frame) {
         const auto verify = [&](bool active) {
             std::printf("verify effective topmost=%d\n", active);
             std::fflush(stdout);
-            Await([&] { return NativeTopmost(frame) == active; }, "native topmost state reaches requested value");
+            Await([frame, active] { return NativeTopmost(frame) == active; },
+                  "native topmost state reaches requested value");
 #ifdef __WXMSW__
             Require(SetWindowPos(static_cast<HWND>(peer->GetHandle()), HWND_TOP, 0, 0, 0, 0,
                                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE),
@@ -256,7 +259,7 @@ void Check(EditorFrame* frame) {
 #else
             peer->Raise();
 #endif
-            Await([&] { return AbovePeer(frame, peer) == active; },
+            Await([frame, peer, active] { return AbovePeer(frame, peer) == active; },
                   "owned normal peer proves effective native topmost and return to ordinary stacking");
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
             Require(menu->IsChecked() == active && toolbar->GetToolState(command) == active &&
@@ -282,14 +285,14 @@ void Check(EditorFrame* frame) {
         verify(true);
         NativeKeys::Shortcut(frame, WXK_F11, false);
         NativeKeys::Shortcut(frame, WXK_F11, false);
-        Await([&] { return frame->GetRect() == bounds; },
+        Await([frame, &bounds] { return frame->GetRect() == bounds; },
               "native fullscreen restoration reaches the original placement before topmost invariants");
         verify(true);
         frame->Iconize();
-        Await([&] { return frame->IsIconized(); }, "owned topmost frame minimizes");
+        Await([frame] { return frame->IsIconized(); }, "owned topmost frame minimizes");
         frame->Iconize(false);
-        Await([&] { return !frame->IsIconized(); }, "owned topmost frame restores");
-        Await([&] { return frame->GetRect() == bounds; },
+        Await([frame] { return !frame->IsIconized(); }, "owned topmost frame restores");
+        Await([frame, &bounds] { return frame->GetRect() == bounds; },
               "native minimize restoration reaches the original placement before topmost invariants");
         verify(true);
         NativeSearch::Command(frame, command);

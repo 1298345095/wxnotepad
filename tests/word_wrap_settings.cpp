@@ -94,7 +94,7 @@ template <class Action> void Visit(EditorFrame* frame, Action action) {
     const auto id = frame->GetMenuBar()->FindMenuItem("Settings", "Word Wrap Settings...");
     Require(id != wxNOT_FOUND, "Settings exposes Word Wrap Settings");
     bool opened = false;
-    DialogDriver driver([&](wxDialog* dialog) {
+    DialogDriver driver([&opened, &action](wxDialog* dialog) {
         opened = true;
         action(dialog);
     });
@@ -175,6 +175,50 @@ void Resize(EditorFrame* frame, int width) {
                  frame->GetMinSize().y);
     Require(false, "native frame and editor reach requested geometry before checking wrap settings");
 }
+void WrapIndentation(EditorFrame* frame) {
+    using enum Message;
+    auto* editor = frame->Editor();
+    editor->SetIndentationWidths(8, 3);
+    constexpr std::array<int, 8> indentModes{0, 0, 0, 0, 0, 1, 2, 3};
+    constexpr std::array<int, 5> startIndents{0, 1, 2, 3, 6};
+    for (int indent = 0; indent < 8; ++indent) {
+        Visit(frame, [indent](wxDialog* dialog) {
+            Choose(dialog, "Wrap indent", indent);
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Require(editor->Send(GetWrapIndentMode) == indentModes[indent],
+                "all eight original indent modes map correctly");
+        if (indent < 5)
+            Require(editor->Send(GetWrapStartIndent) == startIndents[indent],
+                    "fixed continuation indentation uses characters or the effective indent width");
+    }
+    Visit(frame, [](wxDialog* dialog) {
+        Choose(dialog, "Wrap indent", 4);
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    editor->SetIndentationWidths(8, 0);
+    Require(editor->Send(GetWrapStartIndent) == 16, "zero indent width falls back to tab width");
+}
+void WrapSymbols(EditorFrame* frame) {
+    using enum Message;
+    auto* editor = frame->Editor();
+    // Original SetWrapVisualFlags: the ones digit controls End, the tens digit Start/Margin.
+    constexpr std::array<int, 3> beforeFlags{0, 1, 1};
+    constexpr std::array<int, 4> afterFlags{0, 2, 2, 4};
+    for (int before = 0; before < 3; ++before)
+        for (int after = 0; after < 4; ++after) {
+            Visit(frame, [before, after](wxDialog* dialog) {
+                Choose(dialog, "Wrap symbol before", before);
+                Choose(dialog, "Wrap symbol after", after);
+                NativeSearch::Click(dialog, wxID_OK);
+            });
+            Require(editor->Send(GetWrapVisualFlags) == (beforeFlags[before] | afterFlags[after]),
+                    "each original symbol pair uses existing visibility and placement state");
+            if (before || after)
+                Require(editor->Send(GetWrapVisualFlagsLocation) == ((before == 1 ? 1 : 0) | (after == 1 ? 2 : 0)),
+                        "near-text wrap indicators preserve original locations");
+        }
+}
 void Exercise(EditorFrame* frame, SettingsStore& settings) {
     using enum Message;
     auto* editor = frame->Editor();
@@ -231,47 +275,13 @@ void Exercise(EditorFrame* frame, SettingsStore& settings) {
         Toggle(frame);
         Require(editor->Send(GetWrapMode) == mode, "toggle restores remembered mode after No Wrap");
     }
-    editor->SetIndentationWidths(8, 3);
-    constexpr std::array<int, 8> indentModes{0, 0, 0, 0, 0, 1, 2, 3};
-    constexpr std::array<int, 5> startIndents{0, 1, 2, 3, 6};
-    for (int indent = 0; indent < 8; ++indent) {
-        Visit(frame, [indent](wxDialog* dialog) {
-            Choose(dialog, "Wrap indent", indent);
-            NativeSearch::Click(dialog, wxID_OK);
-        });
-        Require(editor->Send(GetWrapIndentMode) == indentModes[indent],
-                "all eight original indent modes map correctly");
-        if (indent < 5)
-            Require(editor->Send(GetWrapStartIndent) == startIndents[indent],
-                    "fixed continuation indentation uses characters or the effective indent width");
-    }
-    Visit(frame, [](wxDialog* dialog) {
-        Choose(dialog, "Wrap indent", 4);
-        NativeSearch::Click(dialog, wxID_OK);
-    });
-    editor->SetIndentationWidths(8, 0);
-    Require(editor->Send(GetWrapStartIndent) == 16, "zero indent width falls back to tab width");
+    WrapIndentation(frame);
     Require(DocumentState(editor) == document,
             "wrap mode and indentation preserve bytes, endings, direction, folds and undo/redo");
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
     Require(editor->Send(GetWrapStartIndent) == 8, "language settings recalculate continuation indentation");
     const auto restyledDocument = DocumentState(editor);
-    // Original SetWrapVisualFlags: the ones digit controls End, the tens digit Start/Margin.
-    constexpr std::array<int, 3> beforeFlags{0, 1, 1};
-    constexpr std::array<int, 4> afterFlags{0, 2, 2, 4};
-    for (int before = 0; before < 3; ++before)
-        for (int after = 0; after < 4; ++after) {
-            Visit(frame, [before, after](wxDialog* dialog) {
-                Choose(dialog, "Wrap symbol before", before);
-                Choose(dialog, "Wrap symbol after", after);
-                NativeSearch::Click(dialog, wxID_OK);
-            });
-            Require(editor->Send(GetWrapVisualFlags) == (beforeFlags[before] | afterFlags[after]),
-                    "each original symbol pair uses existing visibility and placement state");
-            if (before || after)
-                Require(editor->Send(GetWrapVisualFlagsLocation) == ((before == 1 ? 1 : 0) | (after == 1 ? 2 : 0)),
-                        "near-text wrap indicators preserve original locations");
-        }
+    WrapSymbols(frame);
     Require(DocumentState(editor) == restyledDocument,
             "wrap choices preserve bytes, mixed endings, direction, folds and undo/redo");
     // Match the existing native resize fixture's supported viewports. GTK's
@@ -344,6 +354,46 @@ void Exercise(EditorFrame* frame, SettingsStore& settings) {
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now"));
     std::puts("PASS: original wrap modes, every indent and symbol, Cancel/OK, metadata, file variables and save");
 }
+constexpr auto ReferenceStyle = std::to_underlying(Scintilla::StylesCommon::Default);
+constexpr int ReferencePointSizeFractional = 1000;
+void PrepareOriginalSample(EditorControl* editor, const std::string& text, bool folded) {
+    using enum Message;
+    TestEditor::ResetStream(editor, text.c_str(), 6, 1, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetCodePage, Scintilla::CpUtf8);
+    editor->Send(SetLexer, 1); // Original Null lexer; explicit fold levels below.
+    editor->Send(SetTechnology, std::to_underlying(Scintilla::Technology::Default));
+    editor->Send(SetZoom, 100);
+    editor->Send(SetFontQuality, std::to_underlying(Scintilla::FontQuality::QualityDefault));
+    editor->Send(SetFontLocale, 0, reinterpret_cast<intptr_t>(""));
+    editor->Send(StyleSetFont, ReferenceStyle, reinterpret_cast<intptr_t>("Consolas"));
+    editor->Send(StyleSetSizeFractional, ReferenceStyle, ReferencePointSizeFractional);
+    editor->Send(StyleSetWeight, ReferenceStyle, std::to_underlying(Scintilla::FontWeight::Normal));
+    editor->Send(StyleSetItalic, ReferenceStyle, 0);
+    editor->Send(StyleSetCharacterSet, ReferenceStyle, std::to_underlying(Scintilla::CharacterSet::Default));
+    editor->Send(StyleSetStretch, ReferenceStyle, std::to_underlying(Scintilla::FontStretch::Normal));
+    editor->Send(StyleClearAll);
+    editor->SetIndentationWidths(8, 3);
+    editor->Send(SetExtraAscent, 0);
+    editor->Send(SetExtraDescent, 0);
+    editor->SetLineNumbersVisible(false);
+    editor->SetBookmarkMarginVisible(false);
+    editor->SetCodeFoldingVisible(false);
+    for (int margin = 0; margin < 5; ++margin)
+        editor->Send(SetMarginWidthN, margin, 0);
+    editor->Send(SetMarginLeft, 0, 1);
+    editor->Send(SetMarginRight, 0, 1);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(Undo);
+    editor->Send(SetSel, 6, 1);
+    if (folded) {
+        constexpr auto foldBase = std::to_underlying(Scintilla::FoldLevel::Base);
+        editor->Send(SetFoldLevel, 0, foldBase | std::to_underlying(Scintilla::FoldLevel::HeaderFlag));
+        for (int line = 1; line < 4; ++line)
+            editor->Send(SetFoldLevel, line, foldBase + 1);
+        editor->Send(SetFoldLevel, 4, foldBase);
+        editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+    }
+}
 void OriginalReference(EditorFrame* frame, const wxString& input) {
     using enum Message;
     auto* editor = frame->Editor();
@@ -370,43 +420,7 @@ void OriginalReference(EditorFrame* frame, const wxString& input) {
         Require(samples.contains(sample), "original reference row identifies an input sample");
         hex = samples.at(sample);
         const auto text = TestFiles::Unhex(hex);
-        TestEditor::ResetStream(editor, text.c_str(), 6, 1, Scintilla::EndOfLine::CrLf);
-        editor->Send(SetCodePage, Scintilla::CpUtf8);
-        editor->Send(SetLexer, 1); // Original Null lexer; explicit fold levels below.
-        editor->Send(SetTechnology, std::to_underlying(Scintilla::Technology::Default));
-        editor->Send(SetZoom, 100);
-        editor->Send(SetFontQuality, std::to_underlying(Scintilla::FontQuality::QualityDefault));
-        editor->Send(SetFontLocale, 0, reinterpret_cast<intptr_t>(""));
-        constexpr auto defaultStyle = std::to_underlying(Scintilla::StylesCommon::Default);
-        constexpr int referencePointSizeFractional = 1000;
-        editor->Send(StyleSetFont, defaultStyle, reinterpret_cast<intptr_t>("Consolas"));
-        editor->Send(StyleSetSizeFractional, defaultStyle, referencePointSizeFractional);
-        editor->Send(StyleSetWeight, defaultStyle, std::to_underlying(Scintilla::FontWeight::Normal));
-        editor->Send(StyleSetItalic, defaultStyle, 0);
-        editor->Send(StyleSetCharacterSet, defaultStyle, std::to_underlying(Scintilla::CharacterSet::Default));
-        editor->Send(StyleSetStretch, defaultStyle, std::to_underlying(Scintilla::FontStretch::Normal));
-        editor->Send(StyleClearAll);
-        editor->SetIndentationWidths(8, 3);
-        editor->Send(SetExtraAscent, 0);
-        editor->Send(SetExtraDescent, 0);
-        editor->SetLineNumbersVisible(false);
-        editor->SetBookmarkMarginVisible(false);
-        editor->SetCodeFoldingVisible(false);
-        for (int margin = 0; margin < 5; ++margin)
-            editor->Send(SetMarginWidthN, margin, 0);
-        editor->Send(SetMarginLeft, 0, 1);
-        editor->Send(SetMarginRight, 0, 1);
-        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
-        editor->Send(Undo);
-        editor->Send(SetSel, 6, 1);
-        if (sample == "folded") {
-            constexpr auto foldBase = std::to_underlying(Scintilla::FoldLevel::Base);
-            editor->Send(SetFoldLevel, 0, foldBase | std::to_underlying(Scintilla::FoldLevel::HeaderFlag));
-            for (int line = 1; line < 4; ++line)
-                editor->Send(SetFoldLevel, line, foldBase + 1);
-            editor->Send(SetFoldLevel, 4, foldBase);
-            editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
-        }
+        PrepareOriginalSample(editor, text, sample == "folded");
         Visit(frame, [mode, indent](wxDialog* dialog) {
             Choose(dialog, "Wrap mode", mode);
             Choose(dialog, "Wrap indent", indent);
@@ -430,10 +444,10 @@ void OriginalReference(EditorFrame* frame, const wxString& input) {
         }
         Require(editor->GetClientSize() == wxSize(width, height) && editor->GetDPI().y == dpi,
                 "original comparison has identical reported native viewport and window DPI");
-        std::string face(static_cast<size_t>(editor->Send(StyleGetFont, defaultStyle)) + 1, '\0');
-        editor->Send(StyleGetFont, defaultStyle, reinterpret_cast<intptr_t>(face.data()));
+        std::string face(static_cast<size_t>(editor->Send(StyleGetFont, ReferenceStyle)) + 1, '\0');
+        editor->Send(StyleGetFont, ReferenceStyle, reinterpret_cast<intptr_t>(face.data()));
         Require(std::string(face.c_str()) == "Consolas" &&
-                    editor->Send(StyleGetSizeFractional, defaultStyle) == referencePointSizeFractional &&
+                    editor->Send(StyleGetSizeFractional, ReferenceStyle) == ReferencePointSizeFractional &&
                     editor->Send(GetZoom) == 100 && editor->Send(GetTechnology) == 0 &&
                     editor->Send(GetMarginLeft) == 1 && editor->Send(GetMarginRight) == 1,
                 "comparison retains the actual original font, renderer, zoom and edge margins");
@@ -455,8 +469,8 @@ void OriginalReference(EditorFrame* frame, const wxString& input) {
             editor->Send(CanUndo),
             editor->Send(CanRedo),
             editor->Send(TextHeight, 0),
-            editor->Send(TextWidth, defaultStyle, reinterpret_cast<intptr_t>("W")),
-            editor->Send(TextWidth, defaultStyle, reinterpret_cast<intptr_t>("中文"))};
+            editor->Send(TextWidth, ReferenceStyle, reinterpret_cast<intptr_t>("W")),
+            editor->Send(TextWidth, ReferenceStyle, reinterpret_cast<intptr_t>("中文"))};
         for (size_t field = 0; field < expected.size(); ++field) {
             if (observed[field] != expected[field])
                 std::println(

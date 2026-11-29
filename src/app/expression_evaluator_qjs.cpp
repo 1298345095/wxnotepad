@@ -8,11 +8,17 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace {
 struct ScriptValue {
     JSContext* context;
     JSValue value;
+    ScriptValue(JSContext* owner, JSValue ownedValue) : context(owner), value(ownedValue) {}
+    ScriptValue(const ScriptValue&) = delete;
+    ScriptValue& operator=(const ScriptValue&) = delete;
+    ScriptValue(ScriptValue&&) = delete;
+    ScriptValue& operator=(ScriptValue&&) = delete;
     ~ScriptValue() { JS_FreeValue(context, value); }
     void Replace(JSValue replacement) {
         JS_FreeValue(context, value);
@@ -29,28 +35,8 @@ std::string ScriptString(JSContext* context, JSValueConst value) {
     return result;
 }
 
-std::string FormatNumber(double number) {
-    if (std::isnan(number)) return std::signbit(number) ? "-1.#IND" : "1.#QNAN";
-    if (std::isinf(number)) return number < 0 ? "-inf" : "inf";
-    if (number == 0) return std::signbit(number) ? "-0" : "0";
+std::string FormatAutomationNumber(std::string text) {
     constexpr int AutomationDigits = 15;
-    constexpr int OriginalRoundTripDigits = 18;
-    std::array<char, 128> buffer{};
-    auto formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number, std::chars_format::general,
-                                   AutomationDigits);
-    std::string text(buffer.data(), formatted.ptr);
-    double roundTrip = 0;
-    std::from_chars(text.data(), text.data() + text.size(), roundTrip);
-    if (roundTrip != number) {
-        formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number, std::chars_format::general,
-                                  OriginalRoundTripDigits);
-        text.assign(buffer.data(), formatted.ptr);
-        // propsys falls back to the legacy Windows CRT's %.18g, with a
-        // three-digit exponent, when Automation's 15 digits lose information.
-        if (const auto exponent = text.find('e'); exponent != std::string::npos)
-            text.insert(exponent + 2, 3 - (text.size() - exponent - 2), '0');
-        return text;
-    }
     const bool negative = text.front() == '-';
     if (negative) text.erase(0, 1);
     int exponent = 0;
@@ -81,6 +67,31 @@ std::string FormatNumber(double number) {
     return negative ? "-" + text : text;
 }
 
+std::string FormatNumber(double number) {
+    if (std::isnan(number)) return std::signbit(number) ? "-1.#IND" : "1.#QNAN";
+    if (std::isinf(number)) return number < 0 ? "-inf" : "inf";
+    if (number == 0) return std::signbit(number) ? "-0" : "0";
+    constexpr int AutomationDigits = 15;
+    constexpr int OriginalRoundTripDigits = 18;
+    std::array<char, 128> buffer{};
+    auto formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number, std::chars_format::general,
+                                   AutomationDigits);
+    std::string text(buffer.data(), formatted.ptr);
+    double roundTrip = 0;
+    std::from_chars(text.data(), text.data() + text.size(), roundTrip);
+    if (roundTrip != number) {
+        formatted = std::to_chars(buffer.data(), buffer.data() + buffer.size(), number, std::chars_format::general,
+                                  OriginalRoundTripDigits);
+        text.assign(buffer.data(), formatted.ptr);
+        // propsys falls back to the legacy Windows CRT's %.18g, with a
+        // three-digit exponent, when Automation's 15 digits lose information.
+        if (const auto exponent = text.find('e'); exponent != std::string::npos)
+            text.insert(exponent + 2, 3 - (text.size() - exponent - 2), '0');
+        return text;
+    }
+    return FormatAutomationNumber(std::move(text));
+}
+
 size_t ScriptLineTerminator(const std::string& source, size_t position) {
     if (source[position] == '\r') return position + 1 < source.size() && source[position + 1] == '\n' ? 2 : 1;
     if (source[position] == '\n') return 1;
@@ -88,19 +99,7 @@ size_t ScriptLineTerminator(const std::string& source, size_t position) {
     return 0;
 }
 
-ExpressionEvaluation ScriptError(JSContext* context, const std::string& expression, ExpressionScope scope) {
-    ScriptValue exception{context, JS_GetException(context)};
-    if (!JS_IsObject(exception.value)) {
-        ExpressionEvaluation result;
-        result.error = wxString::FromUTF8(ScriptString(context, exception.value));
-        return result;
-    }
-    ScriptValue message{context, JS_GetPropertyStr(context, exception.value, "message")};
-    ScriptValue stack{context, JS_GetPropertyStr(context, exception.value, "stack")};
-    ExpressionEvaluation result;
-    result.error =
-        wxString::FromUTF8(ScriptString(context, JS_IsUndefined(message.value) ? exception.value : message.value));
-    const auto location = ScriptString(context, stack.value);
+void ReadScriptLocation(std::string_view location, ExpressionScope scope, ExpressionEvaluation& result) {
     constexpr std::string_view SourceMarker = "<selection>:";
     if (const auto marker = location.find(SourceMarker); marker != std::string::npos) {
         const char* end = location.data() + location.size();
@@ -115,17 +114,36 @@ ExpressionEvaluation ScriptError(JSContext* context, const std::string& expressi
             }
         }
     }
-    // The generated closing brace is not part of the selected expression.
-    // Describe that EOF in user terms rather than displaying wrapper syntax.
+}
+
+size_t ScriptSourceOffset(const std::string& expression, size_t errorLine, size_t errorColumn) {
     size_t lineStart = 0, lineEnd = 0;
-    for (size_t line = 0; line <= result.line; ++line) {
+    for (size_t line = 0; line <= errorLine; ++line) {
         lineEnd = lineStart;
         while (lineEnd < expression.size() && !ScriptLineTerminator(expression, lineEnd))
             ++lineEnd;
-        if (line == result.line || lineEnd == expression.size()) break;
+        if (line == errorLine || lineEnd == expression.size()) break;
         lineStart = lineEnd + ScriptLineTerminator(expression, lineEnd);
     }
-    result.sourceOffset = std::min(lineStart + result.column, lineEnd);
+    return std::min(lineStart + errorColumn, lineEnd);
+}
+
+ExpressionEvaluation ScriptError(JSContext* context, const std::string& expression, ExpressionScope scope) {
+    ScriptValue exception{context, JS_GetException(context)};
+    if (!JS_IsObject(exception.value)) {
+        ExpressionEvaluation result;
+        result.error = wxString::FromUTF8(ScriptString(context, exception.value));
+        return result;
+    }
+    ScriptValue message{context, JS_GetPropertyStr(context, exception.value, "message")};
+    ScriptValue stack{context, JS_GetPropertyStr(context, exception.value, "stack")};
+    ExpressionEvaluation result;
+    result.error =
+        wxString::FromUTF8(ScriptString(context, JS_IsUndefined(message.value) ? exception.value : message.value));
+    ReadScriptLocation(ScriptString(context, stack.value), scope, result);
+    // The generated closing brace is not part of the selected expression.
+    // Describe that EOF in user terms rather than displaying wrapper syntax.
+    result.sourceOffset = ScriptSourceOffset(expression, result.line, result.column);
     if (scope == ExpressionScope::Math && result.error == "unexpected token in expression: '}'" &&
         result.sourceOffset == expression.size())
         result.error = _("Unexpected end of expression.");
@@ -136,9 +154,9 @@ ExpressionEvaluation ScriptError(JSContext* context, const std::string& expressi
 ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters, ExpressionScope scope) {
     // No host objects, I/O modules, browser, or external executable. A new
     // runtime/context per command discards every previous variable mutation.
-    const std::unique_ptr<JSRuntime, decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(), JS_FreeRuntime);
+    const std::unique_ptr<JSRuntime, decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(), &JS_FreeRuntime);
     if (!runtime) return {};
-    const std::unique_ptr<JSContext, decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()), JS_FreeContext);
+    const std::unique_ptr<JSContext, decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()), &JS_FreeContext);
     if (!context) return {};
     const wxString prefix = "with(Math){\n";
     const auto wrapped = scope == ExpressionScope::Math ? prefix + expression + "}" : expression;

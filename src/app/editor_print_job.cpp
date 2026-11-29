@@ -404,7 +404,7 @@ bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver) {
 
 #ifdef __WXGTK__
 struct GObjectDeleter {
-    void operator()(void* object) const noexcept { g_object_unref(object); }
+    template <typename Object> void operator()(Object* object) const noexcept { g_object_unref(object); }
 };
 
 template <typename Object> using GObjectPtr = std::unique_ptr<Object, GObjectDeleter>;
@@ -420,6 +420,10 @@ struct GtkPrintJob {
         explicit ContextBinding(wxGtkPrintNativeData& data, GtkPrintContext* context) : data_(data) {
             data_.SetPrintContext(context);
         }
+        ContextBinding(const ContextBinding&) = delete;
+        ContextBinding& operator=(const ContextBinding&) = delete;
+        ContextBinding(ContextBinding&&) = delete;
+        ContextBinding& operator=(ContextBinding&&) = delete;
         ~ContextBinding() { data_.SetPrintContext(nullptr); }
         wxGtkPrintNativeData& data_;
     };

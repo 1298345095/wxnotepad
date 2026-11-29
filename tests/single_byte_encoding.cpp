@@ -58,44 +58,52 @@ public:
             auto* dialog = wxDynamicCast(window, wxDialog);
             if (!dialog || !dialog->IsModal()) continue;
             if (defaults && dialog->GetTitle() == wxGetTranslation("Default Encoding")) {
-                if (!shown) {
-                    auto* choose = dialog->FindWindowByName("Choose default encoding", dialog);
-                    if (!choose) continue;
-                    ++shown;
-                    wxTheApp->CallAfter([choose] {
-                        wxCommandEvent click(wxEVT_BUTTON, choose->GetId());
-                        choose->GetEventHandler()->ProcessEvent(click);
-                    });
-                } else if (shown == 2) {
-                    wxCommandEvent accept(wxEVT_BUTTON, wxID_OK);
-                    dialog->GetEventHandler()->ProcessEvent(accept);
-                }
+                HandleDefaultDialog(dialog);
                 continue;
             }
             if (dialog->GetTitle() != wxGetTranslation(source ? "Reload With Encoding" : "Select Encoding")) continue;
             ++shown;
-            if (source) {
-                auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
-                if (list) {
-                    if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
-                    const int index = list->FindString(selected);
-                    if (index != wxNOT_FOUND) {
-                        list->SetSelection(index);
-                        found = true;
-                    }
-                }
-            } else {
-                auto* tree = wxDynamicCast(
-                    dialog->FindWindowByName(defaults ? "Default encoding" : "Current encoding", dialog), wxTreeCtrl);
-                if (tree) {
-                    initial = tree->GetItemText(tree->GetSelection());
-                    found = NativeDialogs::SelectTreeLabel(*tree, selected);
-                }
-            }
+            if (source)
+                SelectSource(dialog);
+            else
+                SelectDestination(dialog);
             wxCommandEvent response(wxEVT_BUTTON, found && !cancel ? wxID_OK : wxID_CANCEL);
             dialog->GetEventHandler()->ProcessEvent(response);
             return;
         }
+    }
+
+private:
+    void HandleDefaultDialog(wxDialog* dialog) {
+        if (!shown) {
+            auto* choose = dialog->FindWindowByName("Choose default encoding", dialog);
+            if (!choose) return;
+            ++shown;
+            wxTheApp->CallAfter([choose] {
+                wxCommandEvent click(wxEVT_BUTTON, choose->GetId());
+                choose->GetEventHandler()->ProcessEvent(click);
+            });
+        } else if (shown == 2) {
+            wxCommandEvent accept(wxEVT_BUTTON, wxID_OK);
+            dialog->GetEventHandler()->ProcessEvent(accept);
+        }
+    }
+    void SelectSource(wxDialog* dialog) {
+        auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
+        if (!list) return;
+        if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
+        const int index = list->FindString(selected);
+        if (index != wxNOT_FOUND) {
+            list->SetSelection(index);
+            found = true;
+        }
+    }
+    void SelectDestination(wxDialog* dialog) {
+        auto* tree = wxDynamicCast(dialog->FindWindowByName(defaults ? "Default encoding" : "Current encoding", dialog),
+                                   wxTreeCtrl);
+        if (!tree) return;
+        initial = tree->GetItemText(tree->GetSelection());
+        found = NativeDialogs::SelectTreeLabel(*tree, selected);
     }
 };
 void OriginalBytes(EditorFrame* frame) {
@@ -359,6 +367,8 @@ void Backups() {
             std::error_code error;
             std::filesystem::remove_all(path, error);
         }
+        BackupRoot(const BackupRoot&) = delete;
+        BackupRoot& operator=(const BackupRoot&) = delete;
     } root;
     for (const auto& codec : codecs) {
         const auto encoding = DefaultEncodingChoice(codec.page)->encoding;

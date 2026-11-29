@@ -277,7 +277,8 @@ public:
         auto* windows = gtk_window_list_toplevels();
         for (auto* item = windows; item; item = item->next) {
             auto* widget = GTK_WIDGET(item->data);
-            if (!gtk_widget_get_visible(widget) || !GTK_IS_MESSAGE_DIALOG(widget)) continue;
+            if (!gtk_widget_get_visible(widget)) continue;
+            if (!GTK_IS_MESSAGE_DIALOG(widget)) continue;
             Stop();
             ++observed;
             gtk_dialog_response(GTK_DIALOG(widget), GTK_RESPONSE_OK);

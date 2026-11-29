@@ -247,9 +247,12 @@ void ProcessObserver::Publish() {
                                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frame_->GetHandle())));
 #ifdef __WXGTK__
     auto* nativeFrame = gtk_widget_get_window(GTK_WIDGET(frame_->GetHandle()));
-    if (nativeFrame && GDK_IS_X11_WINDOW(nativeFrame))
-        contents += wxString::Format("frame_x11_window\t%llu\n",
-                                     static_cast<unsigned long long>(gdk_x11_window_get_xid(nativeFrame)));
+    if (nativeFrame) {
+        const bool x11Window = GDK_IS_X11_WINDOW(nativeFrame);
+        if (x11Window)
+            contents += wxString::Format("frame_x11_window\t%llu\n",
+                                         static_cast<unsigned long long>(gdk_x11_window_get_xid(nativeFrame)));
+    }
 #endif
     const auto position = frame_->GetPosition();
     const auto size = frame_->GetSize();

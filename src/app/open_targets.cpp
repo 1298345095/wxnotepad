@@ -355,10 +355,7 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
                 arguments.push_back(wxString::Format("%lld,%lld", location.line, location.column));
             }
             wxString error;
-            if (!NativeLaunch::SpawnArguments(arguments, name.GetPath(), error)) {
-                return false;
-            }
-            return true;
+            return NativeLaunch::SpawnArguments(arguments, name.GetPath(), error);
         }
     }
     const auto external = ExternalTarget(target, path);

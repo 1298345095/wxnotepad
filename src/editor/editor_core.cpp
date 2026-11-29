@@ -412,7 +412,7 @@ Scintilla::Position EditorControl::Core::FormatPrintRange(const core::PrintSurfa
                                                           Scintilla::CharacterRangeFull range,
                                                           Scintilla::Rectangle area) {
     Scintilla::Position next = 0;
-    RunNativeOperation([&] {
+    RunNativeOperation([this, &printer, draw, range, area, &next] {
         const auto surface = core::AllocatePrintSurface(printer);
         const auto measure = core::AllocatePrintSurface(printer);
         if (!surface->Initialised() || !measure->Initialised()) return;

@@ -49,6 +49,11 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
     if (event.GetKeyCode() == WXK_ESCAPE && HandleEscapeKey(event.GetModifiers())) return true;
 #endif
     if (HandleInsertionKey(event)) return true;
+    if (HandleEditingCommandKey(event)) return true;
+    return HandleSearchKey(event) || HandleNavigationKey(event) || HandleViewKey(event) || HandleDocumentKey(event);
+}
+
+bool EditorFrame::HandleEditingCommandKey(const wxKeyEvent& event) {
     if (event.GetKeyCode() == 'I' && event.ControlDown() && !event.AltDown()) {
         if (event.ShiftDown() && !event.MetaDown())
             editor_->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);
@@ -66,7 +71,7 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
         }
         return true;
     }
-    return HandleSearchKey(event) || HandleNavigationKey(event) || HandleViewKey(event) || HandleDocumentKey(event);
+    return false;
 }
 
 void EditorFrame::ModifyNumber(bool increase) {

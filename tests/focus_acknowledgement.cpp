@@ -52,7 +52,12 @@ void QueuedFocusAcknowledgement(EditorFrame* frame) {
     });
     editor->PushEventHandler(&focusEvents);
     struct RemoveHandler {
+        explicit RemoveHandler(EditorControl* value) : editor(value) {}
         EditorControl* editor;
+        RemoveHandler(const RemoveHandler&) = delete;
+        RemoveHandler& operator=(const RemoveHandler&) = delete;
+        RemoveHandler(RemoveHandler&&) = delete;
+        RemoveHandler& operator=(RemoveHandler&&) = delete;
         ~RemoveHandler() { editor->PopEventHandler(false); }
     } removeHandler{editor};
     wxString focus;
@@ -116,11 +121,18 @@ void PendingNativeAcknowledgement(EditorFrame* frame) {
         }),
         &notifications);
     struct RestoreProperties {
+        RestoreProperties(GtkWidget* widget, GdkWindow* window, gulong handler, Notifications& notifications,
+                          GdkEventMask events)
+            : widget(widget), window(window), handler(handler), notifications(notifications), events(events) {}
         GtkWidget* widget;
         GdkWindow* window;
         gulong handler;
         Notifications& notifications;
         GdkEventMask events;
+        RestoreProperties(const RestoreProperties&) = delete;
+        RestoreProperties& operator=(const RestoreProperties&) = delete;
+        RestoreProperties(RestoreProperties&&) = delete;
+        RestoreProperties& operator=(RestoreProperties&&) = delete;
         ~RestoreProperties() {
             g_signal_handler_disconnect(widget, handler);
             for (const auto property : notifications.properties)

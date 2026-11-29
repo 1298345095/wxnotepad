@@ -139,53 +139,74 @@ bool OriginalCppPreprocessor(std::string_view text) {
     return std::string_view(keywords).find(keyword) != std::string_view::npos;
 }
 
+struct IniContentProbe {
+    std::string_view text;
+    bool shebang;
+    bool dotFile;
+    bool maybeIni = false;
+    bool maybeJson = false;
+    bool notJson = false;
+
+    char Character(size_t position) const { return position < text.size() ? text[position] : '\0'; }
+    void SkipIndentation(size_t& position) const {
+        while (Character(position) == ' ' || Character(position) == '\t')
+            ++position;
+    }
+    bool ReadSharpComment(size_t& position) const {
+        if (position == 0 && shebang) return true;
+        ++position;
+        SkipIndentation(position);
+        return (shebang || dotFile) && OriginalCppPreprocessor(text.substr(position));
+    }
+    bool ReadLine(size_t& position) {
+        if (text[position] == '[') {
+            maybeIni = true;
+            return true;
+        }
+        if (text.substr(position).starts_with("---") && Space(Character(position + 3))) {
+            position += 3;
+            SkipIndentation(position);
+            const auto next = Character(position);
+            return !Space(next) && next != '#' && next != '%';
+        }
+        SkipIndentation(position);
+        const auto next = Character(position);
+        switch (next) {
+        case '#':
+            return ReadSharpComment(position);
+        case '/':
+            return Character(position + 1) != '/' && Character(position + 1) != '*';
+        case '{':
+        case '}':
+        case '[':
+            maybeJson = true;
+            break;
+        case '"':
+            maybeJson |= maybeIni;
+            break;
+        default:
+            notJson |= next != '\0';
+            break;
+        }
+        return true;
+    }
+};
+
 // The INI outcome of pinned Styles.cpp::Style_AutoDetect. Preserve its column-0
 // brackets and C++/sharp-comment/JSON/YAML priorities without adding guesses for
 // those other schemes to the existing detector.
 bool SniffIniContent(std::string_view text, bool dotFile) {
     text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
-    const bool shebang = text.starts_with("#!");
-    bool maybeIni = false;
-    bool maybeJson = false;
-    bool notJson = false;
-    const auto character = [text](size_t position) { return position < text.size() ? text[position] : '\0'; };
+    IniContentProbe probe{text, text.starts_with("#!"), dotFile};
     size_t position = 0;
     while (position < text.size()) {
-        if (text[position] == '[') {
-            maybeIni = true;
-        } else if (text.substr(position).starts_with("---") && Space(character(position + 3))) {
-            position += 3;
-            while (character(position) == ' ' || character(position) == '\t')
-                ++position;
-            const auto next = character(position);
-            if (Space(next) || next == '#' || next == '%') return false;
-        } else {
-            while (character(position) == ' ' || character(position) == '\t')
-                ++position;
-            const auto next = character(position);
-            if (next == '#') {
-                if (!(position == 0 && shebang)) {
-                    ++position;
-                    while (character(position) == ' ' || character(position) == '\t')
-                        ++position;
-                    if (!(shebang || dotFile) || !OriginalCppPreprocessor(text.substr(position))) return false;
-                }
-            } else if (next == '/') {
-                if (character(position + 1) == '/' || character(position + 1) == '*') return false;
-            } else if (next == '{' || next == '}' || next == '[') {
-                maybeJson = true;
-            } else if (next == '"') {
-                maybeJson |= maybeIni;
-            } else {
-                notJson |= next != '\0';
-            }
-        }
+        if (!probe.ReadLine(position)) return false;
         position = text.find_first_of("\r\n", position);
         if (position == std::string_view::npos) break;
-        while (character(position) == '\r' || character(position) == '\n')
+        while (probe.Character(position) == '\r' || probe.Character(position) == '\n')
             ++position;
     }
-    return maybeIni && !(maybeJson && !notJson);
+    return probe.maybeIni && !(probe.maybeJson && !probe.notJson);
 }
 
 bool MarkupNameStart(unsigned char ch) {
@@ -217,39 +238,42 @@ std::optional<SyntaxLanguage> SniffMarkupFamily(std::string_view prefix, Filenam
 }
 } // namespace
 
-SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& extensions,
-                               const wxString& favoriteSchemes) {
+namespace {
+SyntaxLanguage ExtensionDialect(SyntaxLanguage language, const wxString& extension) {
     using enum SyntaxLanguage;
-    const auto name = wxFileName(path).GetFullName();
     const auto catalog = SyntaxCatalog();
-    // Pinned Styles.cpp::Style_GetLexerFromFile checks these .txt names first.
-    if (name.CmpNoCase("CMakeLists.txt") == 0 || name.CmpNoCase("CMakeCache.txt") == 0) return CMake;
-    if (const auto originalExtension = FileExtension(path);
-        name.StartsWith(".") && (originalExtension.StartsWith("bash") || originalExtension == "profile"))
-        return Bash;
-    wxString extension = FileExtension(path);
-    for (size_t index = 0; index < extension.length(); ++index) {
-        const auto ch = extension[index].GetValue();
-        if (ch >= 'A' && ch <= 'Z') extension[index] = ch + ('a' - 'A');
+    if (language == Html && extension == "asp") return AspVb;
+    if (language == Html && extension == "aspx") return AspxCs;
+    // Keep delivered dialect identities when their canonical association
+    // retains the suffix; custom suffixes use the canonical scheme.
+    for (size_t index = catalog.size(); index-- > 0;) {
+        const auto& definition = catalog[index];
+        if (SyntaxSettingsLanguage(definition.language) != language) continue;
+        for (const auto* candidate : definition.extensions)
+            if (extension == candidate) return definition.language;
     }
-    // Original MySQL settings use the generic Config scheme and remain eligible
-    // for shebang/XML sniffing, rather than the Ini Config File association.
-    const auto lowerName = name.Lower();
-    if (lowerName.StartsWith("my") && (extension == "ini" || extension == "cnf")) return PlainText;
-    // Dialect-specific associations precede their canonical scheme's full list.
-    const auto dialect = [&](SyntaxLanguage language) {
-        if (language == Html && extension == "asp") return AspVb;
-        if (language == Html && extension == "aspx") return AspxCs;
-        // Keep delivered dialect identities when their canonical association
-        // retains the suffix; custom suffixes use the canonical scheme.
-        for (size_t index = catalog.size(); index-- > 0;) {
-            const auto& definition = catalog[index];
-            if (SyntaxSettingsLanguage(definition.language) != language) continue;
+    return language;
+}
+
+wxString AssociationExtensions(std::optional<SyntaxLanguage> language, std::string_view stockExtensions,
+                               const SyntaxExtensions& extensions) {
+    const auto catalog = SyntaxCatalog();
+    auto effective = language ? SyntaxExtensionsFor(*language, extensions)
+                              : wxString::FromUTF8(stockExtensions.data(), stockExtensions.size());
+    if (language && !extensions.contains(*language)) {
+        // Delivered dialects share the original canonical association slot.
+        // An explicit replacement still replaces that whole scheme's list.
+        for (const auto& definition : catalog) {
+            if (definition.language == *language || SyntaxSettingsLanguage(definition.language) != *language) continue;
             for (const auto* candidate : definition.extensions)
-                if (extension == candidate) return definition.language;
+                effective += ";" + wxString::FromUTF8(candidate);
         }
-        return language;
-    };
+    }
+    return effective;
+}
+
+std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, const SyntaxExtensions& extensions,
+                                                 const wxString& favoriteSchemes) {
     auto associations = originalSyntaxAssociations;
     // Styles.cpp::Style_SetFavoriteSchemes keeps both text schemes fixed, then
     // moves each configured favorite ahead of the remaining original schemes.
@@ -265,22 +289,36 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
     }
     for (const auto& [identity, stockExtensions] : associations) {
         const auto language = SyntaxFromOriginalSchemeId(identity);
-        auto effective = language ? SyntaxExtensionsFor(*language, extensions)
-                                  : wxString::FromUTF8(stockExtensions.data(), stockExtensions.size());
-        if (language && !extensions.contains(*language)) {
-            // Delivered dialects share the original canonical association slot.
-            // An explicit replacement still replaces that whole scheme's list.
-            for (const auto& definition : catalog) {
-                if (definition.language == *language || SyntaxSettingsLanguage(definition.language) != *language)
-                    continue;
-                for (const auto* candidate : definition.extensions)
-                    effective += ";" + wxString::FromUTF8(candidate);
-            }
-        }
+        const auto effective = AssociationExtensions(language, stockExtensions, extensions);
         wxStringTokenizer candidates(effective, "; \t\r\n", wxTOKEN_STRTOK);
         while (candidates.HasMoreTokens())
-            if (extension.CmpNoCase(candidates.GetNextToken()) == 0) return language ? dialect(*language) : PlainText;
+            if (extension.CmpNoCase(candidates.GetNextToken()) == 0)
+                return language ? ExtensionDialect(*language, extension) : SyntaxLanguage::PlainText;
     }
+    return std::nullopt;
+}
+
+} // namespace
+
+SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& extensions,
+                               const wxString& favoriteSchemes) {
+    using enum SyntaxLanguage;
+    const auto name = wxFileName(path).GetFullName();
+    // Pinned Styles.cpp::Style_GetLexerFromFile checks these .txt names first.
+    if (name.CmpNoCase("CMakeLists.txt") == 0 || name.CmpNoCase("CMakeCache.txt") == 0) return CMake;
+    if (const auto originalExtension = FileExtension(path);
+        name.StartsWith(".") && (originalExtension.StartsWith("bash") || originalExtension == "profile"))
+        return Bash;
+    wxString extension = FileExtension(path);
+    for (size_t index = 0; index < extension.length(); ++index) {
+        const auto ch = extension[index].GetValue();
+        if (ch >= 'A' && ch <= 'Z') extension[index] = ch + ('a' - 'A');
+    }
+    // Original MySQL settings use the generic Config scheme and remain eligible
+    // for shebang/XML sniffing, rather than the Ini Config File association.
+    const auto lowerName = name.Lower();
+    if (lowerName.StartsWith("my") && (extension == "ini" || extension == "cnf")) return PlainText;
+    if (const auto language = AssociatedLanguage(extension, extensions, favoriteSchemes)) return *language;
     // Even an original association whose lexer is not delivered precedes the
     // Makefile/Kbuild filename fallback (for example Makefile.rb or Kbuild.cfg).
     if (!extension.empty() && OriginalFilenameMatch("file." + extension) != FilenameMatch::Unknown) return PlainText;
@@ -292,6 +330,25 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
         if (name.CmpNoCase(ruby) == 0) return Ruby;
     return PlainText;
 }
+
+namespace {
+std::optional<DetectedSyntax> DetectUnassociatedLanguage(const wxString& path, std::string_view prefix,
+                                                         FilenameMatch match, bool noHtmlGuess,
+                                                         std::optional<SyntaxLanguage> interpreter) {
+    using enum SyntaxLanguage;
+    if (auto markup = SniffMarkupFamily(prefix, match, noHtmlGuess)) {
+        const auto dialect = DetectMarkupDocType(prefix);
+        // Pinned Style_SetLexerFromFile promotes a prefix-selected XML
+        // family only for WEB; other sniffed dialects retain that family.
+        if (*markup == Xml && dialect == Html) markup = Html;
+        return DetectedSyntax{*markup, dialect};
+    }
+    if (interpreter) return DetectedSyntax{*interpreter};
+    if (match == FilenameMatch::Unknown && SniffIniContent(prefix, wxFileName(path).GetFullName().StartsWith(".")))
+        return DetectedSyntax{Ini};
+    return match == FilenameMatch::Config ? std::optional{DetectedSyntax{PlainText}} : std::nullopt;
+}
+} // namespace
 
 std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_view prefix,
                                              SyntaxDetectionOptions options) {
@@ -323,15 +380,5 @@ std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_v
     // files are sniffed too. CGI interpreter sniffing already preceded associations.
     const auto match = templateConfig ? FilenameMatch::Config : OriginalFilenameMatch(path);
     if (match == FilenameMatch::Associated) return DetectedSyntax{PlainText};
-    if (auto markup = SniffMarkupFamily(prefix, match, options.noHtmlGuess)) {
-        const auto dialect = DetectMarkupDocType(prefix);
-        // Pinned Style_SetLexerFromFile promotes a prefix-selected XML
-        // family only for WEB; other sniffed dialects retain that family.
-        if (*markup == Xml && dialect == Html) markup = Html;
-        return DetectedSyntax{*markup, dialect};
-    }
-    if (interpreter) return DetectedSyntax{*interpreter};
-    if (match == FilenameMatch::Unknown && SniffIniContent(prefix, wxFileName(path).GetFullName().StartsWith(".")))
-        return DetectedSyntax{Ini};
-    return match == FilenameMatch::Config ? std::optional{DetectedSyntax{PlainText}} : std::nullopt;
+    return DetectUnassociatedLanguage(path, prefix, match, options.noHtmlGuess, interpreter);
 }

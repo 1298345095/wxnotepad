@@ -2,11 +2,12 @@
 #include "editor/editor_control.h"
 #include "editor/platform/custom_case.h"
 #include <wx/menu.h>
+#include <memory>
 #include <wx/translation.h>
 #include <array>
 
 void EditorFrame::AppendTransliterationCommands(wxMenu* tools) {
-    auto* transliteration = new wxMenu;
+    auto transliteration = std::make_unique<wxMenu>();
     struct Conversion {
         const char* label;
         const char* help;
@@ -44,5 +45,6 @@ void EditorFrame::AppendTransliterationCommands(wxMenu* tools) {
             id);
     }
     // TRANSLATORS: Original Tools/Text Transliteration submenu.
-    tools->AppendSubMenu(transliteration, _("Text &Transliteration"));
+    tools->AppendSubMenu(transliteration.get(), _("Text &Transliteration"));
+    transliteration.release();
 }

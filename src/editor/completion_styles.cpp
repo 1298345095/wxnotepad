@@ -1,6 +1,15 @@
 #include "editor/completion_styles.h"
 #include "editor/default_word_character.h"
 #include <SciLexer.h>
+#include <initializer_list>
+
+namespace {
+void AddMaskValues(std::array<uint32_t, 8>& mask, std::initializer_list<unsigned> values) {
+    for (const auto value : values)
+        mask[value >> 5] |= 1U << (value & 31);
+}
+} // namespace
+
 CompletionStyles CompletionStylesFor(const SyntaxDefinition& definition) {
     using enum SyntaxLanguage;
     CompletionStyles result;
@@ -20,79 +29,62 @@ CompletionStyles CompletionStylesFor(const SyntaxDefinition& definition) {
     // Original pinned generated cache cases. Keep masks independent of display styles.
     switch (definition.language) {
     case Swift:
-        for (const auto style : {SCE_SWIFT_STRING_ED, SCE_SWIFT_TRIPLE_STRING_ED})
-            result.rawStrings[style >> 5] |= 1U << (style & 31);
-        for (const auto style : {SCE_SWIFT_CLASS, SCE_SWIFT_STRUCT, SCE_SWIFT_PROTOCOL, SCE_SWIFT_ENUM})
-            result.genericTypes[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.rawStrings, {SCE_SWIFT_STRING_ED, SCE_SWIFT_TRIPLE_STRING_ED});
+        AddMaskValues(result.genericTypes, {SCE_SWIFT_CLASS, SCE_SWIFT_STRUCT, SCE_SWIFT_PROTOCOL, SCE_SWIFT_ENUM});
         break;
     case Zig:
         result.rawStrings[SCE_ZIG_MULTISTRING >> 5] |= 1U << (SCE_ZIG_MULTISTRING & 31);
         break;
     case Ruby:
-        for (const auto ch : {'!', '$', '?', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'!', '$', '?', '@'});
         result.rawStrings[SCE_RB_STRING_SQ >> 5] |= 1U << (SCE_RB_STRING_SQ & 31);
         result.plainText[SCE_RB_DATASECTION >> 5] |= 1U << (SCE_RB_DATASECTION & 31);
         break;
     case Perl:
-        for (const auto ch : {'$', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'$', '@'});
         result.rawStrings[SCE_PL_STRING_SQ >> 5] |= 1U << (SCE_PL_STRING_SQ & 31);
-        for (const auto style : {SCE_PL_POD, SCE_PL_POD_VERB, SCE_PL_DATASECTION})
-            result.plainText[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.plainText, {SCE_PL_POD, SCE_PL_POD_VERB, SCE_PL_DATASECTION});
         break;
     case Tcl:
-        for (const auto ch : {'$', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'$', '@'});
         break;
     case Makefile:
-        for (const auto ch : {'!', '$', '-'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'!', '$', '-'});
         break;
     case PowerShell:
-        for (const auto ch : {'$', '-', ':', '?', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
-        for (const auto style : {SCE_POWERSHELL_STRING_SQ, SCE_POWERSHELL_HERE_STRING_SQ})
-            result.rawStrings[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.wordCharacters, {'$', '-', ':', '?', '@'});
+        AddMaskValues(result.rawStrings, {SCE_POWERSHELL_STRING_SQ, SCE_POWERSHELL_HERE_STRING_SQ});
         break;
     case Css:
     case Scss:
     case Less:
     case Hss:
-        for (const auto ch : {'$', '-', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'$', '-', '@'});
         break;
     case Sql:
-        for (const auto ch : {'$', '@'})
-            result.wordCharacters[ch >> 5] |= 1U << (ch & 31);
-        for (const auto ch : {'B', 'Q', 'X', 'b', 'q', 'x'})
-            result.characterPrefixes[ch >> 5] |= 1U << (ch & 31);
+        AddMaskValues(result.wordCharacters, {'$', '@'});
+        AddMaskValues(result.characterPrefixes, {'B', 'Q', 'X', 'b', 'q', 'x'});
         result.rawStrings[SCE_SQL_QOPERATOR >> 5] |= 1U << (SCE_SQL_QOPERATOR & 31);
-        for (const unsigned style : {SCE_SQL_WORD, SCE_SQL_WORD2, SCE_SQL_USER1, SCE_SQL_HEX, SCE_SQL_HEX2})
-            result.ignoredWords[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.ignoredWords, {SCE_SQL_WORD, SCE_SQL_WORD2, SCE_SQL_USER1, SCE_SQL_HEX, SCE_SQL_HEX2});
         break;
     case Java:
         result.wordCharacters['$' >> 5] |= 1U << ('$' & 31);
         result.wordCharacters[':' >> 5] |= 1U << (':' & 31);
-        for (const auto style : {SCE_JAVA_CLASS, SCE_JAVA_INTERFACE, SCE_JAVA_ENUM})
-            result.genericTypes[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.genericTypes, {SCE_JAVA_CLASS, SCE_JAVA_INTERFACE, SCE_JAVA_ENUM});
         break;
     case CSharp:
         result.wordCharacters['@' >> 5] |= 1U << ('@' & 31);
-        for (const auto style :
-             {SCE_CSHARP_VERBATIM_STRING, SCE_CSHARP_INTERPOLATED_VERBATIM_STRING, SCE_CSHARP_RAWSTRING_SL,
-              SCE_CSHARP_INTERPOLATED_RAWSTRING_SL, SCE_CSHARP_RAWSTRING_ML, SCE_CSHARP_INTERPOLATED_RAWSTRING_ML})
-            result.rawStrings[style >> 5] |= 1U << (style & 31);
-        for (const auto style :
-             {SCE_CSHARP_CLASS, SCE_CSHARP_INTERFACE, SCE_CSHARP_STRUCT, SCE_CSHARP_ENUM, SCE_CSHARP_WORD2})
-            result.genericTypes[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.rawStrings, {SCE_CSHARP_VERBATIM_STRING, SCE_CSHARP_INTERPOLATED_VERBATIM_STRING,
+                                          SCE_CSHARP_RAWSTRING_SL, SCE_CSHARP_INTERPOLATED_RAWSTRING_SL,
+                                          SCE_CSHARP_RAWSTRING_ML, SCE_CSHARP_INTERPOLATED_RAWSTRING_ML});
+        AddMaskValues(result.genericTypes,
+                      {SCE_CSHARP_CLASS, SCE_CSHARP_INTERFACE, SCE_CSHARP_STRUCT, SCE_CSHARP_ENUM, SCE_CSHARP_WORD2});
         break;
     case Kotlin:
         result.wordCharacters['$' >> 5] |= 1U << ('$' & 31);
         result.wordCharacters[':' >> 5] |= 1U << (':' & 31);
         result.rawStrings[SCE_KOTLIN_RAWSTRING >> 5] |= 1U << (SCE_KOTLIN_RAWSTRING & 31);
-        for (const auto style : {SCE_KOTLIN_CLASS, SCE_KOTLIN_INTERFACE, SCE_KOTLIN_ENUM})
-            result.genericTypes[style >> 5] |= 1U << (style & 31);
+        AddMaskValues(result.genericTypes, {SCE_KOTLIN_CLASS, SCE_KOTLIN_INTERFACE, SCE_KOTLIN_ENUM});
         break;
     case Toml:
     case Yaml:

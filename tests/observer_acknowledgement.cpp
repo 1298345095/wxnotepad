@@ -54,6 +54,10 @@ public:
     PendingNativeActivity() : source_(g_idle_add(+[](gpointer) -> gboolean { return G_SOURCE_CONTINUE; }, nullptr)) {
         Require(source_ != 0, "keep real native activity queued during the publication obstruction");
     }
+    PendingNativeActivity(const PendingNativeActivity&) = delete;
+    PendingNativeActivity& operator=(const PendingNativeActivity&) = delete;
+    PendingNativeActivity(PendingNativeActivity&&) = delete;
+    PendingNativeActivity& operator=(PendingNativeActivity&&) = delete;
     ~PendingNativeActivity() { g_source_remove(source_); }
 
 private:

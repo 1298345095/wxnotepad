@@ -42,7 +42,7 @@ public:
         tree_->SetName("Scheme styles");
         AppLocalization::SetAccessibleName(*tree_, _("Scheme styles"));
         layout->Add(tree_, 0, wxEXPAND | wxALL, FromDIP(DialogLayout::MarginDip));
-        auto* fields = new wxBoxSizer(wxVERTICAL);
+        auto fields = std::make_unique<wxBoxSizer>(wxVERTICAL);
         auto* help = new wxTextCtrl(
             this, wxID_ANY,
             _("Select a scheme to edit its filename extensions, or select a style.\n"
@@ -64,8 +64,8 @@ public:
                                    wxTE_MULTILINE | wxTE_READONLY);
         defaults_->SetName("Built-in default value");
         fields->Add(defaults_, 1, wxEXPAND | wxBOTTOM, FromDIP(DialogLayout::GapDip));
-        auto* tools = new wxBoxSizer(wxHORIZONTAL);
-        const auto button = [this, tools](int id, const wxString& caption, const wxString& name) {
+        auto tools = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
+        const auto button = [this, tools = tools.get()](int id, const wxString& caption, const wxString& name) {
             auto* control = new wxButton(this, id, caption);
             control->SetName(name);
             tools->Add(control, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
@@ -78,23 +78,26 @@ public:
         reset_ = button(wxID_RESET, _("&Reset"), "Reset style");
         auto* previous = button(wxID_ANY, "↑", "Previous style");
         auto* next = button(wxID_ANY, "↓", "Next style");
-        fields->Add(tools, 0, wxALIGN_RIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
-        auto* footer = new wxBoxSizer(wxHORIZONTAL);
-        auto* import = new wxButton(this, wxID_OPEN, _("&Import..."));
-        import->SetName("Import schemes");
+        fields->Add(tools.get(), 0, wxALIGN_RIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
+        tools.release();
+        auto footer = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
+        auto* importStyles = new wxButton(this, wxID_OPEN, _("&Import..."));
+        importStyles->SetName("Import schemes");
         auto* exportStyles = new wxButton(this, wxID_SAVEAS, _("E&xport..."));
         exportStyles->SetName("Export schemes");
-        import->Enable(store_ != nullptr);
+        importStyles->Enable(store_ != nullptr);
         exportStyles->Enable(store_ != nullptr);
-        footer->Add(import, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
+        footer->Add(importStyles, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
         footer->Add(exportStyles, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
         auto* resetAll = new wxButton(this, wxID_ANY, _("Reset All"));
         resetAll->SetName("Reset all styles");
         footer->Add(resetAll, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
         footer->AddStretchSpacer();
         footer->Add(CreateButtonSizer(wxOK | wxCANCEL));
-        fields->Add(footer, 0, wxEXPAND);
-        layout->Add(fields, 1, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
+        fields->Add(footer.get(), 0, wxEXPAND);
+        footer.release();
+        layout->Add(fields.get(), 1, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
+        fields.release();
         tree_->Bind(wxEVT_TREE_SEL_CHANGING, [this](wxTreeEvent&) { CommitEdit(); });
         tree_->Bind(wxEVT_TREE_SEL_CHANGED, [this](wxTreeEvent&) { ShowSelection(); });
         Bind(
@@ -140,7 +143,7 @@ public:
         back_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChooseColour(false); });
         previous->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Navigate(false); });
         next->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Navigate(true); });
-        import->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SchemeFile(true); });
+        importStyles->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SchemeFile(true); });
         exportStyles->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SchemeFile(false); });
         Populate(current);
         DialogLayout::Fit(*this, std::move(layout), DialogLayout::Resize::Both);
@@ -331,29 +334,28 @@ private:
             wxStringTokenizer tokens(edit_->GetValue(), ";");
             while (tokens.HasMoreTokens()) {
                 const auto token = tokens.GetNextToken().Trim().Trim(false);
-                if (!token.empty() && token.BeforeFirst(':') != key) {
-                    if (!result.empty()) result += "; ";
-                    result += token;
-                }
+                if (token.empty() || token.BeforeFirst(':') == key) continue;
+                if (!result.empty()) result += "; ";
+                result += token;
             }
             if (!result.empty()) result += "; ";
             edit_->SetValue(result + key + ":" + chosen.GetAsString(wxC2S_HTML_SYNTAX));
         }
         edit_->SetFocus();
     }
-    void SchemeFile(bool import) {
+    void SchemeFile(bool importStyles) {
         CommitEdit();
-        wxFileDialog dialog(this, import ? _("Import Schemes") : _("Export Schemes"), {}, {},
+        wxFileDialog dialog(this, importStyles ? _("Import Schemes") : _("Export Schemes"), {}, {},
                             _("INI Files (*.ini)|*.ini|All Files (*)|*"),
-                            import ? wxFD_OPEN | wxFD_FILE_MUST_EXIST : wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+                            importStyles ? wxFD_OPEN | wxFD_FILE_MUST_EXIST : wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
         if (dialog.ShowModal() == wxID_OK) {
             const bool success =
-                import ? store_->ImportStyles(dialog.GetPath()) : store_->ExportStyles(dialog.GetPath());
+                importStyles ? store_->ImportStyles(dialog.GetPath()) : store_->ExportStyles(dialog.GetPath());
             if (!success)
                 wxMessageBox(wxString::Format(_("Could not access %s"), dialog.GetPath()),
-                             import ? _("Could not import schemes") : _("Could not export schemes"),
+                             importStyles ? _("Could not import schemes") : _("Could not export schemes"),
                              wxOK | wxICON_ERROR, this);
-            if (import && success) {
+            if (importStyles && success) {
                 ShowSelection();
                 wxTreeItemIdValue cookie;
                 tree_->SelectItem(tree_->GetFirstChild(tree_->GetRootItem(), cookie));

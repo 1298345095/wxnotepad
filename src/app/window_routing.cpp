@@ -86,6 +86,26 @@ wxString EncodeRequest(const WindowRequest& request) {
            "\n" + wxBase64Encode(startup.data(), startup.size());
 }
 
+bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
+    if ((parts[5] != "0" && parts[5] != "1") || (parts[8] != "0" && parts[8] != "1")) return false;
+    request.readOnly = parts[5] == "1";
+    request.ordinaryFile = parts[8] == "1";
+    wxLongLong_t line = 0, column = 0;
+    if (!parts[6].ToLongLong(&line) || !parts[7].ToLongLong(&column)) return false;
+    request.line = static_cast<Scintilla::Position>(line);
+    request.column = static_cast<Scintilla::Position>(column);
+    if (!parts[9].empty()) {
+        unsigned long type = 0;
+        if (!parts[9].ToLongLong(&line) || !parts[10].ToLongLong(&column) || !parts[11].ToULong(&type) ||
+            type > std::numeric_limits<unsigned>::max())
+            return false;
+        request.initialLocation =
+            InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};
+    } else if (!parts[10].empty() || !parts[11].empty())
+        return false;
+    return true;
+}
+
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
@@ -119,22 +139,7 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
         if (!source) return std::nullopt;
         request.source = *source;
     }
-    if ((parts[5] != "0" && parts[5] != "1") || (parts[8] != "0" && parts[8] != "1")) return std::nullopt;
-    request.readOnly = parts[5] == "1";
-    request.ordinaryFile = parts[8] == "1";
-    wxLongLong_t line = 0, column = 0;
-    if (!parts[6].ToLongLong(&line) || !parts[7].ToLongLong(&column)) return std::nullopt;
-    request.line = static_cast<Scintilla::Position>(line);
-    request.column = static_cast<Scintilla::Position>(column);
-    if (!parts[9].empty()) {
-        unsigned long type = 0;
-        if (!parts[9].ToLongLong(&line) || !parts[10].ToLongLong(&column) || !parts[11].ToULong(&type) ||
-            type > std::numeric_limits<unsigned>::max())
-            return std::nullopt;
-        request.initialLocation =
-            InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};
-    } else if (!parts[10].empty() || !parts[11].empty())
-        return std::nullopt;
+    if (!DecodeRequestLocation(parts, request)) return std::nullopt;
     const auto startup = wxBase64Decode(parts[12]);
     request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
     return request;
@@ -279,6 +284,29 @@ wxString Exchange(wxConnectionBase& connection, const wxString& command) {
 #endif
 } // namespace
 
+#ifdef __WXGTK__
+namespace {
+void ApplyStartupId(wxWindow& frame, const wxString& startupId) {
+    if (startupId.empty()) return;
+    auto* widget = GTK_WIDGET(frame.GetHandle());
+    auto* display = gtk_widget_get_display(widget);
+    if (GDK_IS_WAYLAND_DISPLAY(display)) {
+        WindowRouting::SetStartupId(startupId);
+        return;
+    }
+    if (!GDK_IS_X11_DISPLAY(display)) return;
+    // The synthetic _TIME form presents itself in GTK. Pass that timestamp
+    // directly so the later Raise remains the focus request.
+    if (startupId.StartsWith("_TIME")) {
+        unsigned long time = 0;
+        if (startupId.Mid(5).ToULong(&time) && time <= std::numeric_limits<guint32>::max())
+            gdk_x11_window_set_user_time(gtk_widget_get_window(widget), static_cast<guint32>(time));
+    } else
+        gtk_window_set_startup_id(GTK_WINDOW(widget), startupId.utf8_str());
+}
+} // namespace
+#endif
+
 struct WindowRouting::Impl final : wxEvtHandler {
     EditorFrame* frame;
     bool receiving = false;
@@ -394,22 +422,7 @@ struct WindowRouting::Impl final : wxEvtHandler {
             startupId = request->startupId;
         receiving = true;
 #ifdef __WXGTK__
-        if (!startupId.empty()) {
-            auto* widget = GTK_WIDGET(frame->GetHandle());
-            auto* display = gtk_widget_get_display(widget);
-            if (GDK_IS_WAYLAND_DISPLAY(display)) {
-                WindowRouting::SetStartupId(startupId);
-            } else if (GDK_IS_X11_DISPLAY(display)) {
-                // The synthetic _TIME form presents itself in GTK. Pass that
-                // timestamp directly so Raise below remains the focus request.
-                if (startupId.StartsWith("_TIME")) {
-                    unsigned long time = 0;
-                    if (startupId.Mid(5).ToULong(&time) && time <= std::numeric_limits<guint32>::max())
-                        gdk_x11_window_set_user_time(gtk_widget_get_window(widget), static_cast<guint32>(time));
-                } else
-                    gtk_window_set_startup_id(GTK_WINDOW(widget), startupId.utf8_str());
-            }
-        }
+        ApplyStartupId(*frame, startupId);
 #endif
         frame->Iconize(false);
         // wxMSW Raise calls SetForegroundWindow once; GTK presents through its
@@ -444,8 +457,8 @@ wxString WindowRouting::StartupId(const wxString& desktopId, const wxString& way
 void WindowRouting::SetStartupId(const wxString& id) {
 #ifdef __WXGTK__
     auto* display = gdk_display_get_default();
-    if (!id.empty() && GDK_IS_WAYLAND_DISPLAY(display))
-        gdk_wayland_display_set_startup_notification_id(display, id.utf8_str());
+    if (id.empty()) return;
+    if (GDK_IS_WAYLAND_DISPLAY(display)) gdk_wayland_display_set_startup_notification_id(display, id.utf8_str());
 #else
     (void)id;
 #endif

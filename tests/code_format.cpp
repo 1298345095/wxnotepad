@@ -28,7 +28,7 @@ void Choose(EditorFrame* frame, SyntaxLanguage language) {
     const auto label = LanguageName(language);
     const int id = TestSyntax::SchemeCommand(*frame->GetMenuBar(), label);
     Require(id != wxNOT_FOUND, "delivered scheme is available from its real menu");
-    TestSyntax::WithSchemeOptions(label, [=] { NativeSearch::Command(frame, id); });
+    TestSyntax::WithSchemeOptions(label, [frame, id] { NativeSearch::Command(frame, id); });
 }
 int Command(EditorFrame* frame, bool pretty) {
     return frame->GetMenuBar()->FindMenuItem("Tools", pretty ? "CSS/JS/JSON Pretty" : "CSS/JS/JSON Compress");

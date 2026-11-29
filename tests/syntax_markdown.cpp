@@ -39,6 +39,25 @@ constexpr std::array<Dialect, 3> dialects = {{
     {"GitLab GLFM", SyntaxLanguage::MarkdownGitLab, "1"},
     {"Pandoc", SyntaxLanguage::MarkdownPandoc, "2"},
 }};
+void MarkdownFontSizes(EditorControl* editor, const Dialect& dialect, intptr_t fontSize) {
+    using enum Scintilla::Message;
+    for (int style = 0; style <= SCE_MARKDOWN_HARD_LINE_BREAK; ++style) {
+        // Independent pinned stlDefault.cpp global roles: margin/Fold -2pt,
+        // control characters -1pt; all other Markdown styles inherit 12pt.
+        const int offset = style == std::to_underlying(Scintilla::StylesCommon::LineNumber) ||
+                                   style == std::to_underlying(Scintilla::StylesCommon::FoldDisplayText)
+                               ? 2
+                           : style == std::to_underlying(Scintilla::StylesCommon::ControlChar) ? 1
+                                                                                               : 0;
+        const auto expectedSize = fontSize - offset * Scintilla::FontSizeMultiplier;
+        const auto actualSize = editor->Send(StyleGetSizeFractional, style);
+        if (actualSize != expectedSize)
+            std::println(stderr, "Markdown dialect={} style={} expectedSize={} actualSize={} bodySize={}", dialect.name,
+                         style, expectedSize, actualSize, fontSize);
+        Require(actualSize == expectedSize,
+                "Markdown styles retain the base font and the original smaller Fold Ellipsis font");
+    }
+}
 void Workflows(EditorFrame* frame, SettingsStore& settings) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -67,22 +86,7 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
                     editor->Send(StyleGetFore, SCE_MARKDOWN_PLAIN_LINK) == 0x008064 &&
                     editor->Send(StyleGetFore, SCE_H_TAG) == 0x008064,
                 "Markdown installs original line flags, emphasis, headings, links and embedded HTML attributes");
-        for (int style = 0; style <= SCE_MARKDOWN_HARD_LINE_BREAK; ++style) {
-            // Independent pinned stlDefault.cpp global roles: margin/Fold -2pt,
-            // control characters -1pt; all other Markdown styles inherit 12pt.
-            const int offset = style == std::to_underlying(Scintilla::StylesCommon::LineNumber) ||
-                                       style == std::to_underlying(Scintilla::StylesCommon::FoldDisplayText)
-                                   ? 2
-                               : style == std::to_underlying(Scintilla::StylesCommon::ControlChar) ? 1
-                                                                                                   : 0;
-            const auto expectedSize = fontSize - offset * Scintilla::FontSizeMultiplier;
-            const auto actualSize = editor->Send(StyleGetSizeFractional, style);
-            if (actualSize != expectedSize)
-                std::println(stderr, "Markdown dialect={} style={} expectedSize={} actualSize={} bodySize={}",
-                             dialect.name, style, expectedSize, actualSize, fontSize);
-            Require(actualSize == expectedSize,
-                    "Markdown styles retain the base font and the original smaller Fold Ellipsis font");
-        }
+        MarkdownFontSizes(editor, dialect, fontSize);
         Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
                     StatusMetadata(frame).Contains(wxString(dialect.name) + " (override)"),
                 "same-path reopen retains the explicit Markdown dialect");

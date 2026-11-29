@@ -17,7 +17,6 @@
 #ifdef __WXGTK__
 #include <gdk/gdkkeysyms.h>
 #include <gdk/gdkx.h>
-#undef None
 #endif
 
 namespace {
@@ -661,6 +660,20 @@ private:
             Require(driver.choosers == 1 && TestFiles::Bytes(path) == "unsaved content",
                     "Save from Escape writes the actual unnamed document before closing");
     }
+#ifdef __WXGTK__
+    void QueueCloseNotifications(EditorFrame* candidate, int scenario, const std::string& text) {
+        if (scenario != 3) return;
+        if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(candidate->GetHandle())))) return;
+        // Closing immediately after an edit also has real document
+        // notifications queued when native focus is requested.
+        candidate->Editor()->Send(Scintilla::Message::BeginUndoAction);
+        candidate->Editor()->Send(Scintilla::Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        candidate->Editor()->Send(Scintilla::Message::EndUndoAction);
+        candidate->Editor()->Send(Scintilla::Message::Undo);
+        Require(TestEditor::Text(candidate->Editor()) == text,
+                "queued native document notifications retain the original close-case bytes");
+    }
+#endif
     void CloseCase(EditorFrame* sentinel, int scenario) {
         if (scenario == 5) {
             status_ = 0;
@@ -682,17 +695,7 @@ private:
                 NativeDialogs::FileCommandDriver driver(NativeDialogs::FileDialogProfile::Save, choice,
                                                         scenario == 3 ? TestFiles::Filename(path) : wxString{});
 #ifdef __WXGTK__
-                if (scenario == 3 &&
-                    !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(candidate->GetHandle())))) {
-                    // Closing immediately after an edit also has real document
-                    // notifications queued when native focus is requested.
-                    candidate->Editor()->Send(Scintilla::Message::BeginUndoAction);
-                    candidate->Editor()->Send(Scintilla::Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
-                    candidate->Editor()->Send(Scintilla::Message::EndUndoAction);
-                    candidate->Editor()->Send(Scintilla::Message::Undo);
-                    Require(TestEditor::Text(candidate->Editor()) == before.text,
-                            "queued native document notifications retain the original close-case bytes");
-                }
+                QueueCloseNotifications(candidate, scenario, before.text);
 #endif
                 candidate->SetTitle(wxString::Format("wxnotepad Escape candidate %d", scenario));
                 WindowActionKey(candidate, before.shift);

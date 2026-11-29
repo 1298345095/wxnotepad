@@ -42,6 +42,7 @@ private:
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
     bool SaveStyleProfile();
+    bool WritePreferences(const OriginalSettings& defaults);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
     std::vector<wxString> ReadRecentFiles() const;

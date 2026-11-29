@@ -194,7 +194,7 @@ void ShortcutsAndLanguages(EditorFrame* frame) {
                 "extra shortcut modifier preserves original exact matching");
     }
     for (const auto& language : SyntaxCatalog()) {
-        TestSyntax::WithSchemeOptions(wxString(language.name), [&] {
+        TestSyntax::WithSchemeOptions(wxString(language.name), [frame, &language] {
             NativeSearch::Command(frame, TestSyntax::SchemeCommand(*frame->GetMenuBar(), language.name));
         });
         for (int mapping = 40204; mapping <= 40207; ++mapping) {

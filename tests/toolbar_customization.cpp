@@ -89,8 +89,9 @@ void RebuildVisibilityAndFullscreen(EditorFrame* frame) {
         // editor paints. Observe both at the requested bounds before comparing
         // the toolbar rebuild, within the existing paint deadline.
         const auto bounds = wxDisplay(frame).GetGeometry();
-        NativePaint::Complete(frame->Editor(),
-                              [&] { return frame->GetRect() == bounds && nativeClient() == bounds.GetSize(); });
+        NativePaint::Complete(frame->Editor(), [frame, &bounds, &nativeClient] {
+            return frame->GetRect() == bounds && nativeClient() == bounds.GetSize();
+        });
     } else
 #endif
         NativePaint::Complete(frame->Editor());

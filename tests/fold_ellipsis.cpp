@@ -65,6 +65,10 @@ PaintPixels Pixels(EditorControl* editor, const wxRect& area) {
         Capture(EditorControl* editor, const wxRect& area) : widget_(editor->GetConnectWidget()), area_(area) {
             handler_ = g_signal_connect_after(widget_, "draw", G_CALLBACK(Draw), this);
         }
+        Capture(const Capture&) = delete;
+        Capture& operator=(const Capture&) = delete;
+        Capture(Capture&&) = delete;
+        Capture& operator=(Capture&&) = delete;
         ~Capture() { g_signal_handler_disconnect(widget_, handler_); }
         PaintPixels result;
         bool pending = true;

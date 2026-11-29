@@ -17,6 +17,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef __WXMSW__
 #include <shlobj.h>
@@ -50,6 +51,10 @@ public:
         Require(fs::create_directory(path_), "creates a private backup fixture directory");
     }
 
+    BackupFixtureRoot(const BackupFixtureRoot&) = delete;
+    BackupFixtureRoot& operator=(const BackupFixtureRoot&) = delete;
+    BackupFixtureRoot(BackupFixtureRoot&&) = delete;
+    BackupFixtureRoot& operator=(BackupFixtureRoot&&) = delete;
     ~BackupFixtureRoot() {
         std::error_code error;
         fs::remove_all(path_, error);
@@ -89,6 +94,12 @@ std::vector<fs::path> MatchingNames(const fs::path& directory, const fs::path& p
 
 class OwnedBackups {
 public:
+    OwnedBackups() = default;
+    explicit OwnedBackups(std::vector<fs::path> owned) : paths(std::move(owned)) {}
+    OwnedBackups(const OwnedBackups&) = delete;
+    OwnedBackups& operator=(const OwnedBackups&) = delete;
+    OwnedBackups(OwnedBackups&&) = delete;
+    OwnedBackups& operator=(OwnedBackups&&) = delete;
     ~OwnedBackups() {
         std::error_code error;
         for (const auto& path : paths)

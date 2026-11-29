@@ -176,7 +176,7 @@ void Language(EditorFrame* frame, bool cpp) {
 void Choose(EditorFrame* frame, const char* label) {
     const auto id = TestSyntax::SchemeCommand(*frame->GetMenuBar(), label);
     Require(id != wxNOT_FOUND, "supported language choice must exist");
-    TestSyntax::WithSchemeOptions(label, [&] { Command(frame, id); });
+    TestSyntax::WithSchemeOptions(label, [frame, id] { Command(frame, id); });
     Require(frame->GetMenuBar()->IsChecked(id) && StatusMetadata(frame).Contains("override"),
             "manual language command must check its item and display the override");
 }

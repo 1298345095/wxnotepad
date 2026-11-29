@@ -53,6 +53,19 @@ std::string_view KeywordEnd(int lexer, std::string_view head) {
     if (word == "for") return "endfor";
     return {};
 }
+
+void AdjustKeywordIndent(EditorControl& editor, intptr_t line, bool& indent, std::string_view& keywordEnd) {
+    if (!indent || (editor.Send(Message::GetFoldLevel, line) & std::to_underlying(Scintilla::FoldLevel::HeaderFlag)))
+        return;
+    const auto parent = editor.Send(Message::GetFoldParent, line);
+    if (parent + 1 != line) {
+        indent = false;
+        keywordEnd = {};
+        return;
+    }
+    const auto child = editor.Send(Message::GetLastChild, parent, -1);
+    if (editor.Send(Message::LineLength, child)) keywordEnd = {};
+}
 } // namespace
 
 void EditorControl::IndentLines(bool forwards) {
@@ -99,17 +112,7 @@ void TypingAssistance::IndentNewLine() {
         editor_.Send(Message::GetStyleIndexAt, previousStart + leading) == styles_.autoIndentWordStyle) {
         keywordEnd = KeywordEnd(styles_.lexer, std::string_view(previous).substr(first, contentLength - first));
         indent = !keywordEnd.empty();
-        if (indent &&
-            !(editor_.Send(Message::GetFoldLevel, line) & std::to_underlying(Scintilla::FoldLevel::HeaderFlag))) {
-            const auto parent = editor_.Send(Message::GetFoldParent, line);
-            if (parent + 1 == line) {
-                const auto child = editor_.Send(Message::GetLastChild, parent, -1);
-                if (editor_.Send(Message::LineLength, child)) keywordEnd = {};
-            } else {
-                indent = false;
-                keywordEnd = {};
-            }
-        }
+        AdjustKeywordIndent(editor_, line, indent, keywordEnd);
     }
     auto caret = position + leading;
     if (indent) {
