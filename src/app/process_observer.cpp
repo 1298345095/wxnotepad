@@ -156,9 +156,12 @@ void ProcessObserver::Publish() {
     using enum Scintilla::Message;
     if (!frame_) return;
 #ifdef __WXGTK__
+    // Only initial presentation gates observation. GTK discards old frame
+    // timings, and a covered window may later have no completed entry left.
+    if (!initialFramePresented_) initialFramePresented_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
-    // acknowledgement pending so the normal timer retries after presentation.
-    if (!NativeFramePresented(frame_)) {
+    // acknowledgement pending so the normal timer retries initial presentation.
+    if (!initialFramePresented_) {
         publishPending_ = true;
         return;
     }

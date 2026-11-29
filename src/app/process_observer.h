@@ -38,6 +38,9 @@ private:
     bool closePending_ = false;
     bool commandPending_ = false;
     bool dispatching_ = false;
+#ifdef __WXGTK__
+    bool initialFramePresented_ = false;
+#endif
     void Publish();
     void CommandFailure(const char* stage, unsigned long error);
     std::optional<Command> ConsumeCommand(const wxString& path);
