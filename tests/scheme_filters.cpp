@@ -114,23 +114,21 @@ public:
         auto* lifetime = new wxFrame(nullptr, wxID_ANY, "Native scheme filters");
         CallAfter([this, lifetime] {
             try {
-                // Frozen original-filter-summary.json: original 2nd Text File is
-                // not delivered; existing compact application captions are retained.
-                Case("67 1 32", {"All Files", "Python", "Plain Text", "Rust", "C/C++"},
-                     {"Python", "Plain Text", "Rust", "C/C++", "All Files"});
-                Case("32 1 67", {"All Files", "Python", "Plain Text", "C/C++", "Rust"},
-                     {"Python", "Plain Text", "C/C++", "Rust", "All Files"});
-                Case("67 1", {"All Files", "Python", "Plain Text", "Rust", "C/C++"},
-                     {"Python", "Plain Text", "Rust", "C/C++", "All Files"});
-                // Independent #268 original-filters-01 capture, excluding the
-                // undelivered original 2nd Text File as in the cases above.
-                Case("50 48 45", {"All Files", "Python", "Plain Text", "Diff File", "Ini Config File", "Makefile"},
-                     {"Python", "Plain Text", "Diff File", "Ini Config File", "Makefile", "All Files"});
-                Case("33 31 35", {"All Files", "Python", "Plain Text", "Ruby Script", "Perl Script", "Tcl Script"},
-                     {"Python", "Plain Text", "Ruby Script", "Perl Script", "Tcl Script", "All Files"});
-                Case("75 82 2", {"All Files", "Python", "Plain Text", "Swift Source", "Zig Source", "Java Source"},
-                     {"Python", "Plain Text", "Swift Source", "Zig Source", "Java Source", "All Files"});
-                Case({}, {"All Files", "Python", "Plain Text"}, {"Python", "Plain Text", "All Files"});
+                // Frozen original-filter-summary.json: both original fixed text schemes precede favorites.
+                Case("67 1 32", {"All Files", "Python", "Plain Text", "2nd Text File", "Rust", "C/C++"},
+                     {"Python", "Plain Text", "2nd Text File", "Rust", "C/C++", "All Files"});
+                Case("32 1 67", {"All Files", "Python", "Plain Text", "2nd Text File", "C/C++", "Rust"},
+                     {"Python", "Plain Text", "2nd Text File", "C/C++", "Rust", "All Files"});
+                Case("67 1", {"All Files", "Python", "Plain Text", "2nd Text File", "Rust", "C/C++"},
+                     {"Python", "Plain Text", "2nd Text File", "Rust", "C/C++", "All Files"});
+                // Independent #268 original-filters-01 capture, including both fixed text schemes.
+                Case("50 48 45", {"All Files", "Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile"},
+                     {"Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile", "All Files"});
+                Case("33 31 35", {"All Files", "Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script"},
+                     {"Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script", "All Files"});
+                Case("75 82 2", {"All Files", "Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source"},
+                     {"Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source", "All Files"});
+                Case({}, {"All Files", "Python", "Plain Text", "2nd Text File"}, {"Python", "Plain Text", "2nd Text File", "All Files"});
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

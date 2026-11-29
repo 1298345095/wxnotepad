@@ -5184,3 +5184,313 @@ msgstr "m4"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "2nd Text File"
+msgstr "第二文本文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "ABAQUS"
+msgstr "ABAQUS"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "ActionScript"
+msgstr "ActionScript"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Android Smali"
+msgstr "Android Smali"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSI Art"
+msgstr "ANSI 艺术"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSYS APDL"
+msgstr "ANSYS APDL"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Assembler Source"
+msgstr "汇编源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Asymptote Code"
+msgstr "Asymptote 代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "AutoIt3 Script"
+msgstr "AutoIt3 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "AviSynth Script"
+msgstr "AviSynth 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Awk Script"
+msgstr "Awk 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "blockdiag"
+msgstr "blockdiag"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Cangjie Source"
+msgstr "仓颉源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "CIL Assembly"
+msgstr "CIL 汇编"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "CoffeeScript"
+msgstr "CoffeeScript"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Config File"
+msgstr "配置文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "D Source"
+msgstr "D 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Dart Source"
+msgstr "Dart 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Elixir Source"
+msgstr "Elixir 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Erlang Source"
+msgstr "Erlang 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "F# Source"
+msgstr "F# 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Fortran Source"
+msgstr "Fortran 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "GN Build Script"
+msgstr "GN 构建脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Gradle Build Script"
+msgstr "Gradle 构建脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "GraphViz Dot"
+msgstr "GraphViz Dot"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Groovy Script"
+msgstr "Groovy 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Haskell Source"
+msgstr "Haskell 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Haxe Script"
+msgstr "Haxe 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Inno Setup Script"
+msgstr "Inno Setup 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Jamfile"
+msgstr "Jamfile"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Julia Script"
+msgstr "Julia 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "LaTeX File"
+msgstr "LaTeX 文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Lisp Script"
+msgstr "Lisp 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "LLVM IR"
+msgstr "LLVM IR"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Mathematica"
+msgstr "Mathematica"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "MATLAB Code"
+msgstr "MATLAB 代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Nim Script"
+msgstr "Nim 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Nsis Setup Script"
+msgstr "Nsis 安装脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "OCaml Source"
+msgstr "OCaml 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Pascal Source"
+msgstr "Pascal 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "PHP Script"
+msgstr "PHP 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "PowerBuilder Source"
+msgstr "PowerBuilder 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "R Code"
+msgstr "R 代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Rebol Script"
+msgstr "Rebol 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Resource Script"
+msgstr "资源脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "SAS File"
+msgstr "SAS 文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Scala Script"
+msgstr "Scala 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Texinfo File"
+msgstr "Texinfo 文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Typst File"
+msgstr "Typst 文件"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "VBScript"
+msgstr "VBScript"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Verilog HDL Source"
+msgstr "Verilog HDL 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "VHDL Source"
+msgstr "VHDL 源代码"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Vim Script"
+msgstr "Vim 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Visual Basic"
+msgstr "Visual Basic"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "WebAssembly"
+msgstr "WebAssembly"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "WinHex Script"
+msgstr "WinHex 脚本"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Apache Config"
+msgstr "Apache 配置"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Octave"
+msgstr "Octave"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "Scilab"
+msgstr "Scilab"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "VBA / VB 6.0"
+msgstr "VBA / VB 6.0"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "&Math"
+msgstr "数学(&M)"
+
+#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
+#: src/syntax/syntax_catalog.cpp
+msgid "&Visual Basic"
+msgstr "Visual Basic(&V)"

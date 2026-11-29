@@ -46,7 +46,8 @@ std::optional<wxString> FavoriteConfiguration(const wxString& original, const st
     std::vector<int> identities;
     size_t next = 0;
     for (const int identity : OriginalFavoriteSchemeIds(original)) {
-        if (identity > 0 && SyntaxFromOriginalSchemeId(identity)) {
+        const auto language = SyntaxFromOriginalSchemeId(identity);
+        if (identity > 0 && language && language != SyntaxLanguage::SecondText) {
             if (next < favorites.size()) identities.push_back(SyntaxFor(favorites[next++]).original.schemeId);
         } else {
             identities.push_back(identity);
@@ -102,7 +103,7 @@ private:
     wxTreeItemId AddScheme(wxTreeItemId group, SyntaxLanguage language) {
         const auto item = tree_->AppendItem(group, wxGetTranslation(SyntaxFor(language).chooserCaption), -1, -1,
                                             new SchemeData(language));
-        if (favoriteMode_ && language != SyntaxLanguage::PlainText)
+        if (favoriteMode_ && language != SyntaxLanguage::PlainText && language != SyntaxLanguage::SecondText)
             tree_->SetItemState(item, std::ranges::find(favorites_, language) != favorites_.end() ? 1 : 0);
         return item;
     }
@@ -116,12 +117,13 @@ private:
             return item;
         };
         add(root, SyntaxLanguage::PlainText);
+        add(root, SyntaxLanguage::SecondText);
         favoriteGroup_ = tree_->AppendItem(root, _("Favorite Schemes"));
         for (const auto language : favorites_)
             add(favoriteGroup_, language);
         std::vector<SyntaxLanguage> languages;
         for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language != SyntaxLanguage::PlainText &&
+            if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
                 SyntaxSettingsLanguage(definition.language) == definition.language)
                 languages.push_back(definition.language);
         }
@@ -206,7 +208,7 @@ private:
     void OnFavoriteCheck(wxTreeEvent& event) {
         const auto item = event.GetItem();
         const auto* data = item.IsOk() ? static_cast<SchemeData*>(tree_->GetItemData(item)) : nullptr;
-        if (!data || data->language == SyntaxLanguage::PlainText) return;
+        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText) return;
         const auto language = data->language;
         const auto previous = favorites_;
         const auto found = std::ranges::find(favorites_, language);
@@ -225,7 +227,7 @@ private:
         dragging_.reset();
         const auto item = event.GetItem();
         const auto* data = item.IsOk() ? static_cast<SchemeData*>(tree_->GetItemData(item)) : nullptr;
-        if (!data || data->language == SyntaxLanguage::PlainText) {
+        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText) {
             event.Veto();
             return;
         }

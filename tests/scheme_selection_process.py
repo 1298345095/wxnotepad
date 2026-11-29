@@ -27,7 +27,7 @@ def main():
         unknown.write_bytes(b"data\n")
         cpp.write_bytes(b"int value;\n")
         run = 0
-        for identity, language in ((32, "Python"), (54, "JSON"), (5, "Plain Text")):
+        for identity, language in ((32, "Python"), (54, "JSON"), (5, "Resource Script"), (197, "2nd Text File"), (196, "ANSI Art")):
             for automatic in (0, 1):
                 for save in (0, 1):
                     config.write_text(
