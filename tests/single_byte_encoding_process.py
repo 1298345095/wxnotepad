@@ -2,10 +2,21 @@
 
 import argparse
 import json
+import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
+from localization_package import (
+    Child,
+    Process,
+    _retain_startup_failure,
+    bundle_application,
+    environment,
+    menu_id,
+    settings,
+    wait_child,
+)
+from startup_multifile_process import package_pids
 
 # Last column: original New Window text when the parent uses -e, selects
 # UTF-8 current encoding, and default remains CP1252. Original relaunch
@@ -44,6 +55,34 @@ def unchanged(before, after, *, same_text=True):
         assert after[field] == before[field], (field, before, after)
 
 
+def stop_scene(executable, previous_pids, app, child, failure):
+    cleanup_errors = []
+    for peer in (app, child):
+        if peer:
+            try:
+                peer.stop()
+            except Exception as error:
+                cleanup_errors.append(error)
+    # A child can be alive before wait_child returns its attached observer.
+    try:
+        pending_pids = package_pids(executable) - previous_pids
+    except Exception as error:
+        cleanup_errors.append(error)
+        pending_pids = set()
+    for pid in pending_pids:
+        try:
+            peer = Child(pid)
+            peer.terminate()
+            peer.wait(timeout=5)
+        except Exception as error:
+            cleanup_errors.append(error)
+    if cleanup_errors:
+        if failure is None:
+            raise cleanup_errors[0]
+        for error in cleanup_errors:
+            failure.add_note(f"Owned single-byte scene cleanup: {error!r}")
+
+
 def run(args):
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="single-byte-package-") as name:
@@ -52,16 +91,22 @@ def run(args):
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
         config = executable.parent / "Notepad4.ini"
-        children = root / "children"
-        children.mkdir()
         records = []
         for code, preference, restart, new_window in LANGUAGES:
             for page, _, source, text, _ in CODECS:
+                # Native PIDs can be reused after an earlier scene exits.
+                children = root / f"children-{code}-{page}"
+                children.mkdir()
+                previous_pids = package_pids(executable)
                 settings(config, preference, f"DefaultEncoding={page}\nFileWatchingMode=0\n", save=True)
                 path = root / f"{code}-{page}.txt"
                 path.write_bytes(source)
                 app = Process(executable, root / f"app-{code}-{page}", environment(executable, children, code), path)
                 child = None
+                failure = None
+                previous = set()
+                archive = None
+                transition = "new-window"
                 try:
                     assert app.state["encoding"] == f"CP{page}" and app.state["length"] == str(len(text.encode())), (
                         app.state
@@ -77,9 +122,18 @@ def run(args):
                     assert path.read_bytes() == source, "new-window handoff must not rewrite source bytes"
                     child.send("save")
                     assert path.read_bytes() == source
+                    new_window_state = dict(child.state)
                     child.close()
                     child.stop()
+                    assert child.process.poll() is not None, "completed New Window child has exited before archival"
+                    completed = child.folder.resolve()
+                    archive = (root / f"completed-{code}-{page}-new-window").resolve()
+                    assert completed.parent == children.resolve() and archive.parent == root.resolve()
+                    # Preserve the completed observation outside discovery. A
+                    # Restart may reuse this same PID within the current scene.
+                    completed.rename(archive)
                     child = None
+                    transition = "restart"
                     previous = {folder.name for folder in children.iterdir()}
                     app.begin("menu", str(menu_id(app.state, restart)))
                     assert app.process.wait(timeout=10) == 0
@@ -87,16 +141,44 @@ def run(args):
                     unchanged(before, child.state)
                     child.send("save")
                     assert path.read_bytes() == source
-                    records.append({"language": code, "page": page, "parent": before, "restart": dict(child.state)})
+                    records.append(
+                        {
+                            "language": code,
+                            "page": page,
+                            "parent": before,
+                            "new_window": new_window_state,
+                            "restart": dict(child.state),
+                        }
+                    )
                     child.close()
                     saved = config.read_text(encoding="utf-16")
                     assert f"DefaultEncoding={page}" in saved and "UnrelatedSetting=keep" in saved, saved
+                except BaseException as error:
+                    failure = error
+                    error.add_note(
+                        f"Child discovery: scene={code}-{page}, transition={transition}, root={children}, "
+                        f"previous={sorted(previous)}, current={sorted(folder.name for folder in children.iterdir())}"
+                    )
+                    try:
+                        processes = [(app.folder, app.process)]
+                        processes += [
+                            (children / str(pid), Child(pid))
+                            for pid in package_pids(executable) - previous_pids - {app.process.pid}
+                        ]
+                        report = args.evidence / root.name / f"{code}-{page}-failure"
+                        _retain_startup_failure(error, report, processes, Path(app.log.name))
+                        if archive and archive.exists():
+                            shutil.copytree(archive, report / "completed-new-window")
+                    except Exception as capture_error:
+                        error.add_note(f"Single-byte scene capture: {capture_error!r}")
+                    raise
                 finally:
-                    app.stop()
-                    if child:
-                        child.stop()
+                    stop_scene(executable, previous_pids, app, child, failure)
                 print(f"PASS: packaged {code} CP{page} default/config, New Window, Restart and exact Save", flush=True)
         for page, alias, source, text, original_child in CODECS:
+            children = root / f"children-cli-{page}"
+            children.mkdir()
+            previous_pids = package_pids(executable)
             settings(config, 1033, "DefaultEncoding=1252\nFileWatchingMode=0\n", save=True)
             path = root / f"cli-{page}.txt"
             path.write_bytes(source)
@@ -107,6 +189,8 @@ def run(args):
                 arguments=("-e", alias, "--startup-encoding", "3", str(path)),
             )
             child = None
+            failure = None
+            previous = set()
             try:
                 assert app.state["encoding"] == "UTF-8" and app.state["dirty"] == "0", app.state
                 assert app.state["title"].startswith("*"), "format-only changes retain the original title marker"
@@ -136,10 +220,26 @@ def run(args):
                 assert app.state["encoding"] == before["encoding"] and app.state["bom"] == before["bom"]
                 app.close()
                 assert "DefaultEncoding=1252" in config.read_text(encoding="utf-16")
+            except BaseException as error:
+                failure = error
+                error.add_note(
+                    f"CLI child discovery: scene={page}, root={children}, previous={sorted(previous)}, "
+                    f"current={sorted(folder.name for folder in children.iterdir())}"
+                )
+                try:
+                    processes = [(app.folder, app.process)]
+                    processes += [
+                        (children / str(pid), Child(pid))
+                        for pid in package_pids(executable) - previous_pids - {app.process.pid}
+                    ]
+                    _retain_startup_failure(
+                        error, args.evidence / root.name / f"cli-{page}-failure", processes, Path(app.log.name)
+                    )
+                except Exception as capture_error:
+                    error.add_note(f"CLI scene capture: {capture_error!r}")
+                raise
             finally:
-                app.stop()
-                if child:
-                    child.stop()
+                stop_scene(executable, previous_pids, app, child, failure)
             print(f"PASS: CLI {alias} parent Unicode export and original New Window source/current rules", flush=True)
         (args.evidence / root.name / "processes.json").write_text(
             json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
