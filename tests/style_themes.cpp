@@ -243,7 +243,8 @@ private:
             editor->Send(Message::Colourise, 0, -1);
             for (const auto& token : expected) {
                 const auto position = source.find(token.token);
-                Require(position != std::string::npos && editor->Send(Message::GetStyleAt, position) == token.style,
+                Require(position != std::string::npos &&
+                            editor->Send(Message::GetStyleIndexAt, position) == token.style,
                         "mixed PHP retains the original HTML, PHP, embedded JavaScript and CSS lexer styles");
                 Require(editor->Send(Message::StyleGetFore, token.style) == (dark ? token.dark : token.light),
                         "PHP applies each embedded language's original Default/Dark token palette");
