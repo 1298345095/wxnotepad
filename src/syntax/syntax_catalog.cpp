@@ -738,7 +738,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      false,
      nullptr,
      rustOriginal,
-     {SyntaxMenuFamily::Standalone, 76},
+     {SyntaxMenuFamily::Standalone, 66},
      // TRANSLATORS: Original Rust base-scheme chooser title, independent of its INI section key.
      wxTRANSLATE("Rust Source")},
     {wxTRANSLATE("Go"),
@@ -1047,7 +1047,7 @@ constexpr auto definitions = std::to_array<SyntaxDefinition>({
      nullptr,
      SCE_RB_COMMENTLINE,
      false,
-     false,
+     true,
      "ruby",
      rubyOriginal,
      {SyntaxMenuFamily::Standalone, 65}},
