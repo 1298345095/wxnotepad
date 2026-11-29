@@ -500,6 +500,16 @@
  #include <cstring>
  
  #include <string>
+--- a/scintilla/lexers/LexTypst.cxx
++++ b/scintilla/lexers/LexTypst.cxx
+@@ -3,6 +3,7 @@
+ //! Lexer for Typst
+ 
+ #include <cassert>
++#include <climits>
+ #include <cstring>
+ 
+ #include <string>
 --- a/scintilla/src/Editor.cxx
 +++ b/scintilla/src/Editor.cxx
 @@ -25,10 +25,15 @@
