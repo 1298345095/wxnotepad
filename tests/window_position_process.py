@@ -75,17 +75,29 @@ def native_rectangle(app, *, deadline=None):
     )
 
 
-def prepare_geometry(app):
+def prepare_geometry(app, expected_size=None):
     """Acknowledge this frame's startup within the existing native map budget."""
     if app.state["backend"] != "GdkX11Display":
         return
     deadline = time.monotonic() + 4
     native_rectangle(app, deadline=deadline)
     app.begin("snapshot")
+
+    def ready(state):
+        if state["sequence"] != str(app.sequence) or state["initial_position_pending"] != "0":
+            return False
+        # X11 may acknowledge an earlier natural-size Configure before GTK's
+        # requested startup resize arrives. This scene must observe both views
+        # at its exact expected size within the same native-map budget.
+        return expected_size is None or (
+            tuple(int(state[key]) for key in ("frame_width", "frame_height")) == expected_size
+            and native_rectangle(app, deadline=deadline)[2:] == expected_size
+        )
+
     app.state = wait_state(
         app.folder,
         app.process,
-        lambda state: state["sequence"] == str(app.sequence) and state["initial_position_pending"] == "0",
+        ready,
         timeout=max(0, deadline - time.monotonic()),
     )
     assert app.state["result"] == "ok", app.state
@@ -342,20 +354,20 @@ def main():
         run = 0
         tested_dpi = set()
 
-        def launch(arguments=()):
+        def launch(arguments=(), *, expected_size=None):
             nonlocal run
             run += 1
             app = Process(executable, folder / f"observed-{run}", environment, arguments=arguments)
             if app.state["backend"] == "GdkX11Display":
                 # The observer deliberately permits shown-before-map routing
                 # tests. This geometry fixture needs its owned native map first.
-                prepare_geometry(app)
+                prepare_geometry(app, expected_size)
             tested_dpi.add(int(app.state["dpi"]))
             return app
 
         if args.scenario == "startup-dpi":
             config.write_text("[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n", encoding="utf-16")
-            app = launch(("-pos", "100000,100000,640,480,0"))
+            app = launch(("-pos", "100000,100000,640,480,0"), expected_size=(640, 480))
             try:
                 actual = native_rectangle(app)
                 print(f"Physical startup rectangle={actual}, DPI={app.state['dpi']}", flush=True)
@@ -368,7 +380,7 @@ def main():
 
         for language, captions in CAPTIONS.items():
             config.write_text(f"[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage={language}\n", encoding="utf-16")
-            app = launch(("-n", "-pos", "100,120,640,480,0"))
+            app = launch(("-n", "-pos", "100,120,640,480,0"), expected_size=(640, 480))
             wayland = app.state["backend"] == "GdkWaylandDisplay"
             try:
                 sticky, clear, copy, save = [menu_id(app.state, label) for label in captions]
@@ -400,7 +412,7 @@ def main():
                 app.close()
             finally:
                 app.stop()
-            app = launch()
+            app = launch(expected_size=(640, 480))
             try:
                 assert tuple(int(app.state[key]) for key in ("frame_width", "frame_height")) == (640, 480), app.state
                 if not wayland:
@@ -413,7 +425,7 @@ def main():
             finally:
                 app.stop()
             if not wayland:
-                app = launch(tuple(copied.split()))
+                app = launch(tuple(copied.split()), expected_size=(640, 480))
                 try:
                     assert native_rectangle(app) == (100, 120, 640, 480), "copied public parameters round-trip"
                     app.close()
@@ -436,7 +448,7 @@ def main():
                 assert read_settings(config) == original
             finally:
                 app.stop()
-            app = launch(("-pos", "100000,100000,640,480,0"))
+            app = launch(("-pos", "100000,100000,640,480,0"), expected_size=(640, 480))
             try:
                 within_work_area(app)
                 assert native_rectangle(app)[2:] == (640, 480), native_rectangle(app)
