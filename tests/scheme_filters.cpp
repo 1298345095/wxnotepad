@@ -122,13 +122,21 @@ public:
                 Case("67 1", {"All Files", "Python", "Plain Text", "2nd Text File", "Rust", "C/C++"},
                      {"Python", "Plain Text", "2nd Text File", "Rust", "C/C++", "All Files"});
                 // Independent #268 original-filters-01 capture, including both fixed text schemes.
-                Case("50 48 45", {"All Files", "Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile"},
-                     {"Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile", "All Files"});
-                Case("33 31 35", {"All Files", "Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script"},
-                     {"Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script", "All Files"});
-                Case("75 82 2", {"All Files", "Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source"},
-                     {"Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source", "All Files"});
-                Case({}, {"All Files", "Python", "Plain Text", "2nd Text File"}, {"Python", "Plain Text", "2nd Text File", "All Files"});
+                Case(
+                    "50 48 45",
+                    {"All Files", "Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile"},
+                    {"Python", "Plain Text", "2nd Text File", "Diff File", "Ini Config File", "Makefile", "All Files"});
+                Case(
+                    "33 31 35",
+                    {"All Files", "Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script"},
+                    {"Python", "Plain Text", "2nd Text File", "Ruby Script", "Perl Script", "Tcl Script", "All Files"});
+                Case(
+                    "75 82 2",
+                    {"All Files", "Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source"},
+                    {"Python", "Plain Text", "2nd Text File", "Swift Source", "Zig Source", "Java Source",
+                     "All Files"});
+                Case({}, {"All Files", "Python", "Plain Text", "2nd Text File"},
+                     {"Python", "Plain Text", "2nd Text File", "All Files"});
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

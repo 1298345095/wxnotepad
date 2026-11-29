@@ -217,7 +217,8 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
         for (const auto& definition : SyntaxCatalog()) {
             if (SyntaxSettingsLanguage(definition.language) != definition.language ||
                 std::ranges::find(currentCovered, definition.language) != currentCovered.end() ||
-                (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
+                (definition.language != SyntaxLanguage::PlainText &&
+                 definition.language != SyntaxLanguage::SecondText &&
                  std::ranges::find(batch, definition.language) == batch.end()))
                 continue;
             const auto label = LanguageName(definition.language).utf8_string();

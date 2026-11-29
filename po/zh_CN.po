@@ -499,6 +499,11 @@ msgstr "管理(&M)...\tAlt+F9"
 msgid "&Manually delete backups."
 msgstr "手动删除备份(&M)。"
 
+#. TRANSLATORS: Original Scheme/Shell Script family, including Bash, C Shell and m4.
+#: src/syntax/syntax_catalog.cpp
+msgid "&Math"
+msgstr "数学(&M)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_SORT / IDC_SORT_MERGE_DUP.
 #: src/app/dialogs/sort_lines_dialog.cpp
 msgid "&Merge duplicate lines."
@@ -852,6 +857,10 @@ msgstr "大写(&U)\tCtrl+Shift+U"
 msgid "&View"
 msgstr "查看(&V)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Visual Basic"
+msgstr "Visual Basic(&V)"
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Visual Studio"
 msgstr "&Visual Studio"
@@ -956,6 +965,10 @@ msgstr "1/3 页(&3)"
 msgid "1/&4 Page"
 msgstr "1/4 页(&4)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "2nd Text File"
+msgstr "第二文本文件"
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "<- &Remove"
 msgstr "<- 移除(&R)"
@@ -972,9 +985,21 @@ msgstr "高级设置(&D)"
 msgid "AAFS — Activate Arabic &form shaping"
 msgstr "AAFS — 启用阿拉伯字形塑形(&H)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "ABAQUS"
+msgstr "ABAQUS"
+
 #: src/editor/special_insert.h
 msgid "ALM — &Arabic letter mark"
 msgstr "ALM — 阿拉伯字母标记(&B)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSI Art"
+msgstr "ANSI 艺术"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ANSYS APDL"
+msgstr "ANSYS APDL"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "ASP JavaScript"
@@ -1000,10 +1025,18 @@ msgstr "ASP.NET VB"
 msgid "ASS — Activate &symmetric swapping"
 msgstr "ASS — 启用对称交换(&S)"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Action"
+msgstr "动作"
+
 #. TRANSLATORS: Original Action on Selection submenu; actions use selected or caret-local text.
 #: src/app/editor_frame_commands.cpp
 msgid "Action on &Selection"
 msgstr "对选中内容执行操作(&S)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ActionScript"
+msgstr "ActionScript"
 
 #: src/app/dialogs/file_favorites_dialog.cpp src/app/editor_frame_favorites.cpp
 msgid "Add to Favorites"
@@ -1050,6 +1083,10 @@ msgstr "当前桌面不支持窗口置顶。"
 msgid "Anchor"
 msgstr "锚点"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Android Smali"
+msgstr "Android Smali"
+
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Angle brackets <>"
 msgstr "尖括号 <>"
@@ -1057,6 +1094,10 @@ msgstr "尖括号 <>"
 #: src/syntax/generated/style_profiles.h
 msgid "Annotation"
 msgstr "注解"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Apache Config"
+msgstr "Apache 配置"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Appea&rance"
@@ -1086,6 +1127,10 @@ msgstr "作为 &OEM\tCtrl+Shift+O"
 msgid "As &UTF-8\tShift+F8"
 msgstr "作为 UTF-&8\tShift+F8"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Assembler Source"
+msgstr "汇编源代码"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Assignment"
 msgstr "赋值"
@@ -1093,6 +1138,10 @@ msgstr "赋值"
 #: src/app/dialogs/style_customization.cpp
 msgid "Associated file&name extensions:"
 msgstr "关联的文件扩展名(&N):"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Asymptote Code"
+msgstr "Asymptote 代码"
 
 #: src/syntax/generated/style_profiles.h
 msgid "At Rule"
@@ -1135,6 +1184,10 @@ msgstr "自动收缩水平滚动条"
 msgid "AutoHotkey Script"
 msgstr "AutoHotkey 脚本"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "AutoIt3 Script"
+msgstr "AutoIt3 脚本"
+
 #. TRANSLATORS: IDD_AUTOSAVE title; this dialog configures periodic backup copies.
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "AutoSave Settings"
@@ -1152,6 +1205,14 @@ msgstr "自动"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Automatically insert"
 msgstr "自动插入"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "AviSynth Script"
+msgstr "AviSynth 脚本"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Awk Script"
+msgstr "Awk 脚本"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_HIGHLIGHTCURRENTLINE_BACK.
 #: src/app/editor_frame_view_commands.cpp
@@ -1297,6 +1358,10 @@ msgid "CDATA"
 msgstr "CDATA"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "CIL Assembly"
+msgstr "CIL 汇编"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "CMake"
 msgstr "CMake"
 
@@ -1304,6 +1369,14 @@ msgstr "CMake"
 #: src/syntax/syntax_catalog.cpp
 msgid "CMake Script"
 msgstr "CMake 脚本"
+
+#: src/syntax/generated/style_profiles.h
+msgid "COMDAT"
+msgstr "COMDAT"
+
+#: src/syntax/generated/style_profiles.h
+msgid "CPU Instruction"
+msgstr "CPU 指令"
 
 #: src/app/dialogs/document_dialogs.cpp
 #, c-format
@@ -1343,6 +1416,14 @@ msgstr "CSV 选项"
 #: src/syntax/generated/style_profiles.h
 msgid "CallTip"
 msgstr "调用提示"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Callback"
+msgstr "回调"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Cangjie Source"
+msgstr "仓颉源代码"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Caret"
@@ -1394,6 +1475,10 @@ msgstr "更改文件所有者的写入权限，也会影响该用户的其他程
 #: src/app/language_commands.cpp
 msgid "Changing the UI language requires a restart of wxnotepad, restart now?"
 msgstr "更改界面语言需要重新启动 wxnotepad，现在就重新启动吗？"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Chapter"
+msgstr "章"
 
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Character"
@@ -1492,10 +1577,18 @@ msgstr "代码块"
 msgid "Code Folding"
 msgstr "代码折叠"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Code Quotation"
+msgstr "代码引用"
+
 #: src/app/dialogs/document_dialogs.cpp
 #, c-format
 msgid "Code page %d (unavailable)"
 msgstr "代码页 %d (不可用)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "CoffeeScript"
+msgstr "CoffeeScript"
 
 #. TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based visual column / line columns, including tab expansion.
 #: src/app/editor_frame_status.cpp
@@ -1614,6 +1707,10 @@ msgstr "压缩空白(&W)\tAlt+W"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Con&vert"
 msgstr "转换(&V)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Config File"
+msgstr "配置文件"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Constant"
@@ -1973,6 +2070,10 @@ msgstr "自定义工具栏"
 msgid "Cyrillic"
 msgstr "西里尔语"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "D Source"
+msgstr "D 源代码"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_DELETELINE.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "D&elete Line\tCtrl+Shift+D"
@@ -1981,6 +2082,10 @@ msgstr "删除行(&E)\tCtrl+Shift+D"
 #: src/syntax/syntax_catalog.cpp
 msgid "DTD"
 msgstr "DTD"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Dart Source"
+msgstr "Dart 源代码"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Data Section"
@@ -2073,6 +2178,10 @@ msgid "Directive"
 msgstr "指令"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Directive Operand"
+msgstr "指令操作数"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Display Math"
 msgstr "独立公式"
 
@@ -2132,6 +2241,10 @@ msgstr "退出 wxnotepad(&X)"
 msgid "E&xport..."
 msgstr "导出(&X)..."
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Elixir Source"
+msgstr "Elixir 源代码"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Emoji"
 msgstr "表情符号"
@@ -2189,6 +2302,10 @@ msgstr "请输入新收藏的名称："
 msgid "Enumeration"
 msgstr "枚举"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Erlang Source"
+msgstr "Erlang 源代码"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_ESCAPECCHARS.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Esca&pe C Chars\tCtrl+Alt+E"
@@ -2216,6 +2333,10 @@ msgid "Evaluate the selected JavaScript expression in Math scope."
 msgstr "在 Math 作用域内计算选中的 JavaScript 表达式。"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Event"
+msgstr "事件"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Example List"
 msgstr "示例列表"
 
@@ -2233,6 +2354,14 @@ msgstr "已有 wxnotepad 窗口正忙或打开了对话框。是否打开另一�
 msgid "Export Schemes"
 msgstr "导出语法高亮设置"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Extended Instruction"
+msgstr "扩展指令"
+
+#: src/syntax/generated/style_profiles.h
+msgid "External Filter"
+msgstr "外部滤镜"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Extra Esc &Key Function"
 msgstr "Esc 键特别功能(&K)"
@@ -2240,6 +2369,14 @@ msgstr "Esc 键特别功能(&K)"
 #: src/syntax/generated/style_profiles.h
 msgid "Extra Line Spacing"
 msgstr "额外行间距"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "F# Source"
+msgstr "F# 源代码"
+
+#: src/syntax/generated/style_profiles.h
+msgid "FPU Instruction"
+msgstr "FPU 指令"
 
 #: src/editor/special_insert.h
 msgid "FSI — &First strong isolate"
@@ -2257,8 +2394,17 @@ msgstr "收藏名称"
 msgid "Favorites"
 msgstr "收藏夹"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Feature"
+msgstr "特性"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Field"
+msgstr "字段"
+
 #: src/app/dialogs/recent_files_dialog.cpp
 #: src/app/dialogs/tab_settings_dialog.cpp
+#: src/syntax/generated/style_profiles.h
 msgid "File"
 msgstr "文件"
 
@@ -2400,6 +2546,10 @@ msgstr "格式说明符"
 msgid "Formatted String"
 msgstr "格式化字符串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Fortran Source"
+msgstr "Fortran 源代码"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Full &Path Name"
 msgstr "完整路径名称(&P)"
@@ -2432,6 +2582,10 @@ msgid "Function Definition"
 msgstr "函数定义"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "GN Build Script"
+msgstr "GN 构建脚本"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "GitHub GFM"
 msgstr "GitHub GFM"
 
@@ -2446,6 +2600,10 @@ msgstr "全局设置"
 #: src/app/dialogs/style_customization.cpp
 msgid "Global Styles"
 msgstr "全局样式"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Global Variable"
+msgstr "全局变量"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Go"
@@ -2511,6 +2669,18 @@ msgstr "跳转到上一个同级别代码块(&R)\tCtrl+Alt+,"
 msgid "Goto Selec&tion End\tCtrl+Shift+."
 msgstr "跳转到选区结束(&T)\tCtrl+Shift+."
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Gradle Build Script"
+msgstr "Gradle 构建脚本"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "GraphViz Dot"
+msgstr "GraphViz Dot"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Groovy Script"
+msgstr "Groovy 脚本"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_SORT / IDC_SORT_GROUPBY_FILE_TYPE.
 #: src/app/dialogs/sort_lines_dialog.cpp
 msgid "Group by file &type."
@@ -2572,6 +2742,14 @@ msgstr "硬换行"
 #: src/syntax/generated/style_profiles.h
 msgid "Hash %var"
 msgstr "哈希 %var"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Haskell Source"
+msgstr "Haskell 源代码"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Haxe Script"
+msgstr "Haxe 脚本"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Header 1"
@@ -2729,12 +2907,24 @@ msgid "Ini Config File"
 msgstr "Ini 配置文件"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Inline Asm"
+msgstr "内联汇编"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Inline Code"
 msgstr "行内代码"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Inline Expansion"
+msgstr "内联展开"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Inline Math"
 msgstr "行内公式"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Inno Setup Script"
+msgstr "Inno Setup 脚本"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ENCLOSESELECTION / IDC_MODIFY_LINE_TIP2.
 #: src/app/dialogs/enclose_selection_dialog.cpp
@@ -2763,6 +2953,14 @@ msgstr "指令"
 msgid "Interface"
 msgstr "接口"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Internal Filter"
+msgstr "内部滤镜"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Intrinsic"
+msgstr "内置函数"
+
 #: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
 msgid "Invalid regular expression"
 msgstr "正则表达式无效"
@@ -2771,6 +2969,10 @@ msgstr "正则表达式无效"
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Invert light (dark background)"
 msgstr "反转亮度（深色背景）"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Issue"
+msgstr "问题"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "JSON"
@@ -2792,6 +2994,10 @@ msgstr "JSPX"
 #: src/syntax/syntax_catalog.cpp
 msgid "JSX"
 msgstr "JSX"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Jamfile"
+msgstr "Jamfile"
 
 #. TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
 #: src/app/dialogs/document_dialogs.cpp
@@ -2823,6 +3029,10 @@ msgstr "JavaScript"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Join &Paragraphs\tCtrl+Shift+J"
 msgstr "段落合并(&P)\tCtrl+Shift+J"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Julia Script"
+msgstr "Julia 脚本"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_JUSTIFY_PAR.
 #: src/app/dialogs/align_lines_dialog.cpp
@@ -2857,6 +3067,10 @@ msgid "LF: %llu line."
 msgid_plural "LF: %llu lines."
 msgstr[0] "LF: %llu 行。"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "LLVM IR"
+msgstr "LLVM IR"
+
 #: src/editor/special_insert.h
 msgid "LRE — Start of left-to-right &embedding"
 msgstr "LRE — 开始从左到右嵌入(&E)"
@@ -2876,6 +3090,10 @@ msgstr "LRO — 开始从左到右覆盖(&O)"
 #: src/editor/special_insert.h
 msgid "LS — L&ine Separator"
 msgstr "LS — 行分隔符(&C)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "LaTeX File"
+msgstr "LaTeX 文件"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Label"
@@ -2999,6 +3217,14 @@ msgstr "链接文本"
 msgid "Linux: -option and --option; / starts an absolute file path."
 msgstr "Linux：-选项和 --选项；/ 表示绝对文件路径的开头。"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Lisp Script"
+msgstr "Lisp 脚本"
+
+#: src/syntax/generated/style_profiles.h
+msgid "List Code"
+msgstr "列表代码"
+
 #: src/app/process_observer.cpp
 #, c-format
 msgid "Ln %llu, Col %llu"
@@ -3036,9 +3262,21 @@ msgstr "Lua"
 msgid "Lua Script"
 msgstr "Lua 脚本"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "MATLAB Code"
+msgstr "MATLAB 代码"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Macro"
 msgstr "宏"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Macro Function"
+msgstr "宏函数"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Macro Keyword"
+msgstr "宏关键字"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Magic Constant"
@@ -3113,6 +3351,14 @@ msgstr "配对的括号"
 msgid "Matching Brace Error"
 msgstr "孤立的括号"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Math"
+msgstr "数学"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Mathematica"
+msgstr "Mathematica"
+
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Maximum recent &files:"
 msgstr "最大文件数(&F):"
@@ -3172,6 +3418,10 @@ msgstr "行修改"
 msgid "Module"
 msgstr "模块"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Money"
+msgstr "货币"
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "Move &Down"
 msgstr "下移(&D)"
@@ -3219,6 +3469,10 @@ msgstr "新的 &GUID"
 msgid "New &Window\tAlt+N"
 msgstr "新建窗口(&W)\tAlt+N"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Nim Script"
+msgstr "Nim 脚本"
+
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "No Wrap"
 msgstr "不换行"
@@ -3255,6 +3509,10 @@ msgstr "正常"
 msgid "Nowdoc String"
 msgstr "Nowdoc 字符串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Nsis Setup Script"
+msgstr "Nsis 安装脚本"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Number"
 msgstr "数字"
@@ -3264,9 +3522,17 @@ msgstr "数字"
 msgid "O&pen Document With..."
 msgstr "打开文档方式(&P)..."
 
+#: src/syntax/syntax_catalog.cpp
+msgid "OCaml Source"
+msgstr "OCaml 源代码"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "OEM United States (DOS-437)"
 msgstr "OEM 美国 (DOS-437)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Octave"
+msgstr "Octave"
 
 #. TRANSLATORS: Enter full screen when starting the editor (IDM_VIEW_FULLSCREEN_ON_START).
 #: src/app/editor_frame_settings_commands.cpp
@@ -3354,6 +3620,10 @@ msgstr "使用此动作的命令打开所选文本。"
 msgid "Operator"
 msgstr "运算符"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Option"
+msgstr "选项"
+
 #. TRANSLATORS: New wxnotepad missing-operand error; %s is the literal option token, such as /s or -e.
 #: src/app/main.cpp
 #, c-format
@@ -3386,6 +3656,10 @@ msgstr "PDF — 结束方向格式(&D)"
 msgid "PDI — Po&p directional isolate"
 msgstr "PDI — 结束方向隔离(&P)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "PHP Script"
+msgstr "PHP 脚本"
+
 #: src/syntax/generated/style_profiles.h
 msgid "PHP Tag"
 msgstr "PHP 标记"
@@ -3405,6 +3679,10 @@ msgstr "POD（原文）"
 #: src/editor/special_insert.h
 msgid "PS — Para&graph Separator"
 msgstr "PS — 段落分隔符(&T)"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Package"
+msgstr "包"
 
 #. TRANSLATORS: IDS_PRINT_PAGENUM footer; %s is the already localized page number.
 #: src/app/editor_print_job.cpp
@@ -3426,6 +3704,10 @@ msgstr "页面设置(&T)..."
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Page Setup"
 msgstr "页面设置"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Pair"
+msgstr "键值对"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Pandoc"
@@ -3456,6 +3738,10 @@ msgstr "圆括号 ()"
 msgid "Parsing Error"
 msgstr "解析错误"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Pascal Source"
+msgstr "Pascal 源代码"
+
 #. TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
 #: src/syntax/syntax_catalog.cpp
 msgid "Perl Script"
@@ -3480,8 +3766,16 @@ msgid "Position Setting"
 msgstr "位置设置"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "PowerBuilder Source"
+msgstr "PowerBuilder 源代码"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "PowerShell Script"
 msgstr "PowerShell 脚本"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Pragma"
+msgstr "编译指示"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Predefined Variable"
@@ -3577,6 +3871,10 @@ msgstr "Python"
 msgid "Python Script"
 msgstr "Python 脚本"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "R Code"
+msgstr "R 代码"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_REPLACE.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "R&eplace...\tCtrl+H"
@@ -3628,6 +3926,10 @@ msgstr "只读文件(&F)"
 #: src/app/editor_frame.cpp
 msgid "Read only file"
 msgstr "只读文件"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Rebol Script"
+msgstr "Rebol 脚本"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_FILE_RECENT.
 #: src/app/editor_frame_commands.cpp
@@ -3731,6 +4033,10 @@ msgstr "保留字"
 msgid "Reset All"
 msgstr "重置所有"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Resource Script"
+msgstr "资源脚本"
+
 #: src/app/new_window.cpp
 msgid "Restart failed"
 msgstr "重新启动失败"
@@ -3759,6 +4065,10 @@ msgstr "右："
 msgid "Ruby Script"
 msgstr "Ruby 脚本"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Rule"
+msgstr "规则"
+
 #. TRANSLATORS: IDD_RUN dialog title.
 #: src/app/run_command.cpp
 msgid "Run Command"
@@ -3782,6 +4092,10 @@ msgstr "行排序(&O)...\tAlt+O"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "S&wap\tCtrl+K"
 msgstr "交换(&W)\tCtrl+K"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "SAS File"
+msgstr "SAS 文件"
 
 #. TRANSLATORS: Original Sass SCSS stylesheet scheme title.
 #: src/syntax/syntax_catalog.cpp
@@ -3903,6 +4217,10 @@ msgstr "请先保存文档，再更改文件权限。"
 msgid "Save with Original Time"
 msgstr "以原始时间戳保存"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "Scala Script"
+msgstr "Scala 脚本"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Scalar $var"
 msgstr "标量 $var"
@@ -3930,6 +4248,10 @@ msgstr "语法高亮"
 #: src/app/dialogs/style_customization.cpp
 msgid "Scheme styles"
 msgstr "语法高亮样式"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Scilab"
+msgstr "Scilab"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_INSERT_SHEBANG.
 #: src/app/editor_frame_edit_commands.cpp
@@ -4085,7 +4407,6 @@ msgstr "设置(&I)"
 msgid "Settings saved"
 msgstr "当前程序设置已被保存"
 
-#. TRANSLATORS: Original Scheme/Shell Script family, including Bash, C Shell and m4.
 #: src/syntax/syntax_catalog.cpp
 msgid "Shell Scri&pt"
 msgstr "Shell 脚本(&P)"
@@ -4226,6 +4547,10 @@ msgstr "注释符后插入空格"
 msgid "Spec&ial"
 msgstr "特殊(&I)"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Special Character"
+msgstr "特殊字符"
+
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Square brackets []"
 msgstr "方括号 []"
@@ -4233,6 +4558,14 @@ msgstr "方括号 []"
 #: src/app/editor_frame_commands.cpp
 msgid "Standard &Encode"
 msgstr "标准编码(&E)"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Standard Function"
+msgstr "标准函数"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Standard Type"
+msgstr "标准类型"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Strikethrough"
@@ -4287,12 +4620,20 @@ msgid "Style settings"
 msgstr "样式设置"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Subection"
+msgstr "节"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Subscript"
 msgstr "下标"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Substitution"
 msgstr "替换"
+
+#: src/syntax/generated/style_profiles.h
+msgid "Subsubection"
+msgstr "小节"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Superscript"
@@ -4343,6 +4684,10 @@ msgstr "语法高亮方案"
 #: src/app/language_commands.cpp
 msgid "System Language"
 msgstr "系统语言"
+
+#: src/syntax/generated/style_profiles.h
+msgid "System Task and Function"
+msgstr "系统任务和函数"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_LINECOMMENT.
 #: src/app/editor_frame_edit_commands.cpp
@@ -4446,6 +4791,10 @@ msgstr "Tcl 脚本"
 #: src/syntax/generated/style_profiles.h
 msgid "Template Literal"
 msgstr "模板字面量"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Texinfo File"
+msgstr "Texinfo 文件"
 
 #. TRANSLATORS: Original Tools/Text Transliteration submenu.
 #: src/app/editor_frame_transliteration.cpp
@@ -4587,6 +4936,10 @@ msgstr "时间/日期(长格式)(&L)\tCtrl+Shift+F5"
 msgid "Time/Date (&Short Form)\tCtrl+F5"
 msgstr "时间/日期(短格式)(&S)\tCtrl+F5"
 
+#: src/syntax/generated/style_profiles.h
+msgid "Title"
+msgstr "标题"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_TITLECASE.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Title &Case\tCtrl+Alt+I"
@@ -4687,6 +5040,10 @@ msgid "Triple Quoted String"
 msgstr "三引号字符串"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Tuple"
+msgstr "元组"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Type"
 msgstr "类型"
 
@@ -4697,6 +5054,10 @@ msgstr "类型关键字"
 #: src/syntax/syntax_catalog.cpp
 msgid "TypeScript"
 msgstr "TypeScript"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Typst File"
+msgstr "Typst 文件"
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "URL &Decode\tCtrl+Shift+R"
@@ -4850,6 +5211,10 @@ msgstr "使用大工具栏(&G)"
 msgid "Use Scheme Tab Settings"
 msgstr "使用文件类型设置"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "VBA / VB 6.0"
+msgstr "VBA / VB 6.0"
+
 #: src/syntax/generated/style_profiles.h
 msgid "VBS Comment"
 msgstr "VBS 注释"
@@ -4874,6 +5239,14 @@ msgstr "VBS 运算符"
 msgid "VBS String"
 msgstr "VBS 字符串"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "VBScript"
+msgstr "VBScript"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "VHDL Source"
+msgstr "VHDL 源代码"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Value"
 msgstr "值"
@@ -4883,8 +5256,20 @@ msgid "Variable"
 msgstr "变量"
 
 #: src/syntax/generated/style_profiles.h
+msgid "Verbatim Segment"
+msgstr "原文片段"
+
+#: src/syntax/generated/style_profiles.h
 msgid "Verbatim String"
 msgstr "逐字字符串"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Verilog HDL Source"
+msgstr "Verilog HDL 源代码"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Vim Script"
+msgstr "Vim 脚本"
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Visible rows"
@@ -4894,6 +5279,10 @@ msgstr "显示项目数"
 #: src/app/editor_frame_view_commands.cpp
 msgid "Visual &Brace Matching\tCtrl+Shift+V"
 msgstr "凸显配对括号(&V)\tCtrl+Shift+V"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Visual Basic"
+msgstr "Visual Basic"
 
 #: src/editor/special_insert.h
 msgid "WJ — &Word joiner"
@@ -4908,6 +5297,10 @@ msgstr "Wayland 应用窗口大小和最大化状态；坐标和默认定位不�
 msgid "Web Source Code"
 msgstr "Web 源代码"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "WebAssembly"
+msgstr "WebAssembly"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODINGGROUP_WESTERNEURO.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Western European"
@@ -4921,6 +5314,10 @@ msgstr "按空白"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Whole &word"
 msgstr "只匹配完整单词(&W)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "WinHex Script"
+msgstr "WinHex 脚本"
 
 #. TRANSLATORS: Original Notepad4.rc Window Options submenu under Settings.
 #: src/app/editor_frame_settings_commands.cpp
@@ -5113,6 +5510,10 @@ msgstr "缩放级别"
 msgid "Zoom level (%d%% to %d%%):"
 msgstr "缩放级别 (%d%% 到 %d%%):"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "blockdiag"
+msgstr "blockdiag"
+
 #. TRANSLATORS: Original IDS_WIKI_SEARCH_URL default; preserve the literal %s placeholder.
 #: src/app/selection_actions.cpp
 #, c-format
@@ -5184,313 +5585,3 @@ msgstr "m4"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "2nd Text File"
-msgstr "第二文本文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "ABAQUS"
-msgstr "ABAQUS"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "ActionScript"
-msgstr "ActionScript"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Android Smali"
-msgstr "Android Smali"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "ANSI Art"
-msgstr "ANSI 艺术"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "ANSYS APDL"
-msgstr "ANSYS APDL"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Assembler Source"
-msgstr "汇编源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Asymptote Code"
-msgstr "Asymptote 代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "AutoIt3 Script"
-msgstr "AutoIt3 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "AviSynth Script"
-msgstr "AviSynth 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Awk Script"
-msgstr "Awk 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "blockdiag"
-msgstr "blockdiag"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Cangjie Source"
-msgstr "仓颉源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "CIL Assembly"
-msgstr "CIL 汇编"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "CoffeeScript"
-msgstr "CoffeeScript"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Config File"
-msgstr "配置文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "D Source"
-msgstr "D 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Dart Source"
-msgstr "Dart 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Elixir Source"
-msgstr "Elixir 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Erlang Source"
-msgstr "Erlang 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "F# Source"
-msgstr "F# 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Fortran Source"
-msgstr "Fortran 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "GN Build Script"
-msgstr "GN 构建脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Gradle Build Script"
-msgstr "Gradle 构建脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "GraphViz Dot"
-msgstr "GraphViz Dot"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Groovy Script"
-msgstr "Groovy 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Haskell Source"
-msgstr "Haskell 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Haxe Script"
-msgstr "Haxe 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Inno Setup Script"
-msgstr "Inno Setup 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Jamfile"
-msgstr "Jamfile"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Julia Script"
-msgstr "Julia 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "LaTeX File"
-msgstr "LaTeX 文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Lisp Script"
-msgstr "Lisp 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "LLVM IR"
-msgstr "LLVM IR"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Mathematica"
-msgstr "Mathematica"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "MATLAB Code"
-msgstr "MATLAB 代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Nim Script"
-msgstr "Nim 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Nsis Setup Script"
-msgstr "Nsis 安装脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "OCaml Source"
-msgstr "OCaml 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Pascal Source"
-msgstr "Pascal 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "PHP Script"
-msgstr "PHP 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "PowerBuilder Source"
-msgstr "PowerBuilder 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "R Code"
-msgstr "R 代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Rebol Script"
-msgstr "Rebol 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Resource Script"
-msgstr "资源脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "SAS File"
-msgstr "SAS 文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Scala Script"
-msgstr "Scala 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Texinfo File"
-msgstr "Texinfo 文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Typst File"
-msgstr "Typst 文件"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "VBScript"
-msgstr "VBScript"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Verilog HDL Source"
-msgstr "Verilog HDL 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "VHDL Source"
-msgstr "VHDL 源代码"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Vim Script"
-msgstr "Vim 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Visual Basic"
-msgstr "Visual Basic"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "WebAssembly"
-msgstr "WebAssembly"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "WinHex Script"
-msgstr "WinHex 脚本"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Apache Config"
-msgstr "Apache 配置"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Octave"
-msgstr "Octave"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "Scilab"
-msgstr "Scilab"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "VBA / VB 6.0"
-msgstr "VBA / VB 6.0"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "&Math"
-msgstr "数学(&M)"
-
-#. TRANSLATORS: Pinned original scheme caption or Scheme menu family.
-#: src/syntax/syntax_catalog.cpp
-msgid "&Visual Basic"
-msgstr "Visual Basic(&V)"

@@ -208,7 +208,8 @@ private:
     void OnFavoriteCheck(wxTreeEvent& event) {
         const auto item = event.GetItem();
         const auto* data = item.IsOk() ? static_cast<SchemeData*>(tree_->GetItemData(item)) : nullptr;
-        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText) return;
+        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText)
+            return;
         const auto language = data->language;
         const auto previous = favorites_;
         const auto found = std::ranges::find(favorites_, language);

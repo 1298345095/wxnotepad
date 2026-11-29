@@ -113,16 +113,17 @@ inline void VerifyProfiles() {
     FontSettings imported;
     SyntaxExtensions extensions;
     std::string input = "[File Extensions]
-";
-    for (const auto& scheme : Bases)
-        input += std::string(scheme.section) + "=fixture" + std::to_string(scheme.identity) + "
-";
-    for (const auto& scheme : Bases)
-        input += std::string("[") + scheme.section + "]
-Default=fore:#123456; size:+1
-UseDefaultCodeStyle=0
-";
-    const auto source = TestFiles::TemporaryDirectory("all-scheme-profile-import.ini");
+                        ";
+        for (const auto& scheme : Bases) input +=
+        std::string(scheme.section) + "=fixture" + std::to_string(scheme.identity) +
+        "
+        ";
+        for (const auto& scheme : Bases) input += std::string("[") + scheme.section +
+                                                  "]
+                                                  Default = fore : #123456;
+size:
+    +1 UseDefaultCodeStyle = 0 ";
+        const auto source = TestFiles::TemporaryDirectory("all-scheme-profile-import.ini");
     const auto target = TestFiles::TemporaryDirectory("all-scheme-profile-export.ini");
     TestFiles::WriteBytes(source, input);
     if (!StyleProfileIO::Import(TestFiles::Filename(source), imported, extensions))

@@ -311,8 +311,8 @@ void CheckMenu(EditorFrame* frame) {
     Order(Submenu(schemes, "CSS Style Sheet"),
           {"CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet"});
     Order(Submenu(schemes, "JavaScript"), {"JavaScript", "JSX", "TypeScript", "TSX"});
-    Order(Submenu(schemes, "Web Source Code"),
-          {"Web Source Code", "PHP Script", "JSP", "JSPX", "ASP.NET C#", "ASP.NET VB", "ASP VBScript", "ASP JavaScript", "Apache Config"});
+    Order(Submenu(schemes, "Web Source Code"), {"Web Source Code", "PHP Script", "JSP", "JSPX", "ASP.NET C#",
+                                                "ASP.NET VB", "ASP VBScript", "ASP JavaScript", "Apache Config"});
     Order(Submenu(schemes, "Markdown"), {"GitHub GFM", "GitLab GLFM", "Pandoc"});
     Order(Submenu(schemes, "Math"), {"Mathematica", "MATLAB Code", "Octave", "Scilab"});
     Order(Submenu(schemes, "Visual Basic"), {"Visual Basic", "VBA / VB 6.0", "VBScript"});
