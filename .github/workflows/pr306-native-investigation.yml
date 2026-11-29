@@ -1,0 +1,108 @@
+name: PR 306 native investigation
+
+on:
+  push:
+    branches: ['codex/pr306-ci-investigation-20261129']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr306-native-investigation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  investigate:
+    name: Repeat ${{ matrix.test }} / ${{ matrix.backend }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: wayland
+            test: native_file_drop_overlap
+            target: stream_drag
+            cmake_dir: .ci/build/cmake
+            configure_args: --compiler-cache
+            repeat_args: ''
+            coverage: false
+          - backend: x11
+            test: original_search_continuation
+            target: search_continuation
+            cmake_dir: .ci/build/coverage-cmake
+            configure_args: --coverage
+            repeat_args: --coverage
+            coverage: true
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Set up compiler cache
+        if: ${{ !matrix.coverage }}
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - name: Configure matching native build
+        env:
+          CXXFLAGS: '-g1'
+        run: python -X utf8 .github/scripts/ci.py configure ${{ matrix.configure_args }}
+      - name: Build the registered case and native peer
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build '${{ matrix.cmake_dir }}' --config Release --parallel \
+            --target '${{ matrix.target }}' clipboard_peer \
+            2>&1 | tee .ci/reports/pr306-native-build.log
+      - name: Enable native timeout evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gdb
+          mkdir -p .ci/reports/cores
+          sudo sysctl -w "kernel.core_pattern=$PWD/.ci/reports/cores/core.%p.%E"
+      - name: Repeat the observed failure in four private workers
+        shell: bash
+        run: |
+          set -euo pipefail
+          ulimit -c unlimited
+          python -X utf8 .github/scripts/pr306_native_investigation.py \
+            --backend '${{ matrix.backend }}' --cmake-dir '${{ matrix.cmake_dir }}' \
+            --test '${{ matrix.test }}' --workers 4 --runs 20 \
+            --report-dir '.ci/reports/pr306-native-${{ matrix.backend }}-${{ github.run_attempt }}' \
+            ${{ matrix.repeat_args }}
+      - name: Collect native crash evidence
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python -X utf8 .github/scripts/collect_cores.py
+      - name: Preserve investigation logs, profiles and unstripped executables
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pr306-native-${{ matrix.backend }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            ${{ matrix.cmake_dir }}/${{ matrix.target }}
+            ${{ matrix.cmake_dir }}/clipboard_peer
+            ${{ matrix.cmake_dir }}/Testing/Temporary/
+            ${{ matrix.cmake_dir }}/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ matrix.cmake_dir }}/compile_commands.json
+            ${{ matrix.cmake_dir }}/CMakeCache.txt
+            .ci/build/original-core/wxnotepad-source.json
+            vcpkg.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
