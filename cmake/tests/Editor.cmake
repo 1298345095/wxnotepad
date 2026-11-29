@@ -232,3 +232,5 @@ add_test(NAME native_diagnostic_delivery COMMAND "${Python3_EXECUTABLE}"
     "$<TARGET_FILE:editing_keys>" "$<TARGET_FILE:close_smoke>" ${diagnostic_mode}
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/diagnostics/native")
 set_tests_properties(native_diagnostic_delivery PROPERTIES TIMEOUT 150)
+
+add_editor_test(all_scheme_comments original_all_scheme_comments 60)
