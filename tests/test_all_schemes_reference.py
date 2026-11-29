@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests/reference_capture"))
 from all_schemes_samples import DIALECTS, SAMPLES  # noqa: E402 -- shared human-authored capture inputs
+from capture_all_scheme_comments import CASES  # noqa: E402 -- independently captured exact comment inputs
 
 DATA = ROOT / "tests/data"
 
@@ -73,6 +74,25 @@ class AllSchemesReferenceTests(unittest.TestCase):
                 for column in [3, 5, 6, *range(9, 11), *range(13, 23)]:
                     self.assertGreaterEqual(int(row[column]), 0)
         self.assertTrue(names <= observed)
+
+    def test_exact_comment_context_and_newline_boundary_inputs_are_retained(self):
+        reference = json.loads((DATA / "all_scheme_comments_reference.json").read_text(encoding="utf-8"))
+        self.assertEqual(reference["revision"], self.provenance["revision"])
+        self.assertEqual(reference["executable_sha256"], self.provenance["executable_sha256"])
+        self.assertEqual(len(reference["cases"]), len(CASES))
+        for row, (name, text, anchor, caret, eol, block, readonly, twice) in zip(
+            reference["cases"], CASES, strict=True
+        ):
+            self.assertEqual((row["scheme"], row["block"]), (name, block))
+            state = row["before"]
+            self.assertEqual(bytes.fromhex(state["hex"]).decode(), text)
+            self.assertEqual(
+                (state["anchor"], state["caret"], state["eol"], state["readonly"]), (anchor, caret, eol, readonly)
+            )
+            self.assertEqual(len(bytes.fromhex(row["styles_before"])), len(text.encode()))
+            self.assertEqual("second" in row, twice)
+            final = row["second" if twice else "first"]
+            self.assertEqual(row["redo"]["hex"], final["hex"])
 
     def rows(self, name):
         data = (DATA / name).read_bytes()

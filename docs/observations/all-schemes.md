@@ -35,6 +35,13 @@ first result. LaTeX and Texinfo nest their comment markers on this second toggle
 AutoIt3, Rebol and MATLAB/Octave remove them. The fixtures preserve these observed
 differences.
 
+`capture_all_scheme_comments.py` additionally freezes 19 exact LF/CR/CRLF,
+partial-line, indented-removal, read-only and Inno/Vim/PHP context cases in
+`tests/data/all_scheme_comments_reference.json`. These independently substantiate
+the native literal expectations in `all_scheme_comments.cpp`. Their owned
+executable and raw capture remain in `original-comments-01/` beside the principal
+capture evidence.
+
 `tests/syntax_all_schemes.cpp` replays these observations through the existing
 public editor, Scheme commands, native completion and native paint helpers.
 Six logical groups share the executable and keep the existing 60-second case
