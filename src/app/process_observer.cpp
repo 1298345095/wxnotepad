@@ -96,6 +96,13 @@ wxString ObserveMenu(const wxMenu& menu, const wxString& path) {
 ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
     : frame_(&frame), observation_(std::move(directory)), observer_(this) {
     frame_->Bind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+#ifdef __WXGTK__
+    // The wxFrame can survive native surface recreation between observer polls.
+    g_signal_connect(GTK_WIDGET(frame_->GetHandle()), "unrealize", G_CALLBACK(+[](GtkWidget*, gpointer data) {
+                         static_cast<ProcessObserver*>(data)->initialFramePresented_ = false;
+                     }),
+                     this);
+#endif
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); });
     CallAfter([this] {
         if (frame_) {
@@ -107,12 +114,20 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
 
 ProcessObserver::~ProcessObserver() {
     observer_.Stop();
-    if (frame_) frame_->Unbind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+    if (frame_) {
+#ifdef __WXGTK__
+        g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
+#endif
+        frame_->Unbind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
+    }
 }
 
 void ProcessObserver::OnFrameDestroyed(wxWindowDestroyEvent& event) {
     if (event.GetEventObject() == frame_) {
         observer_.Stop();
+#ifdef __WXGTK__
+        g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
+#endif
         frame_ = nullptr;
     }
     event.Skip();
@@ -156,8 +171,8 @@ void ProcessObserver::Publish() {
     using enum Scintilla::Message;
     if (!frame_) return;
 #ifdef __WXGTK__
-    // Only initial presentation gates observation. GTK discards old frame
-    // timings, and a covered window may later have no completed entry left.
+    // Each native surface must first be presented. GTK discards old frame
+    // timings, so retain that proof until this surface is unrealized.
     if (!initialFramePresented_) initialFramePresented_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
     // acknowledgement pending so the normal timer retries initial presentation.
