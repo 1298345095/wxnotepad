@@ -14,6 +14,7 @@
 #include "native_key_helpers.h"
 #include <algorithm>
 #include <array>
+#include <vector>
 #include <cstdio>
 #include <print>
 #include <filesystem>
@@ -31,13 +32,39 @@ using TestFiles::Bytes;
 using TestFiles::Filename;
 using TestSyntax::Command;
 using TestSyntax::Paint;
+using FavoriteBatch = std::vector<SyntaxLanguage>;
+
+const std::vector<FavoriteBatch>& FavoriteBatches() {
+    static const auto batches = [] {
+        std::vector<FavoriteBatch> result;
+        for (const auto& definition : SyntaxCatalog()) {
+            if (definition.language == SyntaxLanguage::PlainText ||
+                SyntaxSettingsLanguage(definition.language) != definition.language)
+                continue;
+            if (result.empty() || result.back().size() == SyntaxSchemeLimits::FavoriteCount) result.emplace_back();
+            result.back().push_back(definition.language);
+        }
+        return result;
+    }();
+    return batches;
+}
+void ConfigureFavorites(SettingsStore& settings, const FavoriteBatch& batch) {
+    Require(batch.size() <= SyntaxSchemeLimits::FavoriteCount,
+            "file-filter fixture retains original favorite capacity");
+    settings.values.favoriteSchemes.clear();
+    for (const auto language : batch) {
+        if (!settings.values.favoriteSchemes.empty()) settings.values.favoriteSchemes += ' ';
+        settings.values.favoriteSchemes += wxString::Format("%d", SyntaxFor(language).original.schemeId);
+    }
+}
+wxString FilterCaption(SyntaxLanguage language) {
+    return language == SyntaxLanguage::MarkdownGitHub ? wxString("Markdown") : LanguageName(language);
+}
 // Drive only modal widgets owned by this test, without global input or focus.
 class SaveChooser final : public wxTimer {
 public:
-    SaveChooser(const wxString& path, SyntaxLanguage current, const wxString& type)
-        : path_(path), type_(type), current_(SyntaxSettingsLanguage(current) == SyntaxLanguage::MarkdownGitHub
-                                                 ? wxString("Markdown")
-                                                 : LanguageName(SyntaxSettingsLanguage(current))) {
+    SaveChooser(const wxString& path, SyntaxLanguage current, const wxString& type, const FavoriteBatch& favorites)
+        : path_(path), type_(type), current_(FilterCaption(SyntaxSettingsLanguage(current))), favorites_(favorites) {
         Start(150);
     }
     int choosers = 0;
@@ -86,25 +113,24 @@ private:
         const auto* current = gtk_file_chooser_get_filter(GTK_FILE_CHOOSER(widget));
         GSList* filters = gtk_file_chooser_list_filters(GTK_FILE_CHOOSER(widget));
         initialType = wxString::FromUTF8(gtk_file_filter_get_name(GTK_FILE_FILTER(filters->data)));
-        // This workflow explicitly favorites every delivered base scheme. The
-        // independent original capture establishes current/text/favorite order;
-        // dialect aliases remain current selections, not duplicate base filters.
-        const auto baseCount = std::ranges::count_if(SyntaxCatalog(), [](const auto& definition) {
-            return SyntaxSettingsLanguage(definition.language) == definition.language;
-        });
-        Require(g_slist_length(filters) == baseCount + 1 && current == filters->data &&
+        // The original stores at most 31 favorites. Cover the full delivered
+        // catalog in legal batches, preserving exact current/text/favorite order.
+        std::vector<wxString> expected{current_};
+        if (current_ != LanguageName(SyntaxLanguage::PlainText))
+            expected.push_back(LanguageName(SyntaxLanguage::PlainText));
+        for (const auto language : favorites_) {
+            const auto caption = FilterCaption(language);
+            if (caption != current_) expected.push_back(caption);
+        }
+        Require(g_slist_length(filters) == expected.size() + 1 && current == filters->data &&
                     initialType.StartsWith(current_ + " (") &&
                     wxString::FromUTF8(gtk_file_filter_get_name(GTK_FILE_FILTER(g_slist_last(filters)->data))) ==
                         "All Files (*)",
                 "native save types must initially select current scheme first, with All Files last");
         GSList* remaining = filters->next;
-        for (const auto& definition : SyntaxCatalog()) {
-            using enum SyntaxLanguage;
-            if (SyntaxSettingsLanguage(definition.language) != definition.language) continue;
-            const auto* name = definition.language == MarkdownGitHub ? "Markdown" : definition.name;
-            if (current_ == name) continue;
+        for (size_t index = 1; index < expected.size(); ++index) {
             Require(remaining && wxString::FromUTF8(gtk_file_filter_get_name(GTK_FILE_FILTER(remaining->data)))
-                                     .StartsWith(wxString(name) + " ("),
+                                     .StartsWith(expected[index] + " ("),
                     "remaining native file types follow fixed text then explicit favorite order without duplicates");
             remaining = remaining->next;
         }
@@ -114,10 +140,12 @@ private:
     wxString path_;
     wxString type_;
     wxString current_;
+    const FavoriteBatch& favorites_;
     int stage_ = 0;
 };
 wxString SaveCommand(EditorFrame* frame, int id, const wxString& path = {}, const wxString& type = {},
-                     std::optional<SyntaxLanguage> expectedCurrent = std::nullopt) {
+                     std::optional<SyntaxLanguage> expectedCurrent = std::nullopt,
+                     const FavoriteBatch& favorites = FavoriteBatches().front()) {
     using enum SyntaxLanguage;
     const auto lexer = frame->Editor()->Send(Message::GetLexer);
     auto current = PlainText;
@@ -133,7 +161,7 @@ wxString SaveCommand(EditorFrame* frame, int id, const wxString& path = {}, cons
         Require(dialect >= 0 && dialect < 4, "native Save chooser must retain JS dialect");
         current = dialects[dialect];
     }
-    SaveChooser chooser(path, expectedCurrent.value_or(current), type);
+    SaveChooser chooser(path, expectedCurrent.value_or(current), type, favorites);
     Command(frame, id);
     chooser.Stop();
     Require(chooser.choosers == 1, "real save command must use its native chooser");
@@ -172,26 +200,61 @@ void Selected(EditorFrame* frame, const char* language, int lexer) {
     Require(checked && status.Contains(wxString(language) + " (override)") && actualLexer == lexer,
             "specific save type must install its language and reflect the explicit choice in menu and status");
 }
-void CurrentFilterReachability(EditorFrame* frame, const std::filesystem::path& directory, const std::string& source) {
+void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, const std::filesystem::path& directory,
+                               const std::string& source) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetSel, 7, 2);
     const auto history = editor->Send(GetUndoActions);
     Require(frame->SaveAs(Filename(directory / "reachability-seed.txt")).status == SaveStatus::Saved,
             "name the reachability document before explicit current-filter selections");
+    std::vector<SyntaxLanguage> currentCovered;
+    std::vector<SyntaxLanguage> favoriteCovered;
+    for (const auto& batch : FavoriteBatches()) {
+        ConfigureFavorites(settings, batch);
+        for (const auto& definition : SyntaxCatalog()) {
+            if (SyntaxSettingsLanguage(definition.language) != definition.language ||
+                std::ranges::find(currentCovered, definition.language) != currentCovered.end() ||
+                (definition.language != SyntaxLanguage::PlainText &&
+                 std::ranges::find(batch, definition.language) == batch.end()))
+                continue;
+            const auto label = LanguageName(definition.language).utf8_string();
+            std::println("REACHABILITY: {}", label.c_str());
+            Choose(frame, label.c_str());
+            const auto path = directory / ("reachable-" + std::to_string(definition.original.schemeId) + "." +
+                                           definition.extensions.front());
+            SaveCommand(frame, wxID_SAVEAS, Filename(path), {}, definition.language, batch);
+            Selected(frame, label.c_str(), definition.lexer);
+            Require(Bytes(path) == source && Text(editor) == source && editor->Send(GetAnchor) == 7 &&
+                        editor->Send(GetCurrentPos) == 2 && editor->Send(GetUndoActions) == history,
+                    "every delivered base remains reachable through current scheme and explicit favorites");
+            currentCovered.push_back(definition.language);
+        }
+        for (const auto language : batch) {
+            const auto& definition = SyntaxFor(language);
+            const auto label = LanguageName(language).utf8_string();
+            std::println("FAVORITE REACHABILITY: {}", label.c_str());
+            Choose(frame, "Plain Text");
+            const auto path = directory / ("favorite-" + std::to_string(definition.original.schemeId) + "." +
+                                           definition.extensions.front());
+            SaveCommand(frame, wxID_SAVEAS, Filename(path), FilterCaption(language), SyntaxLanguage::PlainText, batch);
+            Selected(frame, label.c_str(), definition.lexer);
+            Require(Bytes(path) == source && Text(editor) == source && editor->Send(GetAnchor) == 7 &&
+                        editor->Send(GetCurrentPos) == 2 && editor->Send(GetUndoActions) == history,
+                    "every delivered favorite saves exact bytes without changing selection or history");
+            favoriteCovered.push_back(language);
+        }
+    }
     for (const auto& definition : SyntaxCatalog()) {
         if (SyntaxSettingsLanguage(definition.language) != definition.language) continue;
-        const auto label = LanguageName(definition.language).utf8_string();
-        std::println("REACHABILITY: {}", label.c_str());
-        Choose(frame, label.c_str());
-        const auto path = directory / ("reachable-" + std::to_string(definition.original.schemeId) + "." +
-                                       definition.extensions.front());
-        SaveCommand(frame, wxID_SAVEAS, Filename(path), {}, definition.language);
-        Selected(frame, label.c_str(), definition.lexer);
-        Require(Bytes(path) == source && Text(editor) == source && editor->Send(GetAnchor) == 7 &&
-                    editor->Send(GetCurrentPos) == 2 && editor->Send(GetUndoActions) == history,
-                "every delivered base remains reachable through current scheme and explicit favorites");
+        Require(std::ranges::find(currentCovered, definition.language) != currentCovered.end(),
+                "current-filter batches retain every delivered base scheme");
+        if (definition.language != SyntaxLanguage::PlainText)
+            Require(std::ranges::find(favoriteCovered, definition.language) != favoriteCovered.end(),
+                    "favorite-filter batches retain every delivered non-text base scheme");
     }
+    std::println("PASS: {:d} current schemes and {:d} explicit favorites retain native filters, bytes and history",
+                 currentCovered.size(), favoriteCovered.size());
 }
 class SyntaxSaveApp final : public wxApp {
 public:
@@ -199,15 +262,9 @@ public:
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         settings_ = std::make_unique<SettingsStore>();
         settings_->values = OriginalSettings{};
-        // Preserve every existing specific-filetype/save/codec/history scenario
-        // by making its delivered base filters explicitly available, as original.
-        for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language != SyntaxLanguage::PlainText &&
-                SyntaxSettingsLanguage(definition.language) == definition.language) {
-                if (!settings_->values.favoriteSchemes.empty()) settings_->values.favoriteSchemes += ' ';
-                settings_->values.favoriteSchemes += wxString::Format("%d", definition.original.schemeId);
-            }
-        }
+        // Existing specific-filetype/save/codec/history scenarios use the first
+        // legal batch. Reachability covers every base/favorite across all batches.
+        ConfigureFavorites(*settings_, FavoriteBatches().front());
         settings_->values.wordWrap = false;
         // Mixed-EOL warning choices are covered by mixed_line_ending_open.
         settings_->values.warnLineEndings = false;
@@ -249,7 +306,7 @@ private:
             const std::string source = "int value; // 中文\r\nint next;\n";
             editor->Send(AddText, source.size(), reinterpret_cast<intptr_t>(source.data()));
             if (reachability) {
-                CurrentFilterReachability(frame, directory, source);
+                CurrentFilterReachability(frame, *settings_, directory, source);
                 result_ = 0;
                 std::filesystem::remove_all(directory);
                 frame->Destroy();
