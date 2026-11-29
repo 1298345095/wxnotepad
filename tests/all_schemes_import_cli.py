@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from scheme_data import read_pinned  # noqa: E402
+from scheme_data import REVISION, read_pinned  # noqa: E402
 
 
 def main():
@@ -19,9 +19,15 @@ def main():
     styles = read_pinned(args.source, "src/Styles.cpp").decode()
     enabled = re.findall(r"&([A-Za-z0-9_]+)", styles.split("static PEDITLEXER pLexArray[] = {", 1)[1].split("};", 1)[0])
     enabled.remove("lexGlobal")
+    source_paths = subprocess.check_output(
+        ["git", "-C", str(args.source), "ls-tree", "-r", "--name-only", REVISION, "src/EditLexers", "scintilla/lexers"],
+        text=True,
+    ).splitlines()
     records = {}
-    for path in (args.source / "src/EditLexers").glob("stl*.cpp"):
-        data = read_pinned(args.source, f"src/EditLexers/{path.name}").decode()
+    for path in source_paths:
+        if not path.startswith("src/EditLexers/stl") or not path.endswith(".cpp"):
+            continue
+        data = read_pinned(args.source, path).decode()
         for symbol, block in re.findall(r"EDITLEXER\s+(\w+)\s*=\s*\{(.*?)\n\};", data, re.S):
             records[symbol] = block
     catalog = (ROOT / "src/syntax/syntax_catalog.cpp").read_text()
@@ -33,9 +39,6 @@ def main():
         for m in re.findall(r"constexpr SyntaxOriginalMetadata (\w+)Original = \{[^\n]*, (-?\d+)\};", generated)
         if m[0] + "Original" in catalog
     }
-    # Plain Text had a hand-written compatibility definition before the complete import.
-    if "plainOriginal" in catalog:
-        actual_ids.add(0)
     assert actual_ids == expected_ids, (
         f"Missing enabled original identities: {sorted(expected_ids - actual_ids)}; extra: {sorted(actual_ids - expected_ids)}"
     )
@@ -45,12 +48,14 @@ def main():
     assert "-const LexerModule * const lexerCatalogue[]" not in patch, (
         "Original complete lexer catalogue is still restricted"
     )
+    lexer_sources = {
+        path: read_pinned(args.source, path).decode()
+        for path in source_paths
+        if path.startswith("scintilla/lexers/Lex") and path.endswith(".cxx")
+    }
     for module in re.findall(r"&lm\w+", modules.split("lexerCatalogue[] = {", 1)[1].split("};", 1)[0]):
         name = module[1:]
-        matches = []
-        for path in (args.source / "scintilla/lexers").glob("Lex*.cxx"):
-            if re.search(r"LexerModule\s+" + name + r"\b", path.read_text()):
-                matches.append(path.name)
+        matches = [path for path, data in lexer_sources.items() if re.search(r"LexerModule\s+" + name + r"\b", data)]
         assert len(matches) == 1, (name, matches)
         assert matches[0] in targets, f"Original lexer is not compiled: {matches[0]}"
     with tempfile.TemporaryDirectory() as directory:

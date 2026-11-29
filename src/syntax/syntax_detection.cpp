@@ -31,8 +31,7 @@ std::string_view InterpreterToken(std::string_view text, size_t& position) {
 }
 
 // Adapted from Notepad4 89b8b36 Styles.cpp::Style_SniffShebang.
-// Only delivered interpreter results are retained. The original prefix and token
-// rules intentionally accept py*/ipy* and do not parse env options or quotes.
+// The original prefix/token rules accept py*/ipy* and do not parse env options or quotes.
 std::optional<SyntaxLanguage> SniffInterpreter(std::string_view text) {
     using enum SyntaxLanguage;
     text = text.substr(0, SyntaxDetectionLimits::PrefixBytes);
@@ -51,6 +50,13 @@ std::optional<SyntaxLanguage> SniffInterpreter(std::string_view text) {
     for (const auto* shell : {"bash", "dash", "ash", "zsh", "ksh", "sh"}) {
         if (letters.starts_with(shell)) return Bash;
     }
+    if (letters.starts_with("groovy")) return Groovy;
+    if (letters.starts_with("scala")) return Scala;
+    if (letters.starts_with("escript")) return Erlang;
+    if (letters.starts_with("awk") || letters.starts_with("gawk") || letters.starts_with("nawk")) return Awk;
+    if (letters.starts_with("php")) return Php;
+    // The pinned Rscript comparison follows lowercase conversion and uses an
+    // uppercase R, so it cannot match. Preserve that original behavior.
     if (letters.starts_with("ruby")) return Ruby;
     if (letters.starts_with("perl")) return Perl;
     if (letters.starts_with("tcl") || letters.starts_with("wish")) return Tcl;
@@ -94,37 +100,10 @@ std::optional<SyntaxLanguage> DetectMarkupDocType(std::string_view text) {
 }
 
 namespace {
-enum class FilenameMatch : uint8_t { Unknown, Associated, Config };
-FilenameMatch OriginalFilenameMatch(const wxString& path) {
-    using enum FilenameMatch;
-    const wxFileName file(path);
-    const auto name = file.GetFullName().Lower();
-    const auto extension = FileExtension(path).Lower().ToStdString();
-    // The original treats MySQL ini/cnf files as Config, permitting sniffing.
-    if (name.StartsWith("my") && (extension == "ini" || extension == "cnf")) return Config;
-    size_t start = 0;
-    while (start < originalAssociatedExtensions.size()) {
-        const auto end = originalAssociatedExtensions.find(';', start);
-        if (originalAssociatedExtensions.substr(start, end - start) == extension) return Associated;
-        start = end + 1;
-    }
-    start = 0;
-    while (start < originalConfigExtensions.size()) {
-        const auto end = originalConfigExtensions.find(';', start);
-        if (originalConfigExtensions.substr(start, end - start) == extension) return Config;
-        start = end + 1;
-    }
-    for (const auto* prefix : {"readme", "makefile", "kbuild", "jamfile"}) {
-        if (name.StartsWith(prefix)) return Associated;
-    }
-    for (const auto* exact : {"cakefile", "rakefile", "podfile", "steepfile", "mozconfig", "apkbuild", "pkgbuild",
-                              "jamroot", "emakefile"}) {
-        if (name.CmpNoCase(exact) == 0) return Associated;
-    }
-    return Unknown;
-}
-
-bool OriginalCppPreprocessor(std::string_view text) {
+enum class FilenameMatch : uint8_t { Unknown, Config };
+constexpr size_t CppPreprocessorKeywords = 2;
+constexpr size_t CppObjectiveCDirectives = 3;
+bool OriginalCppKeyword(std::string_view text, size_t group = CppPreprocessorKeywords) {
     if (text.empty() || text.front() < 'a' || text.front() > 'z') return false;
     const auto length = text.find_first_not_of("abcdefghijklmnopqrstuvwxyz_");
     if (length < text.size()) {
@@ -134,79 +113,140 @@ bool OriginalCppPreprocessor(std::string_view text) {
     std::string keyword = " ";
     keyword.append(text.substr(0, length));
     keyword += ' ';
-    constexpr size_t CppPreprocessorKeywordGroup = 2;
-    const auto keywords = SyntaxFor(SyntaxLanguage::Cpp).keywords[CppPreprocessorKeywordGroup].text;
+    // MatchCPPKeyword permits at most 28 letters/underscores after its leading space.
+    if (std::min(length, text.size()) > 28) return false;
+    const auto keywords = SyntaxFor(SyntaxLanguage::Cpp).keywords[group].text;
     return std::string_view(keywords).find(keyword) != std::string_view::npos;
 }
 
-struct IniContentProbe {
-    std::string_view text;
-    bool shebang;
-    bool dotFile;
+// Pinned Styles.cpp::Style_AutoDetect; use the original lexical priorities.
+std::optional<SyntaxLanguage> SniffOriginalContent(std::string_view text, bool dotFile) {
+    using enum SyntaxLanguage;
+    text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
+    text = text.substr(0, text.find(char{}));
+    const bool shebang = text.starts_with("#!");
+    int cppCount = 0;
+    int sharpCount = 0;
     bool maybeIni = false;
     bool maybeJson = false;
     bool notJson = false;
-
-    char Character(size_t position) const { return position < text.size() ? text[position] : '\0'; }
-    void SkipIndentation(size_t& position) const {
-        while (Character(position) == ' ' || Character(position) == '\t')
-            ++position;
-    }
-    bool ReadSharpComment(size_t& position) const {
-        if (position == 0 && shebang) return true;
-        ++position;
-        SkipIndentation(position);
-        return (shebang || dotFile) && OriginalCppPreprocessor(text.substr(position));
-    }
-    bool ReadLine(size_t& position) {
-        if (text[position] == '[') {
-            maybeIni = true;
-            return true;
-        }
-        if (text.substr(position).starts_with("---") && Space(Character(position + 3))) {
-            position += 3;
-            SkipIndentation(position);
-            const auto next = Character(position);
-            return !Space(next) && next != '#' && next != '%';
-        }
-        SkipIndentation(position);
-        const auto next = Character(position);
-        switch (next) {
-        case '#':
-            return ReadSharpComment(position);
-        case '/':
-            return Character(position + 1) != '/' && Character(position + 1) != '*';
-        case '{':
-        case '}':
-        case '[':
-            maybeJson = true;
-            break;
-        case '"':
-            maybeJson |= maybeIni;
-            break;
-        default:
-            notJson |= next != '\0';
-            break;
-        }
-        return true;
-    }
-};
-
-// The INI outcome of pinned Styles.cpp::Style_AutoDetect. Preserve its column-0
-// brackets and C++/sharp-comment/JSON/YAML priorities without adding guesses for
-// those other schemes to the existing detector.
-bool SniffIniContent(std::string_view text, bool dotFile) {
-    text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
-    IniContentProbe probe{text, text.starts_with("#!"), dotFile};
+    unsigned shellWord = 0;
     size_t position = 0;
+    auto character = [&](size_t index) { return index < text.size() ? text[index] : char{}; };
+    auto skipIndentation = [&](size_t& index) {
+        while (character(index) == ' ' || character(index) == '	')
+            ++index;
+    };
     while (position < text.size()) {
-        if (!probe.ReadLine(position)) return false;
+        if (character(position) == '[') {
+            maybeIni = true;
+        } else if (text.substr(position).starts_with("---") && Space(character(position + 3))) {
+            position += 3;
+            skipIndentation(position);
+            const char next = character(position);
+            if (Space(next) || next == '#' || next == '%') return Yaml;
+        } else {
+            skipIndentation(position);
+            const char next = character(position);
+            if (next == '#') {
+                if (!(position == 0 && shebang)) {
+                    ++position;
+                    skipIndentation(position);
+                    if (OriginalCppKeyword(text.substr(position)))
+                        ++cppCount;
+                    else
+                        ++sharpCount;
+                }
+            } else if (next == '/') {
+                ++position;
+                if (character(position) == '/' || character(position) == '*') {
+                    ++cppCount;
+                    if (!sharpCount) return Cpp;
+                }
+            } else if (next == '{' || next == '}' || next == '[') {
+                maybeJson = true;
+            } else if (next == '"') {
+                maybeJson |= maybeIni;
+            } else {
+                notJson |= next != char{};
+                if (shellWord != 3) {
+                    const auto tail = text.substr(position);
+                    if (tail.starts_with("if") || tail.starts_with("fi") || tail.starts_with("do")) {
+                        if (static_cast<unsigned char>(character(position + 2)) <= ' ')
+                            shellWord |= next == 'f' ? 2U : 1U;
+                        else if (tail.starts_with("done") && static_cast<unsigned char>(character(position + 4)) <= ' ')
+                            shellWord |= 2U;
+                    }
+                }
+            }
+        }
         position = text.find_first_of("\r\n", position);
         if (position == std::string_view::npos) break;
-        while (probe.Character(position) == '\r' || probe.Character(position) == '\n')
+        while (character(position) == '\r' || character(position) == '\n')
             ++position;
     }
-    return probe.maybeIni && !(probe.maybeJson && !probe.notJson);
+    if (cppCount > sharpCount && !(shebang || dotFile)) return Cpp;
+    if (sharpCount) return shebang || shellWord == 3 ? Bash : Config;
+    if (maybeJson && !notJson) return Json;
+    if (maybeIni) return Ini;
+    if (dotFile) return Config;
+    if (maybeJson) return Cpp;
+    return std::nullopt;
+}
+
+// Style_MatchLexer tests ambiguous one-letter suffixes before associations,
+// including before configured favorites and extension overrides.
+std::optional<SyntaxLanguage> SniffAmbiguousSuffix(const wxString& extension, std::string_view text) {
+    using enum SyntaxLanguage;
+    if (extension == "r") {
+        const auto head = text.substr(0, 8);
+        if (head.size() >= 6 && (head[5] == ' ' || head[5] == '	' || head[5] == '[')) {
+            std::string word(head.substr(0, 5));
+            for (char& ch : word)
+                if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+            if (word == "rebol") return Rebol;
+        }
+    }
+    if (extension != "m") return std::nullopt;
+    text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
+    const auto* first = text.data();
+    while (!text.empty()) {
+        while (!text.empty() && Space(text.front()))
+            text.remove_prefix(1);
+        if (text.empty() || text.front() == char{}) break;
+        switch (text.front()) {
+        case '#':
+            if (!(text.data() == first && text.starts_with("#!"))) {
+                auto word = text.substr(1);
+                while (!word.empty() && (word.front() == ' ' || word.front() == '	'))
+                    word.remove_prefix(1);
+                return OriginalCppKeyword(word) ? Cpp : Octave;
+            }
+            break;
+        case '(':
+            if (text.starts_with("(*")) return Mathematica;
+            break;
+        case '@':
+            return OriginalCppKeyword(text.substr(1), CppObjectiveCDirectives) ? Cpp : Matlab;
+        case '/':
+            if (text.starts_with("//") || text.starts_with("/*")) return Cpp;
+            break;
+        case 'f':
+            if (text.starts_with("function") && text.size() > 8 && (Space(text[8]) || text[8] == '[')) return Matlab;
+            break;
+        case 'c':
+            if (text.starts_with("classdef") && text.size() > 8 && Space(text[8])) return Matlab;
+            break;
+        case '%':
+            return Matlab;
+        default:
+            break;
+        }
+        const auto newline = text.find_first_of("\r\n");
+        if (newline == std::string_view::npos) break;
+        text.remove_prefix(newline + 1);
+    }
+    return std::nullopt;
 }
 
 bool MarkupNameStart(unsigned char ch) {
@@ -223,7 +263,8 @@ std::optional<SyntaxLanguage> SniffMarkupFamily(std::string_view prefix, Filenam
         head.remove_prefix(1);
     if (!head.starts_with("<")) return std::nullopt;
     if (head.starts_with("<?xml")) return Xml;
-    if (match != FilenameMatch::Unknown || head.starts_with("<?php")) return std::nullopt;
+    if (match != FilenameMatch::Unknown) return std::nullopt;
+    if (head.starts_with("<?php")) return Php;
 
     std::string lower(head);
     for (auto& ch : lower) {
@@ -244,6 +285,8 @@ SyntaxLanguage ExtensionDialect(SyntaxLanguage language, const wxString& extensi
     const auto catalog = SyntaxCatalog();
     if (language == Html && extension == "asp") return AspVb;
     if (language == Html && extension == "aspx") return AspxCs;
+    if (language == VisualBasic && extension.length() == 3) return Vba;
+    if (language == Matlab && extension == "m") return Matlab;
     // Keep delivered dialect identities when their canonical association
     // retains the suffix; custom suffixes use the canonical scheme.
     for (size_t index = catalog.size(); index-- > 0;) {
@@ -300,8 +343,9 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
 
 } // namespace
 
-SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& extensions,
-                               const wxString& favoriteSchemes) {
+namespace {
+std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const SyntaxExtensions& extensions,
+                                                     const wxString& favoriteSchemes) {
     using enum SyntaxLanguage;
     const auto name = wxFileName(path).GetFullName();
     // Pinned Styles.cpp::Style_GetLexerFromFile checks these .txt names first.
@@ -317,18 +361,30 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
     // Original MySQL settings use the generic Config scheme and remain eligible
     // for shebang/XML sniffing, rather than the Ini Config File association.
     const auto lowerName = name.Lower();
-    if (lowerName.StartsWith("my") && (extension == "ini" || extension == "cnf")) return PlainText;
-    if (const auto language = AssociatedLanguage(extension, extensions, favoriteSchemes)) return *language;
-    // Even an original association whose lexer is not delivered precedes the
-    // Makefile/Kbuild filename fallback (for example Makefile.rb or Kbuild.cfg).
-    if (!extension.empty() && OriginalFilenameMatch("file." + extension) != FilenameMatch::Unknown) return PlainText;
+    if (lowerName.StartsWith("my") && (extension == "ini" || extension == "cnf")) return Config;
+    if (const auto language = AssociatedLanguage(extension, extensions, favoriteSchemes)) {
+        if (SyntaxSettingsLanguage(*language) == Config && (lowerName.StartsWith("httpd") || extension == "htaccess"))
+            return ApacheConfig;
+        return *language;
+    }
+    if (lowerName.StartsWith("readme")) return PlainText;
     if (lowerName.StartsWith("makefile") || lowerName.StartsWith("kbuild")) return Makefile;
     for (const auto* build : {"mozconfig", "apkbuild", "pkgbuild"}) {
         if (name.CmpNoCase(build) == 0) return Bash;
     }
+    if (lowerName == "cakefile") return CoffeeScript;
+    if (lowerName == "jamroot" || lowerName.StartsWith("jamfile")) return Jamfile;
+    if (lowerName == "emakefile") return Erlang;
+    if (lowerName.StartsWith("kconfig") || lowerName.StartsWith("doxyfile")) return Config;
     for (const auto* ruby : {"rakefile", "podfile", "steepfile"})
         if (name.CmpNoCase(ruby) == 0) return Ruby;
-    return PlainText;
+    return std::nullopt;
+}
+} // namespace
+
+SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& extensions,
+                               const wxString& favoriteSchemes) {
+    return AssociatedPathLanguage(path, extensions, favoriteSchemes).value_or(SyntaxLanguage::PlainText);
 }
 
 namespace {
@@ -344,9 +400,11 @@ std::optional<DetectedSyntax> DetectUnassociatedLanguage(const wxString& path, s
         return DetectedSyntax{*markup, dialect};
     }
     if (interpreter) return DetectedSyntax{*interpreter};
-    if (match == FilenameMatch::Unknown && SniffIniContent(prefix, wxFileName(path).GetFullName().StartsWith(".")))
-        return DetectedSyntax{Ini};
-    return match == FilenameMatch::Config ? std::optional{DetectedSyntax{PlainText}} : std::nullopt;
+    if (match == FilenameMatch::Unknown) {
+        if (const auto sniffed = SniffOriginalContent(prefix, wxFileName(path).GetFullName().StartsWith(".")))
+            return DetectedSyntax{*sniffed};
+    }
+    return match == FilenameMatch::Config ? std::optional{DetectedSyntax{Config}} : std::nullopt;
 }
 } // namespace
 
@@ -354,31 +412,33 @@ std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_v
                                              SyntaxDetectionOptions options) {
     using enum SyntaxLanguage;
     if (!options.autoSelect) return std::nullopt;
-    const auto extension = FileExtension(path).Lower();
+    auto extension = FileExtension(path).Lower();
     const auto interpreter = options.noCgiGuess ? std::nullopt : SniffInterpreter(prefix);
-    bool templateConfig = false;
-    // Original .in handling strips one suffix before matching the underlying
-    // filename. An unmatched template keeps the Shell Script association.
+    if (const auto ambiguous = SniffAmbiguousSuffix(extension, prefix)) return DetectedSyntax{*ambiguous};
+    if ((extension == "cgi" || extension == "fcgi") && interpreter) return DetectedSyntax{*interpreter};
+    auto language = AssociatedPathLanguage(path, options.extensions, options.favoriteSchemes);
+    // Original .in handling recurses once before falling back to Shell. Config
+    // results still pass through the subsequent XML/shebang sniffing stage.
     if (extension == "in") {
         const auto underlying = path.BeforeLast('.');
-        if (const auto language = LanguageForPath(underlying, options.extensions, options.favoriteSchemes);
-            language != PlainText)
-            return DetectedSyntax{language};
-        if (OriginalFilenameMatch(underlying) == FilenameMatch::Associated) return DetectedSyntax{PlainText};
-        templateConfig = OriginalFilenameMatch(underlying) == FilenameMatch::Config;
+        const auto underlyingExtension = FileExtension(underlying).Lower();
+        if (const auto ambiguous = SniffAmbiguousSuffix(underlyingExtension, prefix)) return DetectedSyntax{*ambiguous};
+        if (const auto matched = AssociatedPathLanguage(underlying, options.extensions, options.favoriteSchemes)) {
+            language = matched;
+            extension = underlyingExtension;
+        }
     }
-    if ((extension == "cgi" || extension == "fcgi") && interpreter) return DetectedSyntax{*interpreter};
-    const auto language =
-        templateConfig ? PlainText : LanguageForPath(path, options.extensions, options.favoriteSchemes);
-    if (language != PlainText) {
-        if (extension == "asp" || extension == "aspx" || extension == "xml")
-            return DetectedSyntax{SyntaxSettingsLanguage(language), DetectMarkupDocType(prefix).value_or(language)};
-        return DetectedSyntax{language};
+    if (language && SyntaxSettingsLanguage(*language) == Config) {
+        const auto sniffed =
+            DetectUnassociatedLanguage(path, prefix, FilenameMatch::Config, options.noHtmlGuess, interpreter);
+        return sniffed && sniffed->schemeLanguage != Config ? sniffed : std::optional{DetectedSyntax{*language}};
     }
-    if (extension == "txt") return DetectedSyntax{language};
-    // Unmatched names are sniffed after original filename matches. Config
-    // files are sniffed too. CGI interpreter sniffing already preceded associations.
-    const auto match = templateConfig ? FilenameMatch::Config : OriginalFilenameMatch(path);
-    if (match == FilenameMatch::Associated) return DetectedSyntax{PlainText};
-    return DetectUnassociatedLanguage(path, prefix, match, options.noHtmlGuess, interpreter);
+    if (language) {
+        const auto canonical = SyntaxSettingsLanguage(*language);
+        if ((canonical == Html || canonical == Xml) &&
+            (extension == "asp" || extension == "aspx" || extension == "xml"))
+            return DetectedSyntax{canonical, DetectMarkupDocType(prefix).value_or(*language)};
+        return DetectedSyntax{*language};
+    }
+    return DetectUnassociatedLanguage(path, prefix, FilenameMatch::Unknown, options.noHtmlGuess, interpreter);
 }
