@@ -248,7 +248,7 @@ const SyntaxDefinition* pLex = &definition_;
 			if (iCurrentStyle >= SCE_JS_COMMENTLINE && iCurrentStyle <= SCE_JS_TASKMARKER) {
 				AddList(words, *pLex, JavaScriptKeywordIndex_JSDoc);
 				if (rid != OriginalScheme_JAVASCRIPT) {
-					words.AddKeywords(lexJavaScript.pszKeyWords[JavaScriptKeywordIndex_JSDoc]);
+					AddList(words, SyntaxFor(SyntaxLanguage::JavaScript), JavaScriptKeywordIndex_JSDoc);
 				}
 				return AddWordResult_Finish;
 			}
