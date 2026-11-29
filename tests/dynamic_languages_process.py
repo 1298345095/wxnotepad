@@ -16,7 +16,7 @@ from localization_package import (
     settings,
     wait_child,
 )
-from startup_multifile_process import package_pids
+from startup_multifile_process import package_pids, stop_scene
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)
@@ -155,30 +155,5 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
                     error.add_note(f"Scene failure capture: {capture_error!r}")
                 raise
             finally:
-                cleanup_errors = []
-                for peer in (app, child):
-                    if peer:
-                        try:
-                            peer.stop()
-                        except Exception as cleanup_error:
-                            cleanup_errors.append(cleanup_error)
-                # Discovery can fail before wait_child returns an attached peer.
-                try:
-                    pending_pids = package_pids(executable) - previous_pids
-                except Exception as cleanup_error:
-                    cleanup_errors.append(cleanup_error)
-                    pending_pids = set()
-                for pid in pending_pids:
-                    try:
-                        peer = Child(pid)
-                        peer.terminate()
-                        peer.wait(timeout=5)
-                    except Exception as cleanup_error:
-                        cleanup_errors.append(cleanup_error)
-                if cleanup_errors:
-                    if failure is not None:
-                        for cleanup_error in cleanup_errors:
-                            failure.add_note(f"Scene cleanup: {cleanup_error!r}")
-                    else:
-                        raise cleanup_errors[0]
+                stop_scene(executable, previous_pids, (app, child), failure, "Scene cleanup")
             print(f"PASS: packaged {code} {section} menu/settings/default identity and independent Restart", flush=True)
