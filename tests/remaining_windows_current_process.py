@@ -11,7 +11,7 @@ from single_byte_encoding_process import unchanged
 from startup_multifile_process import package_pids, stop_scene
 
 
-def run(args):
+def run(args, *, codecs=CODECS, fixtures=None):
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="remaining-windows-current-") as name:
         root = Path(name)
@@ -19,9 +19,9 @@ def run(args):
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
         config = executable.parent / "Notepad4.ini"
-        fixtures = Path(__file__).parent / "fixtures/encoding_314"
+        fixtures = fixtures or Path(__file__).parent / "fixtures/encoding_314"
         records = []
-        for page, _, original_bytes, text, _ in CODECS:
+        for page, _, original_bytes, text, _ in codecs:
             mapping = (fixtures / f"cp{page}.utf8").read_bytes().decode()
             source = text.encode()
             # Literal original all-256 observations independently specify the

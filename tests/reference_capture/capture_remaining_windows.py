@@ -10,14 +10,23 @@ from encoding_capture import capture_codepage, prepare_capture
 from original_host import CALLBACK, Original, user
 
 
-def main():
+def main(pages=(1253, 1254, 1255, 1256, 1257, 1258, 874), aliases=None, default_encoding=None):
+    names = aliases or tuple(f"cp{page}" for page in pages)
     source, output = (Path(item).resolve() for item in sys.argv[1:3])
     executable, desktop, desktop_name = prepare_capture(source, output, "remaining-windows-reference-")
+    if default_encoding is not None:
+        config = executable.parent / "Notepad4.ini"
+        config.write_text(
+            config.read_text(encoding="utf-16").replace(
+                "[Settings]", "[Settings]" + chr(10) + f"DefaultEncoding={default_encoding}"
+            ),
+            encoding="utf-16",
+        )
     rows = []
     all_bytes = bytes(range(256))
     (output / "all256.bin").write_bytes(all_bytes)
     try:
-        for page, alias in tuple((page, f"cp{page}") for page in (1253, 1254, 1255, 1256, 1257, 1258, 874)):
+        for page, alias in zip(pages, names, strict=True):
             path = output / f"cp{page}.input.bin"
             path.write_bytes(all_bytes)
             original = Original(path, executable, desktop, desktop_name, alias)
@@ -28,10 +37,10 @@ def main():
                 original.close()
         config = executable.parent / "Notepad4.ini"
         config.write_text(config.read_text(encoding="utf-16").replace("MsgConv3=1", "MsgConv3=0"), encoding="utf-16")
-        for page in (1253, 1254, 1255, 1256, 1257, 1258, 874):
+        for page, alias in zip(pages, names, strict=True):
             path = output / f"cp{page}.cancel.bin"
             path.write_bytes(b"unchanged")
-            original = Original(path, executable, desktop, desktop_name, f"cp{page}")
+            original = Original(path, executable, desktop, desktop_name, alias)
             try:
                 original.reset(b"unchanged", anchor=0, caret=len(b"unchanged"))
                 original.send(2170, 0, original.put(sample.encode() + bytes([0])))
@@ -97,7 +106,7 @@ def main():
             finally:
                 original.close()
         declarations = []
-        for alias in (
+        for alias in aliases or (
             "Windows-1253",
             "Windows-1254",
             "Windows-1255",

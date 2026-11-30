@@ -23,6 +23,7 @@
 #endif
 
 namespace {
+#include "iso_byte_mappings.h"
 // Original Edit.h catalog indices. These differ from the persisted INI order.
 enum OriginalEncodingIndex {
     CPI_NONE = -1,
@@ -72,6 +73,38 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Windows1257, 1257, "Windows-1257", "CP1257"},
     {FileEncoding::Windows1258, 1258, "Windows-1258", "CP1258"},
     {FileEncoding::Windows874, 874, "TIS-620", "CP874"},
+    {FileEncoding::Dos850, 850, "DOS-850", "CP850"},
+    {FileEncoding::Dos858, 858, "DOS-858", "CP858"},
+    {FileEncoding::Dos852, 852, "DOS-852", "CP852"},
+    {FileEncoding::Dos720, 720, "DOS-720", "CP720"},
+    {FileEncoding::Dos864, 864, "OEM Arabic", "CP864"},
+    {FileEncoding::Dos775, 775, "DOS-775", "CP775"},
+    {FileEncoding::Dos855, 855, "OEM Cyrillic", "CP855"},
+    {FileEncoding::Dos866, 866, "DOS-866", "CP866"},
+    {FileEncoding::Dos863, 863, "DOS-863", "CP863"},
+    {FileEncoding::Dos737, 737, "DOS-737", "CP737"},
+    {FileEncoding::Dos869, 869, "DOS-869", "CP869"},
+    {FileEncoding::Dos862, 862, "DOS-862", "CP862"},
+    {FileEncoding::Dos861, 861, "DOS-861", "CP861"},
+    {FileEncoding::Dos865, 865, "DOS-865", "CP865"},
+    {FileEncoding::Dos860, 860, "DOS-860", "CP860"},
+    {FileEncoding::Dos857, 857, "DOS-857", "CP857"},
+    {FileEncoding::Iso8859_2, 28592, "ISO 8859-2", "CP28592"},
+    {FileEncoding::Iso8859_3, 28593, "ISO 8859-3", "CP28593"},
+    {FileEncoding::Iso8859_4, 28594, "ISO 8859-4", "CP28594"},
+    {FileEncoding::Iso8859_5, 28595, "ISO 8859-5", "CP28595"},
+    {FileEncoding::Iso8859_6, 28596, "ISO 8859-6", "CP28596"},
+    {FileEncoding::Iso8859_7, 28597, "ISO 8859-7", "CP28597"},
+    {FileEncoding::Iso8859_8, 28598, "ISO 8859-8", "CP28598"},
+    {FileEncoding::Iso8859_9, 28599, "ISO 8859-9", "CP28599"},
+    {FileEncoding::Iso8859_10, 28600, "ISO 8859-10", "CP28600"},
+    {FileEncoding::Iso8859_13, 28603, "ISO 8859-13", "CP28603"},
+    {FileEncoding::Iso8859_14, 28604, "ISO 8859-14", "CP28604"},
+    {FileEncoding::Iso8859_16, 28606, "ISO 8859-16", "CP28606"},
+    {FileEncoding::Iso8859_6I, 38596, "ISO 8859-6-I", "CP38596"},
+    {FileEncoding::Iso8859_8I, 38598, "ISO 8859-8-I", "CP38598"},
+    {FileEncoding::Koi8R, 20866, "KOI8-R", "CP20866"},
+    {FileEncoding::Koi8U, 21866, "KOI8-U", "CP21866"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -173,10 +206,17 @@ int PersistedEncodingSetting(int index) {
 }
 
 bool ValidLegacy(unsigned page, std::string_view bytes) {
-    // Windows accepts every byte in these single-byte repertoires. In
-    // particular iconv rejects CP1252's five C1 mappings and may not expose the
-    // numeric ISO-8859-1 converter name used before the original alias rewrite.
-    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 28591 || page == 28605) return true;
+    // Explicit ISO decoding retains undefined positions, but original strict
+    // weak/default/declaration validation rejects those positions.
+    if ((page >= 28591 && page <= 28606) || page == 38596 || page == 38598) {
+        return std::none_of(bytes.begin(), bytes.end(),
+                            [page](unsigned char value) { return OriginalIsoUndefinedByte(page, value).has_value(); });
+    }
+    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 20866 || page == 21866 || page == 850 ||
+        page == 858 || page == 852 || page == 720 || page == 864 || page == 775 || page == 855 || page == 866 ||
+        page == 863 || page == 737 || page == 869 || page == 862 || page == 861 || page == 865 || page == 860 ||
+        page == 857)
+        return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
