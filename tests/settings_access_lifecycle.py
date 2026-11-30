@@ -236,7 +236,19 @@ def failures(source, directory):
             app.finish()
             assert all(app.state[field] == before[field] for field in DOCUMENT_FIELDS)
             shortcut(dialogs, app)
-            dialogs.answer(app.process, "ok", "Could not save settings")
+            if sys.platform == "win32":
+                # wxFFile logs its denied read before the existing F7 handler
+                # reports the failed settings save. Match both observed errors
+                # against this exact owned configuration before responding.
+                window = dialogs.wait(app.process, "Wxnotepad Error")
+                expected = f"can't open file '{config}' (error 32: "
+                assert any(text.startswith(expected) and text.endswith(")") for text in dialogs.texts(window))
+                dialogs.answer(app.process, "ok", window=window)
+                window = dialogs.wait(app.process, "Could not save settings")
+                assert f"Could not write {config}" in dialogs.texts(window)
+                dialogs.answer(app.process, "ok", window=window)
+            else:
+                dialogs.answer(app.process, "ok", "Could not save settings")
             app.send("snapshot")
             assert all(app.state[field] == before[field] for field in DOCUMENT_FIELDS)
         assert config.read_bytes() == original
