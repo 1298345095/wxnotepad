@@ -1028,3 +1028,39 @@ add_test(NAME original_remaining_windows_current_process COMMAND "${Python3_EXEC
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-current-process")
 set_tests_properties(original_remaining_windows_current_process PROPERTIES TIMEOUT 90)
+
+# ISO/KOI8 reuse the approved original file-flow seams.
+add_gui_program(iso_koi8_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(iso_koi8_encoding PRIVATE ISO_KOI8_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_315\"")
+add_dependencies(iso_koi8_encoding wxnotepad_catalogs)
+add_test(NAME original_iso_koi8_encoding COMMAND iso_koi8_encoding)
+set_tests_properties(original_iso_koi8_encoding PROPERTIES TIMEOUT 90)
+
+add_test(NAME original_iso_koi8_native_keys COMMAND iso_koi8_encoding)
+set_tests_properties(original_iso_koi8_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_iso_koi8_localized_${language} COMMAND iso_koi8_encoding)
+    set_tests_properties(original_iso_koi8_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+# Four pages per packaged scene retain the existing 90-second process budget.
+foreach(group RANGE 0 3)
+    add_test(NAME original_iso_koi8_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso_koi8_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group ${group}
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso-koi8-process-${group}")
+    set_tests_properties(original_iso_koi8_process_${group} PROPERTIES TIMEOUT 90)
+    add_test(NAME original_iso_koi8_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/iso_koi8_current_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group ${group}
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso-koi8-current-process-${group}")
+    set_tests_properties(original_iso_koi8_current_process_${group} PROPERTIES TIMEOUT 90)
+endforeach()
+add_executable(iso_koi8_codec tests/iso_koi8_codec.cpp)
+target_link_libraries(iso_koi8_codec PRIVATE editor_features)
+target_compile_definitions(iso_koi8_codec PRIVATE
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_315\"")
+add_test(NAME original_iso_koi8_codec COMMAND iso_koi8_codec)
+set_tests_properties(original_iso_koi8_codec PROPERTIES TIMEOUT 30)

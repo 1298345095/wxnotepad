@@ -1419,6 +1419,10 @@ msgid "Backup period in seconds"
 msgstr "備份間隔（秒）"
 
 #: src/app/dialogs/document_dialogs.cpp
+msgid "Baltic (Latin-4, ISO 8859-4)"
+msgstr "波羅的語 (Latin-4, ISO 8859-4)"
+
+#: src/app/dialogs/document_dialogs.cpp
 msgid "Baltic and Northern European"
 msgstr "波羅的海和北歐"
 
@@ -1625,6 +1629,10 @@ msgstr "游標"
 #: src/app/dialogs/sort_lines_dialog.cpp
 msgid "Case &insensitive."
 msgstr "忽略大小寫(&I)。"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Celtic (Latin-8, ISO 8859-14)"
+msgstr "塞爾特語 (Latin-8, ISO 8859-14)"
 
 #. TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
 #: src/app/dialogs/document_dialogs.cpp
@@ -2541,6 +2549,10 @@ msgstr "逸出序列"
 msgid "Escape with backslash."
 msgstr "使用反斜線轉義"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Estonian (Baltic Rim, Latin-7, ISO 8859-13)"
+msgstr "愛沙尼亞文(波羅的海周邊, Latin-7, ISO 8859-13)"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Evaluate the selected JavaScript expression directly."
 msgstr "直接計算選取的 JavaScript 運算式。"
@@ -3102,6 +3114,30 @@ msgstr "輸入法指標"
 msgid "INI Files (*.ini)|*.ini|All Files (*)|*"
 msgstr "INI 檔案 (*.ini)|*.ini|所有檔案 (*)|*"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-5"
+msgstr "ISO 8859-5"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-6 (Visual Order)"
+msgstr "ISO 8859-6 (視覺順序)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-6-I (Logical Order)"
+msgstr "ISO 8859-6-I (邏輯順序)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-7"
+msgstr "ISO 8859-7"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-8 (Visual Order)"
+msgstr "ISO 8859-8 (視覺順序)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 8859-8-I (Logical Order)"
+msgstr "ISO 8859-8-I (邏輯順序)"
+
 #: src/editor/special_insert.h
 msgid "ISS — Inhibit s&ymmetric swapping"
 msgstr "ISS — 停用對稱字元交換(&Y)"
@@ -3365,8 +3401,16 @@ msgid "Latin-1 (Windows-1252)"
 msgstr "Latin-1 (Windows-1252)"
 
 #: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (ISO 8859-2)"
+msgstr "Latin-2 (ISO 8859-2)"
+
+#: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-2 (Windows-1250)"
 msgstr "Latin-2 (Windows-1250)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-5 (ISO 8859-9)"
+msgstr "Latin-5 (ISO 8859-9)"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-9 (ISO 8859-15)"
@@ -3770,6 +3814,10 @@ msgstr "續行不縮排"
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "None"
 msgstr "無"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Nordic (Latin-6, ISO 8859-10)"
+msgstr "北歐 (Latin-6, ISO 8859-10)"
 
 #. TRANSLATORS: IDS_PRINT_COLOR choice: normal print color mapping.
 #: src/app/dialogs/print_page_setup_dialog.cpp
@@ -4360,6 +4408,10 @@ msgstr "規則"
 msgid "Run Command"
 msgstr "執行命令"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Russian (KOI8-R)"
+msgstr "俄語 (KOI8-R)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Rust"
 msgstr "Rust"
@@ -4832,8 +4884,20 @@ msgid "Source encoding"
 msgstr "來源編碼"
 
 #: src/app/dialogs/document_dialogs.cpp
+msgid "South European"
+msgstr "南歐"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "South-Eastern European (Latin-10, ISO 8859-16)"
+msgstr "歐洲東南 (Latin-10, ISO 8859-16)"
+
+#: src/app/dialogs/document_dialogs.cpp
 msgid "Southeast Asia"
 msgstr "東南亞"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Southern European (Latin-3, ISO 8859-3)"
+msgstr "歐洲南部 (Latin-3, ISO 8859-3)"
 
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_DELIMITER_SPACE; a space character delimiter.
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
@@ -5422,6 +5486,10 @@ msgstr "UTF-16LE with BOM"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "UTF-8 with BOM"
 msgstr "UTF-8 with BOM"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Ukrainian (KOI8-U)"
+msgstr "烏克蘭文 (KOI8-U)"
 
 #: src/app/editor_frame_view_commands.cpp
 msgid "Un&icode Control Character"

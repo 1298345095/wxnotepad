@@ -4,7 +4,7 @@ File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
 BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
-DOS-437, CP932, CP949, ISO-8859-1 and ISO-8859-15 in their original catalog groups and
+DOS-437, CP932, CP949, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
 codec for a disk reload.
@@ -59,7 +59,7 @@ take effect on the next Open/reload through the decision order below.
 
 The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
 CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437,
-ISO-8859-1 and ISO-8859-15, with
+ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
 `EditDetermineEncoding` decision order. Explicit Open As is authoritative.
@@ -128,7 +128,8 @@ the same session flow.
 
 File > Reload > With Encoding (F8) offers UTF-8, UTF-16LE, UTF-16BE, GBK,
 GB18030, Big5, Windows-1252, DOS-437, Windows-932, Windows-949, Windows-1250,
-Windows-1251, ISO-8859-1 and ISO-8859-15 as explicit
+Windows-1251, Windows-1253–1258, Windows-874, ISO-8859-1–10, -13–16,
+ISO-8859-6-I/-8-I and KOI8-R/U as explicit
 source codecs. Its initial selection normalizes loaded BOM variants to their
 source codec; a native ANSI identity starts without an explicit source choice.
 A native OEM identity also starts without an explicit source choice.
@@ -239,8 +240,6 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | --- | --- |
 | Unicode | UTF-7 (65000) |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
-| ISO | 28592–28600, 28603–28604, 28606, Arabic logical 38596, Hebrew logical 38598 |
-| KOI8 | 20866, 21866 |
 | OEM | 850, 858, 852, 720, 864, 775, 855, 866, 863, 737, 869, 862, 861, 865, 860, 857 |
 | Macintosh | 10000, 10029, 10004, 10008, 10002, 10082, 10007, 10006, 10005, 10079, 10001, 10003, 10021, 10081, 10010, 10017 |
 | EBCDIC | 37, 1140, 500, 870, 875, 1026 |
@@ -328,3 +327,32 @@ accepts without showing the warning; value 2 disables its suppression checkbox.
 The existing suppressible wx dialog supplies native buttons and checkboxes for
 both search feedback and encoding warnings; ANSI keeps Yes/No and destination
 loss keeps OK/Cancel.
+
+## ISO and KOI8 byte identities
+
+ISO-8859-2/3/4/5/6/7/8/9/10/13/14/16, Arabic logical 38596,
+Hebrew logical 38598, KOI8-R 20866 and KOI8-U 21866 retain the original
+numeric configuration, aliases, catalog identifiers and picker groups.
+Ordinary and logical Arabic/Hebrew remain distinct identities, including
+source/current restoration. Codec availability does not enable RTL layout.
+The existing Open/reload/Save/Save As/Save Copy/backup and child-launch paths
+use these identities without adding encoding guesses. ISO-8859-9 declarations
+keep the original rewrite to Windows-1254; explicit ISO-8859-9 stays distinct.
+
+For the twelve codecs available to the pinned original, independent all-byte
+file captures preserve historical Windows mappings and undefined private-use
+positions. Linux iconv differs at Greek, Hebrew and KOI8-U positions; the
+shared codec corrects those exact observed positions. Automatic source
+candidate validation retains the original rejection of undefined ISO bytes;
+explicit source loads preserve their original private-use representations.
+
+The user approved four extensions on 2026-11-30: Windows does not provide
+28600/28604/28606/38596 converters on the observed host, and actual original
+CLI/config paths fall back to ANSI. This port delivers ISO-8859-10/14/16 from
+the Unicode Consortium mappings and Arabic logical 38596 from the original
+ISO-8859-6 byte mapping, preserving its separate logical identity on both
+platforms. The mapping sources, original-versus-platform evidence and the
+extension decision are documented in
+[the ISO/KOI8 fixtures](../tests/fixtures/encoding_315/README.md).
+Unicode mapping data is distributed under
+[the Unicode data license](../licenses/Unicode-Data.txt).

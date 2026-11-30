@@ -26,8 +26,9 @@ class TreeItem(c.Structure):
     ]
 
 
-def choose_current(original, desktop, page):
-    catalog_index = {1253: 13, 1254: 14, 1255: 15, 1256: 16, 1257: 17, 1258: 18, 874: 19}[page]
+def choose_current(original, desktop, page, *, catalog_index=None):
+    if catalog_index is None:
+        catalog_index = {1253: 13, 1254: 14, 1255: 15, 1256: 16, 1257: 17, 1258: 18, 874: 19}[page]
     selected = []
 
     def answer(hwnd):

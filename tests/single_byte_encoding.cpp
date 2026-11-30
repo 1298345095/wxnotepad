@@ -32,7 +32,9 @@ struct Codec {
     std::string bytes, text;
     const char* group = nullptr;
 };
-#ifdef REMAINING_WINDOWS_CODECS
+#if defined(ISO_KOI8_CODECS)
+#include "iso_koi8_encoding_cases.h"
+#elif defined(REMAINING_WINDOWS_CODECS)
 const std::array<Codec, 7> codecs = {{
     {1253, "Windows-1253", "Windows-1253", "Windows-1253", "\xc1\xe1", "Αα", "Greek"},
     {1254, "Windows-1254", "Windows-1254", "Windows-1254", "\xd0\xfd", "Ğı", "Turkish"},
@@ -320,9 +322,34 @@ void Saves(EditorFrame* frame) {
     }
     std::puts("PASS: native loss Cancel/accept, original bytes, Save variants, empty/ASCII/NUL/mixed EOL and history");
 }
+#ifdef ISO_KOI8_CODECS
+void OriginalDeclarations() {
+    const std::filesystem::path fixtures(SINGLE_BYTE_FIXTURES);
+    SettingsStore configured;
+    configured.values.warnLineEndings = false;
+    configured.values.fileWatching.mode = FileWatchingMode::None;
+    configured.values.encoding.defaultEncoding = 1252;
+    auto* frame = new EditorFrame(&configured);
+    const auto path = TestFiles::TemporaryDirectory("iso-original-declarations.txt");
+    for (const auto page : {28592, 28593, 28594, 28595, 28596, 28597, 28598, 28599, 28603, 38598, 20866, 21866}) {
+        const auto prefix = "cp" + std::to_string(page) + ".declaration";
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".bin")));
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".utf8")),
+                "declared ISO repertoire and invalid bytes follow independently captured original CP1252-default load");
+        Require(frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".saved.bin")),
+                "declared and fallback encodings save independently captured original disk bytes");
+    }
+    frame->Destroy();
+    wxYield();
+}
+#endif
 void Detection(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("single-byte-detection.txt");
-#ifdef REMAINING_WINDOWS_CODECS
+#if defined(ISO_KOI8_CODECS)
+    const auto& aliases = isoAliases;
+#elif defined(REMAINING_WINDOWS_CODECS)
     const std::array<std::vector<const char*>, 7> aliases = {{
         {"Windows-1253", "windows1253", "cp1253"},
         {"Windows-1254", "windows1254", "cp1254"},
@@ -354,7 +381,11 @@ void Detection(EditorFrame* frame) {
                     "every original command-line alias selects the explicit codec, including ISO latin1");
             const std::string prefix = std::string("# coding: ") + alias + "\n";
             TestFiles::WriteBytes(path, prefix + codec.bytes);
+#ifdef ISO_KOI8_CODECS
+            const auto declaredEncoding = codec.page == 28599 ? FileEncoding::Windows1254 : choice->encoding;
+#else
             const auto declaredEncoding = codec.page == 28591 ? FileEncoding::Windows1252 : choice->encoding;
+#endif
             const auto declaredText = codec.page == 28591 ? std::string("€£") : codec.text;
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
                         frame->DocumentEncoding() == declaredEncoding &&
@@ -388,9 +419,11 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
+#ifndef ISO_KOI8_CODECS
     Require(MatchSourceEncoding("cp850").unsupportedCodePage == 850 &&
                 MatchSourceEncoding("ISO-8859-2").unsupportedCodePage == 28592,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
+#endif
     std::puts(
         "PASS: all original aliases, explicit ISO identity, declaration rewrite, UTF-8/BOM precedence and defaults");
 }
@@ -473,6 +506,9 @@ public:
                 if (!wxGetEnv("WXNOTEPAD_SINGLE_BYTE_LANGUAGE", &language)) {
                     Saves(frame);
                     Detection(frame);
+#ifdef ISO_KOI8_CODECS
+                    OriginalDeclarations();
+#endif
                     Backups();
                 }
                 std::puts("PASS: original single-byte file repertoires");
