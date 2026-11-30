@@ -55,7 +55,7 @@ def unchanged(before, after, *, same_text=True):
         assert after[field] == before[field], (field, before, after)
 
 
-def run(args):
+def run(args, *, source_current_child_eol=None):
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="single-byte-package-") as name:
         root = Path(name)
@@ -172,7 +172,10 @@ def run(args):
                 app.send("menu", str(menu_id(app.state, "Open in New Window")))
                 child = wait_child(children, previous)
                 unchanged(before, app.state)
-                unchanged(before, child.state, same_text=False)
+                expected_child = (
+                    before if source_current_child_eol is None else {**before, "eol_mode": source_current_child_eol}
+                )
+                unchanged(expected_child, child.state, same_text=False)
                 assert child.state["length"] == str(len(original_child.encode())), child.state
                 assert child.state["title"].startswith("*"), "child retains the separately selected current encoding"
                 assert path.read_bytes() == source, "source/current handoff does not rewrite original disk bytes"

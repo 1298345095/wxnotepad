@@ -1106,3 +1106,42 @@ foreach(group RANGE 0 3)
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-current-process-${group}")
     set_tests_properties(original_oem_dos_current_process_${group} PROPERTIES TIMEOUT 90)
 endforeach()
+
+add_executable(ebcdic_codec tests/ebcdic_codec.cpp)
+target_link_libraries(ebcdic_codec PRIVATE editor_features)
+target_compile_definitions(ebcdic_codec PRIVATE
+    "EBCDIC_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_322\"")
+if(MSVC)
+    target_compile_options(ebcdic_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_ebcdic_codecs COMMAND ebcdic_codec)
+set_tests_properties(original_ebcdic_codecs PROPERTIES TIMEOUT 30)
+
+add_gui_program(ebcdic_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(ebcdic_encoding PRIVATE EBCDIC_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_322\"")
+add_dependencies(ebcdic_encoding wxnotepad_catalogs)
+add_test(NAME original_ebcdic_encoding COMMAND ebcdic_encoding)
+set_tests_properties(original_ebcdic_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_ebcdic_native_keys COMMAND ebcdic_encoding)
+set_tests_properties(original_ebcdic_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_ebcdic_localized_${language} COMMAND ebcdic_encoding)
+    set_tests_properties(original_ebcdic_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+
+# Three EBCDIC pages per process case retain the original 90-second lifecycle guard.
+foreach(group RANGE 0 1)
+    add_test(NAME original_ebcdic_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ebcdic_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/ebcdic-process-${group}")
+    set_tests_properties(original_ebcdic_process_${group} PROPERTIES TIMEOUT 90)
+    add_test(NAME original_ebcdic_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ebcdic_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/ebcdic-current-process-${group}")
+    set_tests_properties(original_ebcdic_current_process_${group} PROPERTIES TIMEOUT 90)
+endforeach()

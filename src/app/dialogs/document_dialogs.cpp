@@ -121,7 +121,8 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
         Dos720,      Dos864,      Dos775,      Dos855,      Dos866,     Dos863,     Dos737,      Dos869,
         Dos862,      Dos861,      Dos865,      Dos860,      Dos857,     Iso8859_2,  Iso8859_3,   Iso8859_4,
         Iso8859_5,   Iso8859_6,   Iso8859_7,   Iso8859_8,   Iso8859_9,  Iso8859_10, Iso8859_13,  Iso8859_14,
-        Iso8859_16,  Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U};
+        Iso8859_16,  Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U,      Ebcdic37,   Ebcdic1140,  Ebcdic500,
+        Ebcdic870,   Ebcdic875,   Ebcdic1026};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -262,6 +263,14 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(turkish, _("Windows-1254"), EncodingChoice(FileEncoding::Windows1254));
     add(turkish, _("Latin-5 (ISO 8859-9)"), EncodingChoice(FileEncoding::Iso8859_9));
     add(turkish, _("OEM Turkish (DOS-857)"), EncodingChoice(FileEncoding::Dos857));
+    // Original Encoding_AddToTreeView excludes EBCDIC from category sorting.
+    const auto ebcdic = tree->AppendItem(root, _("IBM EBCDIC"));
+    add(ebcdic, _("US-Canada (IBM037)"), EncodingChoice(FileEncoding::Ebcdic37));
+    add(ebcdic, _("US-Canada + Euro Symbol (IBM1140)"), EncodingChoice(FileEncoding::Ebcdic1140));
+    add(ebcdic, _("International (IBM500)"), EncodingChoice(FileEncoding::Ebcdic500));
+    add(ebcdic, _("Latin-2 (IBM870)"), EncodingChoice(FileEncoding::Ebcdic870));
+    add(ebcdic, _("Greek Modern (CP875)"), EncodingChoice(FileEncoding::Ebcdic875));
+    add(ebcdic, _("Turkish (Latin-5) (IBM1026)"), EncodingChoice(FileEncoding::Ebcdic1026));
     tree->ExpandAll();
     contents->Add(tree, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(DialogPaddingDip));
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL,

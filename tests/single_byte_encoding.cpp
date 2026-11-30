@@ -32,7 +32,18 @@ struct Codec {
     std::string bytes, text;
     const char* group = nullptr;
 };
-#if defined(ISO_KOI8_CODECS)
+#if defined(EBCDIC_CODECS)
+const std::array<Codec, 6> codecs = {{
+    {37, "US-Canada (IBM037)", "EBCDIC (US-Canada)", "ebcdic-cp-us", "\xc1\x9f", "A¤", "IBM EBCDIC"},
+    {1140, "US-Canada + Euro Symbol (IBM1140)", "EBCDIC (US-Canada Euro)", "x-ebcdic-cp-us-euro", "\xc1\x9f", "A€",
+     "IBM EBCDIC"},
+    {500, "International (IBM500)", "EBCDIC (Intl.)", "x-ebcdic-international", "\xc1\x9f", "A¤", "IBM EBCDIC"},
+    {870, "Latin-2 (IBM870)", "EBCDIC (Latin-2)", "CP870", "\xc1\x9f", "A¤", "IBM EBCDIC"},
+    {875, "Greek Modern (CP875)", "EBCDIC (Greek)", "x-EBCDIC-GreekModern", "\xc1\x9f", "Aμ", "IBM EBCDIC"},
+    {1026, "Turkish (Latin-5) (IBM1026)", "EBCDIC (Latin-5)", "CP1026", "\xc1\x9f", "A¤", "IBM EBCDIC"},
+}};
+const std::string encodedCrLf = "\x0d\x25";
+#elif defined(ISO_KOI8_CODECS)
 #include "iso_koi8_encoding_cases.h"
 #elif defined(OEM_DOS_CODECS)
 const std::array<Codec, 16> codecs = {{
@@ -71,6 +82,9 @@ const std::array<Codec, 4> codecs = {{
     {28591, "Latin-1 (ISO 8859-1)", "ISO 8859-1", "ISO-8859-1", "\x80\xa3", "\u0080£"},
     {28605, "Latin-9 (ISO 8859-15)", "ISO 8859-15", "ISO-8859-15", "\xa4\xbc", "€Œ"},
 }};
+#endif
+#ifndef EBCDIC_CODECS
+const std::string encodedCrLf = "\r\n";
 #endif
 void Command(EditorFrame* frame, const wxString& menu, const wxString& label) {
     const int id = frame->GetMenuBar()->FindMenuItem(menu, label);
@@ -143,6 +157,20 @@ private:
         if (found && !expectedGroup.empty())
             Require(tree->GetItemText(tree->GetItemParent(tree->GetSelection())) == expectedGroup,
                     "current/default picker retains the original encoding category");
+#ifdef EBCDIC_CODECS
+        if (found && expectedGroup == wxGetTranslation("IBM EBCDIC")) {
+            const auto group = tree->GetItemParent(tree->GetSelection());
+            Require(!tree->GetNextSibling(group).IsOk(), "original IBM EBCDIC category remains last");
+            wxTreeItemIdValue cookie;
+            auto child = tree->GetFirstChild(group, cookie);
+            for (const auto& codec : codecs) {
+                Require(child.IsOk() && tree->GetItemText(child) == wxGetTranslation(codec.label),
+                        "EBCDIC category retains the original six-entry order");
+                child = tree->GetNextChild(group, cookie);
+            }
+            Require(!child.IsOk(), "EBCDIC category has exactly the six original entries");
+        }
+#endif
     }
 };
 void OriginalBytes(EditorFrame* frame) {
@@ -152,8 +180,13 @@ void OriginalBytes(EditorFrame* frame) {
         const auto choice = DefaultEncodingChoice(page);
         Require(choice.has_value(), "original numeric default resolves to a delivered single-byte encoding");
         const auto path = TestFiles::TemporaryDirectory("single-byte-" + std::to_string(page) + ".txt");
+#ifdef EBCDIC_CODECS
+        const auto boundaries = TestFiles::Bytes(fixtures / ("cp" + std::to_string(page) + ".controls.utf8"));
+        const auto boundaryBytes = codec.bytes + TestFiles::Bytes(fixtures / "controls.bin") + codec.bytes;
+#else
         const std::string boundaries("A\0\r\n", 4);
         const auto boundaryBytes = codec.bytes + boundaries + codec.bytes;
+#endif
         TestFiles::WriteBytes(path, boundaryBytes);
         Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
                     TestEditor::Text(frame) == codec.text + boundaries + codec.text,
@@ -171,6 +204,61 @@ void OriginalBytes(EditorFrame* frame) {
                 "actual Save matches independent original all-256 reverse mapping");
     }
 }
+#ifdef EBCDIC_CODECS
+void EBCDICCandidates(EditorFrame* frame) {
+    const std::filesystem::path fixtures(SINGLE_BYTE_FIXTURES);
+    const auto path = TestFiles::TemporaryDirectory("ebcdic-candidates.txt");
+    for (const auto& codec : codecs) {
+        SettingsStore configured;
+        configured.values.warnLineEndings = false;
+        configured.values.fileWatching.mode = FileWatchingMode::None;
+        configured.values.encoding.defaultEncoding = codec.page;
+        auto* candidate = new EditorFrame(&configured);
+        const auto prefix = "cp" + std::to_string(codec.page);
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".default.bin")));
+        Require(candidate->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                    candidate->DocumentEncoding() == DefaultEncodingChoice(codec.page)->encoding &&
+                    TestEditor::Text(candidate) == TestFiles::Bytes(fixtures / (prefix + ".default.utf8")) &&
+                    candidate->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".default.saved.bin")),
+                "strict configured EBCDIC default accepts original all-byte input and saves exact original bytes");
+        candidate->Destroy();
+        wxYield();
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".declaration.bin")));
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
+                    frame->DocumentEncoding() == DefaultEncodingChoice(codec.page)->encoding &&
+                    TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".declaration.utf8")) &&
+                    frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".declaration.saved.bin")),
+                "strict declared EBCDIC source includes undefined bytes and transforms the ASCII declaration header");
+    }
+}
+void EBCDICLineEndings(EditorFrame* frame) {
+    const std::filesystem::path fixtures(SINGLE_BYTE_FIXTURES);
+    const auto path = TestFiles::TemporaryDirectory("ebcdic-controls.txt");
+    for (const auto& codec : codecs) {
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / "controls.bin"));
+        const auto prefix = "cp" + std::to_string(codec.page);
+        Require(frame->Open(TestFiles::Filename(path), DefaultEncodingChoice(codec.page)->encoding).status ==
+                        OpenStatus::Opened &&
+                    TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".controls.utf8")),
+                "EBCDIC NUL, TAB, space, CRLF, LF, CR, NEL and byte 0A match the original editor buffer");
+        Command(frame, wxGetTranslation("&File"), wxGetTranslation("&Unix/macOS (LF)"));
+        Require(TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".lf.utf8")) &&
+                    frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".lf.saved.bin")),
+                "newline conversion edits decoded CR/LF and saves EBCDIC bytes without changing NEL or byte 0A");
+        frame->Editor()->Send(Scintilla::Message::Undo);
+        Require(TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".controls.utf8")) &&
+                    frame->DocumentIsModified() && frame->Editor()->Send(Scintilla::Message::CanRedo),
+                "EBCDIC newline conversion retains Undo, Redo and the saved-point distinction");
+        frame->Editor()->Send(Scintilla::Message::Redo);
+        Require(!frame->DocumentIsModified() &&
+                    TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".lf.utf8")),
+                "Redo restores the converted EBCDIC document to its save point");
+    }
+}
+#endif
 void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
     using enum Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory("single-byte-picker.txt");
@@ -210,7 +298,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
         Require(TestEditor::Text(frame) == std::string(codec.identifier) + "\r\n",
                 "identifier insertion uses exact original catalog parse name");
         frame->Editor()->Send(Undo);
-        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == codec.bytes + "\r\n",
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == codec.bytes + encodedCrLf,
                 "selected current codec saves real original bytes");
         {
             const auto undo = frame->Editor()->Send(CanUndo);
@@ -231,7 +319,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
                     frame->Editor()->Send(GetAnchor) == anchor && frame->Editor()->Send(GetCurrentPos) == caret &&
                     frame->Editor()->Send(GetFirstVisibleLine) == top &&
                     frame->DocumentPath() == TestFiles::Filename(path) &&
-                    TestFiles::Bytes(path) == codec.bytes + "\r\n",
+                    TestFiles::Bytes(path) == codec.bytes + encodedCrLf,
                 "cancelled source picker retains text, identity, disk, save point, history, selection and viewport");
         }
         TestFiles::WriteBytes(path, "before");
@@ -335,8 +423,13 @@ void Saves(EditorFrame* frame) {
                     TestFiles::Bytes(empty).empty() && frame->DocumentEncoding() == encoding,
                 "empty first Save preserves explicit legacy identity without signature bytes");
         const std::string controls("A\0B\r\nC\nD\r", 9);
+#ifdef EBCDIC_CODECS
+        const std::string controlBytes("\xc1\0\xc2\x0d\x25\xc3\x25\xc4\x0d", 9);
+#else
+        const auto& controlBytes = controls;
+#endif
         TestEditor::Append(frame, controls + codec.text);
-        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(empty) == controls + codec.bytes,
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(empty) == controlBytes + codec.bytes,
                 "ASCII, NUL, mixed EOL and representative repertoire use the same actual Save codec");
     }
     std::puts("PASS: native loss Cancel/accept, original bytes, Save variants, empty/ASCII/NUL/mixed EOL and history");
@@ -366,7 +459,16 @@ void OriginalDeclarations() {
 #endif
 void Detection(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("single-byte-detection.txt");
-#if defined(ISO_KOI8_CODECS)
+#if defined(EBCDIC_CODECS)
+    const std::array<std::vector<const char*>, 6> aliases = {{
+        {"ebcdic-cp-us", "ebcdiccpus", "ebcdiccpca", "ebcdiccpwt", "ebcdiccpnl", "ibm037", "cp037"},
+        {"x-ebcdic-cp-us-euro", "xebcdiccpuseuro", "ibm1140"},
+        {"x-ebcdic-international", "xebcdicinternational", "ibm500", "cp500"},
+        {"CP870", "cp870", "ebcdiccproece", "ebcdiccpyu", "csibm870", "ibm870"},
+        {"x-EBCDIC-GreekModern", "xebcdicgreekmodern", "cp875"},
+        {"CP1026", "cp1026", "csibm1026", "ibm1026"},
+    }};
+#elif defined(ISO_KOI8_CODECS)
     const auto& aliases = isoAliases;
 #elif defined(OEM_DOS_CODECS)
     const std::array<std::vector<const char*>, 16> aliases = {{
@@ -424,10 +526,20 @@ void Detection(EditorFrame* frame) {
 #else
             const auto declaredEncoding = codec.page == 28591 ? FileEncoding::Windows1252 : choice->encoding;
 #endif
+#ifdef EBCDIC_CODECS
+            const auto captured = TestFiles::Bytes(std::filesystem::path(SINGLE_BYTE_FIXTURES) /
+                                                   ("cp" + std::to_string(codec.page) + ".utf8"));
+            const auto mapping = wxString::FromUTF8(captured.data(), captured.size());
+            wxString decodedDeclaration;
+            for (const unsigned char byte : prefix + codec.bytes)
+                decodedDeclaration += mapping[byte];
+            const auto expectedDeclaration = decodedDeclaration.utf8_string();
+#else
             const auto declaredText = codec.page == 28591 ? std::string("€£") : codec.text;
+            const auto expectedDeclaration = prefix + declaredText;
+#endif
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
-                        frame->DocumentEncoding() == declaredEncoding &&
-                        TestEditor::Text(frame) == prefix + declaredText,
+                        frame->DocumentEncoding() == declaredEncoding && TestEditor::Text(frame) == expectedDeclaration,
                     "declaration aliases decode real bytes and preserve original ISO-8859-1 to CP1252 rewrite");
             TestFiles::WriteBytes(path, prefix + codec.text);
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
@@ -457,7 +569,7 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS)
+#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS)
     Require(MatchSourceEncoding("cp037").unsupportedCodePage == 37 &&
                 MatchSourceEncoding("Macintosh").unsupportedCodePage == 10000,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
@@ -540,6 +652,10 @@ public:
                 Require(ready, "owned single-byte test window is presented");
                 OriginalBytes(frame);
                 Pickers(frame, settings_, native);
+#ifdef EBCDIC_CODECS
+                EBCDICLineEndings(frame);
+                EBCDICCandidates(frame);
+#endif
                 wxString language;
                 if (!wxGetEnv("WXNOTEPAD_SINGLE_BYTE_LANGUAGE", &language)) {
                     Saves(frame);
