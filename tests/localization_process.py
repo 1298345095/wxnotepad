@@ -705,7 +705,7 @@ class Acceptance:
             identity for identity, item in self.reference.items() if item["label"] == "Time/Date (&Short Form)\tCtrl+F5"
         )
         save_settings = next(
-            identity for identity, item in self.reference.items() if item["label"] == "Save Settings &Now"
+            identity for identity, item in self.reference.items() if item["label"] == "Save Settings &Now\tF7"
         )
         for code in ("en", "zh_CN", "zh_TW"):
             settings(self.config, PREFERENCE[code], extra="TabWidth=7suffix\nZoomLevel=115suffix\n")

@@ -27,7 +27,7 @@
 
 namespace {
 using Scintilla::Message;
-constexpr int NewWindowArgumentCount = 6;
+constexpr int NewWindowArgumentCount = 8;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -302,6 +302,7 @@ public:
             long colorMode = 0;
             if (argc != NewWindowArgumentCount || wxString(argv[2]) != "--window-position" ||
                 wxString(argv[4]) != "--startup-color-mode" || !wxString(argv[5]).ToLong(&colorMode) ||
+                wxString(argv[6]) != "--config" || wxString(argv[7]) != settings_->Path() ||
                 colorMode < std::to_underlying(ColorMode::System) || colorMode > std::to_underlying(ColorMode::Dark))
                 return false;
             settings_->values.colorMode = static_cast<ColorMode>(colorMode);
@@ -314,8 +315,11 @@ public:
                 Require(ready, "test frame must reach native presentation");
                 if (child) {
                     Require(argc == NewWindowArgumentCount && wxString(argv[1]) == "-n" &&
-                                wxString(argv[2]) == "--window-position" && wxString(argv[4]) == "--startup-color-mode",
-                            "child must receive force-new, its requested window position and runtime color mode");
+                                wxString(argv[2]) == "--window-position" &&
+                                wxString(argv[4]) == "--startup-color-mode" && wxString(argv[6]) == "--config" &&
+                                wxString(argv[7]) == settings_->Path(),
+                            "child must receive force-new, its requested window position, runtime color mode and "
+                            "the resolved configuration path");
 #ifndef __WXMSW__
                     const auto requested = wxSplit(wxString(argv[3]), ',');
                     Require(requested.size() == 5 && requested[2] == "640" && requested[3] == "480",
