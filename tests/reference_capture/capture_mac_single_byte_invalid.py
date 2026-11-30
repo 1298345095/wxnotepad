@@ -9,6 +9,10 @@ from capture_mac_single_byte import ALIASES, PAGES
 from encoding_capture import prepare_capture
 from original_host import Original, kernel, user
 
+IDM_FILE_SAVE = 40004
+CP_UTF8 = 65001
+CP_ACP = 0
+
 # Independent Windows NLS strict-converter inventory identifies these rejected slots.
 INVALID = (0xF0, None, 0xA0, 0xD8, None, 0xFF, 0xA0, 0xF0, None, 0xF0, 0xF0, None)
 
@@ -31,14 +35,14 @@ if __name__ == "__main__":
                 before = original.state()
                 raw = original.text()
                 (output / f"{prefix}.declaration.editor.bin").write_bytes(raw)
-                if before["codepage"] != 65001:
-                    assert before["codepage"] == 0
+                if before["codepage"] != CP_UTF8:
+                    assert before["codepage"] == CP_ACP
                     buffer = c.create_unicode_buffer(len(raw) + 1)
-                    count = kernel.MultiByteToWideChar(0, 0, raw, len(raw), buffer, len(buffer))
+                    count = kernel.MultiByteToWideChar(CP_ACP, 0, raw, len(raw), buffer, len(buffer))
                     assert count
                     raw = buffer[:count].encode("utf-8")
                 (output / f"{prefix}.declaration.utf8").write_bytes(raw)
-                original.command(40004)
+                original.command(IDM_FILE_SAVE)
                 (output / f"{prefix}.declaration.saved.bin").write_bytes(path.read_bytes())
                 observations.append(
                     {
@@ -58,7 +62,7 @@ if __name__ == "__main__":
             original = Original(path, executable, desktop, desktop_name, alias)
             try:
                 (output / f"{prefix}.controls.utf8").write_bytes(original.text())
-                original.command(40004)
+                original.command(IDM_FILE_SAVE)
                 (output / f"{prefix}.controls.saved.bin").write_bytes(path.read_bytes())
                 assert path.read_bytes() == data
             finally:

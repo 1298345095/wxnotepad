@@ -241,7 +241,7 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | --- | --- |
 | Unicode | UTF-7 (65000) |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
-| Macintosh | 10000, 10029, 10004, 10008, 10002, 10082, 10007, 10006, 10005, 10079, 10001, 10003, 10021, 10081, 10010, 10017 |
+| Macintosh | 10008, 10002, 10001, 10003 |
 | Stateful | HZ 52936; ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 |
 
 ANSI and OEM catalog entries resolve through the native inputs. They are usable

@@ -8,6 +8,8 @@ from capture_ebcdic import ALIASES, PAGES
 from encoding_capture import prepare_capture
 from original_host import Original, user
 
+IDM_FILE_SAVE = 40004
+
 if __name__ == "__main__":
     source, output = (Path(item).resolve() for item in sys.argv[1:3])
     executable, desktop, desktop_name = prepare_capture(source, output, "ebcdic-candidates-")
@@ -30,7 +32,7 @@ if __name__ == "__main__":
                 try:
                     (output / f"cp{page}.{kind}.utf8").write_bytes(app.text())
                     before = app.state()
-                    app.command(40004)
+                    app.command(IDM_FILE_SAVE)
                     (output / f"cp{page}.{kind}.saved.bin").write_bytes(path.read_bytes())
                     rows.append(
                         {"page": page, "kind": kind, "input": data.hex(), "before": before, "after": app.state()}
