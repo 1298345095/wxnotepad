@@ -44,6 +44,24 @@ set_tests_properties(original_settings_lifecycle PROPERTIES TIMEOUT 60)
 add_test(NAME original_settings_access_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_access_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_settings_access_process PROPERTIES TIMEOUT 120)
+foreach(language IN ITEMS en zh_CN zh_TW)
+    add_test(NAME original_settings_access_lifecycle_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_access_lifecycle.py" "$<TARGET_FILE:wxnotepad>"
+        --scenario lifecycle --language ${language})
+    set_tests_properties(original_settings_access_lifecycle_${language} PROPERTIES TIMEOUT 90)
+endforeach()
+foreach(scenario IN ITEMS failures children)
+    add_test(NAME original_settings_access_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_access_lifecycle.py" "$<TARGET_FILE:wxnotepad>"
+        --scenario ${scenario})
+    set_tests_properties(original_settings_access_${scenario} PROPERTIES TIMEOUT 90)
+endforeach()
+if(UNIX)
+    add_test(NAME original_settings_access_installed COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_access_lifecycle.py" "$<TARGET_FILE:wxnotepad>"
+        --scenario installed)
+    set_tests_properties(original_settings_access_installed PROPERTIES TIMEOUT 90)
+endif()
 add_test(NAME original_file_watching_settings COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_watching_settings_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_file_watching_settings PROPERTIES TIMEOUT 60)
