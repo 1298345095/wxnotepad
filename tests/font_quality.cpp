@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #ifdef __WXMSW__
 #include "editor/platform/core_headers.h"
@@ -176,9 +177,13 @@ void DocumentAndPopups(EditorFrame& frame) {
         NativeSearch::Command(&frame, QualityCommand(frame, quality));
         for (const auto& [menu, label] : {std::pair{"Scheme", "Plain Text"}, std::pair{"Scheme", "C/C++"},
                                           std::pair{"Settings", "Dark"}, std::pair{"Settings", "Light"}}) {
-            const int command = frame.GetMenuBar()->FindMenuItem(menu, label);
-            Require(command != wxNOT_FOUND, "scheme and Settings Color Mode commands remain reachable");
-            NativeSearch::Command(&frame, command);
+            if (std::string_view(menu) == "Scheme") {
+                TestSyntax::SelectScheme(&frame, label);
+            } else {
+                const int command = frame.GetMenuBar()->FindMenuItem(menu, label);
+                Require(command != wxNOT_FOUND, "Settings Color Mode commands remain reachable");
+                NativeSearch::Command(&frame, command);
+            }
             Require(editor->Send(Message::GetFontQuality) == quality && TestEditor::Text(editor) == code &&
                         editor->Send(Message::GetAnchor) == 6 && editor->Send(Message::GetCurrentPos) == 3 &&
                         editor->Send(Message::CanRedo),
