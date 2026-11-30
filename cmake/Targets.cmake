@@ -98,6 +98,7 @@ add_library(editor_runtime STATIC
     src/editor/blank_lines.cpp
     src/editor/bookmarks.cpp
     src/editor/block_comments.cpp
+    src/editor/comment_commands.cpp
     src/editor/block_navigation.cpp
     src/editor/fold_commands.cpp
     src/editor/selection_commands.cpp
@@ -135,6 +136,7 @@ add_library(editor_runtime STATIC
     src/editor/style_profile_application.cpp
     src/syntax/style_profile.cpp
     src/syntax/syntax_catalog.cpp
+    src/syntax/scheme_favorites.cpp
     src/syntax/syntax_detection.cpp
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
@@ -160,6 +162,7 @@ endif()
 add_library(editor_features STATIC
     src/editor/completion_candidates.cpp
     src/editor/word_completion.cpp
+    src/editor/completion_keywords.cpp
     src/editor/completion_styles.cpp
     src/editor/go_to_location.cpp
     src/editor/indentation_settings.cpp

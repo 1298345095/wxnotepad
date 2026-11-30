@@ -248,12 +248,6 @@ const SyntaxDefinition& SyntaxFor(SyntaxLanguage language);
 SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language);
 const char* SyntaxSettingsSection(SyntaxLanguage language);
 std::optional<SyntaxLanguage> SyntaxFromOriginalSchemeId(int identity);
-namespace SyntaxSchemeLimits {
-inline constexpr size_t FavoriteCount = 31;
-inline constexpr size_t FavoriteConfigCharacters = 127;
-} // namespace SyntaxSchemeLimits
-std::vector<SyntaxLanguage> FavoriteSyntaxSchemes(const wxString& configuration);
-std::vector<int> OriginalFavoriteSchemeIds(const wxString& configuration);
 wxString LanguageName(SyntaxLanguage language);
 bool LanguageCanFold(SyntaxLanguage language);
 std::span<const SyntaxStyle> MarkupEmbeddedStyles();

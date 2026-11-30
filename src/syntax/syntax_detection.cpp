@@ -1,4 +1,5 @@
 #include "syntax/syntax_detection.h"
+#include "syntax/scheme_favorites.h"
 #include <wx/filename.h>
 #include <wx/tokenzr.h>
 #include <algorithm>

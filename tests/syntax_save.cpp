@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "syntax/scheme_favorites.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"

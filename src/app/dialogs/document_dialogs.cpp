@@ -1,4 +1,5 @@
 #include "app/dialogs/document_dialogs.h"
+#include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
 #include <utility>
 #include "app/localization.h"

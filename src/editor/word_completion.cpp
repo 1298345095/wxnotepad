@@ -3,10 +3,10 @@
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
 #include "editor/completion_candidates.h"
+#include "editor/completion_keywords.h"
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
 #include "editor/completion_styles.h"
-#include "editor/generated/completion_constants.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
 #include <ScintillaStructures.h>
@@ -17,7 +17,6 @@
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
-#include <LaTeXInput.h>
 #include <chrono>
 #include <cstdlib>
 #include <cctype>
@@ -61,11 +60,6 @@ public:
     char& operator[](size_t index) noexcept { return ptr[index]; }
 };
 
-static constexpr bool IsCppCommentStyle(int style) noexcept {
-    return style == SCE_C_COMMENT || style == SCE_C_COMMENTLINE || style == SCE_C_COMMENTDOC ||
-           style == SCE_C_COMMENTLINEDOC || style == SCE_C_COMMENTDOC_TAG || style == SCE_C_COMMENTDOC_TAG_XML;
-}
-
 static constexpr bool IsSpecialStartChar(int ch, int chPrev) noexcept {
     return (ch == '.')    // member
            || (ch == '#') // preprocessor
@@ -85,11 +79,6 @@ static constexpr bool IsSpecialStartChar(int ch, int chPrev) noexcept {
            || (chPrev == ':' && ch == ':'); // namespace(C++), static member(C++/Java8/PHP)
 }
 
-#include "editor/completion_extra_words.h"
-#include "editor/generated/apache_completion.h"
-#include "syntax/generated/css_scheme_data.h"
-#include "syntax/generated/vbs_scheme_data.h"
-#include "syntax/generated/php_scheme_data.h"
 class Collector final {
     EditorControl& editor_;
     const SyntaxDefinition& definition_;
@@ -118,18 +107,6 @@ class Collector final {
     bool IsAutoCompletionWordCharacter(unsigned ch) {
         return ch < 0x80 ? IsDocWordChar(ch)
                          : Call(Message::GetCharacterClass, ch) == std::to_underlying(CharacterClass::word);
-    }
-    void AddList(CompletionCandidates& words, const SyntaxDefinition& syntax, size_t index) {
-        if (index < syntax.keywords.size()) words.AddKeywords(syntax.keywords[index].text);
-    }
-    const NP2_KEYWORDS* ExtraWords() const {
-        using enum SyntaxLanguage;
-        if (definition_.original.schemeId == OriginalScheme_CPP) return &kwDoxyDoc;
-        if (definition_.language == Xsd) return &kwXmlSchema;
-        if (definition_.language == Xslt) return &kwXmlStylesheet;
-        if (definition_.language == Plist) return &kwPList;
-        if (definition_.language == ApacheConfig) return &kwApache;
-        return nullptr;
     }
     static constexpr bool IsEscapeCharacter(int ch) noexcept {
         return ch == '0'    // '\0'
@@ -359,39 +336,6 @@ class Collector final {
         }
     }
 
-    void AutoC_AddKeyword(CompletionCandidates& words, int currentStyle) {
-        auto add = [&](std::span<const SyntaxKeywords> groups) {
-            for (const auto& group : groups)
-                if (!(group.attributes & SyntaxKeywordAttribute::NoAutoComp)) words.AddKeywords(group.text);
-        };
-        if (definition_.lexer != SCLEX_PHPSCRIPT) add(definition_.keywords);
-        if (const auto* extra = ExtraWords();
-            extra && !(definition_.lexer == SCLEX_CPP && !IsCppCommentStyle(currentStyle)))
-            for (const char* group : *extra)
-                words.AddKeywords(group);
-        if (SyntaxSettingsLanguage(definition_.language) == SyntaxLanguage::TypeScript)
-            add(SyntaxFor(SyntaxLanguage::JavaScript).keywords);
-        if (definition_.lexer == SCLEX_HTML || definition_.lexer == SCLEX_PHPSCRIPT) {
-            if (currentStyle >= SCE_PHP_DEFAULT)
-                add(phpLists);
-            else if (currentStyle >= css_style(SCE_CSS_DEFAULT))
-                add(cssLists);
-            else if (currentStyle >= js_style(SCE_JS_DEFAULT))
-                add(SyntaxFor(SyntaxLanguage::JavaScript).keywords);
-            else if (currentStyle >= SCE_HB_DEFAULT)
-                add(vbsLists);
-        }
-        if (definition_.lexer == SCLEX_PHPSCRIPT || definition_.lexer == SCLEX_JAVASCRIPT ||
-            definition_.lexer == SCLEX_MARKDOWN) {
-            const auto& html = SyntaxFor(SyntaxLanguage::Html);
-            for (const auto index : {0, 7, 8})
-                AddList(words, html, index);
-        }
-    }
-    enum AddWordResult { AddWordResult_None, AddWordResult_Finish, AddWordResult_IgnoreLexer };
-
-#include "editor/generated/special_completion.h"
-
     Sci_Position FindWordStart(Sci_Position iCurrentPos, Sci_Position iLineStartPos) {
         // word before current position
         Sci_Position iStartWordPos = iCurrentPos;
@@ -554,7 +498,7 @@ class Collector final {
         while (retry) {
             if (!bIgnoreLexer) {
                 // keywords
-                AutoC_AddKeyword(pWList, iCurrentStyle);
+                AddCompletionKeywords(pWList, definition_, iCurrentStyle);
             }
             if (bScanWordsInDocument) {
                 if (!bIgnoreDoc || pWList.Count() == 0) {
@@ -608,11 +552,17 @@ class Collector final {
                 iPrevStyle = Call(Message::GetStyleIndexAt, iPos);
             }
 
-            const AddWordResult result = AutoC_AddSpecWord(pWList, iCurrentStyle, iPrevStyle, ch, chPrev);
-            if (result == AddWordResult_Finish) {
+            const auto result = AddSpecialCompletionKeywords(pWList, definition_,
+                                                             {.styles = styles_,
+                                                              .latexInputMethod = settings_.latexInputMethod,
+                                                              .currentStyle = iCurrentStyle,
+                                                              .previousStyle = iPrevStyle,
+                                                              .character = ch,
+                                                              .previousCharacter = chPrev});
+            if (result == SpecialCompletionResult::Finish) {
                 sources.ignoreLexer = true;
                 sources.ignoreDocument = true;
-            } else if (result == AddWordResult_IgnoreLexer) {
+            } else if (result == SpecialCompletionResult::IgnoreLexer) {
                 sources.ignoreLexer = true;
                 // HTML/XML Tag
                 if (ch == '/' || ch == '>') {

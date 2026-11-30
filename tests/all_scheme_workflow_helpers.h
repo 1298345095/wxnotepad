@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings/style_profile_io.h"
+#include "syntax/scheme_favorites.h"
 #include "file_helpers.h"
 #include <array>
 #include <stdexcept>

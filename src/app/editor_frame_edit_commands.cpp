@@ -17,6 +17,7 @@
 #include "app/dialogs/modify_lines_dialog.h"
 #include "app/dialogs/sort_lines_dialog.h"
 #include "editor/character_information.h"
+#include "editor/comment_commands.h"
 #include "editor/platform/clipboard.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/native_encoding.h"
@@ -271,49 +272,11 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
 }
 
 void EditorFrame::AppendCommentCommands(wxMenu* edit) {
-    const auto comments = [this] {
-        using Scintilla::Message;
-        const auto line = editor_->Send(Message::LineFromPosition, editor_->Send(Message::GetSelectionStart));
-        return SyntaxCommentsFor(
-            document_.Language(),
-            static_cast<int>(editor_->Send(Message::GetStyleIndexAt, editor_->Send(Message::GetCurrentPos))),
-            static_cast<int>(editor_->Send(Message::GetLineState, line)));
-    };
-    const auto available = [this](uint32_t attribute) {
-        return (SyntaxFor(document_.Language()).original.lexerAttributes & attribute) == 0;
-    };
-    const auto toggle = [this, comments, available](bool block) {
-        if (!available(block ? SyntaxLexerAttribute::NoBlockComment : SyntaxLexerAttribute::NoLineComment)) return;
-        const auto& syntax = SyntaxFor(document_.Language());
-        auto rules = comments();
+    const auto toggle = [this](CommentCommand command) {
         const auto& preferences = settings_ ? settings_->values : defaults_;
-        if (document_.Language() == SyntaxLanguage::Assembly) {
-            // Pinned EditToggleCommentLine: Sharp and At include a mandatory
-            // boundary space independent of AutoInsertMask_SpaceAfterComment.
-            switch (preferences.asmLineCommentChar) {
-            case AsmLineCommentChar::Semicolon:
-                rules.line = ";";
-                break;
-            case AsmLineCommentChar::Sharp:
-                rules.line = "# ";
-                break;
-            case AsmLineCommentChar::Slash:
-                rules.line = "//";
-                break;
-            case AsmLineCommentChar::At:
-                rules.line = "@ ";
-                break;
-            }
-        }
-        bool accepted = true;
-        if (rules.line && (!block || !rules.open)) {
-            accepted = editor_->ToggleLineComments(
-                rules.line, (preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0);
-        } else if (rules.open) {
-            accepted = editor_->ToggleBlockComments(rules.open, rules.close, syntax.commentStyleLast,
-                                                    rules.blockNewLine, !block);
-        }
-        if (!accepted)
+        const CommentOptions options{(preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0,
+                                     preferences.asmLineCommentChar};
+        if (!ToggleComments(*editor_, document_.Language(), command, options))
             wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
                          wxOK | wxICON_WARNING, this);
     };
@@ -324,17 +287,19 @@ void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     // wxMSW collects the item's extra accelerators when it is appended.
     edit->Append(lineCommentItem.get());
     lineCommentItem.release();
-    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(false); }, lineComment);
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(CommentCommand::Line); }, lineComment);
     Bind(
         wxEVT_UPDATE_UI,
-        [available](wxUpdateUIEvent& event) { event.Enable(available(SyntaxLexerAttribute::NoLineComment)); },
+        [this](wxUpdateUIEvent& event) { event.Enable(CanToggleComments(document_.Language(), CommentCommand::Line)); },
         lineComment);
     const int blockComment = wxWindow::NewControlId();
     edit->Append(blockComment, _("Toggle Block &Comment\tCtrl+Q"));
-    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(true); }, blockComment);
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(CommentCommand::Block); }, blockComment);
     Bind(
         wxEVT_UPDATE_UI,
-        [available](wxUpdateUIEvent& event) { event.Enable(available(SyntaxLexerAttribute::NoBlockComment)); },
+        [this](wxUpdateUIEvent& event) {
+            event.Enable(CanToggleComments(document_.Language(), CommentCommand::Block));
+        },
         blockComment);
 }
 

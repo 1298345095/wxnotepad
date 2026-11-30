@@ -1,4 +1,5 @@
 #include "app/dialogs/scheme_chooser.h"
+#include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
 #include "settings/original_settings.h"
@@ -38,32 +39,6 @@ std::unique_ptr<wxImageList> MakeCheckStateImages(wxTreeCtrl& tree) {
         images->Add(bitmap);
     }
     return images;
-}
-std::optional<wxString> FavoriteConfiguration(const wxString& original, const std::vector<SyntaxLanguage>& favorites) {
-    if (FavoriteSyntaxSchemes(original) == favorites) return original;
-    // Replace supported slots in their new order; unavailable original IDs stay
-    // in the compatibility value rather than being mistaken for enum ordinals.
-    std::vector<int> identities;
-    size_t next = 0;
-    for (const int identity : OriginalFavoriteSchemeIds(original)) {
-        const auto language = SyntaxFromOriginalSchemeId(identity);
-        if (identity > 0 && language && language != SyntaxLanguage::SecondText) {
-            if (next < favorites.size()) identities.push_back(SyntaxFor(favorites[next++]).original.schemeId);
-        } else {
-            identities.push_back(identity);
-        }
-    }
-    while (next < favorites.size())
-        identities.push_back(SyntaxFor(favorites[next++]).original.schemeId);
-    if (identities.size() > SyntaxSchemeLimits::FavoriteCount) return std::nullopt;
-    wxString configuration;
-    for (size_t index = 0; index < identities.size(); ++index) {
-        const auto value = wxString::Format("%d", identities[index]);
-        if (!configuration.empty()) configuration += ' ';
-        configuration += value;
-    }
-    return configuration.length() <= SyntaxSchemeLimits::FavoriteConfigCharacters ? std::optional(configuration)
-                                                                                  : std::nullopt;
 }
 class SchemeChooserDialog final : public wxDialog {
 public:
@@ -217,7 +192,7 @@ private:
             favorites_.erase(found);
         else
             favorites_.push_back(language);
-        if (const auto configuration = FavoriteConfiguration(settings_.favoriteSchemes, favorites_))
+        if (const auto configuration = FavoriteSyntaxConfiguration(settings_.favoriteSchemes, favorites_))
             favoriteConfiguration_ = *configuration;
         else
             favorites_ = previous;
@@ -263,7 +238,7 @@ private:
             position = favorites_.end();
         }
         favorites_.insert(position, *language);
-        if (const auto configuration = FavoriteConfiguration(settings_.favoriteSchemes, favorites_))
+        if (const auto configuration = FavoriteSyntaxConfiguration(settings_.favoriteSchemes, favorites_))
             favoriteConfiguration_ = *configuration;
         else
             favorites_ = previous;

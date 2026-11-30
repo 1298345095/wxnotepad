@@ -3,9 +3,7 @@
 #include <wx/translation.h>
 #include <wx/tokenzr.h>
 #include <array>
-#include <cstdlib>
 #include <algorithm>
-#include <limits>
 #include <utility>
 
 namespace {
@@ -2283,33 +2281,6 @@ std::optional<SyntaxLanguage> SyntaxFromOriginalSchemeId(int identity) {
             return definition.language;
     }
     return std::nullopt;
-}
-
-std::vector<int> OriginalFavoriteSchemeIds(const wxString& configuration) {
-    // Pinned Helpers.cpp::ParseCommaList: decimal values, optional commas and whitespace.
-    const auto bytes = configuration.Left(SyntaxSchemeLimits::FavoriteConfigCharacters).utf8_string();
-    const char* cursor = bytes.c_str();
-    std::vector<int> identities;
-    for (size_t count = 0; count < SyntaxSchemeLimits::FavoriteCount; ++count) {
-        char* end = nullptr;
-        const auto identity = std::strtol(cursor, &end, 10);
-        if (end == cursor) break;
-        if (identity >= std::numeric_limits<int>::min() && identity <= std::numeric_limits<int>::max())
-            identities.push_back(static_cast<int>(identity));
-        cursor = *end == ',' ? end + 1 : end;
-    }
-    return identities;
-}
-
-std::vector<SyntaxLanguage> FavoriteSyntaxSchemes(const wxString& configuration) {
-    std::vector<SyntaxLanguage> languages;
-    for (const int identity : OriginalFavoriteSchemeIds(configuration)) {
-        if (identity <= 0 || identity == SyntaxFor(SyntaxLanguage::SecondText).original.schemeId) continue;
-        if (const auto language = SyntaxFromOriginalSchemeId(identity);
-            language && std::ranges::find(languages, *language) == languages.end())
-            languages.push_back(*language);
-    }
-    return languages;
 }
 
 SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language) {

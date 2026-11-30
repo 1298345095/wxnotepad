@@ -1,4 +1,5 @@
 #include "app/dialogs/style_customization.h"
+#include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
 #include "settings/settings_store.h"
