@@ -13,6 +13,28 @@ from localization_native import Dialogs
 from localization_package import Process, menu_id, menus, read_settings
 
 
+def custom_configuration(source, folder):
+    executable = folder / source.name
+    shutil.copy2(source, executable)
+    config = folder / "selected settings.ini"
+    config.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=7\n"), encoding="utf-16")
+    portable = folder / "Notepad4.ini"
+    portable.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=3\n"), encoding="utf-16")
+    decoy = portable.read_bytes()
+    environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
+    app = Process(executable, folder / "custom", environment, arguments=("--config", config.name), cwd=folder)
+    try:
+        assert app.state["tab_width"] == "7", "--config resolves against the caller working directory"
+        app.choose(menu_id(app.state, "Word Wrap"))
+        app.choose(menu_id(app.state, "Save Settings Now"))
+        assert not read_settings(config).getboolean("Settings", "WordWrap"), "explicit save uses selected config"
+        assert portable.read_bytes() == decoy, "another portable INI must remain untouched"
+        app.close()
+    finally:
+        app.stop()
+    print("PASS: --config resolves a relative selected file and explicit saving preserves the decoy INI")
+
+
 def shortcut(dialogs, app, control=False):
     if sys.platform != "win32":
         dialogs.key(app, "ctrl+F7" if control else "F7")
@@ -35,10 +57,17 @@ def shortcut(dialogs, app, control=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--scenario", choices=("save", "config", "all"), default="all")
     args = parser.parse_args()
     source = args.executable.resolve()
     with tempfile.TemporaryDirectory(prefix="wxnotepad-settings-access-") as name:
         folder = Path(name).resolve()
+        if args.scenario in ("config", "all"):
+            custom = folder / "config"
+            custom.mkdir()
+            custom_configuration(source, custom)
+        if args.scenario == "config":
+            return
         executable = folder / source.name
         shutil.copy2(source, executable)
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
@@ -56,15 +85,20 @@ def main():
             assert app.state["wrap_mode"] != "0"
             shortcut(dialogs, app)
             deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and not read_settings(config).getboolean("Settings", "WordWrap"):
+            while time.monotonic() < deadline and not read_settings(config).getboolean(
+                "Settings", "WordWrap", fallback=True
+            ):
                 time.sleep(0.03)
             saved = read_settings(config)
-            assert saved.getboolean("Settings", "WordWrap"), "F7 explicitly persists the current setting"
+            assert saved.getboolean("Settings", "WordWrap", fallback=True), "F7 explicitly persists the current setting"
+            assert "WordWrap=" not in config.read_text(encoding="utf-16"), "F7 omits the restored default"
             assert not saved.getboolean("Settings", "SaveSettings"), "F7 works with exit saving disabled"
             assert "; keep comment" in config.read_text(encoding="utf-16") and saved["Settings"]["Custom"] == "retained"
             app.choose(menu_id(app.state, "Word Wrap"))
             app.choose(identity)
-            assert "WordWrap=" not in config.read_text(encoding="utf-16"), "menu save omits the restored default"
+            assert not read_settings(config).getboolean("Settings", "WordWrap"), (
+                "menu save persists the changed setting"
+            )
             shortcut(dialogs, app)
             app.close()
         finally:

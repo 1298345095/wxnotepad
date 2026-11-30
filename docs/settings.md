@@ -5,6 +5,12 @@ creating the frame and applies the stored values to the existing editor. Feature
 modules do not read configuration files. Later settings work adds original fields
 to this same store and applies them through the responsible feature module.
 
+The wxnotepad `--config <path>` option selects a configuration before settings
+are loaded. Relative paths resolve from the caller's working directory. The
+instance uses that same resolved path for settings writes and passes it to
+New Window, Open in New Window and Restart. A missing selected file uses
+built-in defaults without creating a file during configuration selection.
+
 `[Settings] AlwaysOnTop` defaults to `0`. Settings > Window Options > Always On
 Top, Alt+Shift+T and optional toolbar identity 26 toggle the same native frame.
 The preference follows Save Settings Now and Save Settings On Exit; default `0`
