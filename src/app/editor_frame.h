@@ -235,6 +235,7 @@ private:
     void AppendMarginCommands(wxMenu* view);
     void ToggleIndentationGuides();
     void ToggleLongLineMarker();
+    void AdjustLongLineBoundary(bool increase);
     void AppendCurrentLineCommands(wxMenu* view);
     void AppendCaretCommands(wxMenu* view);
     void AppendFoldCommands(wxMenu* view);
