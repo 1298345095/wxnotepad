@@ -130,21 +130,40 @@ void Boundary(EditorFrame* frame, SettingsStore& settings) {
 class DocumentControlsApp final : public wxApp {
 public:
     bool OnInit() override {
+        const bool probe = argc >= 6 && argv[1] == "--preferences";
         settings_ = std::make_unique<SettingsStore>();
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, probe](bool ready) {
             try {
                 Require(ready, "owned editor is presented before native shortcuts");
-                ClearDocument(frame);
-                Boundary(frame, *settings_);
+                if (probe) {
+                    if (argc == 7)
+                        Require(frame->Open(argv[6]).status == OpenStatus::Opened,
+                                "open the file-variable boundary fixture");
+                    auto* editor = frame->Editor();
+                    Require(editor->Send(GetEdgeMode) == wxAtoi(argv[2]) &&
+                                editor->Send(GetEdgeColumn) == wxAtoi(argv[3]),
+                            "ordinary process startup imports saved marker and effective boundary");
+                    const wxString action = argv[4];
+                    if (action != "keep") Key(frame, action != "decrease", false);
+                    Require(editor->Send(GetEdgeColumn) == wxAtoi(argv[5]),
+                            "native keypad updates the original effective boundary");
+                    if (action == "explicit") Command(frame, "Settings", "Save Settings Now");
+                } else {
+                    ClearDocument(frame);
+                    Boundary(frame, *settings_);
+                }
                 std::puts("PASS: original Clear Document and Alt keypad boundary controls");
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
                 result_ = 1;
             }
             frame->Editor()->Send(SetSavePoint);
-            frame->Destroy();
+            if (probe)
+                frame->Close();
+            else
+                frame->Destroy();
             ExitMainLoop();
         });
         return true;
