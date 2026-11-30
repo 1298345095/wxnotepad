@@ -990,3 +990,8 @@ set_tests_properties(original_scheme_added_base_filter_reachability_1 PROPERTIES
 add_test(NAME original_scheme_added_base_filter_reachability_2 COMMAND syntax_save)
 set_tests_properties(original_scheme_added_base_filter_reachability_2 PROPERTIES TIMEOUT 90
     ENVIRONMENT "WXNOTEPAD_BASE_FILTER_REACHABILITY=1;WXNOTEPAD_BASE_FILTER_GROUP=added-second")
+
+add_editor_test(latex_input_method original_latex_input_method 60)
+add_test(NAME original_latex_input_settings_process COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/latex_input_settings_process.py" "$<TARGET_FILE:wxnotepad>")
+set_tests_properties(original_latex_input_settings_process PROPERTIES TIMEOUT 90)
