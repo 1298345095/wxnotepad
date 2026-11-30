@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus
+from localization_package import Process, menus
 
 TEXT = {
     "en": (1033, "Clear Docu&ment", "Clear Clip&board", "Select All", "Undo", "Redo"),
@@ -51,15 +51,26 @@ def main():
             clear_path = items[identity]["path"]
             clipboard_path = next(item["path"] for item in items.values() if item["label"] == clipboard)
             assert clear_path.startswith("1/") and clipboard_path == f"1/{int(clear_path.split('/')[-1]) + 1}"
-            app.choose(menu_id(app.state, select))
+
+            def edit_command(caption):
+                found = [
+                    command
+                    for command, item in menus(app.state).items()
+                    if item["path"].rsplit("/", 1)[0] == clear_path.rsplit("/", 1)[0]
+                    and item["label"].split("\t", 1)[0].replace("&", "") == caption
+                ]
+                assert len(found) == 1, (caption, found)
+                app.choose(found[0])
+
+            edit_command(select)
             app.choose(identity)
             state(app, 0, 1, 1, 0)
             assert app.state["selection_start"] == app.state["selection_end"] == "0", app.state
-            app.choose(menu_id(app.state, undo))
+            edit_command(undo)
             state(app, len(original), 0, 0, 1)
-            app.choose(menu_id(app.state, redo))
+            edit_command(redo)
             state(app, 0, 1, 1, 0)
-            app.choose(menu_id(app.state, undo))
+            edit_command(undo)
             app.close()
         finally:
             app.stop()
