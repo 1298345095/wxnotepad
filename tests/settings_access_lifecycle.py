@@ -83,10 +83,29 @@ def unreadable(path):
         ]
         kernel.CreateFileW.restype = wintypes.HANDLE
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        # An owned no-access handle with FILE_SHARE_WRITE denies foreign reads.
-        handle = kernel.CreateFileW(str(path), 0, 2, None, 3, 0, None)
-        assert handle != ctypes.c_void_p(-1).value, ctypes.WinError(ctypes.get_last_error())
+        generic_read, file_share_write, open_existing = 0x80000000, 2, 3
+        file_share_read, file_share_delete = 1, 4
+        error_sharing_violation = 32
+        invalid_handle = ctypes.c_void_p(-1).value
+        # A real reader participates in sharing checks; a zero-access query
+        # handle does not prevent another reader from opening the file.
+        handle = kernel.CreateFileW(str(path), generic_read, file_share_write, None, open_existing, 0, None)
+        assert handle != invalid_handle, ctypes.WinError(ctypes.get_last_error())
         try:
+            probe = kernel.CreateFileW(
+                str(path),
+                generic_read,
+                file_share_read | file_share_write | file_share_delete,
+                None,
+                open_existing,
+                0,
+                None,
+            )
+            error = ctypes.get_last_error()
+            if probe != invalid_handle:
+                assert kernel.CloseHandle(probe)
+                raise AssertionError("The owned Windows fixture must deny an independent read before testing the app")
+            assert error == error_sharing_violation, ctypes.WinError(error)
             yield
         finally:
             assert kernel.CloseHandle(handle)
