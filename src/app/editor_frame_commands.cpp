@@ -3,7 +3,6 @@
 #include "app/command_ids.h"
 #include "app/dialogs/document_dialogs.h"
 #include "app/editor_printing.h"
-#include "app/editor_print_job.h"
 #include "app/localization.h"
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"

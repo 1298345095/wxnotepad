@@ -95,7 +95,7 @@ add_library(editor_runtime STATIC
     src/editor/character_information.cpp
     src/editor/title_excerpt.cpp
     src/editor/align_lines.cpp
-    src/editor/blank_lines.cpp
+    src/editor/whitespace_commands.cpp
     src/editor/bookmarks.cpp
     src/editor/block_comments.cpp
     src/editor/comment_commands.cpp
@@ -109,16 +109,13 @@ add_library(editor_runtime STATIC
     src/editor/code_format.cpp
     src/editor/platform/native_encoding.cpp
     src/editor/native_byte_history.cpp
-    src/editor/compress_whitespace.cpp
     src/editor/sort_lines.cpp
     src/editor/indentation.cpp
-    src/editor/join_lines.cpp
-    src/editor/line_wrap.cpp
+    src/editor/line_reflow.cpp
     src/editor/line_comments.cpp
     src/editor/matching_brace.cpp
     src/editor/move_lines.cpp
     src/editor/modify_lines.cpp
-    src/editor/strip_blanks.cpp
     src/editor/pad_spaces.cpp
     src/editor/strip_characters.cpp
     src/editor/tab_conversion.cpp
@@ -215,7 +212,6 @@ add_library(app_shell STATIC
     src/app/dialogs/zoom_input.cpp
     src/app/dialogs/zoom_level_dialog.cpp
     src/app/dialogs/print_page_setup_dialog.cpp
-    src/app/dialogs/print_page_preview.cpp
     src/app/dialogs/go_to_line_dialog.cpp
     src/app/dialogs/search_feedback_dialog.cpp
     src/app/dialogs/tab_settings_dialog.cpp

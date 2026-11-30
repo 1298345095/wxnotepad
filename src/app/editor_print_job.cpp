@@ -1,4 +1,4 @@
-#include "editor_print_job.h"
+#include "app/editor_printing.h"
 
 #include "diagnostics/trace.h"
 #include "editor/display_units.h"
@@ -8,7 +8,6 @@
 #include "editor/platform/print_surface.h"
 #include "editor/print_font.h"
 #include "editor/platform/text_measurement.h"
-#include "editor_printing.h"
 #include "settings/print_options.h"
 #include <ScintillaStructures.h>
 #include <algorithm>

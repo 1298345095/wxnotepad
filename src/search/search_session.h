@@ -1,6 +1,5 @@
 #pragma once
 
-#include "search/search_options.h"
 #include <cstdint>
 #include <ScintillaTypes.h>
 #include <wx/string.h>
@@ -11,6 +10,15 @@
 
 class EditorControl;
 class wxCommandEvent;
+
+struct SearchOptions {
+    bool matchCase = false;
+    bool wholeWord = false;
+    bool regularExpression = false;
+    bool transformBackslashes = false;
+    bool wildcardSearch = false;
+    bool operator==(const SearchOptions&) const = default;
+};
 
 struct SearchRequest {
     wxString query;
