@@ -11,6 +11,7 @@
 #include "editor/display_units.h"
 #include "syntax/syntax_scheme.h"
 #include <array>
+#include <algorithm>
 
 std::unique_ptr<wxMenu> EditorFrame::CreateViewMenu() {
     auto view = std::make_unique<wxMenu>();
@@ -373,6 +374,19 @@ void EditorFrame::ToggleLongLineMarker() {
     const bool show = editor_->Send(Scintilla::Message::GetEdgeMode) == 0;
     editor_->Send(Scintilla::Message::SetEdgeMode, show ? preferences.longLineMode : 0);
     if (show) ApplyLongLineColour(*editor_);
+}
+
+void EditorFrame::AdjustLongLineBoundary(bool increase) {
+    if (editor_->Send(Scintilla::Message::GetEdgeMode) == 0) {
+        ToggleLongLineMarker();
+        return;
+    }
+    // Original CMD_INCLINELIMIT/CMD_DECLINELIMIT adjusts the global value even
+    // when a file variable supplied the current editor's effective boundary.
+    auto& preferences = settings_ ? settings_->values : defaults_;
+    preferences.longLinesLimit =
+        std::clamp(preferences.longLinesLimit + (increase ? 1 : -1), 0, OriginalSettingLimits::MaxLongLineColumn);
+    editor_->Send(Scintilla::Message::SetEdgeColumn, preferences.longLinesLimit);
 }
 
 void EditorFrame::AppendMarginCommands(wxMenu* view) {
