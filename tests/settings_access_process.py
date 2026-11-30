@@ -35,6 +35,29 @@ def custom_configuration(source, folder):
     print("PASS: --config resolves a relative selected file and explicit saving preserves the decoy INI")
 
 
+def open_configuration(source, folder):
+    executable = folder / source.name
+    shutil.copy2(source, executable)
+    config = folder / "Notepad4.ini"
+    config.write_text(english_settings("; keep comment\n[Settings]\nSaveSettings=1\nTabWidth=7\n"), encoding="utf-16")
+    original = config.read_bytes()
+    document = folder / "current.txt"
+    document.write_bytes(b"current document\r\n")
+    environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
+    app = Process(executable, folder / "open", environment, document)
+    try:
+        identity = menu_id(app.state, "Open Notepad4.ini")
+        assert menus(app.state)[identity]["label"].endswith("\tCtrl+F7")
+        app.choose(identity)
+        assert Path(app.state["document_path"]) == config
+        assert app.state["encoding"] == "UTF-16LE" and app.state["bom"] == "1"
+        assert config.read_bytes() == original, "opening the configuration does not implicitly save settings"
+        app.close()
+    finally:
+        app.stop()
+    print("PASS: configuration menu opens the actual UTF-16 INI through normal loading without saving settings")
+
+
 def shortcut(dialogs, app, control=False):
     if sys.platform != "win32":
         dialogs.key(app, "ctrl+F7" if control else "F7")
@@ -57,7 +80,7 @@ def shortcut(dialogs, app, control=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--scenario", choices=("save", "config", "all"), default="all")
+    parser.add_argument("--scenario", choices=("save", "config", "open", "all"), default="all")
     args = parser.parse_args()
     source = args.executable.resolve()
     with tempfile.TemporaryDirectory(prefix="wxnotepad-settings-access-") as name:
@@ -67,6 +90,12 @@ def main():
             custom.mkdir()
             custom_configuration(source, custom)
         if args.scenario == "config":
+            return
+        if args.scenario in ("open", "all"):
+            opening = folder / "opening"
+            opening.mkdir()
+            open_configuration(source, opening)
+        if args.scenario == "open":
             return
         executable = folder / source.name
         shutil.copy2(source, executable)
