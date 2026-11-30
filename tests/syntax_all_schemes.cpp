@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "native_renderer_helpers.h"
 #include "syntax_language_test_helpers.h"
+#include "log_field_helpers.h"
 #include <wx/wx.h>
 #include <algorithm>
 #include <charconv>
@@ -100,8 +101,8 @@ size_t OriginalStates(EditorFrame* frame, const std::filesystem::path& reference
                 const auto expected = std::stol(line);
                 const auto actual = editor->Send(message, index);
                 if (actual != expected) {
-                    std::println(stderr, "fixture={} state={} line={} column={} expected={} actual={}", name, state,
-                                 index, column, expected, actual);
+                    std::println(stderr, "fixture_hex={} state_hex={} line={} column={} expected={} actual={}",
+                                 TestLog::Hex(name), TestLog::Hex(state), index, column, expected, actual);
                     throw TestEditor::Failure("every independent original fold level and line state matches");
                 }
                 ++index;

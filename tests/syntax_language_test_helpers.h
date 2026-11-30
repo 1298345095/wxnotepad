@@ -6,6 +6,7 @@
 #include "syntax_test_helpers.h"
 #include "native_search_helpers.h"
 #include "file_helpers.h"
+#include "log_field_helpers.h"
 #include "file_command_driver.h"
 #include "native_completion_helpers.h"
 #include "native_paint_helpers.h"
@@ -332,7 +333,8 @@ void OriginalScriptOperation(EditorFrame* frame, const std::string& line, PaintD
     std::array<std::string, RedoCaretColumn + 1> fields;
     for (auto& field : fields)
         std::getline(row, field, '\t');
-    std::println(stderr, "script operation {:?} {:?} {:?}", fields[0], fields[1], fields[2]);
+    std::println(stderr, "script operation scheme_hex={} command_hex={} source_field_hex={}", TestLog::Hex(fields[0]),
+                 TestLog::Hex(fields[1]), TestLog::Hex(fields[2]));
     editor->Send(AutoCCancel);
     Choose(frame, fields[0].c_str(), executeCommand);
     const auto before = TestLanguages::Unhex(fields[2]);
