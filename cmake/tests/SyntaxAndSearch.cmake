@@ -57,6 +57,7 @@ set_tests_properties(original_guides_settings_lifecycle PROPERTIES TIMEOUT 90)
 add_test(NAME original_clear_document_process COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/clear_document_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_clear_document_process PROPERTIES TIMEOUT 60)
+add_editor_test(document_controls original_document_controls 90)
 add_editor_test(unicode_controls original_unicode_controls 60)
 if(WIN32)
     add_test(NAME original_unicode_controls_dpi96 COMMAND unicode_controls)
