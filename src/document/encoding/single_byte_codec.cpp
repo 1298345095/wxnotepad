@@ -11,6 +11,7 @@
 
 namespace {
 #include "iso_byte_mappings.h"
+#include "mac_byte_mappings.h"
 // CP720 is absent from Linux iconv. This exact high-byte mapping is the
 // pinned original application's all-256 Open capture (encoding_316), verified
 // against Windows NLS. Low bytes retain their same-valued control/ASCII units.
@@ -29,6 +30,7 @@ constexpr std::array<char32_t, 128> dos720HighBytes = {{
 // Pinned original all-256 file captures preserve Windows' otherwise undefined
 // positions. Linux iconv rejects these positions; use the observed mappings.
 std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
+    if (const auto mac = OriginalMacByte(page, value)) return mac;
     if (const auto iso = OriginalIsoByte(page, value)) return iso;
     if (page == 720) return value < 128 ? value : dos720HighBytes[value - 128];
     switch (page) {
@@ -129,6 +131,58 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
     return mappings;
 }
 const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
+    switch (encoding) {
+    case FileEncoding::MacRoman: {
+        static const auto mapping = MakeByteMappings(10000);
+        return mapping;
+    }
+    case FileEncoding::MacLatin2: {
+        static const auto mapping = MakeByteMappings(10029);
+        return mapping;
+    }
+    case FileEncoding::MacArabic: {
+        static const auto mapping = MakeByteMappings(10004);
+        return mapping;
+    }
+    case FileEncoding::MacCroatian: {
+        static const auto mapping = MakeByteMappings(10082);
+        return mapping;
+    }
+    case FileEncoding::MacCyrillic: {
+        static const auto mapping = MakeByteMappings(10007);
+        return mapping;
+    }
+    case FileEncoding::MacGreek: {
+        static const auto mapping = MakeByteMappings(10006);
+        return mapping;
+    }
+    case FileEncoding::MacHebrew: {
+        static const auto mapping = MakeByteMappings(10005);
+        return mapping;
+    }
+    case FileEncoding::MacIcelandic: {
+        static const auto mapping = MakeByteMappings(10079);
+        return mapping;
+    }
+    case FileEncoding::MacThai: {
+        static const auto mapping = MakeByteMappings(10021);
+        return mapping;
+    }
+    case FileEncoding::MacTurkish: {
+        static const auto mapping = MakeByteMappings(10081);
+        return mapping;
+    }
+    case FileEncoding::MacRomanian: {
+        static const auto mapping = MakeByteMappings(10010);
+        return mapping;
+    }
+    case FileEncoding::MacUkrainian: {
+        static const auto mapping = MakeByteMappings(10017);
+        return mapping;
+    }
+    default:
+        break;
+    }
     static const auto windows1252 = MakeByteMappings(1252);
     static const auto dos437 = MakeByteMappings(437);
     static const auto dos850 = MakeByteMappings(850);
@@ -296,7 +350,10 @@ bool IsSingleByteEncoding(FileEncoding encoding) {
            encoding == Iso8859_3 || encoding == Iso8859_4 || encoding == Iso8859_5 || encoding == Iso8859_6 ||
            encoding == Iso8859_7 || encoding == Iso8859_8 || encoding == Iso8859_9 || encoding == Iso8859_10 ||
            encoding == Iso8859_13 || encoding == Iso8859_14 || encoding == Iso8859_16 || encoding == Iso8859_6I ||
-           encoding == Iso8859_8I || encoding == Koi8R || encoding == Koi8U || encoding == Ebcdic37 ||
+           encoding == Iso8859_8I || encoding == Koi8R || encoding == Koi8U || encoding == MacRoman ||
+           encoding == MacLatin2 || encoding == MacArabic || encoding == MacCroatian || encoding == MacCyrillic ||
+           encoding == MacGreek || encoding == MacHebrew || encoding == MacIcelandic || encoding == MacThai ||
+           encoding == MacTurkish || encoding == MacRomanian || encoding == MacUkrainian || encoding == Ebcdic37 ||
            encoding == Ebcdic1140 || encoding == Ebcdic500 || encoding == Ebcdic870 || encoding == Ebcdic875 ||
            encoding == Ebcdic1026;
 }
@@ -323,7 +380,8 @@ LegacyEncoded EncodeSingleByte(std::string_view utf8, FileEncoding encoding) {
         const auto length = Scintilla::Internal::UTF8BytesOfLead(*lead);
         const auto found = std::find(mappings.begin(), mappings.end(), utf8.substr(offset, length));
         if (found != mappings.end())
-            result.bytes += static_cast<char>(found - mappings.begin());
+            result.bytes +=
+                static_cast<char>(OriginalMacSaveByte(encoding, static_cast<unsigned>(found - mappings.begin())));
         else {
             result.loss = true;
             result.bytes.append(Scintilla::Internal::UTF16LengthFromUTF8ByteCount(length), replacement);

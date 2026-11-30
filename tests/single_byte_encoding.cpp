@@ -45,6 +45,8 @@ const std::array<Codec, 6> codecs = {{
 const std::string encodedCrLf = "\x0d\x25";
 #elif defined(ISO_KOI8_CODECS)
 #include "iso_koi8_encoding_cases.h"
+#elif defined(MAC_SINGLE_BYTE_CODECS)
+#include "mac_single_byte_encoding_cases.h"
 #elif defined(OEM_DOS_CODECS)
 const std::array<Codec, 16> codecs = {{
     {850, "OEM Latin-1 (DOS-850)", "DOS-850", "IBM850", "\x80\x82", "Çé", "Western European"},
@@ -202,6 +204,15 @@ void OriginalBytes(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved &&
                     TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".saved.bin")),
                 "actual Save matches independent original all-256 reverse mapping");
+#ifdef MAC_SINGLE_BYTE_CODECS
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".controls.bin")));
+        Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".controls.utf8")),
+                "NUL and mixed CRLF/LF/CR load match independent original editor observations");
+        Require(frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".controls.saved.bin")),
+                "NUL and mixed CRLF/LF/CR Save matches independent original disk bytes");
+#endif
     }
 }
 #ifdef EBCDIC_CODECS
@@ -434,7 +445,7 @@ void Saves(EditorFrame* frame) {
     }
     std::puts("PASS: native loss Cancel/accept, original bytes, Save variants, empty/ASCII/NUL/mixed EOL and history");
 }
-#ifdef ISO_KOI8_CODECS
+#if defined(ISO_KOI8_CODECS) || defined(MAC_SINGLE_BYTE_CODECS)
 void OriginalDeclarations() {
     const std::filesystem::path fixtures(SINGLE_BYTE_FIXTURES);
     SettingsStore configured;
@@ -443,7 +454,12 @@ void OriginalDeclarations() {
     configured.values.encoding.defaultEncoding = 1252;
     auto* frame = new EditorFrame(&configured);
     const auto path = TestFiles::TemporaryDirectory("iso-original-declarations.txt");
+#ifdef MAC_SINGLE_BYTE_CODECS
+    for (const auto& codec : codecs) {
+        const auto page = codec.page;
+#else
     for (const auto page : {28592, 28593, 28594, 28595, 28596, 28597, 28598, 28599, 28603, 38598, 20866, 21866}) {
+#endif
         const auto prefix = "cp" + std::to_string(page) + ".declaration";
         TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".bin")));
         Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
@@ -470,6 +486,8 @@ void Detection(EditorFrame* frame) {
     }};
 #elif defined(ISO_KOI8_CODECS)
     const auto& aliases = isoAliases;
+#elif defined(MAC_SINGLE_BYTE_CODECS)
+    const auto& aliases = macAliases;
 #elif defined(OEM_DOS_CODECS)
     const std::array<std::vector<const char*>, 16> aliases = {{
         {"IBM850", "ibm850", "cp850"},
@@ -569,7 +587,7 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS)
+#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS) && !defined(MAC_SINGLE_BYTE_CODECS)
     Require(MatchSourceEncoding("cp037").unsupportedCodePage == 37 &&
                 MatchSourceEncoding("Macintosh").unsupportedCodePage == 10000,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
@@ -660,7 +678,7 @@ public:
                 if (!wxGetEnv("WXNOTEPAD_SINGLE_BYTE_LANGUAGE", &language)) {
                     Saves(frame);
                     Detection(frame);
-#ifdef ISO_KOI8_CODECS
+#if defined(ISO_KOI8_CODECS) || defined(MAC_SINGLE_BYTE_CODECS)
                     OriginalDeclarations();
 #endif
                     Backups();
