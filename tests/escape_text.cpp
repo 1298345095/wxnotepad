@@ -28,6 +28,12 @@ const char* Label(int mapping) {
                                 "Unescape HTML/XML Chars"};
     return labels[mapping - 40204];
 }
+int MenuCommand(EditorFrame* frame, const char* label) {
+    const bool html = std::string_view(label).find("HTML/XML") != std::string_view::npos;
+    const int id = frame->GetMenuBar()->FindMenuItem(html ? "Tools" : "Edit", label);
+    Require(id != wxNOT_FOUND, "original Special or Web Tools menu exposes the escape command");
+    return id;
+}
 void ResetBytes(EditorControl* editor, std::string_view before) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "");
@@ -43,7 +49,7 @@ void ReferenceFixtures(EditorFrame* frame) {
         using enum Scintilla::Message;
         ResetBytes(editor, fixture.before);
         const auto eol = editor->Send(GetEOLMode);
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", fixture.label));
+        NativeSearch::Command(frame, MenuCommand(frame, fixture.label));
         if (TestEditor::Text(editor) != fixture.after)
             std::println(stderr, "Original escape fixture mapping={:d} before length={:d}", fixture.mapping,
                          fixture.before.size());
@@ -115,7 +121,7 @@ void SelectionStates(EditorFrame* frame) {
     for (const auto& fixture : EscapeStateFixtures) {
         PrepareSelectionState(editor, fixture);
         const std::string_view kind = fixture.kind;
-        const int id = frame->GetMenuBar()->FindMenuItem("Edit", Label(fixture.mapping));
+        const int id = MenuCommand(frame, Label(fixture.mapping));
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(frame->GetMenuBar()->IsEnabled(id) == (kind != "empty"),
                 "escape menu follows original selection and read-only availability");
@@ -150,7 +156,7 @@ void SelectionStates(EditorFrame* frame) {
         }
     }
     for (int mapping = 40204; mapping <= 40207; ++mapping) {
-        const int id = frame->GetMenuBar()->FindMenuItem("Edit", Label(mapping));
+        const int id = MenuCommand(frame, Label(mapping));
         TestEditor::ResetStream(editor, "ordinary", 8, 0);
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
@@ -182,7 +188,7 @@ void ShortcutsAndLanguages(EditorFrame* frame) {
                                              {'H', false, true, "&lt;", "<", "Unescape HTML/&XML Chars\tAlt+Shift+H"}}};
     for (int index = 0; index < 4; ++index) {
         const auto& shortcut = shortcuts[index];
-        const int id = frame->GetMenuBar()->FindMenuItem("Edit", Label(40204 + index));
+        const int id = MenuCommand(frame, Label(40204 + index));
         Require(frame->GetMenuBar()->FindItem(id)->GetItemLabel() == shortcut.label,
                 "escape menu retains original name, mnemonic and exact accelerator");
         ResetBytes(editor, shortcut.before);
@@ -200,7 +206,7 @@ void ShortcutsAndLanguages(EditorFrame* frame) {
         for (int mapping = 40204; mapping <= 40207; ++mapping) {
             const auto& shortcut = shortcuts[mapping - 40204];
             ResetBytes(editor, shortcut.before);
-            NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", Label(mapping)));
+            NativeSearch::Command(frame, MenuCommand(frame, Label(mapping)));
             Require(TestEditor::Text(editor) == shortcut.after,
                     "current supported languages share original escape rules");
         }
@@ -241,7 +247,7 @@ void SavedBytes(EditorFrame* frame) {
             const auto bom = frame->DocumentHasBom();
             const auto eol = editor->Send(GetEOLMode);
             editor->Send(SelectAll);
-            NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", Label(40204 + command)));
+            NativeSearch::Command(frame, MenuCommand(frame, Label(40204 + command)));
             TestFiles::RequireSavedUndoRedo(frame, path, fixture,
                                             {"escape command saves independently reopened literal bytes",
                                              "Undo saves independently reopened original bytes",

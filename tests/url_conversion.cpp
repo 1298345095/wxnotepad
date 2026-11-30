@@ -15,8 +15,8 @@ void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
 void Menu(EditorFrame* frame, const char* label) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Edit", label);
-    Require(id != wxNOT_FOUND, "native Convert menu exposes original URL command");
+    const int id = frame->GetMenuBar()->FindMenuItem("Tools", label);
+    Require(id != wxNOT_FOUND, "native Web Tools menu exposes original URL command");
     NativeSearch::Command(frame, id);
 }
 void Encoding(EditorFrame* frame) {
@@ -156,7 +156,7 @@ void State(EditorFrame* frame) {
         TestEditor::RequireSelection(editor, decode ? 4 : 6, 1, "main selection preserves reversed direction");
         TestEditor::ResetStream(editor, "Xa bY", 3, 3);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-        Require(!frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", label)),
+        Require(!frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Tools", label)),
                 "URL menu requires nonempty selection");
         Menu(frame, label);
         Require(TestEditor::Text(editor) == "Xa bY" && !editor->Send(CanUndo),
@@ -192,7 +192,7 @@ void State(EditorFrame* frame) {
         editor->Send(SetSel, 4, 1);
         editor->Send(SetReadOnly, 1);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-        Require(frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Edit", label)),
+        Require(frame->GetMenuBar()->IsEnabled(frame->GetMenuBar()->FindMenuItem("Tools", label)),
                 "selected read-only text keeps original URL menu availability");
         Menu(frame, label);
         Require(TestEditor::Text(editor) == "Xa bY" && !editor->Send(CanUndo) && !editor->Send(GetModify),
