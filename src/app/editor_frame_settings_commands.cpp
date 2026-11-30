@@ -102,6 +102,22 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
             event.Check(preferences.completion.ignoreCase);
         },
         ignoreCase);
+    const int latexInputMethod = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+    view->AppendCheckItem(latexInputMethod, _("Enable LaTe&X Input Method"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            preferences.completion.latexInputMethod = !preferences.completion.latexInputMethod;
+            editor_->SetCompletionSettings(preferences.completion);
+            editor_->Send(Scintilla::Message::AutoCCancel);
+        },
+        latexInputMethod);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Check(editor_->GetCompletionSettings().latexInputMethod); },
+        latexInputMethod);
 }
 
 void EditorFrame::AppendSelectionOptions(wxMenu* view) {
