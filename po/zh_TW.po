@@ -1726,6 +1726,10 @@ msgstr "經典 Mac OS (CR)"
 msgid "Clear Clip&board"
 msgstr "清除剪貼簿(&B)"
 
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Clear Docu&ment"
+msgstr "清空檔案(&M)"
+
 # Original Notepad4 zh-Hant: IDD_FILEMRU/IDC_EMPTY_MRU; adapted where needed.
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
