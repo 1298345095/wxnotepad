@@ -1001,3 +1001,30 @@ foreach(language zh_CN zh_TW)
         --language "${language}")
     set_tests_properties(original_latex_input_settings_process_${language} PROPERTIES TIMEOUT 90)
 endforeach()
+
+# Remaining Windows pages reuse the established public file/encoding seams in
+# their own registered cases, retaining the existing cases and their deadlines.
+add_gui_program(remaining_windows_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(remaining_windows_encoding PRIVATE REMAINING_WINDOWS_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_314\"")
+add_dependencies(remaining_windows_encoding wxnotepad_catalogs)
+add_test(NAME original_remaining_windows_encoding COMMAND remaining_windows_encoding)
+set_tests_properties(original_remaining_windows_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_remaining_windows_native_keys COMMAND remaining_windows_encoding)
+set_tests_properties(original_remaining_windows_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_remaining_windows_localized_${language} COMMAND remaining_windows_encoding)
+    set_tests_properties(original_remaining_windows_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+add_test(NAME original_remaining_windows_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/remaining_windows_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-process")
+set_tests_properties(original_remaining_windows_process PROPERTIES TIMEOUT 90)
+add_test(NAME original_remaining_windows_current_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/remaining_windows_current_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-current-process")
+set_tests_properties(original_remaining_windows_current_process PROPERTIES TIMEOUT 90)
