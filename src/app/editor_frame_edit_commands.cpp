@@ -75,6 +75,13 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     Bind(
         wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::CanPaste)); },
         wxID_PASTE);
+    const int clearDocument = wxWindow::NewControlId();
+    edit->Append(clearDocument, _("Clear Docu&ment"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->Send(Scintilla::Message::ClearAll); }, clearDocument);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::GetLength) != 0); },
+        clearDocument);
     const int clearClipboard = wxWindow::NewControlId();
     edit->Append(clearClipboard, _("Clear Clip&board"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { EditorClipboard::Clear(*this); }, clearClipboard);

@@ -995,3 +995,9 @@ add_editor_test(latex_input_method original_latex_input_method 60)
 add_test(NAME original_latex_input_settings_process COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/latex_input_settings_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_latex_input_settings_process PROPERTIES TIMEOUT 90)
+foreach(language zh_CN zh_TW)
+    add_test(NAME original_latex_input_settings_process_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/latex_input_settings_process.py" "$<TARGET_FILE:wxnotepad>"
+        --language "${language}")
+    set_tests_properties(original_latex_input_settings_process_${language} PROPERTIES TIMEOUT 90)
+endforeach()
