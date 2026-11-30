@@ -4,7 +4,8 @@ File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
 BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
-DOS-437, CP932, CP949, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U in their original catalog groups and
+DOS-437 and the explicit OEM/DOS pages listed below, CP932, CP949, ISO-8859-1–10, -13–16,
+ISO-8859-6-I/-8-I and KOI8-R/U in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
 codec for a disk reload.
@@ -58,8 +59,8 @@ take effect on the next Open/reload through the decision order below.
 ## Automatic source detection
 
 The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
-CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437,
-ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U, with
+CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437 and
+the sixteen explicit OEM/DOS pages below, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
 `EditDetermineEncoding` decision order. Explicit Open As is authoritative.
@@ -240,7 +241,6 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | --- | --- |
 | Unicode | UTF-7 (65000) |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
-| OEM | 850, 858, 852, 720, 864, 775, 855, 866, 863, 737, 869, 862, 861, 865, 860, 857 |
 | Macintosh | 10000, 10029, 10004, 10008, 10002, 10082, 10007, 10006, 10005, 10079, 10001, 10003, 10021, 10081, 10010, 10017 |
 | EBCDIC | 37, 1140, 500, 870, 875, 1026 |
 | Stateful | HZ 52936; ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 |
@@ -356,3 +356,32 @@ extension decision are documented in
 [the ISO/KOI8 fixtures](../tests/fixtures/encoding_315/README.md).
 Unicode mapping data is distributed under
 [the Unicode data license](../licenses/Unicode-Data.txt).
+
+## Explicit OEM and DOS codecs
+
+The original pages 850, 858, 852, 720, 864, 775, 855, 866, 863, 737, 869,
+862, 861, 865, 860 and 857 are delivered with their original numeric settings,
+command-line aliases, identifiers, labels and category groups. Explicit DOS
+choices retain their own identity even when the system OEM input resolves to
+the same page. OEM quick reload uses that system input; the original NFO/DIZ
+filename preference remains DOS-437. Explicit source selection takes precedence.
+No character-set detection heuristic is added.
+
+Windows uses the pinned original's numeric NLS byte conversion. wxWidgets'
+named-converter lookup does not supply most DOS pages on Windows and can
+silently fall back to another encoding. Linux uses each exact CP converter
+where available. CP720 is absent from iconv, so its original high-byte mapping
+is supplied directly. Nineteen original positions override Linux differences:
+CP864's percent sign, three C1 controls and three private-use positions;
+CP869's nine C1 controls; and CP857's three private-use positions. No similarly
+named Arabic, Greek or Turkish codec substitutes for a missing mapping.
+
+Independent original Open/Save observations in `tests/fixtures/encoding_316`
+retain all 256 bytes, their decoded UTF-8 and the actual reverse-save bytes.
+Independent NLS checks found no additional lossless BMP mappings outside each
+inverse repertoire. Save therefore reuses the shared inverse mapping and loss
+confirmation, including one placeholder per unsupported UTF-16 code unit.
+The existing immediate loss Cancel rule, source/current distinction, UTF-8
+backup boundary, save-point and history rules apply. Packaged process cases
+cover all three interface languages and both source/current directions across
+Restart and New Window, checking actual disk bytes after Save.

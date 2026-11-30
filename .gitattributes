@@ -29,3 +29,6 @@ tests/fixtures/javascript/sample.tsx text eol=lf
 
 # Preserve upstream notice formatting, including its final blank lines.
 licenses/*.txt text eol=lf -whitespace
+
+/tests/fixtures/encoding_316/*.bin binary
+/tests/fixtures/encoding_316/*.utf8 binary

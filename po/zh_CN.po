@@ -3714,6 +3714,66 @@ msgid "OCaml Source"
 msgstr "OCaml 源代码"
 
 #: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Arabic (DOS-864)"
+msgstr "OEM 阿拉伯文(DOS-864)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Baltic (DOS-775)"
+msgstr "OEM 波罗的语(DOS-775)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Cyrillic (primarily Russian) (IBM855)"
+msgstr "OEM 西里尔语(俄语为主)(IBM855)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM French Canadian (DOS-863)"
+msgstr "OEM 加拿大法语(DOS-863)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Greek (DOS-737)"
+msgstr "OEM 希腊语(DOS-737)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Hebrew (DOS-862)"
+msgstr "OEM 希伯来语(DOS-862)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Icelandic (DOS-861)"
+msgstr "OEM 冰岛语(DOS-861)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-1 (DOS-850)"
+msgstr "OEM Latin-1 (DOS-850)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-1 + Euro Symbol (DOS-858)"
+msgstr "OEM Latin-1 + 欧元符号(DOS-858)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-2 (DOS-852)"
+msgstr "OEM Latin-2 (DOS-852)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Modern Greek (DOS-869)"
+msgstr "OEM 现代希腊语(DOS-869)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Nordic (DOS-865)"
+msgstr "OEM 北欧(DOS-865)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Portuguese (DOS-860)"
+msgstr "OEM 葡萄牙语(DOS-860)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Russian (DOS-866)"
+msgstr "OEM 俄语(DOS-866)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Turkish (DOS-857)"
+msgstr "OEM 土耳其语(DOS-857)"
+
+#: src/app/dialogs/document_dialogs.cpp
 msgid "OEM United States (DOS-437)"
 msgstr "OEM 美国 (DOS-437)"
 
@@ -5221,6 +5281,10 @@ msgstr "特征"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
 msgstr "转义反斜线(&T)"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Transparent ASMO (DOS-720)"
+msgstr "透明 ASMO (DOS-720)"
 
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
