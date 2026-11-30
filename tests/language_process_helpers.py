@@ -130,3 +130,27 @@ class LanguageScene:
         finally:
             fallback.stop()
         return fallback.state
+
+    def content_detection_fallback(self, caption, original, content_lexer):
+        # Keep the original comment input and check its original content detection.
+        unknown = self.root / "unknown.extension"
+        unknown.write_bytes(original)
+        fallback = Process(
+            self.executable,
+            self.root / f"default-{self.name}",
+            environment(self.executable, self.children, self.code),
+            unknown,
+        )
+        try:
+            assert fallback.state["lexer"] == content_lexer, fallback.state
+            content_detection = dict(fallback.state)
+            assert unknown.read_bytes() == original
+            # The configured default applies only when all detection stages miss.
+            neutral = self.root / "neutral.extension"
+            neutral.write_bytes("unclassified 界\r\n".encode("utf-8-sig"))
+            fallback.send("open", str(neutral))
+            assert caption in fallback.state["document_status"], fallback.state
+            fallback.close()
+        finally:
+            fallback.stop()
+        return content_detection, fallback.state

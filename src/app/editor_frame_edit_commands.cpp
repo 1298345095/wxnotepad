@@ -17,6 +17,7 @@
 #include "app/dialogs/modify_lines_dialog.h"
 #include "app/dialogs/sort_lines_dialog.h"
 #include "editor/character_information.h"
+#include "editor/comment_commands.h"
 #include "editor/platform/clipboard.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/native_encoding.h"
@@ -271,10 +272,13 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
 }
 
 void EditorFrame::AppendCommentCommands(wxMenu* edit) {
-    const auto comments = [this] {
-        return SyntaxCommentsFor(document_.Language(),
-                                 static_cast<int>(editor_->Send(Scintilla::Message::GetStyleIndexAt,
-                                                                editor_->Send(Scintilla::Message::GetCurrentPos))));
+    const auto toggle = [this](CommentCommand command) {
+        const auto& preferences = settings_ ? settings_->values : defaults_;
+        const CommentOptions options{(preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0,
+                                     preferences.asmLineCommentChar};
+        if (!ToggleComments(*editor_, document_.Language(), command, options))
+            wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
+                         wxOK | wxICON_WARNING, this);
     };
     const int lineComment = wxWindow::NewControlId();
     auto lineCommentItem = std::make_unique<wxMenuItem>(edit, lineComment, _("T&oggle Line Comment\tCtrl+/"));
@@ -283,34 +287,19 @@ void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     // wxMSW collects the item's extra accelerators when it is appended.
     edit->Append(lineCommentItem.get());
     lineCommentItem.release();
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(CommentCommand::Line); }, lineComment);
     Bind(
-        wxEVT_MENU,
-        [this, comments](wxCommandEvent&) {
-            const auto* prefix = comments().line;
-            if (!prefix) return;
-            const auto& preferences = settings_ ? settings_->values : defaults_;
-            if (!editor_->ToggleLineComments(prefix,
-                                             (preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
-        },
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Enable(CanToggleComments(document_.Language(), CommentCommand::Line)); },
         lineComment);
-    Bind(
-        wxEVT_UPDATE_UI, [comments](wxUpdateUIEvent& event) { event.Enable(comments().line != nullptr); }, lineComment);
     const int blockComment = wxWindow::NewControlId();
     edit->Append(blockComment, _("Toggle Block &Comment\tCtrl+Q"));
+    Bind(wxEVT_MENU, [toggle](wxCommandEvent&) { toggle(CommentCommand::Block); }, blockComment);
     Bind(
-        wxEVT_MENU,
-        [this, comments](wxCommandEvent&) {
-            const auto& syntax = SyntaxFor(document_.Language());
-            const auto rules = comments();
-            if (rules.open && !editor_->ToggleBlockComments(rules.open, rules.close, syntax.commentStyleLast))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) {
+            event.Enable(CanToggleComments(document_.Language(), CommentCommand::Block));
         },
-        blockComment);
-    Bind(
-        wxEVT_UPDATE_UI, [comments](wxUpdateUIEvent& event) { event.Enable(comments().open != nullptr); },
         blockComment);
 }
 

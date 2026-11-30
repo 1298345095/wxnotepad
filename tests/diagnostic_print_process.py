@@ -21,6 +21,10 @@ def main():
             if result.returncode != 0:
                 raise RuntimeError(f"{scenario}: exit {result.returncode}: {result.stderr!r}")
             expected = "print 42 002a 1\n中文\n".encode() if scenario == "success" else b"recovered\n"
+            if scenario == "success":
+                # Compare actual C++ stdio output with Python's independent byte encoder.
+                expected += b"field_hex=" + b"name\r\nFAKE\t\x1b[2J\0\xff".hex().encode("ascii") + b"\n"
+                expected += b"field_hex=\nbytes_hex=" + bytes(range(256)).hex().encode("ascii") + b"\n"
             if scenario == "allocation-failure":
                 expected = b"x" * 8192 + b"\nrecovered\n"
             if (root / "output.txt").read_bytes() != expected:

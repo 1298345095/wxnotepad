@@ -1,37 +1,85 @@
 file(GLOB core_sources CONFIGURE_DEPENDS "${NOTEPAD4_SOURCE}/scintilla/src/*.cxx")
 file(GLOB lexlib_sources CONFIGURE_DEPENDS "${NOTEPAD4_SOURCE}/scintilla/lexlib/*.cxx")
 add_library(notepad4_core OBJECT ${core_sources} ${lexlib_sources}
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexNull.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCPP.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJava.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSharp.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexKotlin.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexBatch.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPowerShell.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAPDL.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAsm.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAsymptote.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAutoHotkey.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPython.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAutoIt3.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAviSynth.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexAwk.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexBash.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexRust.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexGo.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexLua.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMarkdown.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTOML.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexYAML.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexBatch.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCIL.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCMake.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexProps.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMakefile.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexDiff.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexRuby.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPerl.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTCL.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSV.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSwift.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexZig.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCPP.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSS.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSQL.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJSON.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSV.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCSharp.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCangjie.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexCoffeeScript.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexConfig.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexD.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexDart.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexDiff.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexErlang.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexFSharp.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexFortran.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexGN.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexGo.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexGraphViz.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexGroovy.cxx"
     "${NOTEPAD4_SOURCE}/scintilla/lexers/LexHTML.cxx"
-    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJavaScript.cxx")
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexHaskell.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexHaxe.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexInno.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJSON.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJam.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJava.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJavaScript.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexJulia.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexKotlin.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexLLVM.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexLaTeX.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexLisp.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexLua.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMakefile.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMarkdown.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMathematica.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexMatlab.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexNSIS.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexNim.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexNull.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexOCaml.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPHP.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPascal.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPerl.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPowerBuilder.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPowerShell.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexProps.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexPython.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexR.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexRebol.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexRuby.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexRust.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSAS.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSQL.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexScala.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSmali.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexSwift.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTCL.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTOML.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTexinfo.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexTypst.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexVB.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexVHDL.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexVerilog.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexVim.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexWASM.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexWinHex.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexYAML.cxx"
+    "${NOTEPAD4_SOURCE}/scintilla/lexers/LexZig.cxx")
+
 target_include_directories(notepad4_core PUBLIC
     "${NOTEPAD4_SOURCE}/scintilla/include"
     PRIVATE src/editor/platform "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
@@ -47,9 +95,10 @@ add_library(editor_runtime STATIC
     src/editor/character_information.cpp
     src/editor/title_excerpt.cpp
     src/editor/align_lines.cpp
-    src/editor/blank_lines.cpp
+    src/editor/whitespace_commands.cpp
     src/editor/bookmarks.cpp
     src/editor/block_comments.cpp
+    src/editor/comment_commands.cpp
     src/editor/block_navigation.cpp
     src/editor/fold_commands.cpp
     src/editor/selection_commands.cpp
@@ -60,16 +109,13 @@ add_library(editor_runtime STATIC
     src/editor/code_format.cpp
     src/editor/platform/native_encoding.cpp
     src/editor/native_byte_history.cpp
-    src/editor/compress_whitespace.cpp
     src/editor/sort_lines.cpp
     src/editor/indentation.cpp
-    src/editor/join_lines.cpp
-    src/editor/line_wrap.cpp
+    src/editor/line_reflow.cpp
     src/editor/line_comments.cpp
     src/editor/matching_brace.cpp
     src/editor/move_lines.cpp
     src/editor/modify_lines.cpp
-    src/editor/strip_blanks.cpp
     src/editor/pad_spaces.cpp
     src/editor/strip_characters.cpp
     src/editor/tab_conversion.cpp
@@ -87,6 +133,7 @@ add_library(editor_runtime STATIC
     src/editor/style_profile_application.cpp
     src/syntax/style_profile.cpp
     src/syntax/syntax_catalog.cpp
+    src/syntax/scheme_favorites.cpp
     src/syntax/syntax_detection.cpp
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
@@ -112,6 +159,7 @@ endif()
 add_library(editor_features STATIC
     src/editor/completion_candidates.cpp
     src/editor/word_completion.cpp
+    src/editor/completion_keywords.cpp
     src/editor/completion_styles.cpp
     src/editor/go_to_location.cpp
     src/editor/indentation_settings.cpp
@@ -164,7 +212,6 @@ add_library(app_shell STATIC
     src/app/dialogs/zoom_input.cpp
     src/app/dialogs/zoom_level_dialog.cpp
     src/app/dialogs/print_page_setup_dialog.cpp
-    src/app/dialogs/print_page_preview.cpp
     src/app/dialogs/go_to_line_dialog.cpp
     src/app/dialogs/search_feedback_dialog.cpp
     src/app/dialogs/tab_settings_dialog.cpp

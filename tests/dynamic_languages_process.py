@@ -19,6 +19,8 @@ args.evidence.mkdir(parents=True, exist_ok=True)
 PINNED_LEXERS = {"rb": "22", "pl": "6", "tcl": "25"}
 PINNED_COMMENT_STYLES = {"rb": "1", "pl": "1", "tcl": "2"}
 ORIGINAL_COMMENT_FOREGROUND_BGR = str(0x608060)
+# Original Styles.cpp::Style_AutoDetect selects Config for # comments.
+PINNED_CONTENT_LEXER = "17"
 with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
     root = Path(name)
     executable = bundle_application(
@@ -73,10 +75,15 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
                 with scene.reopen(caption, PINNED_LEXERS[suffix], PINNED_COMMENT_STYLES[suffix]) as reopened:
                     reopened.send("save")
                     assert path.read_bytes() == original
-                fallback = scene.fallback(caption, original)
+                content_detection, fallback = scene.content_detection_fallback(caption, original, PINNED_CONTENT_LEXER)
                 (args.evidence / root.name / f"{code}-{suffix}.json").write_text(
                     json.dumps(
-                        {"parent": before, "reopened": reopened.state, "default": fallback},
+                        {
+                            "parent": before,
+                            "reopened": reopened.state,
+                            "content_detection": content_detection,
+                            "default": fallback,
+                        },
                         ensure_ascii=False,
                         indent=2,
                     ),

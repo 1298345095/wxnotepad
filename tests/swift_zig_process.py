@@ -19,6 +19,8 @@ args.evidence.mkdir(parents=True, exist_ok=True)
 PINNED_LEXERS = {"swift": "218", "zig": "139"}
 PINNED_COMMENT_STYLES = {"swift": "1", "zig": "1"}
 ORIGINAL_COMMENT_FOREGROUND_BGR = str(0x608060)
+# Original Styles.cpp::Style_AutoDetect selects C/C++ for // comments.
+PINNED_CONTENT_LEXER = "3"
 with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
     root = Path(name)
     executable = bundle_application(
@@ -103,10 +105,15 @@ with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
                     reopened.choose(undo)
                     reopened.send("save")
                     assert path.read_bytes() == original
-                fallback = scene.fallback(caption, original)
+                content_detection, fallback = scene.content_detection_fallback(caption, original, PINNED_CONTENT_LEXER)
                 (args.evidence / root.name / f"{code}-{suffix}.json").write_text(
                     json.dumps(
-                        {"parent": before, "reopened": reopened.state, "default": fallback},
+                        {
+                            "parent": before,
+                            "reopened": reopened.state,
+                            "content_detection": content_detection,
+                            "default": fallback,
+                        },
                         ensure_ascii=False,
                         indent=2,
                     ),

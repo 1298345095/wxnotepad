@@ -17,6 +17,7 @@ bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, 
         editor.Send(Scintilla::Message::GetCharAt, editor.Send(Scintilla::Message::GetCurrentPos) - 3));
     if (!IsDefaultWordCharacter(previous2)) return CompletionStyleContains(styles.characterPrefixes, previous);
     if (styles.lexer == SCLEX_CPP) return previous2 == 'u' && previous == '8';
+    if (styles.lexer == SCLEX_FORTRAN) return previous == '_';
     return styles.lexer == SCLEX_PYTHON && (previous | 32) != (previous2 | 32) &&
            CompletionStyleContains(styles.characterPrefixes, previous) &&
            CompletionStyleContains(styles.characterPrefixes, previous2);
@@ -28,9 +29,13 @@ bool IsEscapedInsertion(EditorControl& editor, const CompletionStyles& styles, i
     if (!previousStyle || !previous || previous != styles.escapeCharacterStart) return false;
     const int style = static_cast<int>(editor.Send(GetStyleIndexAt, position - 1));
     // Original IsEscapeCharOrFormatSpecifier(..., punctuation=true).
-    if ((style != 0 && styles.escapeCharacterStyle && previousStyle != styles.escapeCharacterStyle) ||
-        CompletionStyleContains(styles.rawStrings, previousStyle))
-        return false;
+    if (style != 0 && styles.escapeCharacterStyle) {
+        const bool embeddedEscape =
+            (styles.lexer == SCLEX_PHPSCRIPT || styles.lexer == SCLEX_HTML) &&
+            (previousStyle == js_style(SCE_JS_ESCAPECHAR) || previousStyle == css_style(SCE_CSS_ESCAPECHAR));
+        if (previousStyle != styles.escapeCharacterStyle && !embeddedEscape) return false;
+    }
+    if (CompletionStyleContains(styles.rawStrings, previousStyle)) return false;
     const auto before2 = editor.Send(PositionBefore, position - 2);
     const int previous2 = before2 + 1 == position - 2 ? static_cast<int>(editor.Send(GetCharAt, before2)) : 0;
     return previous != previous2;

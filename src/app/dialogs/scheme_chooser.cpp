@@ -1,4 +1,5 @@
 #include "app/dialogs/scheme_chooser.h"
+#include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
 #include "settings/original_settings.h"
@@ -39,31 +40,6 @@ std::unique_ptr<wxImageList> MakeCheckStateImages(wxTreeCtrl& tree) {
     }
     return images;
 }
-std::optional<wxString> FavoriteConfiguration(const wxString& original, const std::vector<SyntaxLanguage>& favorites) {
-    if (FavoriteSyntaxSchemes(original) == favorites) return original;
-    // Replace supported slots in their new order; unavailable original IDs stay
-    // in the compatibility value rather than being mistaken for enum ordinals.
-    std::vector<int> identities;
-    size_t next = 0;
-    for (const int identity : OriginalFavoriteSchemeIds(original)) {
-        if (identity > 0 && SyntaxFromOriginalSchemeId(identity)) {
-            if (next < favorites.size()) identities.push_back(SyntaxFor(favorites[next++]).original.schemeId);
-        } else {
-            identities.push_back(identity);
-        }
-    }
-    while (next < favorites.size())
-        identities.push_back(SyntaxFor(favorites[next++]).original.schemeId);
-    if (identities.size() > SyntaxSchemeLimits::FavoriteCount) return std::nullopt;
-    wxString configuration;
-    for (size_t index = 0; index < identities.size(); ++index) {
-        const auto value = wxString::Format("%d", identities[index]);
-        if (!configuration.empty()) configuration += ' ';
-        configuration += value;
-    }
-    return configuration.length() <= SyntaxSchemeLimits::FavoriteConfigCharacters ? std::optional(configuration)
-                                                                                  : std::nullopt;
-}
 class SchemeChooserDialog final : public wxDialog {
 public:
     SchemeChooserDialog(wxWindow* parent, SyntaxLanguage current, OriginalSettings& settings, bool favorite)
@@ -102,7 +78,7 @@ private:
     wxTreeItemId AddScheme(wxTreeItemId group, SyntaxLanguage language) {
         const auto item = tree_->AppendItem(group, wxGetTranslation(SyntaxFor(language).chooserCaption), -1, -1,
                                             new SchemeData(language));
-        if (favoriteMode_ && language != SyntaxLanguage::PlainText)
+        if (favoriteMode_ && language != SyntaxLanguage::PlainText && language != SyntaxLanguage::SecondText)
             tree_->SetItemState(item, std::ranges::find(favorites_, language) != favorites_.end() ? 1 : 0);
         return item;
     }
@@ -116,12 +92,13 @@ private:
             return item;
         };
         add(root, SyntaxLanguage::PlainText);
+        add(root, SyntaxLanguage::SecondText);
         favoriteGroup_ = tree_->AppendItem(root, _("Favorite Schemes"));
         for (const auto language : favorites_)
             add(favoriteGroup_, language);
         std::vector<SyntaxLanguage> languages;
         for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language != SyntaxLanguage::PlainText &&
+            if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
                 SyntaxSettingsLanguage(definition.language) == definition.language)
                 languages.push_back(definition.language);
         }
@@ -206,7 +183,8 @@ private:
     void OnFavoriteCheck(wxTreeEvent& event) {
         const auto item = event.GetItem();
         const auto* data = item.IsOk() ? static_cast<SchemeData*>(tree_->GetItemData(item)) : nullptr;
-        if (!data || data->language == SyntaxLanguage::PlainText) return;
+        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText)
+            return;
         const auto language = data->language;
         const auto previous = favorites_;
         const auto found = std::ranges::find(favorites_, language);
@@ -214,7 +192,7 @@ private:
             favorites_.erase(found);
         else
             favorites_.push_back(language);
-        if (const auto configuration = FavoriteConfiguration(settings_.favoriteSchemes, favorites_))
+        if (const auto configuration = FavoriteSyntaxConfiguration(settings_.favoriteSchemes, favorites_))
             favoriteConfiguration_ = *configuration;
         else
             favorites_ = previous;
@@ -225,7 +203,7 @@ private:
         dragging_.reset();
         const auto item = event.GetItem();
         const auto* data = item.IsOk() ? static_cast<SchemeData*>(tree_->GetItemData(item)) : nullptr;
-        if (!data || data->language == SyntaxLanguage::PlainText) {
+        if (!data || data->language == SyntaxLanguage::PlainText || data->language == SyntaxLanguage::SecondText) {
             event.Veto();
             return;
         }
@@ -260,7 +238,7 @@ private:
             position = favorites_.end();
         }
         favorites_.insert(position, *language);
-        if (const auto configuration = FavoriteConfiguration(settings_.favoriteSchemes, favorites_))
+        if (const auto configuration = FavoriteSyntaxConfiguration(settings_.favoriteSchemes, favorites_))
             favoriteConfiguration_ = *configuration;
         else
             favorites_ = previous;

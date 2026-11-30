@@ -3,6 +3,7 @@
 #include "settings/original_settings_constants.h"
 #include "editor/font_settings.h"
 #include "editor/color_calltip_mode.h"
+#include "editor/comment_commands.h"
 #include <utility>
 #include "settings/ui_language.h"
 #include "editor/display_units.h"
@@ -91,6 +92,7 @@ struct OriginalSettings {
     int longLineMode = 1;
     int selectOption = SelectOption_Default;
     int autoInsertMask = AutoInsertMask_Default;
+    AsmLineCommentChar asmLineCommentChar = AsmLineCommentChar::Semicolon;
     WordCompletionSettings completion;
     int markOccurrences = MarkOccurrenceOption_Default;
     bool saveFindReplace = false;

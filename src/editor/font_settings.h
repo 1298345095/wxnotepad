@@ -31,6 +31,11 @@ struct FontSettings {
         std::array<SchemeFontStyle, static_cast<size_t>(std::to_underlying(SyntaxLanguage::Count))> values{};
         values[static_cast<size_t>(std::to_underlying(SyntaxLanguage::PlainText))].useCode = false;
         values[static_cast<size_t>(std::to_underlying(SyntaxLanguage::Csv))].useCode = false;
+        // The original ANSI Art default overrides the global code font. Explicit empty profile values still reset it.
+        for (const auto& style : SyntaxStyleDefinitions(SyntaxLanguage::AnsiArt))
+            if (wxString::FromUTF8(style.key) == "Default")
+                values[static_cast<size_t>(std::to_underlying(SyntaxLanguage::AnsiArt))].defaultStyle =
+                    wxString::FromUTF8(style.defaultValue);
         return values;
     }();
     SchemeFontStyle& Scheme(SyntaxLanguage language);

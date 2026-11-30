@@ -8,6 +8,7 @@
 #include "native_search_helpers.h"
 #include "status_helpers.h"
 #include "file_helpers.h"
+#include "all_scheme_workflow_helpers.h"
 #include "native_tree_input.h"
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
@@ -61,6 +62,8 @@ void Choose(EditorFrame* frame, const wxString& label, bool cancel = false) {
         wxTreeItemIdValue cookie;
         auto item = tree.GetFirstChild(tree.GetRootItem(), cookie);
         Require(tree.GetItemText(item) == "Text File", "fixed Text File appears first");
+        item = tree.GetNextChild(tree.GetRootItem(), cookie);
+        Require(tree.GetItemText(item) == "2nd Text File", "fixed second text scheme appears second");
         item = tree.GetNextChild(tree.GetRootItem(), cookie);
         Require(tree.GetItemText(item) == "Favorite Schemes", "favorites appear before alphabetic groups");
         Require(NativeDialogs::SelectTreeLabel(tree, label), "delivered base scheme exists in native tree");
@@ -116,22 +119,37 @@ void DefaultScheme() {
                 saved.Contains("FavoriteSchemes=999 67 1") && saved.Contains("Unrelated=keep"),
             "Save Settings Now writes original stable identity and preserves untouched/unavailable favorites");
     frame->Destroy();
-    // Pinned EditLexer.h: 5 is Resource Script, which is not delivered. Java's
-    // original ID 2 is supplied by #255 and must become available automatically.
+    // Pinned EditLexer.h: original ID 5 selects Resource Script, independently of internal enum order.
     TestFiles::WriteBytes(ini, "[Styles]\nDefaultScheme=5\n");
+    SettingsStore resource(TestFiles::Filename(ini));
+    frame = new EditorFrame(&resource);
+    Require(StatusMetadata(frame).Contains("Resource Script"),
+            "original Resource Script ID selects the supported scheme independently of enum order");
+    Picker fallback;
+    fallback.action = [](wxDialog& dialog, wxTreeCtrl&) {
+        auto* control = wxDynamicCast(wxWindow::FindWindowByName("Default scheme", &dialog), wxCheckBox);
+        Require(control && control->GetValue(), "chooser displays the imported Resource Script as default");
+        NativeSearch::Click(&dialog, wxID_OK);
+    };
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Syntax Scheme..."));
+    Require(fallback.error.empty(), fallback.error.utf8_str());
+    Require(resource.Save(true) && Ini(ini).Contains("DefaultScheme=5"),
+            "the original Resource Script default survives settings round-trip");
+    frame->Destroy();
+    TestFiles::WriteBytes(ini, "[Styles]\nDefaultScheme=999\n");
     SettingsStore unavailable(TestFiles::Filename(ini));
     frame = new EditorFrame(&unavailable);
     Require(StatusMetadata(frame).Contains("Plain Text"),
-            "unavailable original Resource Script cannot alias an internal language ordinal");
-    Picker fallback;
-    fallback.action = [](wxDialog& dialog, wxTreeCtrl&) {
+            "an unavailable original identity cannot alias an internal language ordinal");
+    Picker unknown;
+    unknown.action = [](wxDialog& dialog, wxTreeCtrl&) {
         auto* control = wxDynamicCast(wxWindow::FindWindowByName("Default scheme", &dialog), wxCheckBox);
         Require(control && control->GetValue(), "chooser displays the supported runtime fallback as default");
         NativeSearch::Click(&dialog, wxID_OK);
     };
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Syntax Scheme..."));
-    Require(fallback.error.empty(), fallback.error.utf8_str());
-    Require(unavailable.Save(true) && Ini(ini).Contains("DefaultScheme=5"),
+    Require(unknown.error.empty(), unknown.error.utf8_str());
+    Require(unavailable.Save(true) && Ini(ini).Contains("DefaultScheme=999"),
             "an untouched unavailable default survives settings round-trip");
     frame->Destroy();
     TestFiles::WriteBytes(ini, "[Styles]\nDefaultScheme=54\n");
@@ -164,6 +182,9 @@ void Favorites() {
         Require(NativeDialogs::SelectTreeLabel(tree, "Text File") &&
                     tree.GetItemState(tree.GetSelection()) == wxTREE_ITEMSTATE_NONE,
                 "fixed Text File has no favorite checkbox");
+        Require(NativeDialogs::SelectTreeLabel(tree, "2nd Text File") &&
+                    tree.GetItemState(tree.GetSelection()) == wxTREE_ITEMSTATE_NONE,
+                "fixed second text scheme has no favorite checkbox");
         const auto toggle = [&tree](const wxString& label) {
             Require(NativeDialogs::SelectTreeLabel(tree, label), "favorite checkbox target exists");
             wxTreeEvent click(wxEVT_TREE_STATE_IMAGE_CLICK, &tree, tree.GetSelection());
@@ -283,11 +304,10 @@ void PointerFavorites() {
     frame->Destroy();
 }
 void FavoriteCapacity() {
-    // Keep the original imported IDs. Perl31, Ruby33, Tcl35, Batch36 and
-    // PowerShell38 are delivered; the other 24 unavailable IDs retain their slots.
+    // Keep every original imported ID; all 31 supported favorites retain the original capacity.
     const wxString importedIds = "7 8 9 11 12 13 14 16 17 18 19 20 21 22 23 24 29 30 31 33 35 36 38 39 40 41 42 43 44";
     const wxString expected =
-        "1 31 7 8 9 11 12 13 14 16 17 18 19 20 21 22 23 24 29 30 33 35 36 38 15 39 40 41 42 43 44";
+        "1 7 8 9 11 12 13 14 16 17 18 19 20 21 22 23 24 29 30 31 33 35 36 38 39 40 41 42 43 44 15";
     const auto ini = TestFiles::TemporaryDirectory("scheme-capacity.ini");
     TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Styles]\nFavoriteSchemes=1 67 " +
                                    importedIds.utf8_string() + "\n");
@@ -304,7 +324,7 @@ void FavoriteCapacity() {
         };
         toggle("Go Source");
         Require(NativeDialogs::SelectTreeLabel(tree, "Go Source") && tree.GetItemState(tree.GetSelection()) == 0,
-                "retained unavailable favorites count toward the original 31-slot limit");
+                "all imported favorites count toward the original 31-slot limit");
         toggle("Rust Source");
         toggle("Go Source");
         Require(NativeDialogs::SelectTreeLabel(tree, "Go Source") && tree.GetItemState(tree.GetSelection()) == 1,
@@ -314,7 +334,7 @@ void FavoriteCapacity() {
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Favorite Schemes..."));
     Require(picker.error.empty(), picker.error.utf8_str());
     Require(settings.values.favoriteSchemes == expected && settings.Save(true),
-            "favorite capacity preserves every unavailable ID while replacing one supported slot");
+            "favorite capacity preserves every imported ID while replacing one supported slot");
     SettingsStore reopened(TestFiles::Filename(ini));
     Require(reopened.values.favoriteSchemes == expected,
             "accepted favorite replacement remains inside original limits across settings restart");
@@ -402,7 +422,7 @@ void KeyboardChooser() {
             "favorite-mode keyboard confirmation preserves current scheme");
     frame->Destroy();
 }
-using LocalizedSchemeCaptions = std::array<std::array<const char*, 3>, 33>;
+using LocalizedSchemeCaptions = std::array<std::array<const char*, 3>, 89>;
 
 void CheckLocalizedCaptions(wxTreeCtrl& tree, const LocalizedSchemeCaptions& captions, size_t column) {
     for (const auto& caption : captions) {
@@ -527,6 +547,62 @@ void LocalizedLayout(EditorFrame* frame, SettingsStore& settings, int language) 
         {"CSV File", "CSV 文件", "CSV 檔案"},
         {"Swift Source", "Swift 源代码", "Swift 原始碼"},
         {"Zig Source", "Zig 源代码", "Zig 原始碼"},
+        {"2nd Text File", "第二文本文件", "第二文字檔案"},
+        {"ABAQUS", "ABAQUS", "ABAQUS"},
+        {"ActionScript", "ActionScript", "ActionScript"},
+        {"Android Smali", "Android Smali", "Android Smali"},
+        {"ANSI Art", "ANSI 艺术", "ANSI 藝術"},
+        {"ANSYS APDL", "ANSYS APDL", "ANSYS APDL"},
+        {"Assembler Source", "汇编源代码", "組合語言原始碼"},
+        {"Asymptote Code", "Asymptote 代码", "Asymptote 程式碼"},
+        {"AutoIt3 Script", "AutoIt3 脚本", "AutoIt3 指令碼"},
+        {"AviSynth Script", "AviSynth 脚本", "AviSynth 指令碼"},
+        {"Awk Script", "Awk 脚本", "Awk 指令碼"},
+        {"blockdiag", "blockdiag", "blockdiag"},
+        {"Cangjie Source", "仓颉源代码", "倉頡原始碼"},
+        {"CIL Assembly", "CIL 汇编", "CIL 組合語言"},
+        {"CoffeeScript", "CoffeeScript", "CoffeeScript"},
+        {"Config File", "配置文件", "設定檔案"},
+        {"D Source", "D 源代码", "D 原始碼"},
+        {"Dart Source", "Dart 源代码", "Dart 原始碼"},
+        {"Elixir Source", "Elixir 源代码", "Elixir 原始碼"},
+        {"Erlang Source", "Erlang 源代码", "Erlang 原始碼"},
+        {"F# Source", "F# 源代码", "F# 原始碼"},
+        {"Fortran Source", "Fortran 源代码", "Fortran 原始碼"},
+        {"GN Build Script", "GN 构建脚本", "GN 建置指令碼"},
+        {"Gradle Build Script", "Gradle 构建脚本", "Gradle 建置指令碼"},
+        {"GraphViz Dot", "GraphViz Dot", "GraphViz Dot"},
+        {"Groovy Script", "Groovy 脚本", "Groovy 指令碼"},
+        {"Haskell Source", "Haskell 源代码", "Haskell 原始碼"},
+        {"Haxe Script", "Haxe 脚本", "Haxe 指令碼"},
+        {"Inno Setup Script", "Inno Setup 脚本", "Inno Setup 指令碼"},
+        {"Jamfile", "Jamfile", "Jamfile"},
+        {"Julia Script", "Julia 脚本", "Julia 指令碼"},
+        {"LaTeX File", "LaTeX 文件", "LaTeX 檔案"},
+        {"Lisp Script", "Lisp 脚本", "Lisp 指令碼"},
+        {"LLVM IR", "LLVM IR", "LLVM IR"},
+        {"Mathematica", "Mathematica", "Mathematica"},
+        {"MATLAB Code", "MATLAB 代码", "MATLAB 程式碼"},
+        {"Nim Script", "Nim 脚本", "Nim 指令碼"},
+        {"Nsis Setup Script", "Nsis 安装脚本", "Nsis 安裝指令碼"},
+        {"OCaml Source", "OCaml 源代码", "OCaml 原始碼"},
+        {"Pascal Source", "Pascal 源代码", "Pascal 原始碼"},
+        {"PHP Script", "PHP 脚本", "PHP 指令碼"},
+        {"PowerBuilder Source", "PowerBuilder 源代码", "PowerBuilder 原始碼"},
+        {"R Code", "R 代码", "R 程式碼"},
+        {"Rebol Script", "Rebol 脚本", "Rebol 指令碼"},
+        {"Resource Script", "资源脚本", "資源指令碼"},
+        {"SAS File", "SAS 文件", "SAS 檔案"},
+        {"Scala Script", "Scala 脚本", "Scala 指令碼"},
+        {"Texinfo File", "Texinfo 文件", "Texinfo 檔案"},
+        {"Typst File", "Typst 文件", "Typst 檔案"},
+        {"VBScript", "VBScript", "VBScript"},
+        {"Verilog HDL Source", "Verilog HDL 源代码", "Verilog HDL 原始碼"},
+        {"VHDL Source", "VHDL 源代码", "VHDL 原始碼"},
+        {"Vim Script", "Vim 脚本", "Vim 指令碼"},
+        {"Visual Basic", "Visual Basic", "Visual Basic"},
+        {"WebAssembly", "WebAssembly", "WebAssembly"},
+        {"WinHex Script", "WinHex 脚本", "WinHex 指令碼"},
     }};
     constexpr int SimplifiedChineseLanguage = 2052;
     constexpr int TraditionalChineseLanguage = 1028;
@@ -573,6 +649,8 @@ public:
                     ExitMainLoop();
                     return;
                 }
+                AllSchemeWorkflows::VerifyProfiles();
+                std::puts("PASS: all 89 original base profiles import/export with stable identities");
                 std::puts("PHASE: normal scheme selection/cancel/history");
                 const int choose = frame->GetMenuBar()->FindMenuItem("Scheme", "Syntax Scheme...");
                 Require(choose != wxNOT_FOUND, "Scheme exposes the original F12 Syntax Scheme command");

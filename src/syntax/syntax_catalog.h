@@ -63,6 +63,66 @@ enum class SyntaxLanguage : uint8_t {
     Csv,
     Swift,
     Zig,
+    SecondText,
+    Abaqus,
+    ActionScript,
+    Smali,
+    AnsiArt,
+    Apdl,
+    Assembly,
+    Asymptote,
+    AutoIt3,
+    AviSynth,
+    Awk,
+    Blockdiag,
+    Cangjie,
+    Cil,
+    CoffeeScript,
+    Config,
+    D,
+    Dart,
+    Elixir,
+    Erlang,
+    FSharp,
+    Fortran,
+    Gn,
+    Gradle,
+    GraphViz,
+    Groovy,
+    Haskell,
+    Haxe,
+    InnoSetup,
+    Jamfile,
+    Julia,
+    LaTeX,
+    Lisp,
+    Llvm,
+    Mathematica,
+    Matlab,
+    Nim,
+    Nsis,
+    OCaml,
+    Pascal,
+    Php,
+    PowerBuilder,
+    R,
+    Rebol,
+    ResourceScript,
+    Sas,
+    Scala,
+    Texinfo,
+    Typst,
+    VbScript,
+    Verilog,
+    Vhdl,
+    Vim,
+    VisualBasic,
+    Wasm,
+    WinHex,
+    ApacheConfig,
+    Octave,
+    Scilab,
+    Vba,
     Count
 };
 using SyntaxExtensions = std::map<SyntaxLanguage, wxString>;
@@ -135,8 +195,20 @@ struct SyntaxComments {
     const char* line;
     const char* open;
     const char* close;
+    bool blockNewLine = false;
 };
-enum class SyntaxMenuFamily : uint8_t { Standalone, TextFile, Css, JavaScript, Html, Markdown, Shell, Xml };
+enum class SyntaxMenuFamily : uint8_t {
+    Standalone,
+    TextFile,
+    Css,
+    JavaScript,
+    Html,
+    Markdown,
+    Shell,
+    Xml,
+    Math,
+    VisualBasic
+};
 struct SyntaxMenuPlacement {
     SyntaxMenuFamily family = SyntaxMenuFamily::Standalone;
     // Original menu order within the family, independent of enum/settings IDs.
@@ -166,6 +238,7 @@ struct SyntaxDefinition {
     SyntaxMenuPlacement menu;
     // Visible base-scheme title; persistence continues to use SyntaxSettingsSection.
     const char* chooserCaption = name;
+    bool blockCommentNewLine = false;
 };
 
 std::span<const SyntaxDefinition> SyntaxCatalog();
@@ -175,13 +248,7 @@ const SyntaxDefinition& SyntaxFor(SyntaxLanguage language);
 SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language);
 const char* SyntaxSettingsSection(SyntaxLanguage language);
 std::optional<SyntaxLanguage> SyntaxFromOriginalSchemeId(int identity);
-namespace SyntaxSchemeLimits {
-inline constexpr size_t FavoriteCount = 31;
-inline constexpr size_t FavoriteConfigCharacters = 127;
-} // namespace SyntaxSchemeLimits
-std::vector<SyntaxLanguage> FavoriteSyntaxSchemes(const wxString& configuration);
-std::vector<int> OriginalFavoriteSchemeIds(const wxString& configuration);
 wxString LanguageName(SyntaxLanguage language);
 bool LanguageCanFold(SyntaxLanguage language);
 std::span<const SyntaxStyle> MarkupEmbeddedStyles();
-SyntaxComments SyntaxCommentsFor(SyntaxLanguage language, int style);
+SyntaxComments SyntaxCommentsFor(SyntaxLanguage language, int style, int lineState = 0);

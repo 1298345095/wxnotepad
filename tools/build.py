@@ -74,7 +74,10 @@ def prepare(build, source, archive):
         shutil.rmtree(staged)
     staged.mkdir()
     with tarfile.open(archive) as bundle:
-        bundle.extractall(staged, filter="data")
+        # This tree replaces the previous prepared sources. Restoring Git's
+        # old archive times can hide changed bytes from Ninja when a patch is
+        # removed, leaving a stale object linked into the new application.
+        bundle.extractall(staged, filter=lambda member, path: tarfile.data_filter(member, path).replace(mtime=None))
     # Upstream mixes CRLF and LF. Canonicalize only existing patch targets so
     # git apply behaves identically under Windows and Linux Git defaults.
     for relative in re.findall(r"^--- a/(.+)$", patch.read_text(encoding="utf-8"), re.MULTILINE):

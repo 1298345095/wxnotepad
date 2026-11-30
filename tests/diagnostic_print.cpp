@@ -1,9 +1,11 @@
 #include "diagnostics/print.h"
 #include "completion_allocation_fault.h"
+#include "log_field_helpers.h"
 #include <cstdio>
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -48,6 +50,15 @@ void SuccessfulOutput(FILE* file) {
     Require(DiagnosticPrint::Print(file, "{} {:d}", "print", 42), "print a prefix without adding a newline");
     Require(DiagnosticPrint::Print(file, " {:04x} {:d}\n", 42, true), "retain typed hex and numeric boolean output");
     Require(DiagnosticPrint::Print(file, "{}\n", "中文"), "retain UTF-8 output bytes");
+    using namespace std::string_view_literals;
+    Require(DiagnosticPrint::Print(file, "field_hex={}\n", TestLog::Hex("name\r\nFAKE\t\x1b[2J\0\xff"sv)),
+            "neutralize forged records and terminal controls without losing fixture bytes");
+    Require(DiagnosticPrint::Print(file, "field_hex={}\n", TestLog::Hex({})), "retain an empty diagnostic field");
+    std::string bytes;
+    for (unsigned value = 0; value <= std::numeric_limits<unsigned char>::max(); ++value)
+        bytes += static_cast<char>(value);
+    Require(DiagnosticPrint::Print(file, "bytes_hex={}\n", TestLog::Hex(bytes)),
+            "represent every byte with visible ASCII and no embedded record separators");
 }
 
 void WriteFailure(const std::filesystem::path& directory, FILE* recovered) {

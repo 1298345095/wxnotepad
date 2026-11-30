@@ -267,9 +267,18 @@ void EditorControl::Core::RecoverFromResourceFailure(Scintilla::Status status) n
     window_.foldMarginWidthDirty_ = true;
 }
 
-EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_(window) {
+EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_(window), idleTimer_(&workEvents_) {
     wMain = static_cast<wxWindow*>(&window_);
     Initialise();
+    workEvents_.Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
+            RunNativeOperation([this] {
+                IdleWork();
+                if (!Idle()) SetIdle(false);
+            });
+        },
+        idleTimer_.GetId());
     // Original Notepad4.cpp: wrapped Home/End visit visual then logical boundaries.
     WndProc(Message::AssignCmdKey, static_cast<uintptr_t>(std::to_underlying(Scintilla::Keys::Home)),
             static_cast<intptr_t>(std::to_underlying(Message::VCHomeWrap)));
@@ -305,6 +314,8 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
                  << 16),
             static_cast<intptr_t>(std::to_underlying(Message::ParaDownExtend)));
     WndProc(Message::SetCodePage, Scintilla::CpUtf8, 0);
+    // Notepad4 styles both before and after the viewport in its low-priority idler.
+    WndProc(Message::SetIdleStyling, static_cast<uintptr_t>(Scintilla::IdleStyling::All), 0);
     // Match unconfigured Notepad4 on every host; saving preserves actual EOLs.
     WndProc(Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)), 0);
     const auto defaultStyle = static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::Default));
@@ -367,6 +378,9 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
 }
 
 EditorControl::Core::~Core() {
+    workFinalising_ = true;
+    workEvents_.DeletePendingEvents();
+    workNeeded.Reset();
     SetIdle(false);
     DestroyCallTipWindow();
 #ifdef __WXMSW__
@@ -423,7 +437,19 @@ Scintilla::Position EditorControl::Core::FormatPrintRange(const core::PrintSurfa
     return next;
 }
 
+void EditorControl::Core::RequestDamage(const wxRect* rect) noexcept {
+    const auto requested = rect ? *rect : window_.GetClientRect();
+    if (requestedDamage_)
+        requestedDamage_->Union(requested);
+    else
+        requestedDamage_ = requested;
+}
+
 void EditorControl::Core::Draw(wxDC& dc) {
+    // ScintillaWin dispatches SC_WORK_IDLE before WM_PAINT. Native paints can
+    // arrive before wx's pending callbacks, so finish that same short work here.
+    IdleWork();
+    const auto requested = std::exchange(requestedDamage_, {});
     window_.UpdateLineNumberMargin();
 #ifdef __WXMSW__
     if (technology == Scintilla::Technology::DirectWrite && core::RefreshDirectWriteRenderingParams(window_, false))
@@ -447,15 +473,33 @@ void EditorControl::Core::Draw(wxDC& dc) {
     // GTK scrollbars can change the client width without a size event.
     // Reconcile wrapping with the viewport already read for this paint.
     if (Wrapping() && wrapWidth != size.x - vs.textStart - vs.rightMarginWidth) NeedWrapping();
-    rcPaint = core::PRectangle(0, 0, size.x, size.y);
+    const auto damage = window_.GetUpdateRegion();
+    const auto damagedBounds = damage.GetBox();
+    rcPaint =
+        core::PRectangle(damagedBounds.x, damagedBounds.y, damagedBounds.GetRight() + 1, damagedBounds.GetBottom() + 1);
     paintState = PaintState::painting;
-    paintingAllText = true;
-    const bool shrink = window_.AutoShrinkScrollWidth() && scrollWidthDirty_ && !Wrapping();
+    paintingAllText = damage.Contains(wxRect(size)) == wxInRegion;
+    const bool shrinkPending = window_.AutoShrinkScrollWidth() && scrollWidthDirty_ && !Wrapping();
+    const bool shrink = shrinkPending && paintingAllText;
+    if (shrinkPending && !paintingAllText) window_.Refresh(false);
     if (shrink) {
         scrollWidthDirty_ = false;
         view.lineWidthMaxSeen = 0;
     }
+    // GTK may broaden a requested row repaint to the whole widget. Preserve
+    // the original incremental styling boundary while drawing every native
+    // damaged pixel, including the broadened background/buffer area.
+    if (requested) {
+        RefreshStyleData();
+        if (paintState != PaintState::abandoned)
+            StyleAreaBounded(
+                core::PRectangle(requested->x, requested->y, requested->GetRight() + 1, requested->GetBottom() + 1),
+                false);
+    }
     Paint(surface.get(), rcPaint);
+    // Styling can invalidate pixels outside a partial native damage region.
+    // The next full paint is the wx equivalent of ScintillaWin::FullPaint.
+    if (paintState == PaintState::abandoned) window_.Refresh(false);
 #ifdef __WXMSW__
     if (technology == Scintilla::Technology::DirectWrite && !core::FinishDirectWriteDrawing(*surface)) {
         DropGraphics();
@@ -1064,23 +1108,39 @@ void EditorControl::Core::FineTickerCancel(TickReason reason) noexcept {
 }
 
 bool EditorControl::Core::SetIdle(bool on) noexcept {
-    // wxSTC 3.3.3 ScintillaWX::SetIdle: let the original core finish pending
-    // wrapping and styling through the host's normal idle event loop.
+    // ScintillaWin uses a low-priority 10ms timer, separate from SC_WORK_IDLE.
+    // A lexer may leave its EOF newline unstyled; RequestMore would busy-loop.
+    if (on && workFinalising_) return false;
     if (idler.state != on) {
-        if (on)
-            window_.Bind(wxEVT_IDLE, &EditorControl::OnIdle, &window_);
-        else
-            window_.Unbind(wxEVT_IDLE, &EditorControl::OnIdle, &window_);
-        idler.state = on;
+        if (on) {
+            constexpr int IdleIntervalMilliseconds = 10;
+            idler.state = idleTimer_.Start(IdleIntervalMilliseconds);
+        } else {
+            idleTimer_.Stop();
+            idler.state = false;
+        }
     }
     return idler.state;
 }
 
-void EditorControl::Core::OnIdle(wxIdleEvent& event) {
-    if (Idle())
-        event.RequestMore();
-    else
-        SetIdle(false);
+void EditorControl::Core::QueueIdleWork(core::WorkItems items, Sci::Position upTo) noexcept {
+    if (workFinalising_) return;
+    ScintillaBase::QueueIdleWork(items, upTo);
+    if (workScheduled_) return;
+    workScheduled_ = true;
+    // Keep short styling/UI work ahead of the low-priority wrapping idler.
+    // This handler owns its callbacks independently of the editor's UI events.
+    if (!RunNativeOperation([this] {
+            workEvents_.CallAfter([this] {
+                workScheduled_ = false;
+                RunNativeOperation([this] { IdleWork(); });
+            });
+        }))
+        workScheduled_ = false;
+}
+
+void EditorControl::Core::IdleWork() {
+    if (workNeeded.items != core::WorkItems::none) ScintillaBase::IdleWork();
 }
 
 void EditorControl::Core::SetMouseCapture(bool on) noexcept {

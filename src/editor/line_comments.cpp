@@ -8,6 +8,16 @@
 namespace {
 enum class CommentAction { None, Add, Delete };
 
+bool MatchesComment(const char* bytes, const char* prefix, intptr_t length) {
+    // Original _strnicmp comparison; every supported comment marker is ASCII.
+    for (intptr_t index = 0; index < length; ++index) {
+        const auto lower = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch; };
+        if (lower(static_cast<unsigned char>(bytes[index])) != lower(static_cast<unsigned char>(prefix[index])))
+            return false;
+    }
+    return true;
+}
+
 void AddLineComment(EditorControl& editor, intptr_t line, intptr_t indent, intptr_t end, intptr_t column,
                     bool singleLine, const char* prefix, const std::string& padded) {
     using enum Scintilla::Message;
@@ -29,7 +39,7 @@ void AddLineComment(EditorControl& editor, intptr_t line, intptr_t indent, intpt
 }
 
 void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bool singleLine, const char* prefix,
-                       intptr_t prefixLength, const std::string& padded, bool spaceAfterComment,
+                       intptr_t prefixLength, const std::string& padded, bool spaceAfterComment, bool requireBoundary,
                        CommentAction& action) {
     using enum CommentAction;
     using enum Scintilla::Message;
@@ -37,7 +47,9 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bo
     const auto end = editor.Send(GetLineEndPosition, line);
     const auto length = std::min(prefixLength + 1, end - indent);
     const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, indent, length));
-    const bool commented = length >= prefixLength && std::memcmp(bytes, prefix, prefixLength) == 0;
+    const bool commented =
+        length >= prefixLength && MatchesComment(bytes, prefix, prefixLength) &&
+        (!requireBoundary || length == prefixLength || static_cast<unsigned char>(bytes[prefixLength]) <= ' ');
     if (action == None) action = commented ? Delete : Add;
     if (!commented) {
         if (action == Add) AddLineComment(editor, line, indent, end, column, singleLine, prefix, padded);
@@ -63,7 +75,8 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditToggleLineComments.
     // A trailing space in the original prefix requests a mandatory pad (m4).
     std::string marker(prefix);
-    if (marker.ends_with(' ')) {
+    const bool requireBoundary = marker.ends_with(' ');
+    if (requireBoundary) {
         marker.pop_back();
         spaceAfterComment = true;
     }
@@ -88,7 +101,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     Send(Message::BeginUndoAction);
     for (auto line = firstLine; line <= lastLine; ++line)
         ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
-                          spaceAfterComment, action);
+                          spaceAfterComment, requireBoundary, action);
     Send(Message::EndUndoAction);
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);

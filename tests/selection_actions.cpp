@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "native_paint_helpers.h"
 #include "settings/settings_store.h"
 #include "file_helpers.h"
 #include "app/localization.h"
@@ -214,6 +215,8 @@ public:
     void Stream(const std::string& input, const std::optional<std::string>& escaped, unsigned action = 3,
                 bool shortcut = false) {
         TestEditor::ResetStream(frame_->Editor(), input.c_str(), 0, static_cast<intptr_t>(input.size()));
+        // Compare action state only after the original lexer has folded the new text.
+        NativePaint::Complete(frame_->Editor());
         Invoke(action, escaped, shortcut);
     }
     wxString command;
@@ -323,7 +326,8 @@ void ExecutableActions(EditorFrame* frame, SettingsStore& settings) {
         editor->Send(Message::EndUndoAction);
         editor->Send(Message::Undo);
         editor->Send(Message::SetSel, decoded.size(), 0);
-        wxYield();
+        // Finish styling before installing the fold state this action must preserve.
+        NativePaint::Complete(editor);
         constexpr uintptr_t FoldBase = 0x400;
         constexpr intptr_t FoldHeader = 0x2000;
         editor->Send(Message::SetFoldLevel, 0, FoldBase | FoldHeader);

@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "syntax/scheme_favorites.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -15,12 +16,15 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include <span>
+#include <set>
 #include <cstdio>
 #include <print>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include "file_helpers.h"
+#include "all_scheme_workflow_helpers.h"
 
 namespace {
 using Scintilla::Message;
@@ -34,19 +38,44 @@ using TestSyntax::Command;
 using TestSyntax::Paint;
 using FavoriteBatch = std::vector<SyntaxLanguage>;
 
+std::vector<FavoriteBatch> FavoriteBatches(std::span<const AllSchemeWorkflows::BaseScheme> bases) {
+    std::vector<FavoriteBatch> result;
+    for (const auto& definition : bases) {
+        if (definition.language == SyntaxLanguage::PlainText || definition.language == SyntaxLanguage::SecondText)
+            continue;
+        if (result.empty() || result.back().size() == SyntaxSchemeLimits::FavoriteCount) result.emplace_back();
+        result.back().push_back(definition.language);
+    }
+    return result;
+}
 const std::vector<FavoriteBatch>& FavoriteBatches() {
-    static const auto batches = [] {
-        std::vector<FavoriteBatch> result;
-        for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language == SyntaxLanguage::PlainText ||
-                SyntaxSettingsLanguage(definition.language) != definition.language)
-                continue;
-            if (result.empty() || result.back().size() == SyntaxSchemeLimits::FavoriteCount) result.emplace_back();
-            result.back().push_back(definition.language);
-        }
-        return result;
-    }();
+    static const auto batches = FavoriteBatches(AllSchemeWorkflows::Bases);
     return batches;
+}
+// Keep the original case's 33 bases/32 favorites. Each added case is smaller than that original workload.
+enum class ReachabilityGroup { Original, AddedFirst, AddedSecond };
+constexpr size_t AddedBasesPerCase = 28;
+std::vector<AllSchemeWorkflows::BaseScheme> ReachabilityBases(ReachabilityGroup group) {
+    std::vector<AllSchemeWorkflows::BaseScheme> result;
+    size_t added = 0;
+    for (const auto& base : AllSchemeWorkflows::Bases) {
+        // Existing persisted enum values were preserved; SecondText is the first appended language.
+        if (std::to_underlying(base.language) < std::to_underlying(SyntaxLanguage::SecondText)) {
+            if (group == ReachabilityGroup::Original) result.push_back(base);
+            continue;
+        }
+        const auto assigned =
+            added++ < AddedBasesPerCase ? ReachabilityGroup::AddedFirst : ReachabilityGroup::AddedSecond;
+        if (group == assigned) result.push_back(base);
+    }
+    return result;
+}
+ReachabilityGroup RequestedReachabilityGroup() {
+    const auto* value = wxGetenv("WXNOTEPAD_BASE_FILTER_GROUP");
+    if (!value) return ReachabilityGroup::Original;
+    if (wxString(value) == "added-first") return ReachabilityGroup::AddedFirst;
+    if (wxString(value) == "added-second") return ReachabilityGroup::AddedSecond;
+    throw std::runtime_error("unknown base-filter reachability group");
 }
 void ConfigureFavorites(SettingsStore& settings, const FavoriteBatch& batch) {
     Require(batch.size() <= SyntaxSchemeLimits::FavoriteCount,
@@ -118,6 +147,8 @@ private:
         std::vector<wxString> expected{current_};
         if (current_ != LanguageName(SyntaxLanguage::PlainText))
             expected.push_back(LanguageName(SyntaxLanguage::PlainText));
+        if (current_ != LanguageName(SyntaxLanguage::SecondText))
+            expected.push_back(LanguageName(SyntaxLanguage::SecondText));
         for (const auto language : favorites_) {
             const auto caption = FilterCaption(language);
             if (caption != current_) expected.push_back(caption);
@@ -208,14 +239,18 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
     const auto history = editor->Send(GetUndoActions);
     Require(frame->SaveAs(Filename(directory / "reachability-seed.txt")).status == SaveStatus::Saved,
             "name the reachability document before explicit current-filter selections");
+    const auto group = RequestedReachabilityGroup();
+    const auto bases = ReachabilityBases(group);
     std::vector<SyntaxLanguage> currentCovered;
     std::vector<SyntaxLanguage> favoriteCovered;
-    for (const auto& batch : FavoriteBatches()) {
+    for (const auto& batch : FavoriteBatches(bases)) {
         ConfigureFavorites(settings, batch);
-        for (const auto& definition : SyntaxCatalog()) {
+        for (const auto& base : bases) {
+            const auto& definition = SyntaxFor(base.language);
             if (SyntaxSettingsLanguage(definition.language) != definition.language ||
                 std::ranges::find(currentCovered, definition.language) != currentCovered.end() ||
                 (definition.language != SyntaxLanguage::PlainText &&
+                 definition.language != SyntaxLanguage::SecondText &&
                  std::ranges::find(batch, definition.language) == batch.end()))
                 continue;
             const auto label = LanguageName(definition.language).utf8_string();
@@ -245,14 +280,21 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
             favoriteCovered.push_back(language);
         }
     }
-    for (const auto& definition : SyntaxCatalog()) {
+    for (const auto& definition : bases) {
         if (SyntaxSettingsLanguage(definition.language) != definition.language) continue;
         Require(std::ranges::find(currentCovered, definition.language) != currentCovered.end(),
                 "current-filter batches retain every delivered base scheme");
-        if (definition.language != SyntaxLanguage::PlainText)
+        if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText)
             Require(std::ranges::find(favoriteCovered, definition.language) != favoriteCovered.end(),
                     "favorite-filter batches retain every delivered non-text base scheme");
     }
+    const size_t expectedBases = group == ReachabilityGroup::Original ? 33 : AddedBasesPerCase;
+    const size_t expectedFavorites = group == ReachabilityGroup::Original     ? 32
+                                     : group == ReachabilityGroup::AddedFirst ? 27
+                                                                              : 28;
+    Require(bases.size() == expectedBases && currentCovered.size() == expectedBases &&
+                favoriteCovered.size() == expectedFavorites,
+            "the selected original/additional case retains every assigned base and favorite with full native checks");
     std::println("PASS: {:d} current schemes and {:d} explicit favorites retain native filters, bytes and history",
                  currentCovered.size(), favoriteCovered.size());
 }
@@ -447,8 +489,18 @@ private:
             const auto forcedPython = directory / "forced-python.cpp";
             const auto cppType = SaveCommand(frame, wxID_SAVEAS, Filename(forcedPython), "Python");
 #ifdef __WXGTK__
-            Require(cppType == "C/C++ (*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.hxx;*.hh)",
+            // Pinned stlCPP.cpp retains all 20 original extensions, including the previous eight.
+            Require(cppType == "C/C++ "
+                               "(*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.cppm;*.hxx;*.hh;*.inl;*.ixx;*.pch;*.idl;*.odl;*.midl;"
+                               "*.mm;*.xpm;*.cl;*.cu;*.cuh)",
                     "current catalog extension must not be duplicated in native filter patterns");
+            const auto cppPatterns = wxSplit(cppType.AfterFirst('(').BeforeLast(')'), ';');
+            const std::set<wxString> uniqueCppPatterns(cppPatterns.begin(), cppPatterns.end());
+            Require(cppPatterns.size() == 20 && uniqueCppPatterns.size() == cppPatterns.size(),
+                    "the full original C/C++ native filter contains each pattern exactly once");
+            for (const auto* pattern : {"*.c", "*.cpp", "*.cxx", "*.cc", "*.h", "*.hpp", "*.hxx", "*.hh"})
+                Require(cppPatterns.Index(pattern, false) != wxNOT_FOUND,
+                        "the full original C/C++ filter retains every previously accepted pattern");
 #endif
             Selected(frame, "Python", SCLEX_PYTHON);
             Require(Bytes(forcedPython) == source, "native Python type must preserve bytes despite .cpp");
@@ -479,8 +531,18 @@ private:
             const auto custom = directory / "copy.any";
             const auto pythonType = SaveCommand(frame, wxID_SAVEAS, Filename(custom));
 #ifdef __WXGTK__
-            Require(pythonType == "Python (*.py;*.pyw;*.pyi;*.odd)",
+            // SyntaxExtensionList preserves the original BUILD case; the current .odd suffix is appended once.
+            Require(pythonType == "Python "
+                                  "(*.py;*.pyw;*.pyx;*.pxd;*.pxi;*.pyi;*.py3;*.pth;*.boo;*.empy;*.cobra;*.gs;*.bzl;*."
+                                  "bazel;*.BUILD;*.mojo;*.odd)",
                     "native current-scheme filter must retain the current filename extension");
+            const auto pythonPatterns = wxSplit(pythonType.AfterFirst('(').BeforeLast(')'), ';');
+            const std::set<wxString> uniquePythonPatterns(pythonPatterns.begin(), pythonPatterns.end());
+            Require(pythonPatterns.size() == 17 && uniquePythonPatterns.size() == pythonPatterns.size(),
+                    "the complete Python native filter retains original patterns and the current suffix exactly once");
+            for (const auto* pattern : {"*.py", "*.pyw", "*.pyi", "*.odd"})
+                Require(pythonPatterns.Index(pattern, false) != wxNOT_FOUND,
+                        "the complete Python filter retains every previously accepted pattern");
 #endif
             Selected(frame, "Python", SCLEX_PYTHON);
 #ifdef __WXMSW__
