@@ -55,7 +55,7 @@ void EditorFrame::AppendSettingsCommands(wxMenu* view) {
             wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(settings_->values.saveSettings); },
             saveOnExit);
         const int saveNow = wxWindow::NewControlId();
-        view->Append(saveNow, _("Save Settings &Now"));
+        view->Append(saveNow, _("Save Settings &Now") + "\tF7");
         Bind(
             wxEVT_MENU,
             [this](wxCommandEvent&) {
