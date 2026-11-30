@@ -584,6 +584,11 @@ msgstr ""
 msgid "&Open File, Folder, Link, etc."
 msgstr ""
 
+#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Open Notepad4.ini"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "&Open...\tCtrl+O"
 msgstr ""
@@ -1552,6 +1557,10 @@ msgstr ""
 msgid "Clear Clip&board"
 msgstr ""
 
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Clear Docu&ment"
+msgstr ""
+
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
 msgstr ""
@@ -1864,7 +1873,8 @@ msgstr ""
 #. TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
 #: src/app/dialogs/document_dialogs.cpp src/app/editor_frame.cpp
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_favorites.cpp
-#: src/app/editor_frame_file_watching.cpp src/app/main.cpp
+#: src/app/editor_frame_file_watching.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/main.cpp
 #: src/app/new_window.cpp
 msgid "Could not open file"
 msgstr ""
@@ -2249,6 +2259,11 @@ msgstr ""
 #. TRANSLATORS: IDD_AUTOSAVE IDC_AUTOSAVE_ENABLE checkbox; enable timed backup copies.
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "Enable &periodic backup."
+msgstr ""
+
+#. TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Enable LaTe&X Input Method"
 msgstr ""
 
 #: src/app/dialogs/enclose_selection_dialog.cpp

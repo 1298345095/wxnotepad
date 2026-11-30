@@ -17,6 +17,17 @@ void EditorFrame::OnSearchKey(wxKeyEvent& event) {
 }
 
 bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
+    if (event.GetModifiers() == wxMOD_ALT) {
+        const int key = event.GetKeyCode();
+        if (key == WXK_ADD || key == WXK_NUMPAD_ADD) {
+            AdjustLongLineBoundary(true);
+            return true;
+        }
+        if (key == WXK_SUBTRACT || key == WXK_NUMPAD_SUBTRACT) {
+            AdjustLongLineBoundary(false);
+            return true;
+        }
+    }
     if (event.GetModifiers() == (wxMOD_CONTROL | wxMOD_ALT)) {
         const int key = event.GetKeyCode();
         if (key == '=' || key == WXK_ADD || key == WXK_NUMPAD_ADD) {

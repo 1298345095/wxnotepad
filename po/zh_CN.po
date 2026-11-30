@@ -629,6 +629,11 @@ msgstr "打开收藏夹(&O)...\tAlt+I"
 msgid "&Open File, Folder, Link, etc."
 msgstr "打开文件、文件夹、链接等(&O)"
 
+#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Open Notepad4.ini"
+msgstr "打开 Notepad4.ini(&O)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_FILE_OPEN.
 #: src/app/editor_frame_commands.cpp
 msgid "&Open...\tCtrl+O"
@@ -1647,6 +1652,10 @@ msgstr "经典 Mac OS (CR)"
 msgid "Clear Clip&board"
 msgstr "清空剪贴板(&B)"
 
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Clear Docu&ment"
+msgstr "清空文档(&M)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_FIND / IDC_CLEAR_FIND.
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
@@ -1968,7 +1977,8 @@ msgstr "无法使用所选程序打开文档"
 #. TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
 #: src/app/dialogs/document_dialogs.cpp src/app/editor_frame.cpp
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_favorites.cpp
-#: src/app/editor_frame_file_watching.cpp src/app/main.cpp
+#: src/app/editor_frame_file_watching.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/main.cpp
 #: src/app/new_window.cpp
 msgid "Could not open file"
 msgstr "无法打开文件"
@@ -2361,6 +2371,11 @@ msgstr "启用多选(&M)"
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "Enable &periodic backup."
 msgstr "启用定期备份(&P)。"
+
+#. TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Enable LaTe&X Input Method"
+msgstr "启用 LaTeX 输入法(&X)"
 
 #: src/app/dialogs/enclose_selection_dialog.cpp
 msgid "Enclose Selection"
