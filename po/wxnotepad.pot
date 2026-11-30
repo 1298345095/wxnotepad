@@ -3306,6 +3306,54 @@ msgstr ""
 msgid "MATLAB Code"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Arabic"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Croatian"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Cyrillic"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Greek"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Hebrew"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Icelandic"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Latin-2"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Roman"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Romanian"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Thai"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Turkish"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Ukrainian"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Macro"
 msgstr ""

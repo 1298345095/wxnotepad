@@ -1106,3 +1106,43 @@ foreach(group RANGE 0 3)
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-current-process-${group}")
     set_tests_properties(original_oem_dos_current_process_${group} PROPERTIES TIMEOUT 90)
 endforeach()
+
+add_executable(mac_single_byte_codec tests/mac_single_byte_codec.cpp)
+target_link_libraries(mac_single_byte_codec PRIVATE editor_features)
+target_compile_definitions(mac_single_byte_codec PRIVATE
+    "MAC_SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_317\"")
+if(MSVC)
+    target_compile_options(mac_single_byte_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_mac_single_byte_codecs COMMAND mac_single_byte_codec)
+set_tests_properties(original_mac_single_byte_codecs PROPERTIES TIMEOUT 30)
+
+# Macintosh single-byte pages retain the existing public file/menu seams.
+add_gui_program(mac_single_byte_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(mac_single_byte_encoding PRIVATE MAC_SINGLE_BYTE_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_317\"")
+add_dependencies(mac_single_byte_encoding wxnotepad_catalogs)
+add_test(NAME original_mac_single_byte_encoding COMMAND mac_single_byte_encoding)
+set_tests_properties(original_mac_single_byte_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_mac_single_byte_native_keys COMMAND mac_single_byte_encoding)
+set_tests_properties(original_mac_single_byte_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_mac_single_byte_localized_${language} COMMAND mac_single_byte_encoding)
+    set_tests_properties(original_mac_single_byte_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+
+# Four pages per process case retain the existing 90-second lifecycle guard.
+foreach(group RANGE 0 2)
+    add_test(NAME original_mac_single_byte_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-single-byte-process-${group}")
+    set_tests_properties(original_mac_single_byte_process_${group} PROPERTIES TIMEOUT 90)
+    add_test(NAME original_mac_single_byte_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_single_byte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-single-byte-current-process-${group}")
+    set_tests_properties(original_mac_single_byte_current_process_${group} PROPERTIES TIMEOUT 90)
+endforeach()

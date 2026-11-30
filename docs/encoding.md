@@ -5,7 +5,7 @@ direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
 BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
 DOS-437 and the explicit OEM/DOS pages listed below, CP932, CP949, ISO-8859-1–10, -13–16,
-ISO-8859-6-I/-8-I and KOI8-R/U in their original catalog groups and
+ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
 codec for a disk reload.
@@ -60,7 +60,7 @@ take effect on the next Open/reload through the decision order below.
 
 The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
 CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437 and
-the sixteen explicit OEM/DOS pages below, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I and KOI8-R/U, with
+the sixteen explicit OEM/DOS pages below, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
 `EditDetermineEncoding` decision order. Explicit Open As is authoritative.
@@ -130,7 +130,7 @@ the same session flow.
 File > Reload > With Encoding (F8) offers UTF-8, UTF-16LE, UTF-16BE, GBK,
 GB18030, Big5, Windows-1252, DOS-437, Windows-932, Windows-949, Windows-1250,
 Windows-1251, Windows-1253–1258, Windows-874, ISO-8859-1–10, -13–16,
-ISO-8859-6-I/-8-I and KOI8-R/U as explicit
+ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below as explicit
 source codecs. Its initial selection normalizes loaded BOM variants to their
 source codec; a native ANSI identity starts without an explicit source choice.
 A native OEM identity also starts without an explicit source choice.
@@ -385,3 +385,22 @@ The existing immediate loss Cancel rule, source/current distinction, UTF-8
 backup boundary, save-point and history rules apply. Packaged process cases
 cover all three interface languages and both source/current directions across
 Restart and New Window, checking actual disk bytes after Save.
+
+## Macintosh single-byte codecs
+
+The original Macintosh pages 10000, 10029, 10004, 10082, 10007, 10006,
+10005, 10079, 10021, 10081, 10010 and 10017 retain their numeric settings,
+aliases, identifiers, names and original category positions. The same source,
+current and default encoding paths supply Open, F8/F9, Save variants, backups
+and process restoration. No detection heuristic or macOS platform target is
+added.
+
+Independent original all-byte captures define the exact mappings, including
+undefined private-use positions. Windows numeric NLS matches them. Linux iconv
+lacks eleven exact CP names, and CP10007 differs at FF; the shared codec uses
+the observed Macintosh high-byte mappings. Mac Hebrew and Mac Thai Save retain
+the original canonical bytes for duplicate characters and NUL positions.
+Strict weak/default/declaration candidates reject the original private-use
+slots; explicit source selection preserves those characters. The existing
+loss confirmation and one-placeholder-per-UTF-16-unit behavior remain in force.
+See [the Macintosh fixtures](../tests/fixtures/encoding_317/README.md).

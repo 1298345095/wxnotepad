@@ -1,0 +1,28 @@
+const std::array<Codec, 12> codecs = {{
+    {10000, "Mac Roman", "Mac Roman", "Macintosh", "\x80\x81", "ÄÅ", "Western European"},
+    {10029, "Mac Latin-2", "Mac Latin-2", "x-mac-ce", "\x80\x81", "ÄĀ", "Central and Eastern European"},
+    {10004, "Mac Arabic", "Mac Arabic", "x-mac-arabic", "\x80\x81", "Ä ", "Arabic"},
+    {10082, "Mac Croatian", "Mac Croatian", "x-mac-croatian", "\x80\x81", "ÄÅ", "South European"},
+    {10007, "Mac Cyrillic", "Mac Cyrillic", "x-mac-cyrillic", "\x80\x81", "АБ", "Cyrillic"},
+    {10006, "Mac Greek", "Mac Greek", "x-mac-greek", "\x80\x81", "Ä¹", "Greek"},
+    {10005, "Mac Hebrew", "Mac Hebrew", "x-mac-hebrew", "\x80\x81", "ÄÅ", "Hebrew"},
+    {10079, "Mac Icelandic", "Mac Icelandic", "x-mac-icelandic", "\x80\x81", "ÄÅ", "Baltic and Northern European"},
+    {10021, "Mac Thai", "Mac Thai", "x-mac-thai", "\x80\x81", "«»", "Southeast Asia"},
+    {10081, "Mac Turkish", "Mac Turkish", "x-mac-turkish", "\x80\x81", "ÄÅ", "Turkish"},
+    {10010, "Mac Romanian", "Mac Romanian", "x-mac-romanian", "\x80\x81", "ÄÅ", "South European"},
+    {10017, "Mac Ukrainian", "Mac Ukrainian", "x-mac-ukrainian", "\x80\x81", "АБ", "Cyrillic"},
+}};
+const std::array<std::vector<const char*>, 12> macAliases = {{
+    {"Macintosh", "macintosh", "macroman"},
+    {"x-mac-ce", "xmacce", "maclatin2"},
+    {"x-mac-arabic", "xmacarabic"},
+    {"x-mac-croatian", "xmaccroatian"},
+    {"x-mac-cyrillic", "xmaccyrillic"},
+    {"x-mac-greek", "xmacgreek"},
+    {"x-mac-hebrew", "xmachebrew"},
+    {"x-mac-icelandic", "xmacicelandic"},
+    {"x-mac-thai", "xmacthai"},
+    {"x-mac-turkish", "xmacturkish"},
+    {"x-mac-romanian", "xmacromanian"},
+    {"x-mac-ukrainian", "xmacukrainian"},
+}};
