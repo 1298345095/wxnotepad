@@ -206,6 +206,7 @@ private:
     bool LaunchSelectionCommand(const wxString& command, const wxString& directory, wxString& error);
     void AppendEditingCommands(wxMenu* edit);
     void AppendConversionCommands(wxMenu* edit);
+    void AppendWebConversionCommands(wxMenu* web);
     void AppendEnclosureCommands(wxMenu* edit);
     void AppendCommentCommands(wxMenu* edit);
     void AppendSelectionCommands(wxMenu* edit);

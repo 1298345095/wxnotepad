@@ -3,7 +3,9 @@
 The relative order follows Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`,
 `src/Notepad4.rc`, restricted to delivered commands. Separators divide the
 original command groups. Shortcut labels describe the application's existing
-bindings; relocating an item retains its handler and update-UI state.
+bindings; relocating an item retains its handler and update-UI state. Help is
+deferred. This map summarizes the delivered groups; it does not add placeholders
+for undelivered original commands.
 
 The editor popup is available by right-click, the keyboard menu key and
 Shift+F10. Its original groups are Undo / Redo; Cut / Copy / Paste / Delete;
@@ -14,26 +16,29 @@ including a click outside that selection. An empty selection moves to the
 hit-tested position. Keyboard invocation uses the current caret.
 
 Tools → Action on Selection also contains the original Calculate Expression
-command after Custom Action 2, separated from the launch actions. Its JavaScript,
-result selection, platform engine and history behavior are recorded in
+command after Open Containing Folder, separated from the launch actions. Its
+JavaScript, result selection, platform engine and history behavior are recorded in
 [Calculate Expression](observations/calculate-expression.md).
 
 ```text
 File
-  New; New Window; Open; Open As GBK; Open As UTF-16LE
+  New; New Window; Open; Open As > GBK; UTF-16LE; Windows-1252; DOS-437
   Save; Save As; Save Backup; Save Copy; Save with Original Time
-  File Mode > Read Only Mode
+  File Mode > Read Only File; Read Only Mode
   Revert (F5)
   Reload > As UTF-8 (Shift+F8); As ANSI (Ctrl+Shift+A); As OEM (Ctrl+Shift+O); separator; Default Encoding (Ctrl+Alt+F); With Encoding (F8)
+  Encoding > ANSI; UTF-8; UTF-8 BOM; UTF-16LE BOM; UTF-16BE BOM; More; Default
   Line Endings > Windows (CR+LF); Unix/macOS (LF); Classic Mac OS (CR); Default
   Page Setup; Print (Ctrl+P)
-  Update File Time
+  Open Containing Folder; Update File Time
+  Favorites > Open Favorites; Add Current File; Manage
   Recent (History) (Alt+H)
+  Exit
 Edit
   Undo; Redo
-  Cut; Copy; Paste; Swap
+  Cut; Copy; Paste; Delete; Select All; Swap
   Clear Clipboard
-  Copy to Clipboard > File Name; File Name and Ext.; Full Path Name; Copy All; Copy Add; Copy as RTF
+  Copy to Clipboard > File Name; File Name and Ext.; Full Path Name; Copy All; Copy Add; Copy as RTF; Window Position
   Selection
     Duplicate
     Toggle Line Comment; Toggle Block Comment; Indent; Unindent
@@ -50,20 +55,19 @@ Edit
     Upper Case; Lower Case; Invert Case; Title Case; Sentence Case
     Tabify Selection; Untabify Selection; Tabify Indent; Untabify Indent
     To Hexadecimal; To Decimal; To Binary; To Octet
-    Escape HTML/XML Chars; Unescape HTML/XML Chars
-    URL Encode; URL Component Encode; URL Decode
   Insert
+    Complete Word (Alt+/)
     HTML/XML Tag; New GUID; Unicode Control Character
     File Name; File Name and Extension; Full Path Name
     Current Date; Current Date Time; UTC Date Time; Unix Timestamp
     Other Timestamps > Millisecond; Microsecond; Nanosecond
     Time/Date (Short Form); Time/Date (Long Form)
     Encoding Identifier; Script Shebang Line
-  Special > Complete Word (Alt+/); Character to Hex; Hex to Character; Escape C Chars; Unescape C Chars
+  Special > Character to Hex; Hex to Character; Show Hex Code; Show Character Info; Escape C Chars; Unescape C Chars
 Search
   Find; Save Find Text (Alt+F3); Find Next; Find Previous; Replace; Replace Next (F4)
-  Find Matching Brace; Select to Matching Brace; Select Lines in Current Block
-  Select to Next; Select to Previous
+  Find Matching Brace; Select to Matching Brace; Select Word; Select Lines (Expand Selection); Select Lines in Current Block
+  Select to Document Start; Select to Document End; Select to Next; Select to Previous
   Bookmarks > Toggle; Goto Next; Goto Previous; Select All; Clear All
   Goto
     Goto Line
@@ -71,32 +75,64 @@ Search
     Goto Previous Sibling Block; Goto Next Sibling Block
     Goto Selection Start; Goto Selection End
 View
+  Default Code Font; Default Text Font
   Caret Style
   Word Wrap; Long Line Marker; Indentation Guides
-  Show Whitespace; Show Line Endings; Show Wrap Symbols
-  Show CallTip > Off; RGBA; ARGB; BGRA; ABGR
+  Show Whitespace; Show Line Endings; Show Wrap Symbols; Unicode Control Character
   Visual Brace Matching; Highlight Current Block; Highlight Current Line; Mark Occurrences
+  Show CallTip > Off; RGBA; ARGB; BGRA; ABGR
   Line Numbers; Bookmark Margin; Change History Marker
   Show Code Folding
   Toggle Folds > Default Levels; All Levels; Current Block; Current Level; Levels 1–10
   Zoom > Zoom In; Zoom Out; Zoom Level; Reset Zoom
   Toggle Full Screen (F11; Esc exits after dismissing any active completion list or CallTip)
 Scheme
-  Automatic; delivered syntax schemes
+  Syntax Scheme (F12); Customize Schemes (Ctrl+F12); Favorite Schemes
+  Use Default Code Style (Shift+F12)
+  Automatic; Text File; CSV File; CSS Style Sheet; JavaScript; Web Source Code
+  Markdown; Math; Shell Script; Visual Basic; XML Document
+  Remaining delivered schemes in original fixed order
 Settings
-  Insert Tabs as Spaces; Tab Settings; Long Line Settings; Auto Completion Settings; Auto Completion Ignore Case; Auto Indent
+  Insert Tabs as Spaces; Tab Settings; Word Wrap Settings; Long Line Settings; Auto Completion Settings; Auto Completion Ignore Case; Auto Indent
   Select and Edit Options
     Enable Multiple Selection; Copy Selection As Find Text; Copy Paste Buffer As Find Text
     Undo Redo Remember Selection
     Line Selection Mode > None; Visual Studio; Old Visual Studio; Normal
   Appearance
-    Show Menu (Alt+F11); Show Statusbar (Shift+F11)
+    Color Mode > System; Light; Dark
+    Show Menu (Alt+F11); Show Toolbar (Ctrl+F11); Customize Toolbar; Auto Scale Toolbar; Use Large Toolbar; Show Statusbar (Shift+F11)
     Full Screen Mode > On Startup; Hide Title
     Scroll Past Last Line; Auto-Shrink Horizontal Scrollbar
+    Language > System Language; English; Simplified Chinese; Traditional Chinese
+  Window Options > Always On Top; Reuse Window; Sticky Window Position; Clear Position History
+  Window Title Display > File Name Only; File Name and Directory; Full Path Name; Text Excerpt
+  Single File Instance
   File Change Notification (Alt+F5)
-  Other Settings > Remember Search Options; Remember Recent Files
-  Advanced Settings > Rendering Technology > Legacy GDI; Direct2D (Windows)
+  AutoSave Settings
+  Extra Esc Key Function > None; Minimize wxnotepad; Exit wxnotepad
+  Other Settings > Remember Recent Files; Remember Search Options
+  Advanced Settings
+    Rendering Technology > Legacy GDI; Direct2D (Windows)
+    Font Quality > Default; None; Standard; ClearType
   Save Settings On Exit; Save Settings Now
+Tools
+  Save Before Running Tools
+  Restart; Open in New Window (Alt+0)
+  Execute Document; Open Document With; Run Command
+  Action on Selection
+    Open File, Folder, Link, etc.; Open Containing Folder
+    Calculate Expression
+    Search with Google; Search with Bing; Search on Wikipedia
+    Custom Action 1; Custom Action 2
+  Base64 > Standard Encode; URL Safe Encode; Encode as HTML Embedded Image; Decode; Decode as Hex
+  Text Transliteration
+    Halfwidth Form to Fullwidth; Fullwidth Form to Halfwidth
+    Chinese Traditional to Simplified; Chinese Simplified to Traditional
+    Japanese Katakana to Hiragana; Japanese Hiragana to Katakana
+  Web Tools
+    CSS/JS/JSON Compress; CSS/JS/JSON Pretty
+    Evaluate JS Expression; Escape HTML/XML Chars; Unescape HTML/XML Chars
+    URL Encode; URL Component Encode; URL Decode
 ```
 
 The settings persistence entries and find-text preferences appear when the frame
@@ -104,11 +140,15 @@ has an application settings store. Opening the menu does not save preferences.
 
 wxnotepad retains these specific placements:
 
-- Explicit Open As GBK and UTF-16LE stay next to Open in File.
-- The delivered HTML/XML escapes and URL conversions originate from original
-  context actions. They remain in Convert, after case/tab/radix conversion.
+- The explicit Open As encoding submenu stays next to Open in File.
+- Edit > Convert retains the original case, tab and radix groups. HTML/XML
+  escapes follow Evaluate JS Expression in Tools > Web Tools; a separator starts
+  the URL conversion group.
 - HTML/XML Tag intentionally appears in both Enclose Selection and Insert.
-- Automatic and the currently delivered syntax choices occupy Scheme directly.
+- Automatic precedes the original scheme families. CSV File follows Text File;
+  the remaining standalone schemes retain the original fixed order.
+- Settings > Appearance > Color Mode retains the approved System/Light/Dark
+  design in place of the original manual theme selection.
 - Auto Indent stays next to tab and long-line preferences in Settings.
 - Auto-Shrink Horizontal Scrollbar occupies Settings > Appearance.
 - View > Toggle Folds retains Shift+Alt+D for Default Levels, Shift+Alt+A for

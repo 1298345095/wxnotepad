@@ -339,7 +339,7 @@ void ExerciseCalculationCommands(EditorFrame* frame) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->FindItem(evaluate)->IsEnabled(), "empty selection disables direct evaluation");
     const auto* web = frame->GetMenuBar()->FindItem(evaluate)->GetMenu();
-    Require(web->GetMenuItemCount() == 4 && web->FindItemByPosition(0)->GetItemLabelText() == "CSS/JS/JSON Compress" &&
+    Require(web->GetMenuItemCount() == 10 && web->FindItemByPosition(0)->GetItemLabelText() == "CSS/JS/JSON Compress" &&
                 web->FindItemByPosition(1)->GetItemLabelText() == "CSS/JS/JSON Pretty" &&
                 web->FindItemByPosition(2)->IsSeparator() && web->FindItemByPosition(3)->GetId() == evaluate,
             "raw command follows original Web Tools formatting separator without a shortcut");

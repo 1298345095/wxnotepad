@@ -199,13 +199,17 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
-    conversion->AppendSeparator();
-    // Delivered context conversions remain available in Convert.
+    edit->AppendSubMenu(conversion.get(), _("Con&vert"));
+    conversion.release();
+}
+
+void EditorFrame::AppendWebConversionCommands(wxMenu* web) {
+    // Notepad4.rc places HTML escaping after evaluation and before URL conversion.
     for (const auto& [label, mapping] :
          {std::pair{wxTRANSLATE("Escape HT&ML/XML Chars\tAlt+Shift+X"), CustomCaseCommand::EscapeHtml},
           std::pair{wxTRANSLATE("Unescape HTML/&XML Chars\tAlt+Shift+H"), CustomCaseCommand::UnescapeHtml}}) {
         const int id = wxWindow::NewControlId();
-        conversion->Append(id, wxGetTranslation(label));
+        web->Append(id, wxGetTranslation(label));
         Bind(
             wxEVT_MENU,
             [this, mapping](wxCommandEvent&) { editor_->Send(Scintilla::Message::CustomCaseMapping, mapping); }, id);
@@ -214,12 +218,12 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
-    conversion->AppendSeparator();
+    web->AppendSeparator();
     for (const auto& [label, command] : {std::pair{wxTRANSLATE("URL &Encode\tCtrl+Shift+E"), UrlConversion::Encode},
                                          std::pair{wxTRANSLATE("URL Component Encode"), UrlConversion::ComponentEncode},
                                          std::pair{wxTRANSLATE("URL &Decode\tCtrl+Shift+R"), UrlConversion::Decode}}) {
         const int id = wxWindow::NewControlId();
-        conversion->Append(id, wxGetTranslation(label));
+        web->Append(id, wxGetTranslation(label));
         Bind(
             wxEVT_MENU,
             [this, command](wxCommandEvent&) {
@@ -233,8 +237,6 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
-    edit->AppendSubMenu(conversion.get(), _("Con&vert"));
-    conversion.release();
 }
 
 void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {

@@ -170,6 +170,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateToolsMenu() {
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
         evaluate);
+    AppendWebConversionCommands(web.get());
     // TRANSLATORS: Original Tools/Web Tools submenu.
     tools->AppendSubMenu(web.get(), _("&Web Tools"));
     web.release();
@@ -604,13 +605,13 @@ std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
             addLanguage(family.get(), "&" + wxGetTranslation(definition->name), definition->language);
         languages->AppendSubMenu(family.get(), wxGetTranslation(group.label));
         family.release();
+        if (group.family == SyntaxMenuFamily::TextFile)
+            addLanguage(languages.get(), "&" + LanguageName(SyntaxLanguage::Csv) + "...", SyntaxLanguage::Csv);
     }
     languages->AppendSeparator();
     for (const auto* definition : SyntaxMenuMembers(SyntaxMenuFamily::Standalone))
-        addLanguage(languages.get(),
-                    "&" + wxGetTranslation(definition->name) +
-                        (definition->language == SyntaxLanguage::Csv ? "..." : ""),
-                    definition->language);
+        if (definition->language != SyntaxLanguage::Csv)
+            addLanguage(languages.get(), "&" + wxGetTranslation(definition->name), definition->language);
     return languages;
 }
 

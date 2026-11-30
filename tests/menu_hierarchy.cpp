@@ -80,6 +80,11 @@ void CheckMenu(EditorFrame* frame) {
     Order(bar->GetMenu(1),
           {"Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All", "Swap", "Clear Clipboard",
            "Copy to Clipboard", "Selection", "Enclose Selection", "Lines", "Convert", "Insert", "Special"});
+    auto* conversion = Submenu(bar->GetMenu(1), "Convert");
+    Order(conversion, {"Upper Case", "Lower Case", "Invert Case", "Title Case", "Sentence Case", "Tabify Selection",
+                       "Untabify Selection", "Tabify Indent", "Untabify Indent", "To Hexadecimal", "To Decimal",
+                       "To Binary", "To Octet"});
+    Groups(conversion, {"Upper Case", "Tabify Selection", "To Hexadecimal"});
     auto* clipboard = Submenu(bar->GetMenu(1), "Copy to Clipboard");
     Order(clipboard, {"File Name", "File Name and Ext.", "Full Path Name", "Copy All", "Copy Add", "Copy as RTF",
                       "Window Position"});
@@ -214,7 +219,9 @@ void CheckMenu(EditorFrame* frame) {
     Groups(transliteration,
            {"Halfwidth Form to Fullwidth", "Chinese Traditional to Simplified", "Japanese Katakana to Hiragana"});
     Order(Submenu(bar->GetMenu(6), "Web Tools"),
-          {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty", "Evaluate JS Expression"});
+          {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty", "Evaluate JS Expression", "Escape HTML/XML Chars",
+           "Unescape HTML/XML Chars", "URL Encode", "URL Component Encode", "URL Decode"});
+    Groups(Submenu(bar->GetMenu(6), "Web Tools"), {"CSS/JS/JSON Compress", "Evaluate JS Expression", "URL Encode"});
     auto* schemes = bar->GetMenu(4);
     Order(schemes, {"Syntax Scheme...",
                     "Customize Schemes...",
@@ -222,6 +229,7 @@ void CheckMenu(EditorFrame* frame) {
                     "Use Default Code Style",
                     "Automatic",
                     "Text File",
+                    "CSV File...",
                     "CSS Style Sheet",
                     "JavaScript",
                     "Web Source Code",
@@ -250,7 +258,6 @@ void CheckMenu(EditorFrame* frame) {
                     "CMake",
                     "CoffeeScript",
                     "Config File",
-                    "CSV File...",
                     "D Source",
                     "Dart Source",
                     "Diff File",
