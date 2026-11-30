@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -151,9 +152,7 @@ void SelectReferenceLanguage(EditorFrame* frame, const std::string& language) {
                         : language == "Cpp"  ? "C/C++"
                         : language == "Json" ? "JSON"
                                              : "Plain Text";
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", label);
-    Require(id != wxNOT_FOUND, "captured language is available in the native menu");
-    NativeSearch::Command(frame, id);
+    TestSyntax::SelectScheme(frame, label, NativeSearch::Command);
 }
 void ReferenceInsertion(EditorFrame* frame, const std::vector<std::string>& fields,
                         const std::vector<std::string>& expected) {

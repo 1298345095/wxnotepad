@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <print>
@@ -110,7 +111,7 @@ void MenuAndShortcut(EditorFrame* frame) {
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(frame->GetMenuBar()->IsChecked(command) && editor->Send(GetMarginWidthN, 0) > 0,
             "a fresh window must show a checked line-number margin for logical line 1");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     const auto foldWidth = editor->Send(GetMarginWidthN, 2);
     NativeSearch::Command(frame, command);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
@@ -278,7 +279,7 @@ void FileTransitions(EditorFrame* frame, SettingsStore* settings) {
     Require(frame->Open(originalPath).status == OpenStatus::Opened && editor->Send(Message::GetLineCount) == 101 &&
                 editor->Send(Message::GetMarginWidthN, 0) == 0,
             "Open must retain the window's hidden line-number setting");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
     Require(editor->Send(Message::GetMarginWidthN, 0) == 0, "language changes must retain hidden line numbers");
     Require(frame->SaveAs(savedPath).status == SaveStatus::Saved && editor->Send(Message::GetMarginWidthN, 0) == 0,
             "Save As must retain hidden line numbers");

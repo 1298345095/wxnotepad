@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
@@ -195,8 +196,7 @@ public:
                 SlicedFindAll(editor, query, action, result);
 
                 load("void f() {\n  needle();\n}\n");
-                const auto cpp = frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++");
-                Command(frame, cpp);
+                TestSyntax::SelectScheme(frame, "C/C++", Command);
                 editor->Send(Message::Colourise, 0, -1);
                 editor->Send(Message::FoldAll,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::FoldAction::Contract)));

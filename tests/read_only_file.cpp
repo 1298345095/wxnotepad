@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -101,8 +102,7 @@ void OwnedFile(EditorFrame* frame, SettingsStore& settings) {
     Require(chmod(path.c_str(), 0664) == 0, "seed independent owner/group/other permission fixture");
 #endif
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open named file");
-    const int language = frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++");
-    NativeSearch::Command(frame, language);
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     const auto encoding = frame->DocumentEncoding();
     const auto bom = frame->DocumentHasBom();
     const auto recent = settings.values.recentFiles;
@@ -135,7 +135,7 @@ void OwnedFile(EditorFrame* frame, SettingsStore& settings) {
                     editor->Send(Message::GetUndoCurrent) == current &&
                     editor->Send(Message::GetUndoSavePoint) == savePoint && !editor->Send(Message::GetModify) &&
                     frame->DocumentEncoding() == encoding && frame->DocumentHasBom() == bom &&
-                    frame->GetMenuBar()->IsChecked(language) && settings.values.recentFiles == recent,
+                    TestSyntax::SchemeSelected(frame, "C/C++") && settings.values.recentFiles == recent,
                 "disk toggles preserve bytes, format, language, selection, history and Recent Files");
     }
     const int mode = Command(frame, "Read Only Mode");

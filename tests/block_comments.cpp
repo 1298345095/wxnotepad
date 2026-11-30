@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -27,7 +28,7 @@ void Text(EditorControl* editor, const char* expected, const char* message) {
     Require(actual == expected, message);
 }
 void Choose(EditorFrame* frame, const char* language) {
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
 }
 void Toggle(EditorFrame* frame) {
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Block Comment"));
@@ -283,7 +284,7 @@ void NativeKey(EditorControl* editor, bool shift = false, bool alt = false) {
 void Keys(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const char* language : {"C/C++", "JSON"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         TestEditor::ResetStream(editor, "alpha", 0, 5);
         NativeKey(editor);
         Require(TestEditor::Text(editor) == "/*alpha*/", "native Ctrl+Q uses language block delimiters");
@@ -307,7 +308,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native block-comment view is presented before menu and keyboard actions");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 auto* editor = frame->Editor();
                 TestEditor::ResetStream(editor, "alpha", 0, 5);
                 const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Block Comment");

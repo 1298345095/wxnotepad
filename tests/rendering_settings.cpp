@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -41,7 +42,7 @@ wxVListBox* CompletionList(wxWindow* parent) {
 void DocumentAndPopup(EditorFrame* frame, int gdi, int d2d) {
     auto* editor = frame->Editor();
     auto* bar = frame->GetMenuBar();
-    NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     const std::string text =
         "int value = 42; // styled wrapped text 中文😀 " + std::string(180, 'x') + "\r\n// next line\r\n";
     TestEditor::ResetStream(editor, text.c_str(), 23, 5);
@@ -81,7 +82,7 @@ void DocumentAndPopup(EditorFrame* frame, int gdi, int d2d) {
     editor->Send(Message::Undo);
     Require(TestEditor::Text(editor) == text && !editor->Send(Message::GetModify), "Undo restores loaded save point");
 
-    NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Plain Text"));
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     TestEditor::ResetStream(editor, "al", 2, 2);
     editor->Send(Message::StyleSetSizeFractional, 0, PopupFontPoints * Scintilla::FontSizeMultiplier);
     editor->Send(Message::StyleSetSizeFractional, static_cast<uintptr_t>(Scintilla::StylesCommon::Default),

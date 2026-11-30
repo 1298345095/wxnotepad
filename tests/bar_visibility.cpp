@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include <print>
@@ -92,7 +93,7 @@ void HiddenMenuEditing(EditorFrame* frame, int menu, int status) {
     editor->SetFocus();
     NativeKeys::Shortcut(frame, WXK_F11, false, true);
     Require(MenuVisible(frame) && !frame->GetStatusBar()->IsShown(), "Alt F11 restores menu after focus return");
-    NativeSearch::Command(frame, menus->FindMenuItem("Scheme", "Python"));
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
     editor->Send(GotoPos, text.size());
     NativeKeys::Shortcut(frame, WXK_F11, false, false, true);
     Require(frame->GetStatusBar()->IsShown() && StatusMetadata(frame).Contains("Python") &&

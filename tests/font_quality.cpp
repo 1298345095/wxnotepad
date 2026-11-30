@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
@@ -146,7 +147,7 @@ void DocumentAndPopups(EditorFrame& frame) {
             editor->Send(Message::CallTipCancel);
         }
     }
-    NativeSearch::Command(&frame, frame.GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(&frame, "C/C++", NativeSearch::Command);
     const std::string code = "int main() {\r\n // 中文 Café 😀\r\n return 1;\r\n}\r\n";
     TestEditor::ResetStream(editor, code.c_str(), 6, 3);
     editor->Send(Message::Colourise, 0, -1);

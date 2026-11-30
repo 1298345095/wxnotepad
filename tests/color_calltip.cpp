@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "diagnostics/print.h"
 #include "native_completion_helpers.h"
@@ -886,11 +887,11 @@ public:
                 CheckEdits(frame);
                 for (const auto* language :
                      {"CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet", "SQL Query"}) {
-                    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+                    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
                     CheckPreview(frame, false);
                     CheckEdits(frame);
                 }
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+                TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
                 CheckCompletionPriority(frame);
 #ifdef __WXMSW__
                 CheckImePriority(frame);

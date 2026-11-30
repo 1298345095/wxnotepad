@@ -43,10 +43,9 @@ with tempfile.TemporaryDirectory(prefix="java-languages-") as name:
                     restart = menu_id(app.state, "Restart")
                     automatic = menu_id(app.state, "Automatic")
                 caption = scheme + {"en": " Source", "zh_CN": " 源代码", "zh_TW": " 原始碼"}[code]
-                chosen = menu_id(app.state, caption)
                 assert caption in app.state["document_status"], app.state
                 assert app.state["tab_width"] == "6" and app.state["indent_width"] == "2", app.state
-                app.choose(chosen)
+                app.scheme(caption)
                 before = dict(app.state)
                 previous = {folder.name for folder in children.iterdir()}
                 app.begin("menu", str(restart))
@@ -55,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix="java-languages-") as name:
                 for field in ("document_path", "length", "encoding", "bom", "eol_mode", "tab_width", "indent_width"):
                     assert child.state[field] == before[field], (field, before, child.state)
                 assert child.process.pid != app.process.pid
-                assert menus(child.state)[menu_id(child.state, caption)]["checked"] == "1", child.state
+                assert child.state["scheme_override"] == caption, child.state
                 assert caption in child.state["document_status"], child.state
                 child.send("save")
                 assert path.read_bytes() == original

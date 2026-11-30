@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -183,9 +184,7 @@ void Transitions(SettingsStore& settings) {
     initial->Show();
     Require(initial->DocumentEncoding() == FileEncoding::Gbk && !initial->DocumentIsModified(),
             "initial New uses configured non-BOM default even with ASCII-as-UTF8 enabled");
-    const int python = initial->GetMenuBar()->FindMenuItem("Scheme", "Python");
-    wxCommandEvent change(wxEVT_MENU, python);
-    initial->GetEventHandler()->ProcessEvent(change);
+    TestSyntax::SelectScheme(initial, "Python");
     Require(initial->DocumentEncoding() == FileEncoding::Utf8 && !initial->DocumentIsModified(),
             "manual different-scheme selection applies ASCII-as-UTF8 independently of initial New");
     initial->Destroy();
@@ -204,12 +203,7 @@ void Transitions(SettingsStore& settings) {
                 frame->DocumentEncoding() == FileEncoding::Gbk && !frame->DocumentIsModified(),
             "only ASCII-as-UTF8 controls fresh default format; ANSI-as-UTF8 does not replace that gate");
     frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le));
-    const auto scheme = [&](const char* name) {
-        const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-        Require(id != wxNOT_FOUND, "delivered scheme exists");
-        wxCommandEvent change(wxEVT_MENU, id);
-        frame->GetEventHandler()->ProcessEvent(change);
-    };
+    const auto scheme = [&](const char* name) { TestSyntax::SelectScheme(frame, name); };
     scheme("Python");
     Require(frame->DocumentEncoding() == FileEncoding::Gbk && !frame->DocumentIsModified() &&
                 !frame->Editor()->Send(Message::GetUndoActions),

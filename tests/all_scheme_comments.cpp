@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
 #include "native_search_helpers.h"
@@ -19,9 +20,7 @@ void Text(EditorControl* editor, const char* expected, const char* message) {
 void Choose(EditorFrame* frame, int originalSchemeId) {
     const auto language = SyntaxFromOriginalSchemeId(originalSchemeId);
     Require(language.has_value(), "original comment scheme is reachable");
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", LanguageName(*language));
-    Require(id != wxNOT_FOUND, "original comment scheme is in the native menu");
-    NativeSearch::Command(frame, id);
+    TestSyntax::SelectScheme(frame, LanguageName(*language), NativeSearch::Command);
 }
 void Toggle(EditorFrame* frame, bool block) {
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", block ? "Toggle Block Comment" : "Toggle Line Comment");

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -22,7 +23,7 @@ void View(EditorFrame* frame, const char* command) {
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", command));
 }
 void Scheme(EditorFrame* frame, const char* language) {
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
     NativeFold::Paint(frame->Editor());
 }
 struct PaintPixels {

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -177,7 +178,7 @@ public:
                 const std::string longLine(500, 'x');
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(longLine.c_str()));
                 editor->Send(Message::SetSel, 0, 500);
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+                TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 Status(frame, "Ln 1, Col 501 | Sel 500");
                 for (int field : {StatusField::Line, StatusField::Column}) {
                     auto* status = frame->GetStatusBar();
@@ -272,7 +273,7 @@ public:
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "Word Wrap"));
                 const std::string folded = "void outer() {\n  call();\n}\nvoid other() {\n  untouched();\n}\n";
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(folded.c_str()));
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 NativeFold::Paint(editor);
                 editor->Send(Message::GotoPos, 0);
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));

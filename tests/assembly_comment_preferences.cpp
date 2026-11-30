@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
@@ -105,9 +106,7 @@ void Protection(EditorFrame* frame) {
 void Preferences(EditorFrame* frame, SettingsStore& settings) {
     using enum Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory("assembly-preferences.ini");
-    const int assembly = frame->GetMenuBar()->FindMenuItem("Scheme", LanguageName(SyntaxLanguage::Assembly));
-    Require(assembly != wxNOT_FOUND, "Assembly is reachable through its actual Scheme menu");
-    NativeSearch::Command(frame, assembly);
+    TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Assembly), NativeSearch::Command);
     for (const auto& fixture : Fixtures) {
         for (const bool space : {false, true}) {
             std::string ini = "[Settings]\nSaveSettings=0\nWordWrap=0\nDetectIndentation=0\nKeepUnknown=73\n";

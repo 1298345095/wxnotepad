@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_dialog_helpers.h"
@@ -195,7 +196,7 @@ void Transaction(EditorFrame* frame, SettingsStore& settings) {
     auto* editor = frame->Editor();
     const int command = frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes...");
     Require(command != wxNOT_FOUND, "original Customize Schemes Ctrl+F12 command exists");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     TestEditor::ResetStream(editor, "int main() {\r\n  // comment\r\n  return 0;\r\n}\r\n", 20, 3);
     editor->Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>("edited"));
     editor->Send(Message::Undo);
@@ -345,7 +346,7 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
                                       {"Tcl Script", SCE_TCL_COMMENT},
                                       {"Swift Source", SCE_SWIFT_COMMENTLINE},
                                       {"Zig Source", SCE_ZIG_COMMENTLINE}}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
+        TestSyntax::SelectScheme(frame, name, NativeSearch::Command);
         const auto imported = TestFiles::TemporaryDirectory(std::string(name) + "-import.ini");
         const auto exported = TestFiles::TemporaryDirectory(std::string(name) + "-export.ini");
         const bool sourceScheme = std::string_view(name) == "Swift Source" || std::string_view(name) == "Zig Source";
@@ -391,7 +392,7 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
         Require(saved.Contains(wxString("[") + name + "]") && saved.Contains("Comment=fore:#AA5533"),
                 "native export retains each dynamic scheme section and imported value");
     }
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
 }
 
 void Grammar(EditorFrame* frame) {

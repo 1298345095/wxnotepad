@@ -2,6 +2,7 @@
 #include <print>
 #pragma once
 
+#include "native_scheme_selection.h"
 #include "native_search_helpers.h"
 #include "syntax_test_helpers.h"
 #include "native_search_helpers.h"
@@ -48,10 +49,7 @@ inline void PaintScript(EditorFrame* frame) {
 }
 using ScriptCommand = void (*)(EditorFrame*, int);
 inline void Choose(EditorFrame* frame, const char* name, ScriptCommand executeCommand) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-    Require(id != wxNOT_FOUND, "native Scheme menu must offer the delivered language");
-    executeCommand(frame, id);
-    Require(frame->GetMenuBar()->IsChecked(id), "selected Scheme menu item must be checked");
+    TestSyntax::SelectScheme(frame, name, executeCommand);
 }
 inline void Choose(EditorFrame* frame, const char* name) {
     Choose(frame, name, TestSyntax::Command);

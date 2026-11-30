@@ -53,7 +53,6 @@ with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
                     undo = menu_id(app.state, "Undo")
                     redo = menu_id(app.state, "Redo")
                 caption = captions[code][index]
-                chosen = menu_id(app.state, caption)
                 assert caption in app.state["document_status"], app.state
                 assert app.state["tab_width"] == "6" and app.state["indent_width"] == "2", app.state
                 custom = root / f"{code}-custom.batch304{suffix}"
@@ -63,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix="swift-zig-") as name:
                 app.send("save")
                 assert custom.read_bytes() == original
                 app.send("open", str(path))
-                app.choose(chosen)
+                app.scheme(caption)
                 before = dict(app.state)
                 assert before["font_size_fractional"] == "1500", before
                 assert before["lexer"] == PINNED_LEXERS[suffix], before

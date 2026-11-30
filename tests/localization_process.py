@@ -808,7 +808,7 @@ class Acceptance:
                     status_document = self.directory / f"status-{code}-{scale}.py"
                     status_document.write_bytes(b"\xff\xfe" + ("a" * 400 + "\r\nnext").encode("utf-16-le"))
                     app.send("open", str(status_document))
-                    app.choose(menu_id(app.state, "Python"))
+                    app.scheme("Python", self.dialogs)
                     go_to = next(
                         identity
                         for identity, item in self.reference.items()
@@ -830,7 +830,7 @@ class Acceptance:
                     )
                     for width in (900, 1100):
                         self.dialogs.resize(app, width, 720)
-                        app.choose(menu_id(app.state, "Python"))
+                        app.scheme("Python", self.dialogs)
                         frames = [
                             frame
                             for frame in self.dialogs.windows(app.process)
@@ -997,7 +997,7 @@ class Acceptance:
         app = self.start(startup=document, arguments=("--read-only", "--startup-caret", "2,10"))
         child = None
         try:
-            app.choose(menu_id(app.state, "JSON"))
+            app.scheme("JSON", self.dialogs)
             before = dict(app.state)
             child = self.restarted(app)
             assert child.state["document_path"] == str(document)

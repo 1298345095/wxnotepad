@@ -57,6 +57,7 @@ public:
     FileEncoding DocumentEncoding() const { return document_.Encoding(); }
     bool DocumentHasBom() const { return document_.HasBom(); }
     bool DocumentIsModified() const { return document_.IsModified(); }
+    std::optional<SyntaxLanguage> DocumentLanguageOverride() const { return document_.LanguageOverride(); }
     bool SelectEncoding(EncodingChoice choice);
     bool NewDocument();
     void ShowRecentFiles();

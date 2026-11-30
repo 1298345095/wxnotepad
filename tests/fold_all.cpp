@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <print>
@@ -103,7 +104,7 @@ void LanguageFoldCommands(EditorFrame* frame, int allLevels) {
     for (const auto& language : languages) {
         using enum Scintilla::Message;
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(language.source));
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language.name));
+        TestSyntax::SelectScheme(frame, language.name, NativeSearch::Command);
         Paint(editor);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         const bool capable = editor->Send(GetMarginWidthN, 2) > 0;
@@ -138,7 +139,7 @@ void LanguageFoldCommands(EditorFrame* frame, int allLevels) {
         }
         std::println("PASS: {} nested, empty and header-free documents use native fold commands", language.name);
     }
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(frame->GetMenuBar()->IsEnabled(allLevels),
             "Plain Text must retain the original preference-based native fold command gate");
@@ -155,7 +156,7 @@ public:
                 auto* editor = frame->Editor();
                 const std::string source = "void outer() {\n  if (true) {\n    call();\n  }\n  tail();\n}\nafter();\n";
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 Paint(editor);
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);

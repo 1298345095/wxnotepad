@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "document/document_session.h"
 #include "editor/editor_control.h"
@@ -183,12 +184,10 @@ public:
                         "opening a different file resets selection, scroll and automatic language classification");
                 std::puts("PASS: native path recognition, automatic choice and different-file Open control");
                 Require(frame->Open(path).status == OpenStatus::Opened, "the application Open must succeed");
-                const int python = frame->GetMenuBar()->FindMenuItem("Scheme", "Python");
-                wxCommandEvent choose(wxEVT_MENU, python);
-                frame->GetEventHandler()->ProcessEvent(choose);
-                Require(frame->GetMenuBar()->IsChecked(python), "the manual language command must be checked");
-                Require(frame->Open(path).status == OpenStatus::Opened && frame->GetMenuBar()->IsChecked(python),
-                        "the application reopen must retain the manual language menu choice");
+                TestSyntax::SelectScheme(frame, "Python");
+                Require(TestSyntax::SchemeSelected(frame, "Python"), "the manual language command must select Python");
+                Require(frame->Open(path).status == OpenStatus::Opened && TestSyntax::SchemeSelected(frame, "Python"),
+                        "the application reopen must retain the manual language choice");
                 std::puts("PASS: application reopen keeps its language menu synchronized");
                 Write(path, bytes);
                 Require(frame->Open(path).status == OpenStatus::Opened, "frame viewport fixture must load");
@@ -202,7 +201,7 @@ public:
                         "reopen must restore a native range supporting the saved offset before the next paint");
                 Require(reopened.status == OpenStatus::Opened && editor->Send(GetAnchor) == 2 &&
                             editor->Send(GetCurrentPos) == 7 && editor->Send(GetFirstVisibleLine) == 25 &&
-                            editor->Send(GetXOffset) == 120 && frame->GetMenuBar()->IsChecked(python) &&
+                            editor->Send(GetXOffset) == 120 && TestSyntax::SchemeSelected(frame, "Python") &&
                             !editor->Send(GetModify) && !editor->Send(CanUndo) &&
                             editor->Send(GetEOLMode) ==
                                 static_cast<intptr_t>(std::to_underlying(Scintilla::EndOfLine::Lf)),

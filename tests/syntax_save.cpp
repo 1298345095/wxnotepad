@@ -205,11 +205,9 @@ void Language(EditorFrame* frame, bool cpp) {
     Require(StatusMetadata(frame).Contains(cpp ? "C/C++" : "Plain Text"), "status must follow the effective language");
 }
 void Choose(EditorFrame* frame, const char* label) {
-    const auto id = TestSyntax::SchemeCommand(*frame->GetMenuBar(), label);
-    Require(id != wxNOT_FOUND, "supported language choice must exist");
-    TestSyntax::WithSchemeOptions(label, [frame, id] { Command(frame, id); });
-    Require(frame->GetMenuBar()->IsChecked(id) && StatusMetadata(frame).Contains("override"),
-            "manual language command must check its item and display the override");
+    TestSyntax::WithSchemeOptions(label, [frame, label] { TestSyntax::SelectScheme(frame, label, Command); });
+    Require(TestSyntax::SchemeSelected(frame, label) && StatusMetadata(frame).Contains("override"),
+            "manual language command must select its scheme and display the override");
 }
 void Automatic(EditorFrame* frame, const char* language, int lexer) {
     Paint(frame);
@@ -222,7 +220,7 @@ void Automatic(EditorFrame* frame, const char* language, int lexer) {
 }
 void Selected(EditorFrame* frame, const char* language, int lexer) {
     Paint(frame);
-    const auto checked = frame->GetMenuBar()->IsChecked(TestSyntax::SchemeCommand(*frame->GetMenuBar(), language));
+    const auto checked = TestSyntax::SchemeSelected(frame, language);
     const auto status = StatusMetadata(frame);
     const auto actualLexer = frame->Editor()->Send(Message::GetLexer);
     if (!checked || !status.Contains(wxString(language) + " (override)") || actualLexer != lexer)

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -67,6 +68,15 @@ void Detection(EditorFrame* frame) {
         }
     }
 }
+void ChooseCanonicalMarkup(EditorFrame* frame, const char* name, const char* dialect) {
+    const int id = TestSyntax::QuickSchemeCommand(*frame->GetMenuBar()->GetMenu(4), name);
+    Require(id != wxNOT_FOUND, "canonical markup family is present in the original quick menu");
+    TestSyntax::Command(frame, id);
+    const auto* expected = TestSyntax::SchemeDefinition(dialect);
+    Require(expected && frame->DocumentLanguageOverride() == expected->language,
+            "canonical family selection retains the independently expected sniffed dialect");
+    TestSyntax::CheckSchemeMarks(frame);
+}
 void ManualCanonicalMarkup(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto path = TestFiles::TemporaryDirectory("manual-markup.txt");
@@ -74,7 +84,7 @@ void ManualCanonicalMarkup(EditorFrame* frame) {
     TestFiles::WriteBytes(path, text);
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
             "manual markup fixture opens as plain text");
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Web Source Code"));
+    ChooseCanonicalMarkup(frame, "Web Source Code", "ASP VBScript");
     std::array<char, 8> property{};
     editor->Send(Message::GetProperty, reinterpret_cast<uintptr_t>("lexer.lang"),
                  reinterpret_cast<intptr_t>(property.data()));
@@ -84,7 +94,7 @@ void ManualCanonicalMarkup(EditorFrame* frame) {
                 StatusMetadata(frame).Contains("ASP VBScript (override)") && TestEditor::Text(editor) == text &&
                 !frame->DocumentIsModified() && !editor->Send(Message::CanUndo) && TestFiles::Bytes(path) == text,
             "canonical Web menu choice sniffs VBScript without changing clean text, history or disk");
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "ASP JavaScript"));
+    TestSyntax::SelectScheme(frame, "ASP JavaScript", TestSyntax::Command);
     editor->Send(Message::GetProperty, reinterpret_cast<uintptr_t>("lexer.lang"),
                  reinterpret_cast<intptr_t>(property.data()));
     Require(std::string(property.data()) == "\x{0e}\x{10}" &&
@@ -94,7 +104,7 @@ void ManualCanonicalMarkup(EditorFrame* frame) {
     TestFiles::WriteBytes(xml, "<!DOCTYPE schema><schema/>");
     Require(frame->Open(TestFiles::Filename(xml), FileEncoding::Utf8).status == OpenStatus::Opened,
             "manual XML fixture opens as plain text");
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "XML Document"));
+    ChooseCanonicalMarkup(frame, "XML Document", "XML Schema");
     editor->Send(Message::GetProperty, reinterpret_cast<uintptr_t>("lexer.lang"),
                  reinterpret_cast<intptr_t>(property.data()));
     Require(std::string(property.data()) == "\x{01}\x{10}" && StatusMetadata(frame).Contains("XML Schema (override)") &&
@@ -120,7 +130,7 @@ void ManualMarkupFamilies(EditorFrame* frame) {
         TestFiles::WriteBytes(path, fixture.text);
         Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
                 "cross-family manual fixture opens");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", fixture.choice));
+        ChooseCanonicalMarkup(frame, fixture.choice, fixture.dialect);
         auto* editor = frame->Editor();
         std::array<char, 8> property{};
         editor->Send(Message::GetProperty, reinterpret_cast<uintptr_t>("lexer.lang"),
@@ -323,7 +333,7 @@ void Commands(EditorFrame* frame) {
           {"<script>const value = 1;</script>", "const", "<script>/*const*/ value = 1;</script>"},
           {"<style>.value {color:red}</style>", "color", "<style>.value {/*color*/:red}</style>"}}) {
         TestEditor::ResetStream(editor, fixture.before, 0, 0);
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Web Source Code"));
+        TestSyntax::SelectScheme(frame, "Web Source Code", TestSyntax::Command);
         editor->Send(Colourise, 0, -1);
         const auto start = std::string(fixture.before).find(fixture.token);
         editor->Send(SetSel, start, start + std::strlen(fixture.token));
@@ -344,7 +354,7 @@ void Commands(EditorFrame* frame) {
                                             "<script>\n// const value = (1);\n</script>\n"},
                                 {"ASP VBScript", "<%\nvalue = 1\n%>\n", "<%\n' value = 1\n%>\n"}}) {
         TestEditor::ResetStream(editor, fixture.before, 0, 0);
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", fixture.scheme));
+        TestSyntax::SelectScheme(frame, fixture.scheme, TestSyntax::Command);
         editor->Send(Colourise, 0, -1);
         editor->Send(GotoPos, std::string(fixture.before).find("value"));
         TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Line Comment"));
@@ -354,7 +364,7 @@ void Commands(EditorFrame* frame) {
     }
     const std::string braces = "<script>\nconst value = (1);\n</script>\n";
     TestEditor::ResetStream(editor, braces.c_str(), 0, 0);
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Web Source Code"));
+    TestSyntax::SelectScheme(frame, "Web Source Code", TestSyntax::Command);
     editor->Send(Colourise, 0, -1);
     editor->Send(GotoPos, braces.find('('));
     TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Search", "Find Matching Brace"));
@@ -366,9 +376,7 @@ void NativeTabsAndFoldedFind(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->Send(Message::SetSavePoint);
     Require(frame->NewDocument(), "New must reset markup file settings");
-    const auto choose = [frame](const char* name) {
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
-    };
+    const auto choose = [frame](const char* name) { TestSyntax::SelectScheme(frame, name, TestSyntax::Command); };
     choose("Web Source Code");
     TabDialog::Show(frame, [](wxDialog* dialog) {
         TabDialog::Width(dialog, "Scheme Tab Width")->SetValue(6);
@@ -449,11 +457,11 @@ void NativeFiles(SettingsStore& settings) {
     file(wxID_OPEN, html, "");
     Require(StatusMetadata(frame).Contains("Web Source Code") && !StatusMetadata(frame).Contains("override"),
             "native different-path Open resets markup to Automatic");
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "SVG"));
+    TestSyntax::SelectScheme(frame, "SVG", TestSyntax::Command);
     Require(frame->Open(TestFiles::Filename(html)).status == OpenStatus::Opened &&
                 StatusMetadata(frame).Contains("SVG (override)"),
             "same-path reopen retains the selected markup dialect");
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Automatic"));
+    TestSyntax::SelectScheme(frame, "Automatic", TestSyntax::Command);
     Require(StatusMetadata(frame).Contains("Web Source Code") && TestEditor::Text(editor) == text,
             "explicit Automatic restores HTML without changing text");
     std::puts("PASS: native first Save, XML filter, cancel, Open, same-path override and Automatic");

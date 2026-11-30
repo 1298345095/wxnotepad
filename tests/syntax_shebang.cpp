@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -29,12 +30,9 @@ std::string Text(EditorControl* editor) {
     return text;
 }
 void Choose(EditorFrame* frame, const wxString& name) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-    Require(id != wxNOT_FOUND, "language menu item must exist");
-    wxCommandEvent event(wxEVT_MENU, id);
-    Require(frame->GetEventHandler()->ProcessEvent(event), "language command must be handled");
+    TestSyntax::SelectScheme(frame, name);
     Paint(frame);
-    Require(frame->GetMenuBar()->FindItem(id)->IsChecked(), "language choice must be checked");
+    Require(TestSyntax::SchemeSelected(frame, name), "language choice must remain selected");
 }
 void Language(EditorFrame* frame, SyntaxLanguage expected) {
     Paint(frame);

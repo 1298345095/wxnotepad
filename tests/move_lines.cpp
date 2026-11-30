@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <print>
@@ -264,7 +265,7 @@ public:
                         "wrapped rows move as one logical line");
                 editor->ToggleWordWrap();
                 Reset(editor, "before\nvoid f() {\n  call();\n}\nafter();\n", 7, 29);
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 editor->Refresh();
                 editor->Update();
                 wxYield();
@@ -275,8 +276,7 @@ public:
                 Require(NativeSearch::Text(editor) == "void f() {\n  call();\n}\nbefore\nafter();\n" &&
                             editor->Send(GetAnchor) == 0 && editor->Send(GetCurrentPos) == 23,
                         "folded selection moves its hidden logical lines with original bounds");
-                Require(frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++")),
-                        "move preserves selected language");
+                Require(TestSyntax::SchemeSelected(frame, "C/C++"), "move preserves selected language");
                 NativeSearch::RevealAllFolds(frame);
                 std::puts("PASS: wrapped and folded logical lines, language preservation");
                 SavedBytes(frame);

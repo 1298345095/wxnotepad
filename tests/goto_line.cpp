@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
@@ -271,7 +272,7 @@ void FoldedNavigationHistory(EditorFrame* frame) {
     const std::string folded =
         "void outer() {\n  if (true) {\n    call();\n  }\n}\nvoid other() {\n  untouched();\n}\n";
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(folded.c_str()));
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     NativeFold::Paint(editor);
     editor->Send(GotoPos, 0);
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));

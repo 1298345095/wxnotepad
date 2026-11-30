@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_renderer_helpers.h"
 #include <array>
@@ -277,7 +278,7 @@ void BlinkAndLifecycle(EditorFrame* frame, PaintRows& paint) {
             "native focus return restores chosen width and No Blink");
     other->Destroy();
     for (const char* language : {"C/C++", "Python", "JSON", "Plain Text"})
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
     Require(editor->Send(Message::GetCaretStyle) == 273 && editor->Send(Message::GetCaretPeriod) == 0,
             "language changes retain chosen caret flags and period");
 #ifdef __WXMSW__

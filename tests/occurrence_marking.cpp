@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -182,7 +183,7 @@ public:
                     Require(marked != cleared, "native paint changes at the unselected occurrence when marking is off");
                     Command(frame, off);
                 }
-                Command(frame, menus->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", Command);
                 Ranges(editor, {{0, 3}, {4, 7}}, "syntax changes preserve occurrence channel 8");
                 load("one one\none", 0, 3);
                 editor->Send(Message::MarkerAdd, 1, 0);

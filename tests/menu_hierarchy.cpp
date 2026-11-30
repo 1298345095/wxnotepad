@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -223,108 +224,24 @@ void CheckMenu(EditorFrame* frame) {
            "Unescape HTML/XML Chars", "URL Encode", "URL Component Encode", "URL Decode"});
     Groups(Submenu(bar->GetMenu(6), "Web Tools"), {"CSS/JS/JSON Compress", "Evaluate JS Expression", "URL Encode"});
     auto* schemes = bar->GetMenu(4);
-    Order(schemes, {"Syntax Scheme...",
-                    "Customize Schemes...",
-                    "Favorite Schemes...",
-                    "Use Default Code Style",
-                    "Automatic",
-                    "Text File",
-                    "CSV File...",
-                    "CSS Style Sheet",
-                    "JavaScript",
-                    "Web Source Code",
-                    "Markdown",
-                    "Math",
-                    "Shell Script",
-                    "Visual Basic",
-                    "XML Document",
-                    "ABAQUS",
-                    "ActionScript",
-                    "Android Smali",
-                    "ANSI Art",
-                    "ANSYS APDL",
-                    "Assembler Source",
-                    "Asymptote Code",
-                    "AutoHotkey Script",
-                    "AutoIt3 Script",
-                    "AviSynth Script",
-                    "Awk Script",
-                    "Batch File",
-                    "blockdiag",
-                    "C# Source",
-                    "C/C++",
-                    "Cangjie Source",
-                    "CIL Assembly",
-                    "CMake",
-                    "CoffeeScript",
-                    "Config File",
-                    "D Source",
-                    "Dart Source",
-                    "Diff File",
-                    "Elixir Source",
-                    "Erlang Source",
-                    "F# Source",
-                    "Fortran Source",
-                    "GN Build Script",
-                    "Go",
-                    "Gradle Build Script",
-                    "GraphViz Dot",
-                    "Groovy Script",
-                    "Haskell Source",
-                    "Haxe Script",
-                    "Ini Config File",
-                    "Inno Setup Script",
-                    "Jamfile",
-                    "Java Source",
-                    "JSON",
-                    "Julia Script",
-                    "Kotlin Source",
-                    "LaTeX File",
-                    "Lisp Script",
-                    "LLVM IR",
-                    "Lua",
-                    "Makefile",
-                    "Nim Script",
-                    "Nsis Setup Script",
-                    "OCaml Source",
-                    "Pascal Source",
-                    "Perl Script",
-                    "PowerBuilder Source",
-                    "PowerShell Script",
-                    "Python",
-                    "R Code",
-                    "Rebol Script",
-                    "Resource Script",
-                    "Ruby Script",
-                    "Rust",
-                    "SAS File",
-                    "Scala Script",
-                    "SQL Query",
-                    "Swift Source",
-                    "Tcl Script",
-                    "Texinfo File",
-                    "TOML",
-                    "Typst File",
-                    "Verilog HDL Source",
-                    "VHDL Source",
-                    "Vim Script",
-                    "WebAssembly",
-                    "WinHex Script",
-                    "YAML",
-                    "Zig Source"});
-    Groups(schemes, {"Syntax Scheme...", "Use Default Code Style", "Automatic", "ABAQUS"});
+    Order(schemes, {"Syntax Scheme...", "Customize Schemes...", "Favorite Schemes...", "Use Default Code Style",
+                    "Automatic", "Text File", "CSV File...", "CSS Style Sheet", "JavaScript", "Web Source Code",
+                    "Markdown", "Math", "Shell Script", "Visual Basic", "XML Document"});
+    Groups(schemes, {"Syntax Scheme...", "Use Default Code Style", "Automatic"});
     Order(Submenu(appearance, "Color Mode"), {"System", "Light", "Dark"});
-    Order(Submenu(schemes, "Text File"), {"Plain Text", "2nd Text File"});
+    Order(Submenu(schemes, "Text File"), {"Text File", "2nd Text File"});
     Order(Submenu(schemes, "CSS Style Sheet"),
           {"CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet"});
-    Order(Submenu(schemes, "JavaScript"), {"JavaScript", "JSX", "TypeScript", "TSX"});
-    Order(Submenu(schemes, "Web Source Code"), {"Web Source Code", "PHP Script", "JSP", "JSPX", "ASP.NET C#",
-                                                "ASP.NET VB", "ASP VBScript", "ASP JavaScript", "Apache Config"});
+    Order(Submenu(schemes, "JavaScript"), {"JavaScript", "JavaScript JSX", "TypeScript", "TypeScript TSX"});
+    Order(Submenu(schemes, "Web Source Code"),
+          {"Web Source Code", "PHP Page", "JSP Page", "JSP XML", "ASP.NET (C#)", "ASP.NET (VB.NET)", "ASP (VBScript)",
+           "ASP (JScript)", "Apache Config"});
     Order(Submenu(schemes, "Markdown"), {"GitHub GFM", "GitLab GLFM", "Pandoc"});
-    Order(Submenu(schemes, "Math"), {"Mathematica", "MATLAB Code", "Octave", "Scilab"});
+    Order(Submenu(schemes, "Math"), {"Mathematica", "MATLAB", "Octave", "Scilab"});
     Order(Submenu(schemes, "Visual Basic"), {"Visual Basic", "VBA / VB 6.0", "VBScript"});
-    Order(Submenu(schemes, "Shell Script"), {"Bash", "C Shell", "m4"});
-    Order(Submenu(schemes, "XML Document"), {"XML Document", "XML Schema", "XSLT", "DTD", "Property List", "SVG"});
+    Order(Submenu(schemes, "Shell Script"), {"Shell Script", "C Shell", "M4 Macro"});
+    Order(Submenu(schemes, "XML Document"),
+          {"XML Document", "XML Schema", "XSLT Stylesheet", "XML DTD", "Property List", "SVG Document"});
     const int execute = bar->FindMenuItem("Tools", "Execute Document");
     const int openWith = bar->FindMenuItem("Tools", "Open Document With...");
     const int saveTools = bar->FindMenuItem("Tools", "Save Before Running Tools");
@@ -346,24 +263,25 @@ void SchemeSelections(EditorFrame* frame) {
     } csvOptions;
     auto* bar = frame->GetMenuBar();
     const int automatic = bar->FindMenuItem("Scheme", "Automatic");
-    const auto check = [bar, automatic](std::optional<SyntaxLanguage> selected) {
+    const auto check = [frame, bar, automatic](std::optional<SyntaxLanguage> selected) {
         Require(bar->IsChecked(automatic) == !selected.has_value(), "Automatic reflects the language override");
+        Require(frame->DocumentLanguageOverride() == selected, "the exact delivered scheme remains selected");
         for (const auto& definition : SyntaxCatalog()) {
-            const auto title =
-                LanguageName(definition.language) + (definition.language == SyntaxLanguage::Csv ? "..." : "");
-            const int id = bar->FindMenuItem("Scheme", title);
+            if (!definition.menu.caption && definition.language != SyntaxLanguage::Csv) continue;
+            const auto title = definition.menu.caption
+                                   ? wxMenuItem::GetLabelText(wxGetTranslation(definition.menu.caption))
+                                   : LanguageName(definition.language) + "...";
+            const int id = TestSyntax::QuickSchemeCommand(*bar->GetMenu(4), title);
             Require(id != wxNOT_FOUND && bar->FindItem(id)->IsCheckable(),
-                    "each delivered scheme has a selectable leaf");
+                    "each original quick choice has its selectable native leaf");
             Require(bar->IsChecked(id) == (selected == definition.language),
-                    "only one scheme is checked across all families");
+                    "quick-choice marks reflect the current scheme across all families");
         }
     };
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     check(std::nullopt);
     for (const auto& definition : SyntaxCatalog()) {
-        const auto title =
-            LanguageName(definition.language) + (definition.language == SyntaxLanguage::Csv ? "..." : "");
-        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", title));
+        TestSyntax::SelectScheme(frame, LanguageName(definition.language));
         check(definition.language);
     }
     NativeSearch::Command(frame, automatic);

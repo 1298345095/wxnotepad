@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "diagnostics/print.h"
 #include <print>
@@ -150,7 +151,7 @@ void FileProtection(EditorFrame* frame) {
 }
 void CommandOutcomes(EditorFrame* frame) {
     auto* editor = frame->Editor();
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     // Independent original Windows results: 139/original-nonclipboard-expanded.json.
     std::ifstream fixtures{std::filesystem::path(READ_ONLY_REFERENCE_FIXTURES)};
     Require(fixtures.is_open(), "open readable independent original command fixtures");

@@ -49,6 +49,57 @@ class Application:
         self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
         assert self.state["result"] == "ok", item
 
+    def snapshot(self):
+        self.sequence += 1
+        command(self.folder, f"{self.sequence}\nsnapshot\n")
+        self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
+        assert self.state["result"] == "ok", self.state
+        return self.state
+
+    def scheme(self, name, dialogs=None):
+        """Select through an original quick menu or the real F12 chooser."""
+        captions = {
+            "Plain Text": "Text File",
+            "Bash": "Shell Script",
+            "m4": "M4 Macro",
+            "SVG": "SVG Document",
+            "XSLT": "XSLT Stylesheet",
+            "DTD": "XML DTD",
+            "JSP": "JSP Page",
+            "JSPX": "JSP XML",
+            "ASP VBScript": "ASP (VBScript)",
+            "ASP JavaScript": "ASP (JScript)",
+            "ASP.NET C#": "ASP.NET (C#)",
+            "ASP.NET VB": "ASP.NET (VB.NET)",
+        }
+        from localization_package import menus
+
+        caption = captions.get(name, name)
+        choices = menus(self.state)
+        paths = [item["path"] for item in choices.values()]
+        quick = [
+            identity
+            for identity, item in choices.items()
+            if item["path"].startswith("4/")
+            and item["label"].split("\t", 1)[0].replace("&", "") == caption
+            and not any(path.startswith(item["path"] + "/") for path in paths)
+        ]
+        if quick:
+            assert len(quick) == 1 and choices[quick[0]]["enabled"] == "1", quick
+            self.sequence += 1
+            command(self.folder, f"{self.sequence}\nmenu\n{quick[0]}\n")
+            self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
+            assert self.state["result"] == "ok" and menus(self.state)[quick[0]]["checked"] == "1", self.state
+            return
+        if dialogs is None:
+            from localization_native import Dialogs
+
+            if not hasattr(self, "scheme_dialogs"):
+                self.scheme_dialogs = Dialogs(self.folder)
+            dialogs = self.scheme_dialogs
+        dialogs.select_scheme(self, name)
+        assert self.state["scheme_override"] == name, self.state
+
     def close(self):
         requested = f"{self.sequence + 1}\nclose\n"
         command(self.folder, requested)
@@ -126,7 +177,7 @@ def main():
             assert app.state["eol_mode"] == "2", app.state
             tabs(app.state, 4, 4, 1)
             assert app.state["auto_indent"] == "1", app.state
-            app.named_menu("Scheme", "JSON")
+            app.scheme("JSON")
             tabs(app.state, 2, 2, 0)
             for item in (
                 "Word Wrap",
@@ -245,14 +296,14 @@ def main():
         try:
             tabs(app.state, 7, 3, 0, 0, 3)
             assert app.state["auto_indent"] == "0", app.state
-            app.named_menu("Scheme", "Python")
+            app.scheme("Python")
             tabs(app.state, 9, 0, 1, 0, 3)
-            app.named_menu("Scheme", "JSON")
+            app.scheme("JSON")
             tabs(app.state, 7, 3, 0, 0, 3)
             for dialect in ("Bash", "C Shell", "m4"):
-                app.named_menu("Scheme", dialect)
+                app.scheme(dialect)
                 tabs(app.state, 7, 3, 0, 0, 3)
-            app.named_menu("Scheme", "C/C++")
+            app.scheme("C/C++")
             tabs(app.state, 256, 0, 1, 0, 3)
             app.close()
         finally:
@@ -270,7 +321,7 @@ def main():
         app = Application(executable, folder, environment)
         try:
             for dialect in ("Bash", "C Shell", "m4"):
-                app.named_menu("Scheme", dialect)
+                app.scheme(dialect)
                 tabs(app.state, 9, 2, 0, 1, 2)
             app.menu("Save Settings Now")
             app.close()

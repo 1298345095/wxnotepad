@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -28,11 +29,8 @@ using TestSyntax::Command;
 using TestSyntax::Paint;
 using TestSyntax::Style;
 void Choose(EditorFrame* frame, const wxString& label) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", label);
-    Require(id != wxNOT_FOUND, "Language menu must offer Python");
-    Command(frame, id);
-    auto* item = frame->GetMenuBar()->FindItem(id);
-    Require(item->IsCheckable() && item->IsChecked(), "chosen language must be checked");
+    TestSyntax::SelectScheme(frame, label, Command);
+    Require(TestSyntax::SchemeSelected(frame, label), "chosen language must remain selected");
 }
 void Delete(EditorControl* editor) {
     wxKeyEvent event(wxEVT_KEY_DOWN);

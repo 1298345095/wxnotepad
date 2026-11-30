@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "brace_observation.h"
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "visual_brace_fixtures.h"
@@ -34,7 +35,7 @@ void Reference(EditorFrame* frame) {
     auto* editor = frame->Editor();
     size_t language = 0;
     for (const auto* name : {"Plain Text", "C/C++", "Python", "JSON"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
+        TestSyntax::SelectScheme(frame, name, NativeSearch::Command);
         for (const auto& fixture : BraceReference::fixtures) {
             using enum Scintilla::Message;
             editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.text));
@@ -120,7 +121,7 @@ void BraceAppearance(EditorFrame* frame, int toggle) {
                     editor->Send(IndicGetOutlineAlpha, indicator) == 200,
                 "brace indicators use original light round-box green/red alpha50 outline200 styles");
     }
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     editor->SetCurrentLineHighlightMode(LineHighlightMode::None);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("  (x)  y"));
     editor->Send(GotoPos, 2);
@@ -181,7 +182,7 @@ void Lifecycle(EditorFrame* frame, int toggle) {
     const std::string originalFont(font.data());
     const auto dpi = editor->GetDPI();
     for (const auto* language : {"C/C++", "Plain Text", "Python", "JSON", "Plain Text"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         Expect(editor, 0, std::string_view(language) == "Plain Text" ? 2 : 4, 34, 0);
         editor->Send(StyleGetFont, 0, reinterpret_cast<intptr_t>(font.data()));
         Require(editor->Send(StyleGetSizeFractional, 0) == 1450 && editor->Send(GetZoom) == 150 &&

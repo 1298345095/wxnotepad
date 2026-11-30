@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "file_helpers.h"
@@ -99,16 +100,14 @@ public:
                 Require(NativeSearch::Text(editor) == source && !editor->Send(GetModify),
                         "Undo must return directly to the original save point");
                 for (const auto* language : {"C/C++", "Plain Text", "Python", "JSON", "Automatic"}) {
-                    const int languageId = frame->GetMenuBar()->FindMenuItem("Scheme", language);
-                    Require(languageId != wxNOT_FOUND, "the supported language command must exist");
-                    NativeSearch::Command(frame, languageId);
+                    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
                     Require(editor->Send(GetViewWS) == 1 && item->IsChecked(),
                             "whitespace visibility must survive every supported language and scheme transition");
                     if (std::string(language) == "Plain Text")
                         Require(editor->Send(GetLexer) == SCLEX_NULL,
                                 "showing whitespace must not enable a lexer for Plain Text");
                 }
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("int main() {\n\t return 0;  \n}\n"));
                 NativeFold::Paint(editor);
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -96,7 +97,7 @@ public:
                 Require(editor->Send(Message::StyleGetSizeFractional, FoldStyle) == 1600,
                         "text fold ellipsis is two points below its original global text base");
                 const auto textFace = FontFace(editor);
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 std::println("C++ face={} textFace={} size={:d} weight={:d} italic={:d} strike={:d}",
                              FontFace(editor).c_str(), textFace.c_str(),
                              static_cast<long long>(editor->Send(Message::StyleGetSizeFractional, DefaultStyle)),
@@ -117,13 +118,13 @@ public:
                         "inheritance selector immediately uses text base plus original scheme overlay");
                 Require(editor->Send(Message::StyleGetSizeFractional, FoldStyle) == 1600,
                         "switching fold inheritance uses global text size before the scheme override");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+                TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1400,
                         "other code schemes keep their independent code inheritance");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 2000,
                         "returning to scheme restores its inheritance override");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+                TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 TestEditor::ResetStream(editor, "alpha beta gamma\r\nsecond line\r\n", 12, 3);
                 editor->Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>("edited"));
                 editor->Send(Message::Undo);
@@ -189,7 +190,7 @@ public:
                 Require(FontFace(editor) == chosenCodeFace &&
                             editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1500,
                         "editing inactive text default retains the active code font");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Plain Text"));
+                TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
                 Require(FontFace(editor) == codeFace &&
                             editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1500 &&
                             editor->Send(Message::StyleGetUnderline, DefaultStyle),
@@ -197,7 +198,7 @@ public:
                 const auto foldStyle = static_cast<uintptr_t>(Scintilla::StylesCommon::FoldDisplayText);
                 Require(FontFace(editor, foldStyle) == chosenCodeFace,
                         "text scheme fold ellipsis always uses the separately chosen code family");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+                TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 TestEditor::ResetStream(editor, "al", 2, 2);
                 editor->Send(Message::AutoCSetSeparator, ' ');
                 editor->Send(Message::AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
@@ -246,28 +247,30 @@ private:
         auto* bar = frame->GetMenuBar();
         const auto codeSize = wxAtoi(argv[2]);
         const auto cppSize = wxAtoi(argv[3]);
-        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+        TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
         Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == codeSize * 100 &&
                     editor->Send(Message::StyleGetWeight, DefaultStyle) == (codeSize == 14 ? 600 : 700),
                 "independent process restores original code point size and weight");
         const auto family = FontFace(editor);
-        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+        TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
         Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == cppSize * 100 &&
                     bar->IsChecked(bar->FindMenuItem("Scheme", "Use Default Code Style")) == (cppSize == 17),
                 "independent process restores per-scheme code/text inheritance and relative default style");
-        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Plain Text"));
+        TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
         Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1800,
                 "independent process keeps the separate text font");
         if (argv[1] == "change" || argv[1] == "explicit" || argv[1] == "cancel") {
-            NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
-            NativeFonts::Chooser chooser(frame, 14, wxString::FromUTF8(family), argv[1] == "cancel",
-                                         wxColour("#123456"));
-            chooser.OpenWithMenu(bar->FindMenuItem("View", "Default Code Font..."));
-            chooser.Verify();
+            TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+            {
+                NativeFonts::Chooser chooser(frame, 14, wxString::FromUTF8(family), argv[1] == "cancel",
+                                             wxColour("#123456"));
+                chooser.OpenWithMenu(bar->FindMenuItem("View", "Default Code Font..."));
+                chooser.Verify();
+            }
             if (argv[1] != "cancel") {
                 Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1500,
                         "persisted change comes from confirmed native chooser");
-                NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Use Default Code Style"));
                 Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1700,
                         "changed scheme now uses chosen code default plus original relative size");

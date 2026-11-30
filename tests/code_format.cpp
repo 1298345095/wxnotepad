@@ -26,9 +26,7 @@ std::string Unhex(const std::string& value) {
 }
 void Choose(EditorFrame* frame, SyntaxLanguage language) {
     const auto label = LanguageName(language);
-    const int id = TestSyntax::SchemeCommand(*frame->GetMenuBar(), label);
-    Require(id != wxNOT_FOUND, "delivered scheme is available from its real menu");
-    TestSyntax::WithSchemeOptions(label, [frame, id] { NativeSearch::Command(frame, id); });
+    TestSyntax::WithSchemeOptions(label, [frame, &label] { TestSyntax::SelectScheme(frame, label); });
 }
 int Command(EditorFrame* frame, bool pretty) {
     return frame->GetMenuBar()->FindMenuItem("Tools", pretty ? "CSS/JS/JSON Pretty" : "CSS/JS/JSON Compress");
@@ -220,7 +218,7 @@ public:
             try {
                 Require(presented, "private compositor presents the owned application");
                 auto* bar = frame->GetMenuBar();
-                NativeSearch::Command(frame, TestSyntax::SchemeCommand(*bar, LanguageName(SyntaxLanguage::Json)));
+                TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Json));
                 const int command = bar->FindMenuItem("Tools", "CSS/JS/JSON Compress");
                 Require(command != wxNOT_FOUND, "Tools/Web Tools exposes original CSS/JS/JSON Compress");
                 TestEditor::ResetStream(frame->Editor(), "{ \"a\": 1 }");

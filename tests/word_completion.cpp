@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_completion_helpers.h"
 #include <print>
@@ -43,10 +44,11 @@ void FrozenCompletion(EditorFrame* frame, int id) {
     auto* editor = frame->Editor();
     for (const auto& fixture : completionReference) {
         editor->Send(Message::AutoCCancel);
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem(
-                                         "Scheme", std::string_view(fixture.language) == "HTML"  ? "Web Source Code"
-                                                   : std::string_view(fixture.language) == "XML" ? "XML Document"
-                                                                                                 : fixture.language));
+        TestSyntax::SelectScheme(frame,
+                                 std::string_view(fixture.language) == "HTML"  ? "Web Source Code"
+                                 : std::string_view(fixture.language) == "XML" ? "XML Document"
+                                                                               : fixture.language,
+                                 NativeSearch::Command);
         const auto length = std::strlen(fixture.before);
         TestEditor::ResetStream(editor, fixture.before, length, length);
         editor->Send(Message::Colourise, 0, -1);
@@ -90,7 +92,7 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
     for (const auto& ref : completionBehaviors) {
         std::println(stderr, "Reference behavior {}: {}", ref.scheme, ref.before);
         editor->Send(Message::AutoCCancel);
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", ref.scheme));
+        TestSyntax::SelectScheme(frame, ref.scheme, NativeSearch::Command);
         auto& settings = store.values.completion;
         settings = WordCompletionSettings{};
         settings.completeOption = ref.options;
@@ -153,7 +155,7 @@ void EscapePrefixCompletion(EditorFrame* frame) {
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
         editor->Send(AutoCCancel);
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", fixture.scheme));
+        TestSyntax::SelectScheme(frame, fixture.scheme, NativeSearch::Command);
         const std::string before = fixture.text;
         const auto escape = before.find("\\nal");
         Require(escape != std::string::npos, "escape completion fixture contains its explicit caret marker");
@@ -204,7 +206,7 @@ void LargeKeywordList(EditorFrame* frame) {
     settings.completeOption = WordCompletionOption::CompleteWord;
     auto* editor = frame->Editor();
     editor->Send(AutoCCancel);
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     TestEditor::ResetStream(editor, "a", 1, 1);
     CompleteWord(*editor, definition, settings, false);
     Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == 0 && CurrentCandidate(editor) == "a00000000",
@@ -269,7 +271,7 @@ public:
                 EscapePrefixCompletion(frame);
                 LargeKeywordList(frame);
                 editor->Send(Message::AutoCCancel);
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 const std::string longestKeyword(124, 'x');
                 const auto keywordList = longestKeyword + "^y(z";
                 const std::array keywords = {SyntaxKeywords{keywordList.c_str(), 0}};
@@ -282,7 +284,7 @@ public:
                 Require(Candidates(editor) == std::vector<std::string>{longestKeyword, longestKeyword + "()"},
                         "keyword prefix markers at the original word limit preserve bounded completion suffixes");
                 editor->Send(Message::AutoCCancel);
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 TestEditor::ResetStream(editor, "pri", 3, 3);
                 NativeSearch::Command(frame, id);
 #ifdef __WXMSW__

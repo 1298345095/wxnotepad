@@ -102,6 +102,10 @@ msgid_plural "%zu replacements"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&2nd Text File"
+msgstr ""
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "&Add ->"
 msgstr ""
@@ -117,6 +121,10 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "&Always show this dialog."
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Apache Config"
 msgstr ""
 
 #: src/app/dialogs/modify_lines_dialog.cpp
@@ -173,7 +181,10 @@ msgstr ""
 msgid "&Browse..."
 msgstr ""
 
-#. TRANSLATORS: Original Scheme/CSS Style Sheet family and dialect order.
+#: src/syntax/syntax_catalog.cpp
+msgid "&C Shell"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&CSS Style Sheet"
 msgstr ""
@@ -376,6 +387,10 @@ msgstr ""
 msgid "&Goto Line...\tCtrl+G"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&HSS Style Sheet"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&HTML/XML Tag...\tAlt+X"
 msgstr ""
@@ -394,6 +409,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Indent"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&JSP Page"
 msgstr ""
 
 #. TRANSLATORS: Original Scheme/JavaScript family, including TypeScript and JSX/TSX.
@@ -425,6 +444,10 @@ msgstr ""
 msgid "&Legacy GDI"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Less Style Sheet"
+msgstr ""
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Light"
 msgstr ""
@@ -448,6 +471,14 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Lower Case\tCtrl+U"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&M4 Macro"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&MATLAB"
 msgstr ""
 
 #: src/app/editor_frame_favorites.cpp
@@ -523,6 +554,10 @@ msgstr ""
 msgid "&Normal"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Octave"
+msgstr ""
+
 #. TRANSLATORS: Disable hexadecimal color previews (IDM_VIEW_SHOWCALLTIP_OFF).
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Off"
@@ -561,8 +596,16 @@ msgstr ""
 msgid "&Other Timestamps"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&PHP Page"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Pad With Spaces\tAlt+P"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Pandoc"
 msgstr ""
 
 #. TRANSLATORS: IDR_POPUPMENU paste clipboard text.
@@ -585,6 +628,10 @@ msgstr ""
 #. TRANSLATORS: Opens the native print dialog for the current buffer (IDM_FILE_PRINT).
 #: src/app/editor_frame_commands.cpp
 msgid "&Print...\tCtrl+P"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Property List"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -656,6 +703,10 @@ msgstr ""
 msgid "&Run Command...\tCtrl+R"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&SCSS Style Sheet"
+msgstr ""
+
 #: src/app/editor_frame.cpp
 msgid "&Save"
 msgstr ""
@@ -667,6 +718,10 @@ msgstr ""
 #. TRANSLATORS: SaveBeforeRunningTools preference; ask about unsaved changes before external tool commands.
 #: src/app/document_tools.cpp
 msgid "&Save Before Running Tools"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Scilab"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -683,6 +738,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Sentence Case\tCtrl+Alt+O"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Shell Script"
 msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
@@ -749,6 +808,10 @@ msgstr ""
 msgid "&Tools"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&TypeScript"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&UTC Date Time"
 msgstr ""
@@ -776,6 +839,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Upper Case\tCtrl+Shift+U"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&VBA / VB 6.0"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -916,6 +983,14 @@ msgid "ANSYS APDL"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "ASP (J&Script)"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP (V&BScript)"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "ASP JavaScript"
 msgstr ""
 
@@ -925,6 +1000,14 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "ASP VBScript"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP.NET (&C#)"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP.NET (&VB.NET)"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -1298,6 +1381,11 @@ msgid "CR: %llu line."
 msgid_plural "CR: %llu lines."
 msgstr[0] ""
 msgstr[1] ""
+
+#. TRANSLATORS: Original Scheme/CSS Style Sheet family and dialect order.
+#: src/syntax/syntax_catalog.cpp
+msgid "CSS Style S&heet"
+msgstr ""
 
 #. TRANSLATORS: Original CSS stylesheet scheme title.
 #: src/syntax/syntax_catalog.cpp
@@ -2465,6 +2553,14 @@ msgid "GN Build Script"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "Git&Hub GFM"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Git&Lab GLFM"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "GitHub GFM"
 msgstr ""
 
@@ -2848,6 +2944,10 @@ msgid "JSP"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "JSP &XML"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "JSPX"
 msgstr ""
 
@@ -2879,6 +2979,10 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Java Source"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Java&Script JSX"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -3952,6 +4056,10 @@ msgid "SQL Query"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "SV&G Document"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "SVG"
 msgstr ""
 
@@ -4841,6 +4949,10 @@ msgid "TypeScript"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "TypeScript TS&X"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "Typst File"
 msgstr ""
 
@@ -4982,6 +5094,10 @@ msgid "Use Scheme Tab Settings"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
+msgid "VB&Script"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
 msgid "VBA / VB 6.0"
 msgstr ""
 
@@ -5043,6 +5159,10 @@ msgstr ""
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Visible rows"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Visual &Basic"
 msgstr ""
 
 #: src/app/editor_frame_view_commands.cpp
@@ -5167,6 +5287,14 @@ msgstr ""
 msgid "Wrap indent same as first subline"
 msgstr ""
 
+#: src/syntax/syntax_catalog.cpp
+msgid "XML &DTD"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "XML &Schema"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "XML Attribute"
 msgstr ""
@@ -5209,6 +5337,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "XML Value"
+msgstr ""
+
+#: src/syntax/syntax_catalog.cpp
+msgid "XSL&T Stylesheet"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp

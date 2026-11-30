@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <array>
@@ -34,7 +35,7 @@ void Reset(EditorControl* editor, const char* text) {
 }
 void Typing(EditorFrame* frame, int bit, bool enabled) {
     auto* editor = frame->Editor();
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     const char openings[] = "({[<\"'`,";
     if (bit < 256) {
         const auto index = std::countr_zero(static_cast<unsigned>(bit));
@@ -118,7 +119,7 @@ void TagSettings(EditorFrame* frame, SettingsStore& settings, bool reopen) {
     constexpr int DisabledOptions = OriginalOptions & ~1;
     auto* editor = frame->Editor();
     const auto type = [frame, editor](bool enabled) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Web Source Code"));
+        TestSyntax::SelectScheme(frame, "Web Source Code", NativeSearch::Command);
         Reset(editor, "<div");
         Character(editor, '>');
         Require(NativeSearch::Text(editor) == (enabled ? "<div></div>" : "<div>"), "tag option changes live typing");

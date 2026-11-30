@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
@@ -397,7 +398,7 @@ public:
                 const auto eol = editor->Send(GetEOLMode);
                 Require(editor->Send(GetWrapMode) != 0 && frame->DocumentHasUtf8Bom(),
                         "Open retains wrapping and the document BOM");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 Require(editor->Send(GetWrapMode) != 0, "language changes retain wrapping");
                 Require(frame->SaveAs(files.saved).status == SaveStatus::Saved, "Save As succeeds while wrapping");
                 Require(Bytes(files.saved) == disk && editor->Send(GetEOLMode) == eol &&
@@ -461,7 +462,7 @@ private:
         const int goTo = frame->GetMenuBar()->FindMenuItem("Search", "Goto Line...");
         Require(numbers != wxNOT_FOUND && whitespace != wxNOT_FOUND && goTo != wxNOT_FOUND,
                 "the combined scenario requires every sibling native control");
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+        TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
         NativeFold::Paint(editor);
         Layout(frame);
         editor->Send(GotoPos, 0);

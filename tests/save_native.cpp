@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -212,11 +213,10 @@ public:
                 }
                 Require(frame->Open(Filename(source)).status == OpenStatus::Opened, "source must open");
                 const auto choose = [frame](const char* language) {
-                    Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+                    TestSyntax::SelectScheme(frame, language, Command);
                 };
                 const auto hasOverride = [frame](const char* language) {
-                    return frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", language)) &&
-                           StatusMetadata(frame).Contains("override");
+                    return TestSyntax::SchemeSelected(frame, language) && StatusMetadata(frame).Contains("override");
                 };
                 choose("C/C++");
                 Append(frame, "pending");

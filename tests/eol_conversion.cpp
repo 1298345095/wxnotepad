@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include <print>
@@ -89,8 +90,7 @@ void History(EditorFrame* frame) {
 void FoldedSelection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
-    const int language = frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++");
-    NativeSearch::Command(frame, language);
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     std::string source = "void outer() {\r\n  中文(); //";
     for (int word = 0; word < 100; ++word)
         source += " wrapped";
@@ -110,7 +110,7 @@ void FoldedSelection(EditorFrame* frame) {
     const auto y = editor->Send(PointYFromPosition, 0, current);
     Require(editor->Send(GetLineVisible, currentLine) && y >= 0 && y < editor->GetClientSize().y,
             "conversion must reveal its logical caret inside a wrapped folded block");
-    Require(frame->GetMenuBar()->FindItem(language)->IsChecked(), "conversion must retain manual syntax choice");
+    Require(TestSyntax::SchemeSelected(frame, "C/C++"), "conversion must retain manual syntax choice");
     editor->ToggleWordWrap();
     std::puts("PASS: reversed Unicode selection and caret visibility through wrapped folded conversion");
 }

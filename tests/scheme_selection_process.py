@@ -52,8 +52,8 @@ def main():
                             if identity == 54:
                                 assert (app.state["tab_width"], app.state["use_tabs"]) == ("2", "0"), app.state
                             if restart == 0:
-                                app.choose(menu_id(app.state, "C/C++"))
-                                assert menus(app.state)[menu_id(app.state, "C/C++")]["checked"] == "1"
+                                app.scheme("C/C++")
+                                assert app.state["scheme_override"] == "C/C++"
                                 assert "C/C++ (override)" in app.state["document_status"], app.state
                                 renamed = folder / "saved.unknown"
                                 app.send("save", str(renamed))

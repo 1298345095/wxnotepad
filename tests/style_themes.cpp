@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "settings/settings_store.h"
@@ -169,7 +170,7 @@ private:
                         !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo) &&
                         editor->Send(Message::CanRedo),
                     "switching preserves document bytes, encoding, selection, save point and Redo");
-            NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "C/C++"));
+            TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
             TestEditor::ResetStream(editor, "int main() {\r\n  // comment\r\n  return 0;\r\n}\r\n");
             editor->Send(Message::Colourise, 0, -1);
             editor->Send(Message::FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
@@ -191,7 +192,7 @@ private:
                     "original quoted style text renders its numeric prefixes and quoted empty inherits the base");
             editor->SetFontSettings(settings_->values.fonts);
             ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
-            NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "Python"));
+            TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
             Require(editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x1e1e1e &&
                         editor->Send(Message::StyleGetFore, SCE_PY_COMMENTLINE) == 0x608060,
                     "subsequent scheme changes retain Dark while using that scheme's original token defaults");
@@ -217,7 +218,7 @@ private:
     void PhpEmbeddedStyles(EditorFrame* frame) {
         auto* editor = frame->Editor();
         auto* bar = frame->GetMenuBar();
-        NativeSearch::Command(frame, bar->FindMenuItem("Scheme", "PHP Script"));
+        TestSyntax::SelectScheme(frame, "PHP Script", NativeSearch::Command);
         const std::string source = "<div class='page'><?php function demo() {} ?>"
                                    "<style>body { color: red; }</style><script>const value = 1;</script></div>";
         TestEditor::ResetStream(editor, source.c_str(), 9, 2);
