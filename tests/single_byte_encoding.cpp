@@ -388,8 +388,8 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-    Require(MatchSourceEncoding("cp850").unsupportedCodePage == 850 &&
-                MatchSourceEncoding("ISO-8859-2").unsupportedCodePage == 28592,
+    Require(MatchSourceEncoding("cp037").unsupportedCodePage == 37 &&
+                MatchSourceEncoding("Macintosh").unsupportedCodePage == 10000,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
     std::puts(
         "PASS: all original aliases, explicit ISO identity, declaration rewrite, UTF-8/BOM precedence and defaults");
