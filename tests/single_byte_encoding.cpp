@@ -380,7 +380,7 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-    Require(MatchSourceEncoding("Windows-1253").unsupportedCodePage == 1253 &&
+    Require(MatchSourceEncoding("cp850").unsupportedCodePage == 850 &&
                 MatchSourceEncoding("ISO-8859-2").unsupportedCodePage == 28592,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
     std::puts(

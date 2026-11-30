@@ -40,3 +40,13 @@ Unicode-current child re-detects disk bytes with default CP1252; a legacy-curren
 child explicitly reloads disk bytes in that legacy codec. Process tests preserve
 these distinct original paths, including a UTF-8 disk source interpreted anew
 with the selected legacy current codec.
+
+On 2026-11-30 the user approved retaining wxnotepad's existing immediate
+Cancelled result after the loss warning, with the original extra Save As stage
+recorded explicitly in `docs/encoding.md`. The original capture still asserts
+both original dialogs; the port tests retain the shared immediate Cancel and
+complete editor/disk preservation assertions. The user also approved replacing
+only the former CP1253 unsupported representatives with ISO-8859-2/28592 and
+CP850/850, preserving the independent unsupported cases, error text and retained
+state checks. These decisions are recorded in this round's external
+`314/save-cancel-proposal.md` and exact `314/proposal.patch`.

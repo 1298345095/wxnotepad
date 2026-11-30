@@ -272,6 +272,13 @@ The existing inverse mapping implements no-best-fit saving and one question
 mark per unsupported UTF-16 unit after confirmation, with no new detection
 heuristics or converter dependencies.
 
+The approved Cancel interaction for these codecs follows the existing shared
+wxnotepad Save flow: Cancel in the loss warning returns immediately, preserving
+text, history, format and disk. The pinned original instead opens Save As after
+this Cancel; cancelling that second dialog has the same retained-state result.
+The original capture verifies both stages independently. This specific dialog
+difference is retained without changing the shared save behavior.
+
 ## Single-byte conversion and warnings
 
 Windows-1250, Windows-1251, ISO-8859-1 and ISO-8859-15 retain their original
