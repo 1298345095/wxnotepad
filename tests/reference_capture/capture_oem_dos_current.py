@@ -1,12 +1,6 @@
 """Capture original OEM/DOS source/current handoffs through F9 and New Window."""
 
-import json
-import sys
-from pathlib import Path
-
-from capture_remaining_windows_current import choose_current, new_child
-from encoding_capture import prepare_capture
-from original_host import Original, user
+from capture_remaining_windows_current import main
 
 # Original all-256 observations specify these independent repertoire samples.
 SAMPLES = (
@@ -29,57 +23,14 @@ SAMPLES = (
 )
 
 
-def main():
-    source, output = (Path(item).resolve() for item in sys.argv[1:3])
-    executable, desktop, desktop_name = prepare_capture(source, output, "oem-dos-current-")
-    config = executable.parent / "Notepad4.ini"
-    config.write_text(
-        config.read_text(encoding="utf-16").replace(
-            "SaveSettings=0", "SaveSettings=0\nDefaultEncoding=1252\nSaveBeforeRunningTools=0"
-        ),
-        encoding="utf-16",
-    )
-    rows = []
-    try:
-        for index, (page, legacy, text) in enumerate(SAMPLES, 46):
-            for kind in ("unicode-current", "legacy-current"):
-                data = legacy + b"\r\n" if kind == "unicode-current" else (text + "\r\n").encode()
-                path = output / f"cp{page}-{kind}.txt"
-                path.write_bytes(data)
-                parent = Original(
-                    path, executable, desktop, desktop_name, f"cp{page}" if kind == "unicode-current" else "utf-8"
-                )
-                child = None
-                try:
-                    if kind == "unicode-current":
-                        assert parent.text() == (text + "\r\n").encode()
-                        parent.command(40103)
-                    else:
-                        choose_current(parent, desktop, page, catalog_index=index)
-                    before = parent.state()
-                    child = new_child(parent, desktop)
-                    after = child.state()
-                    assert parent.state() == before and path.read_bytes() == data
-                    child.command(40004)
-                    rows.append(
-                        {
-                            "page": page,
-                            "kind": kind,
-                            "source": data.hex(),
-                            "parent": before,
-                            "child": after,
-                            "saved": path.read_bytes().hex(),
-                        }
-                    )
-                    print(f"Captured original CP{page} {kind} source/current handoff", flush=True)
-                finally:
-                    if child:
-                        child.close()
-                    parent.close()
-    finally:
-        user.CloseDesktop(desktop)
-        (output / "observations.json").write_text(json.dumps(rows, ensure_ascii=True, indent=2), encoding="utf-8")
-
+CATALOG_START = 46
 
 if __name__ == "__main__":
-    main()
+    main(
+        tuple(
+            (page, f"cp{page}", legacy + b"\r\n", text + "\r\n", index)
+            for index, (page, legacy, text) in enumerate(SAMPLES, CATALOG_START)
+        ),
+        desktop_prefix="oem-dos-current-",
+        assert_source_text=True,
+    )

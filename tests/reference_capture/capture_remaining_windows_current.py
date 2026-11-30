@@ -106,9 +106,9 @@ def new_child(parent, desktop):
     return child
 
 
-def main():
+def main(samples=None, *, desktop_prefix="remaining-current-", assert_source_text=False):
     source, output = (Path(item).resolve() for item in sys.argv[1:3])
-    executable, desktop, desktop_name = prepare_capture(source, output, "remaining-current-")
+    executable, desktop, desktop_name = prepare_capture(source, output, desktop_prefix)
     config = executable.parent / "Notepad4.ini"
     config.write_text(
         config.read_text(encoding="utf-16").replace(
@@ -116,32 +116,36 @@ def main():
         ),
         encoding="utf-16",
     )
-    # Literal independent original byte samples used by the process acceptance.
-    samples = (
-        (1253, b"\xc1\xe1", "Αα"),
-        (1254, b"\xd0\xfd", "Ğı"),
-        (1255, b"\xe0\xfa", "את"),
-        (1256, b"\xc7\xe1", "ال"),
-        (1257, b"\xc0\xe0", "Ąą"),
-        (1258, b"\xd5\xf5", "Ơơ"),
-        (874, b"\xa1\xa2", "กข"),
-    )
+    if samples is None:
+        # Literal independent original byte samples used by the process acceptance.
+        samples = (
+            (1253, b"\xc1\xe1", "Αα"),
+            (1254, b"\xd0\xfd", "Ğı"),
+            (1255, b"\xe0\xfa", "את"),
+            (1256, b"\xc7\xe1", "ال"),
+            (1257, b"\xc0\xe0", "Ąą"),
+            (1258, b"\xd5\xf5", "Ơơ"),
+            (874, b"\xa1\xa2", "กข"),
+        )
+        samples = tuple((page, f"cp{page}", legacy + b"\r\n", text + "\r\n", None) for page, legacy, text in samples)
     rows = []
     try:
-        for page, legacy, text in samples:
+        for page, alias, legacy, text, catalog_index in samples:
             for kind in ("unicode-current", "legacy-current"):
-                data = legacy + b"\r\n" if kind == "unicode-current" else (text + "\r\n").encode()
+                data = legacy if kind == "unicode-current" else text.encode()
                 path = output / f"cp{page}-{kind}.txt"
                 path.write_bytes(data)
                 parent = Original(
-                    path, executable, desktop, desktop_name, f"cp{page}" if kind == "unicode-current" else "utf-8"
+                    path, executable, desktop, desktop_name, alias if kind == "unicode-current" else "utf-8"
                 )
                 child = None
                 try:
                     if kind == "unicode-current":
+                        if assert_source_text:
+                            assert parent.text() == text.encode()
                         parent.command(40103)
                     else:
-                        choose_current(parent, desktop, page)
+                        choose_current(parent, desktop, page, catalog_index=catalog_index)
                     before = parent.state()
                     child = new_child(parent, desktop)
                     after = child.state()
