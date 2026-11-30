@@ -31,3 +31,12 @@ Cancel preserves text, reverse selection, both Undo/Redo directions, save
 point, read-only, EOL and source disk. Accepted loss Save preserves rich buffer
 and history while writing the independently retained placeholder bytes.
 `declarations.json` records original automatic declaration loads and Saves.
+
+`capture_remaining_windows_current.py` separately exercises real F9 choices and
+New Window for all seven codecs in both source/current directions. Independent
+original observations and child Save bytes live in
+`314/original-current-01/observations.json` beside the raw captures above. The
+Unicode-current child re-detects disk bytes with default CP1252; a legacy-current
+child explicitly reloads disk bytes in that legacy codec. Process tests preserve
+these distinct original paths, including a UTF-8 disk source interpreted anew
+with the selected legacy current codec.
