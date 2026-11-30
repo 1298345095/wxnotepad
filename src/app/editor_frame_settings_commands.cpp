@@ -43,9 +43,6 @@ void EditorFrame::AppendIndentationOptions(wxMenu* view) {
 
 void EditorFrame::AppendSettingsCommands(wxMenu* view) {
     if (settings_) {
-#ifndef __WXMSW__
-        view->AppendSeparator();
-#endif
         const int saveOnExit = wxWindow::NewControlId();
         view->AppendCheckItem(saveOnExit, _("Save Settings On E&xit"));
         Bind(
@@ -338,9 +335,8 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
         view->AppendSubMenu(other.get(), _("Other Sett&ings"));
         other.release();
     }
-#ifdef __WXMSW__
-    view->AppendSeparator();
     auto advanced = std::make_unique<wxMenu>();
+#ifdef __WXMSW__
     auto rendering = std::make_unique<wxMenu>();
     for (const auto& [label, technology] : {std::pair{wxTRANSLATE("&Legacy GDI"), Scintilla::Technology::Default},
                                             std::pair{wxTRANSLATE("&Direct2D"), Scintilla::Technology::DirectWrite}}) {
@@ -391,9 +387,28 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     // TRANSLATORS: Original Notepad4.rc Font Quality submenu under Settings / Advanced Settings.
     advanced->AppendSubMenu(qualityMenu.get(), _("Font &Quality"));
     qualityMenu.release();
-    view->AppendSubMenu(advanced.get(), _("A&dvanced Settings"));
-    advanced.release();
 #endif
+    if (settings_) {
+        if (advanced->GetMenuItemCount()) advanced->AppendSeparator();
+        const int openConfiguration = wxWindow::NewControlId();
+        // TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
+        advanced->Append(openConfiguration, _("&Open Notepad4.ini") + "\tCtrl+F7");
+        Bind(
+            wxEVT_MENU,
+            [this](wxCommandEvent&) {
+                // Approved #312 adjustment: opening does not serialize settings
+                // before the ordinary current-document save/cancel question.
+                const auto result = Open(settings_->Path());
+                if (result.status == OpenStatus::Failed)
+                    wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
+            },
+            openConfiguration);
+    }
+    if (advanced->GetMenuItemCount()) {
+        view->AppendSeparator();
+        view->AppendSubMenu(advanced.get(), _("A&dvanced Settings"));
+        advanced.release();
+    }
     AppendSettingsCommands(view.get());
     return view;
 }

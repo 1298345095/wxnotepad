@@ -200,6 +200,15 @@ use the original Unicode INI format (UTF-16LE with BOM); the reader also accepts
 existing text INI files through the platform text converter.
 If an existing INI cannot be read completely, settings writes fail without replacing it.
 
+Settings > Advanced Settings > Open Notepad4.ini (Ctrl+F7) opens the current
+instance's resolved configuration through the ordinary document-opening flow.
+It asks about unsaved document changes, preserves the current document on
+Cancel or read failure, and reports a missing configuration as an ordinary
+open error. Opening never saves settings first; F7 explicitly creates or saves
+the configuration. This is the approved adjustment to the pinned Notepad4
+behavior, which saves settings before asking about the current document.
+Configuration editing retains normal encoding, read-only, save and history behavior.
+
 Windows restores `[Settings] RenderingTechnology`, defaulting to `1` (DirectWrite).
 Settings > Advanced Settings > Rendering Technology retains the original labels
 Legacy GDI (`0`) and Direct2D (`1`). The radio state reports the actual renderer.

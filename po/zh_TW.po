@@ -687,6 +687,11 @@ msgstr "開啟我的最愛(&O)...\tAlt+I"
 msgid "&Open File, Folder, Link, etc."
 msgstr "開啟檔案、資料夾、連結等(&O)"
 
+#. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Open Notepad4.ini"
+msgstr "開啟 Notepad4.ini(&O)"
+
 # Original Notepad4 zh-Hant: IDM_FILE_OPEN; adapted where needed.
 #: src/app/editor_frame_commands.cpp
 msgid "&Open...\tCtrl+O"
@@ -2053,7 +2058,8 @@ msgstr "無法使用所選程式開啟文件"
 #. TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
 #: src/app/dialogs/document_dialogs.cpp src/app/editor_frame.cpp
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_favorites.cpp
-#: src/app/editor_frame_file_watching.cpp src/app/main.cpp
+#: src/app/editor_frame_file_watching.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/main.cpp
 #: src/app/new_window.cpp
 msgid "Could not open file"
 msgstr "無法開啟檔案"
