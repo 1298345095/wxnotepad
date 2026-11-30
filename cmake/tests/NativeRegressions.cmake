@@ -1062,6 +1062,9 @@ add_executable(iso_koi8_codec tests/iso_koi8_codec.cpp)
 target_link_libraries(iso_koi8_codec PRIVATE editor_features)
 target_compile_definitions(iso_koi8_codec PRIVATE
     "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_315\"")
+if(MSVC)
+    target_compile_options(iso_koi8_codec PRIVATE /utf-8)
+endif()
 add_test(NAME original_iso_koi8_codec COMMAND iso_koi8_codec)
 set_tests_properties(original_iso_koi8_codec PROPERTIES TIMEOUT 30)
 
