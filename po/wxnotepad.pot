@@ -2239,6 +2239,11 @@ msgstr ""
 msgid "Enable &periodic backup."
 msgstr ""
 
+#. TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Enable LaTe&X Input Method"
+msgstr ""
+
 #: src/app/dialogs/enclose_selection_dialog.cpp
 msgid "Enclose Selection"
 msgstr ""

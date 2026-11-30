@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "file_helpers.h"
 #include "native_completion_helpers.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
@@ -39,6 +40,32 @@ void Reset(EditorControl* editor, const char* text, intptr_t caret) {
     TestEditor::ResetStream(editor, text, caret, caret);
     editor->Send(Message::Colourise, 0, -1);
 }
+class MenuVisit final : public wxEvtHandler {
+public:
+    MenuVisit(EditorFrame* frame, wxMenu* menu) : frame_(frame), menu_(menu) {
+        frame_->Bind(wxEVT_MENU_OPEN, &MenuVisit::Opened, this);
+    }
+    ~MenuVisit() override { frame_->Unbind(wxEVT_MENU_OPEN, &MenuVisit::Opened, this); }
+    bool opened = false;
+
+private:
+    void Opened(wxMenuEvent& event) {
+        if (event.GetMenu() == menu_) {
+            opened = true;
+            wxTheApp->CallAfter([menu = menu_] {
+#ifdef __WXMSW__
+                (void)menu;
+                EndMenu();
+#else
+                gtk_menu_popdown(GTK_MENU(menu->m_menu));
+#endif
+            });
+        }
+        event.Skip();
+    }
+    EditorFrame* frame_;
+    wxMenu* menu_;
+};
 void Check(EditorFrame* frame, bool enabled) {
     auto* editor = frame->Editor();
     // Pinned original automaticReference: \\in + Tab with fill-up Tab disabled
@@ -72,6 +99,18 @@ void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();
     Reset(editor, "selected command", 16);
     editor->Send(Message::SetSel, 16, 3);
+    wxMenu* settingsMenu = nullptr;
+    Require(frame->GetMenuBar()->FindItem(id, &settingsMenu) && settingsMenu, "toggle belongs to Settings menu");
+    {
+        MenuVisit visit(frame, settingsMenu);
+        frame->PopupMenu(settingsMenu, wxPoint(12, 12));
+        Require(visit.opened, "the actual native Settings menu opens without choosing a command");
+    }
+    Require(frame->GetMenuBar()->IsChecked(id) != enabled, "opening the menu only observes the actual state");
+    Require(TestEditor::Text(editor) == "selected command" && !editor->Send(Message::CanUndo) &&
+                !editor->Send(Message::GetModify),
+            "opening Settings leaves text, save point and undo history untouched");
+    TestEditor::RequireSelection(editor, 16, 3, "opening Settings preserves a reversed selection");
     NativeSearch::Command(frame, id);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(frame->GetMenuBar()->IsChecked(id) == enabled, "menu check reflects the actual live completion state");
@@ -83,16 +122,17 @@ void Toggle(EditorFrame* frame, int id, bool enabled) {
 class LatexApp final : public wxApp {
 public:
     bool OnInit() override {
-        settings_ = std::make_unique<SettingsStore>();
-        settings_->values.completion = {};
-        settings_->values.completion.fillUpMask &= ~CompletionFillUp::Tab;
+        const auto config = TestFiles::TemporaryDirectory("Notepad4.ini");
+        constexpr auto OriginalSettings = "[Settings]\nSaveSettings=0\nLaTeXInputMethod=0\nAutoCFillUpMask=13\n";
+        TestFiles::WriteBytes(config, OriginalSettings);
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(config));
         auto* frame = new EditorFrame(settings_.get());
 #ifdef __WXMSW__
         frame->ShowWithoutActivating();
 #else
         frame->Show();
 #endif
-        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
+        NativeKeys::AfterPresentation(frame, [this, frame, config](bool presented) {
             try {
                 Require(presented, "native editor is presented");
                 TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
@@ -105,6 +145,8 @@ public:
                 Check(frame, false);
                 Toggle(frame, id, true);
                 Check(frame, true);
+                Require(TestFiles::Bytes(config) == OriginalSettings,
+                        "opening Settings and toggling input do not write configuration");
                 Reset(frame->Editor(), "\\i", 2);
                 Character(frame, 'n');
                 Require(frame->Editor()->Send(Message::AutoCActive), "enabled typing opens the live LaTeX popup");

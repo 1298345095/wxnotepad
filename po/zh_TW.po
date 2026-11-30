@@ -2449,6 +2449,11 @@ msgstr "啟用多重選取(&M)"
 msgid "Enable &periodic backup."
 msgstr "啟用定期備份(&P)。"
 
+#. TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Enable LaTe&X Input Method"
+msgstr "開啟 LaTeX 輸入法(&L)"
+
 # Original Notepad4 zh-Hant: IDD_ENCLOSESELECTION title; adapted where needed.
 #: src/app/dialogs/enclose_selection_dialog.cpp
 msgid "Enclose Selection"
