@@ -423,9 +423,9 @@ void CheckConfiguredDetection(EditorControl* editor, const std::filesystem::path
                 "failed or cancelled automatic Open retains editor, history, path and encoding");
     };
     const auto unsupported = directory / "unsupported.txt";
-    std::ofstream(unsupported, std::ios::binary) << "# coding: windows1253\nplain";
+    std::ofstream(unsupported, std::ios::binary) << "# coding: iso88592\nplain";
     const auto rejected = protectedDocument.Load(DocumentLoad::Open{TestFiles::Filename(unsupported)});
-    Require(rejected.status == OpenStatus::Failed && rejected.error.Contains("1253") &&
+    Require(rejected.status == OpenStatus::Failed && rejected.error.Contains("28592") &&
                 rejected.error.Contains("not migrated"),
             "recognized unsupported encoding is explicit");
     unchanged();
