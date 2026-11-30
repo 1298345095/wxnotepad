@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "native_key_helpers.h"
 #include "app/localization.h"
 #include "app/editor_frame.h"
@@ -304,7 +305,7 @@ void RuntimeOptions(EditorFrame* frame) {
         Radio(dialog, "Pipe (|)");
         NativeSearch::Click(dialog, wxID_OK);
     });
-    TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Automatic"));
+    TestSyntax::SelectScheme(frame, "Automatic", TestSyntax::Command);
     editor->Send(Message::Colourise, 0, -1);
     Require(editor->Send(Message::GetStyleIndexAt, 1) == SCE_CSV_DELIMITER,
             "Automatic reapplies sniffed CSV options even when the scheme identity stays CSV");

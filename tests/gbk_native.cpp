@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -186,8 +187,7 @@ public:
                             StatusMetadata(frame).Contains("GBK"),
                         "native explicit open must record and display GBK");
                 Append(frame, "¥☃😀𝄞");
-                const auto python = frame->GetMenuBar()->FindMenuItem("Scheme", "Python");
-                Command(frame, python);
+                TestSyntax::SelectScheme(frame, "Python", Command);
                 const auto rich = Text(frame);
                 NativeDriver cancelAs(wxID_CANCEL);
                 Command(frame, wxID_SAVEAS);
@@ -204,7 +204,7 @@ public:
                     cancelLoss.choosers == 1 && cancelLoss.losses == 1 && !std::filesystem::exists(cancelled) &&
                     NativeDialogs::PathEquals(frame->DocumentPath(), Filename(source)) &&
                     frame->DocumentEncoding() == FileEncoding::Gbk && Bytes(source) == original &&
-                    Text(frame) == rich && frame->GetMenuBar()->IsChecked(python) &&
+                    Text(frame) == rich && TestSyntax::SchemeSelected(frame, "Python") &&
                     StatusMetadata(frame).Contains("Python (override)");
                 if (!lossCancelled) {
                     std::println(
@@ -214,7 +214,7 @@ public:
                         cancelLoss.choosers, cancelLoss.losses, cancelLoss.errors, std::filesystem::exists(cancelled),
                         NativeDialogs::PathEquals(frame->DocumentPath(), Filename(source)),
                         static_cast<int>(frame->DocumentEncoding()), Bytes(source) == original, Text(frame) == rich,
-                        frame->GetMenuBar()->IsChecked(python), StatusMetadata(frame).utf8_str().data());
+                        TestSyntax::SchemeSelected(frame, "Python"), StatusMetadata(frame).utf8_str().data());
                     std::fflush(stderr);
                 }
                 Require(lossCancelled,
@@ -244,7 +244,7 @@ public:
                 Require(saveAs.choosers == 1 && saveAs.losses == 1 && Bytes(target) == original + "??????" &&
                             Text(frame) == rich && frame->DocumentEncoding() == FileEncoding::Gbk &&
                             !frame->DocumentHasBom() && !frame->Editor()->Send(Scintilla::Message::GetModify) &&
-                            frame->GetMenuBar()->IsChecked(python) &&
+                            TestSyntax::SchemeSelected(frame, "Python") &&
                             StatusMetadata(frame).Contains("Python (override)"),
                         "native lossy Save As must preserve rich text/GBK and apply current Python despite .CPP");
                 const auto invalid = directory / "invalid.txt";

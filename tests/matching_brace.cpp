@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
@@ -41,9 +42,7 @@ void Case(EditorFrame* frame, int command, const std::string& text, intptr_t anc
             "brace command must preserve document bytes, save point and empty edit history");
 }
 void Language(EditorFrame* frame, const char* name) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-    Require(id != wxNOT_FOUND, "supported language must be present in its native menu");
-    NativeSearch::Command(frame, id);
+    TestSyntax::SelectScheme(frame, name);
 }
 void Shortcut(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__

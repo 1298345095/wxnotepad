@@ -602,16 +602,12 @@ std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
         if (members.empty()) continue;
         auto family = std::make_unique<wxMenu>();
         for (const auto* definition : members)
-            addLanguage(family.get(), "&" + wxGetTranslation(definition->name), definition->language);
+            addLanguage(family.get(), wxGetTranslation(definition->menu.caption), definition->language);
         languages->AppendSubMenu(family.get(), wxGetTranslation(group.label));
         family.release();
         if (group.family == SyntaxMenuFamily::TextFile)
-            addLanguage(languages.get(), "&" + LanguageName(SyntaxLanguage::Csv) + "...", SyntaxLanguage::Csv);
+            addLanguage(languages.get(), LanguageName(SyntaxLanguage::Csv) + "...", SyntaxLanguage::Csv);
     }
-    languages->AppendSeparator();
-    for (const auto* definition : SyntaxMenuMembers(SyntaxMenuFamily::Standalone))
-        if (definition->language != SyntaxLanguage::Csv)
-            addLanguage(languages.get(), "&" + wxGetTranslation(definition->name), definition->language);
     return languages;
 }
 

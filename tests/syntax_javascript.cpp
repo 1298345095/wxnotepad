@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "native_search_helpers.h"
@@ -25,9 +26,7 @@ void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 void Choose(EditorFrame* frame, const char* name) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-    Require(id != wxNOT_FOUND, "native Scheme menu must offer JavaScript, JSX, TypeScript and TSX");
-    TestSyntax::Command(frame, id);
+    TestSyntax::SelectScheme(frame, name, TestSyntax::Command);
     Require(StatusMetadata(frame).Contains(name), "status must identify the effective dialect");
 }
 void Compare(EditorFrame* frame, std::span<const int> styles, std::span<const int> folds) {
@@ -103,7 +102,7 @@ void Workflows(EditorFrame* frame, const std::filesystem::path& directory) {
                     StatusMetadata(frame).Contains("JavaScript"),
                 "original node shebang selects JavaScript");
         Choose(frame, "Plain Text");
-        TestSyntax::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Automatic"));
+        TestSyntax::SelectScheme(frame, "Automatic", TestSyntax::Command);
         Require(StatusMetadata(frame).Contains("JavaScript"), "Automatic restores original node sniffing");
     }
 }

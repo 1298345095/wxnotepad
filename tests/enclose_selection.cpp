@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <print>
@@ -27,12 +28,12 @@ void Range(EditorControl* editor, intptr_t anchor, intptr_t caret) {
             "enclosure selects original content in original direction");
 }
 #ifndef __WXMSW__
-class KeyRelease final : public wxEventFilter {
+class KeyReleaseObserver final : public wxEventFilter {
 public:
-    KeyRelease(int key, bool& received, bool* signal) : key_(key), received_(received), signal_(signal) {
+    KeyReleaseObserver(int key, bool& received, bool* signal) : key_(key), received_(received), signal_(signal) {
         wxEvtHandler::AddFilter(this);
     }
-    ~KeyRelease() override { wxEvtHandler::RemoveFilter(this); }
+    ~KeyReleaseObserver() override { wxEvtHandler::RemoveFilter(this); }
     int FilterEvent(wxEvent& event) override {
         if (event.GetEventType() == wxEVT_KEY_UP) {
             const int actual = static_cast<wxKeyEvent&>(event).GetKeyCode();
@@ -86,7 +87,7 @@ void NativeKey(EditorFrame* frame, int key, bool control, bool alt = false, bool
     }
     Require(frame->IsActive() && editor->HasFocus(), "private native input activates the owned editor surface");
     bool received = false;
-    KeyRelease observer(key, received, releaseSignal);
+    KeyReleaseObserver observer(key, received, releaseSignal);
     {
         wxFFile file(focusFile, "wb");
         file.Write(wxString("key:") + (control ? "ctrl+" : "") + (alt ? "alt+" : "") + (shift ? "shift+" : "") +
@@ -405,7 +406,7 @@ void SavedBytes(EditorFrame* frame) {
         TestFiles::WriteBytes(path, before);
         editor->Send(SetSavePoint);
         Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open language disk fixture");
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", fixture.language));
+        TestSyntax::SelectScheme(frame, fixture.language, NativeSearch::Command);
         editor->Send(SetSel, 0, 6);
         Menu(frame, fixture.command);
         Require(frame->Save().status == Saved && TestFiles::Bytes(path) == fixture.after,

@@ -6,7 +6,7 @@ import sys
 import time
 from ctypes import wintypes
 
-from resource_process import wait_state
+from resource_process import command, wait_state
 from weston_scene import mapped_toplevel
 
 ATSPI_IPC_ERROR = 1  # ATSPI_ERROR_IPC; this native error enum is not exposed by the GI bindings.
@@ -24,9 +24,14 @@ class Dialogs:
         if sys.platform == "win32":
             self.user = ctypes.WinDLL("user32", use_last_error=True)
             self.user.SetProcessDpiAwarenessContext.argtypes = [wintypes.HANDLE]
-            assert self.user.SetProcessDpiAwarenessContext(wintypes.HANDLE(-4)), ctypes.WinError(
-                ctypes.get_last_error()
-            )
+            self.user.GetThreadDpiAwarenessContext.restype = wintypes.HANDLE
+            self.user.AreDpiAwarenessContextsEqual.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            if not self.user.AreDpiAwarenessContextsEqual(
+                self.user.GetThreadDpiAwarenessContext(), wintypes.HANDLE(-4)
+            ):
+                assert self.user.SetProcessDpiAwarenessContext(wintypes.HANDLE(-4)), ctypes.WinError(
+                    ctypes.get_last_error()
+                )
             self.user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
             self.user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
             self.user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
@@ -435,9 +440,22 @@ class Dialogs:
                     self.user.SetKeyboardState(previous)
                     self.user.AttachThreadInput(current, target, False)
             else:
-                assert key == "F10", key
-                assert self.user.PostMessageW(handle, 0x0100, 0x79, 1)
-                assert self.user.PostMessageW(handle, 0x0101, 0x79, 0xC0000001)
+                keys = {"F10": 0x79, "F12": 0x7B, "Home": 0x24, "Down": 0x28, "Up": 0x26}
+                assert key in keys or (len(key) == 1 and key.isascii() and key.isalpha()), key
+                if window is not None:
+                    trees = []
+                    for child in self.children(window):
+                        kind = ctypes.create_unicode_buffer(256)
+                        self.user.GetClassNameW(child, kind, len(kind))
+                        if kind.value == "SysTreeView32":
+                            trees.append(child)
+                    assert len(trees) == 1, trees
+                    handle = trees[0]
+                if key in keys:
+                    assert self.user.PostMessageW(handle, 0x0100, keys[key], 1)
+                    assert self.user.PostMessageW(handle, 0x0101, keys[key], 0xC0000001)
+                else:
+                    assert self.user.PostMessageW(handle, 0x0102, ord(key), 1)
             deadline = time.monotonic() + 10
         else:
             import os
@@ -489,7 +507,8 @@ class Dialogs:
                 if completed in observed:
                     break
                 time.sleep(0.01)
-            Path(app.log.name).with_name("native-input.log").write_text(observed, encoding="utf-8")
+            log = Path(app.log.name).parent if hasattr(app, "log") else app.folder
+            (log / "native-input.log").write_text(observed, encoding="utf-8")
             assert completed in observed, f"Native key press/release did not complete: {key}"
         if expected_state:
             latest = {}
@@ -503,6 +522,69 @@ class Dialogs:
                 app.state = wait_state(app.folder, app.process, matches, timeout=max(0, deadline - time.monotonic()))
             except AssertionError as error:
                 raise AssertionError(f"Native {key} expected {expected_state}; last app state: {latest}") from error
+
+    def select_scheme(self, app, name):
+        # Open the actual F12 menu command through the serialized observer.
+        # Its acknowledgement follows the complete callback, including menu UI
+        # updates after the modal dialog closes. Tree snapshots are read-only.
+        from localization_package import menus
+
+        choose = next(identity for identity, item in menus(app.state).items() if item["path"] == "4/0")
+        app.sequence += 1
+        sequence = app.sequence
+        command(app.folder, f"{sequence}\nmenu\n{choose}\n")
+        # Read actual expanded rows rather than fixed tree positions. An ASCII
+        # prefix shortens navigation when the translated caption retains one.
+        title = {"&File": "Select Scheme", "文件(&F)": "选择语法高亮", "檔案(&F)": "選擇語法高亮"}[
+            app.state["menu_top.0.label"]
+        ]
+        window = self.wait(app.process, title)
+
+        def tree_state(predicate):
+            app.state = wait_state(app.folder, app.process, predicate, timeout=10)
+            return app.state
+
+        tree_state(lambda state: "scheme_tree_selected" in state)
+        self.key(app, "Home", window=window)
+        tree_state(lambda state: state.get("scheme_tree_selected") == "0")
+        # A matching Home row cannot acknowledge a later type-ahead key: a
+        # queued 't' would still move away from Text File after this wait.
+        if (
+            name[0].isascii()
+            and name[0].isalpha()
+            and not app.state["scheme_tree.0.label"].casefold().startswith(name[0].casefold())
+        ):
+            self.key(app, name[0].lower(), window=window)
+            tree_state(
+                lambda state: (
+                    state.get(f"scheme_tree.{state.get('scheme_tree_selected')}.label", "")
+                    .casefold()
+                    .startswith(name[0].casefold())
+                )
+            )
+        rows = {
+            int(field.split(".")[1]): value
+            for field, value in app.state.items()
+            if field.startswith("scheme_tree.") and field.endswith(".label")
+        }
+        targets = [index for index, label in rows.items() if label == name or label.startswith(name + " ")]
+        assert targets, (name, rows)
+        current = int(app.state["scheme_tree_selected"])
+        target = min(targets, key=lambda index: abs(index - current))
+        direction = 1 if target > current else -1
+        for position in range(current + direction, target + direction, direction):
+            self.key(app, "Down" if direction > 0 else "Up", window=window)
+            tree_state(lambda state: state.get("scheme_tree_selected") == str(position))
+        assert app.state["scheme_tree_selected"] == str(target), app.state
+        label = rows[target]
+        assert app.state[f"scheme_tree.{target}.label"] == label, app.state
+        # GTK uses its stock OK caption; Windows uses the translated wx catalog.
+        buttons = self.texts(window)
+        okay = next(caption for caption in ("OK", "确定", "確認") if caption in buttons)
+        self.click(window, okay)
+        tree_state(lambda state: state["sequence"] == str(sequence))
+        assert app.state["result"] == "ok" and "scheme_tree_selected" not in app.state, app.state
+        assert app.state["scheme_override"] == name, app.state
 
     def chooser_lookup(self, query, deadline, description):
         """Read a chooser snapshot; never repeat an action after an uncertain reply."""

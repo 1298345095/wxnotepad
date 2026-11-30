@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -26,12 +27,9 @@ using TestFiles::Filename;
 using TestSyntax::Command;
 using TestSyntax::Paint;
 void Choose(EditorFrame* frame, const wxString& label) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", label);
-    Require(id != wxNOT_FOUND, "Language menu must offer Automatic, Plain Text and C/C++");
-    Command(frame, id);
+    TestSyntax::SelectScheme(frame, label, Command);
     for (const auto* choice : {"Automatic", "Plain Text", "C/C++"}) {
-        auto* item = frame->GetMenuBar()->FindItem(frame->GetMenuBar()->FindMenuItem("Scheme", choice));
-        Require(item && item->IsCheckable() && item->IsChecked() == (label == choice),
+        Require(TestSyntax::SchemeSelected(frame, choice) == (label == choice),
                 "native language choices must be mutually exclusive and show the active choice");
     }
 }
@@ -172,7 +170,7 @@ public:
                 Language(frame, true, true);
                 FileCommand(frame, wxID_SAVE, Filename(plain));
                 Language(frame, true, true);
-                Require(frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++")),
+                Require(TestSyntax::SchemeSelected(frame, "C/C++"),
                         "successful first Save must retain selected current C++ type despite .txt");
                 Require(Bytes(plain) == source && !editor->Send(Message::GetModify),
                         "first Save with override must retain exact text and its save point");
@@ -182,7 +180,7 @@ public:
                 Choose(frame, "Plain Text");
                 FileCommand(frame, wxID_SAVEAS, Filename(cpp));
                 Language(frame, false, true);
-                Require(frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text")),
+                Require(TestSyntax::SchemeSelected(frame, "Plain Text"),
                         "named Plain Text default type must force Plain Text despite .cpp");
                 Require(Bytes(cpp) == source && editor->Send(Message::CanUndo),
                         "Save As with explicit Plain Text must retain exact bytes and Undo");

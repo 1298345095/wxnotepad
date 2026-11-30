@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "app/editor_frame.h"
@@ -370,7 +371,7 @@ public:
                 editor->ToggleWordWrap();
                 const std::string folded = "void f() {\n  call();\n}\nafter();\n";
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>(folded.c_str()));
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 Paint(editor);
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));
                 Require(!editor->Send(GetLineVisible, 1), "fixture includes folded logical text");

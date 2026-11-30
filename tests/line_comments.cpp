@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -30,7 +31,7 @@ void Toggle(EditorFrame* frame) {
     NativeSearch::Command(frame, id);
 }
 void Choose(EditorFrame* frame, const char* language) {
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
 }
 void Range(EditorControl* editor, intptr_t anchor, intptr_t caret) {
     TestEditor::RequireSelection(editor, anchor, caret,

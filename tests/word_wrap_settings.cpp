@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
@@ -228,7 +229,7 @@ void Exercise(EditorFrame* frame, SettingsStore& settings) {
         text += "words 中文 longwordwithoutspaces\t ";
     text += "\r\nvoid outer() {\n  body();\n}\rfinal";
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     NativeFold::Paint(editor);
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));
     Require(!editor->Send(GetLineVisible, 2), "wrap fixture has a collapsed logical block");
@@ -278,7 +279,7 @@ void Exercise(EditorFrame* frame, SettingsStore& settings) {
     WrapIndentation(frame);
     Require(DocumentState(editor) == document,
             "wrap mode and indentation preserve bytes, endings, direction, folds and undo/redo");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
     Require(editor->Send(GetWrapStartIndent) == 8, "language settings recalculate continuation indentation");
     const auto restyledDocument = DocumentState(editor);
     WrapSymbols(frame);

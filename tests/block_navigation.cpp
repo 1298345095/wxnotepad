@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <array>
@@ -98,7 +99,7 @@ void ReferenceCases(EditorFrame* frame, const int* commands) {
     for (size_t document = 0; document < std::size(BlockReference::documents); ++document) {
         const auto& source = BlockReference::documents[document];
         editor->Send(SetReadOnly, 0);
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", source.language));
+        TestSyntax::SelectScheme(frame, source.language, NativeSearch::Command);
         editor->Send(SetSelectionMode, 0);
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source.text));
         editor->Send(SetTabWidth, 4);
@@ -136,7 +137,7 @@ void LoadKeyboardFixture(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetReadOnly, 0);
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     editor->Send(SetSelectionMode, 0);
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(BlockReference::documents[0].text));
     editor->Send(SetTabWidth, 4);
@@ -210,7 +211,7 @@ void FilePolicyCases(EditorFrame* frame, const int* commands) {
     }
     TestFiles::WriteBytes(path, bytes);
     editor->Send(SetSavePoint);
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Automatic"));
+    TestSyntax::SelectScheme(frame, "Automatic", NativeSearch::Command);
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
                 frame->DocumentEncoding() == FileEncoding::Utf16Le && frame->DocumentHasBom(),
             "block policy fixture opens an independently encoded UTF-16LE document");
@@ -225,7 +226,7 @@ void FilePolicyCases(EditorFrame* frame, const int* commands) {
     // Original no-parent captures select the whole document with the caret at zero.
     Require(editor->Send(GetAnchor) == 16 && editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionMode) == 0,
             "automatic C++ syntax uses original Select All fallback when the document has no fold parent");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     editor->Send(Colourise, 0, -1);
     NativeFold::Paint(editor);
     editor->Send(SetSelectionMode, 0);
@@ -239,7 +240,7 @@ void FilePolicyCases(EditorFrame* frame, const int* commands) {
     Require(row != std::end(BlockReference::fixtures),
             "Plain Text policy has an independently captured original block");
     Position(editor, *row);
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Automatic"));
+    TestSyntax::SelectScheme(frame, "Automatic", NativeSearch::Command);
     editor->Send(Colourise, 0, -1);
     NativeFold::Paint(editor);
     editor->Send(SetSelectionMode, 0);

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <array>
@@ -73,7 +74,7 @@ void Combined(EditorFrame* frame) {
         longLine += "words\t中文😀 ";
     const std::string text = longLine + "\r\nvoid outer() {\n  target();\n}\n";
     TestEditor::ResetStream(editor, text.c_str());
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     NativeFold::Paint(editor);
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("View", "All Levels"));
     Require(!editor->Send(Message::GetLineVisible, 2), "combined fixture contains a collapsed block");
@@ -115,7 +116,7 @@ void Combined(EditorFrame* frame) {
                 editor->Send(Message::GetWrapVisualFlags) == 1,
             "New preserves both current window preferences");
     for (const auto* language : {"C/C++", "Python", "JSON", "Plain Text", "Automatic"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         Require(editor->Send(Message::GetViewEOL) == 1 && editor->Send(Message::GetWrapVisualFlags) == 1,
                 "language and highlighting transitions preserve both preferences");
     }

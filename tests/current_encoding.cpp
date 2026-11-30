@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -394,17 +395,14 @@ void SaveVariants(EditorFrame* frame) {
     TestFiles::WriteBytes(source, "中\r\n");
     Require(frame->Open(TestFiles::Filename(source), FileEncoding::Utf8).status == OpenStatus::Opened,
             "save source opens");
-    const int python = frame->GetMenuBar()->FindMenuItem("Scheme", "Python");
-    Require(python != wxNOT_FOUND, "Python scheme menu is delivered");
-    wxCommandEvent language(wxEVT_MENU, python);
-    frame->GetEventHandler()->ProcessEvent(language);
+    TestSyntax::SelectScheme(frame, "Python");
     Require(frame->SelectEncoding(EncodingChoice(FileEncoding::Gbk)) &&
                 !frame->SelectEncoding(EncodingChoice(FileEncoding::Gbk)),
             "selecting current format is a no-op");
     Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
                 TestFiles::Bytes(copy) == "\x{d6}\x{d0}\r\n" && TestFiles::Bytes(source) == "中\r\n" &&
                 frame->DocumentPath() == TestFiles::Filename(source) && frame->GetTitle().StartsWith("*") &&
-                frame->GetMenuBar()->IsChecked(python),
+                TestSyntax::SchemeSelected(frame, "Python"),
             "Save Copy writes pending GBK without committing identity, modification or language");
     Require(frame->SaveAs(std::nullopt).status == SaveStatus::Cancelled && frame->GetTitle().StartsWith("*") &&
                 frame->SaveAs(TestFiles::Filename(TestFiles::TemporaryDirectory())).status == SaveStatus::Failed &&

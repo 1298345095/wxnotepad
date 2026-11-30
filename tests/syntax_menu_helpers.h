@@ -1,17 +1,11 @@
 #pragma once
 
+#include "native_scheme_selection.h"
 #include "native_key_helpers.h"
 #include <wx/modalhook.h>
 #include <wx/menu.h>
 
 namespace TestSyntax {
-// Pinned Notepad4.rc has a CSV File... command because selection opens options.
-// The catalog/status/filter caption remains CSV File, without that UI suffix.
-inline int SchemeCommand(wxMenuBar& bar, const wxString& name) {
-    const auto label = name == wxGetTranslation("CSV File") ? name + "..." : name;
-    return bar.FindMenuItem("Scheme", label);
-}
-
 // Generic all-scheme regressions still select CSV through its actual menu and
 // present its options dialog. Accept the current values without editing them.
 class SchemeOptions final : public wxModalDialogHook {

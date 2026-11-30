@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -30,8 +31,7 @@ void ModifiedRevert(EditorFrame* frame, int revert, const std::filesystem::path&
         before += std::string(200, 'x') + "\n";
     TestFiles::WriteBytes(path, before);
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "view fixture must open");
-    const int python = frame->GetMenuBar()->FindMenuItem("Scheme", "Python");
-    Command(frame, python);
+    TestSyntax::SelectScheme(frame, "Python", Command);
     editor->Send(BeginUndoAction);
     TestEditor::Append(frame, "dirty");
     editor->Send(EndUndoAction);
@@ -61,7 +61,7 @@ void ModifiedRevert(EditorFrame* frame, int revert, const std::filesystem::path&
                 editor->Send(GetModify) && editor->Send(CanUndo) && editor->Send(CanRedo) &&
                 editor->Send(GetAnchor) == 6040 && editor->Send(GetCurrentPos) == 6020 &&
                 editor->Send(GetFirstVisibleLine) == 25 && editor->Send(GetXOffset) == 120 &&
-                frame->GetMenuBar()->IsChecked(python) && frame->GetTitle() == title &&
+                TestSyntax::SchemeSelected(frame, "Python") && frame->GetTitle() == title &&
                 frame->DocumentPath() == TestFiles::Filename(path) && frame->DocumentEncoding() == FileEncoding::Utf8 &&
                 !frame->DocumentHasBom() && TestFiles::Bytes(path) == external,
             "Cancel retains live bytes, identity, encoding, save point, history, manual scheme and directed view");
@@ -81,7 +81,7 @@ void ModifiedRevert(EditorFrame* frame, int revert, const std::filesystem::path&
                 !editor->Send(CanRedo) && editor->Send(GetAnchor) == 6040 && editor->Send(GetCurrentPos) == 6020 &&
                 editor->Send(GetFirstVisibleLine) == 25 && editor->Send(GetXOffset) == 120 &&
                 editor->GetScrollRange(wxHORIZONTAL) - editor->GetScrollThumb(wxHORIZONTAL) >= 120 &&
-                frame->GetMenuBar()->IsChecked(python) && TestFiles::Bytes(path) == external,
+                TestSyntax::SchemeSelected(frame, "Python") && TestFiles::Bytes(path) == external,
             "confirmed Revert restores original same-file view and scheme with clean undo state and unchanged disk");
     TestFiles::WriteBytes(path, "short");
     NativeKeys::Shortcut(frame, WXK_F5, false);

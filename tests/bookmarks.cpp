@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
@@ -170,7 +171,7 @@ void FoldedBookmarks(EditorFrame* frame, int toggle, int next) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("void f() {\n  hit();\n}\nvoid g() {\n  other();\n}\n"));
-    Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", Command);
     NativeFold::Paint(editor);
     editor->Send(GotoPos, 14);
     Command(frame, toggle);

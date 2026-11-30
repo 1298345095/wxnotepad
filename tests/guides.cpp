@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -46,9 +47,7 @@ void Guides(EditorFrame* frame) {
     Require(editor->Send(GetIndentationGuides) == 2, "plain text enables original look-forward guides");
     for (const auto& [language, mode] :
          {std::pair{"C/C++", 3}, std::pair{"Python", 2}, std::pair{"JSON", 3}, std::pair{"Plain Text", 2}}) {
-        const int id = frame->GetMenuBar()->FindMenuItem("Scheme", language);
-        Require(id != wxNOT_FOUND, "delivered language remains reachable");
-        NativeSearch::Command(frame, id);
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         Require(editor->Send(GetIndentationGuides) == mode,
                 "visible guides follow original delivered-language metadata");
         Require(editor->Send(StyleGetFore, 37) == 0x0080FF && editor->Send(StyleGetBack, 37) == 0xFFFFFF,
@@ -387,10 +386,10 @@ void Preferences(EditorFrame* frame, int guides, int edge, int column, const wxS
     Require(editor->Send(GetIndentationGuides) == guides,
             "imported ShowIndentGuides/SimpleIndentGuides selects original mode");
     if (guides != 0) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+        TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
         Require(editor->Send(GetIndentationGuides) == (guides == 1 ? 1 : 3),
                 "imported simple mode survives language changes");
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+        TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     }
     Require(editor->Send(GetEdgeMode) == edge && editor->Send(GetEdgeColumn) == column,
             "imported long-line mode, visibility and limit reach the real editor");

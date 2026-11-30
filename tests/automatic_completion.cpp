@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_renderer_helpers.h"
 #include <print>
@@ -61,7 +62,7 @@ void Frozen(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const auto& ref : automaticReference) {
         using enum Scintilla::Message;
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", ref.scheme));
+        TestSyntax::SelectScheme(frame, ref.scheme, NativeSearch::Command);
         WordCompletionSettings settings;
         settings.fillUpMask = ref.fill;
         settings.latexInputMethod = ref.latex;
@@ -103,9 +104,7 @@ void Frozen(EditorFrame* frame) {
 
 void Behavior(EditorFrame* frame) {
     auto* editor = frame->Editor();
-    const auto scheme = [&](const char* name) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
-    };
+    const auto scheme = [&](const char* name) { TestSyntax::SelectScheme(frame, name, NativeSearch::Command); };
     const auto reset = [&](const char* text) {
         const auto length = std::strlen(text);
         TestEditor::ResetStream(editor, text, length, length);
@@ -256,7 +255,7 @@ void Behavior(EditorFrame* frame) {
 void SupplementaryLatex(EditorFrame* frame) {
     using enum Message;
     auto* editor = frame->Editor();
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
     WordCompletionSettings settings;
     settings.latexInputMethod = true;
     settings.fillUpMask &= ~CompletionFillUp::Tab;

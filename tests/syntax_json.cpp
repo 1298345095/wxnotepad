@@ -43,17 +43,14 @@ void Command(EditorFrame* frame, int id) {
     Paint(frame);
 }
 void Choose(EditorFrame* frame, const wxString& label) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", label);
-    Require(id != wxNOT_FOUND, "Language menu must offer JSON for any document");
-    Command(frame, id);
-    auto* bar = frame->GetMenuBar();
+    TestSyntax::SelectScheme(frame, label, Command);
     for (const auto& definition : SyntaxCatalog()) {
-        const auto* item = bar->FindItem(TestSyntax::SchemeCommand(*bar, LanguageName(definition.language)));
-        Require(item && item->IsCheckable() && item->IsChecked() == (item->GetId() == id),
+        const auto name = LanguageName(definition.language);
+        Require(TestSyntax::SchemeSelected(frame, name) == (label == name),
                 "language choices must be exclusive across families");
     }
-    const auto automatic = bar->FindMenuItem("Scheme", "Automatic");
-    Require(bar->IsChecked(automatic) == (automatic == id), "Automatic shares the exclusive language choice");
+    Require(TestSyntax::SchemeSelected(frame, "Automatic") == (label == "Automatic"),
+            "Automatic shares the exclusive language choice");
 }
 void Delete(EditorControl* editor) {
     wxKeyEvent event(wxEVT_KEY_DOWN);
@@ -185,7 +182,7 @@ public:
                 const auto plain = directory / "manual.txt";
                 FileCommand(frame, wxID_SAVEAS, plain);
                 Require(Bytes(plain) == source && StatusMetadata(frame).Contains("JSON (override)") &&
-                            frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", "JSON")),
+                            TestSyntax::SchemeSelected(frame, "JSON"),
                         "native Save As current JSON type must retain JSON despite .txt and preserve exact bytes");
                 Choose(frame, "Automatic");
                 Require(editor->Send(GetLexer) == SCLEX_NULL, "Automatic must follow the .txt path immediately");

@@ -20,6 +20,12 @@ LANGUAGES = {
     "zh_TW": (1028, "自動(A)", "CSS 樣式表(H)", ["CSS 樣式表", "SCSS 樣式表", "Less 樣式表", "HSS 樣式表", "SQL 查詢"]),
 }
 
+QUICK_CAPTIONS = {
+    "en": ["CSS Style Sheet", "SCSS Style Sheet", "Less Style Sheet", "HSS Style Sheet"],
+    "zh_CN": ["CSS 样式表(H)", "SCSS 样式表(S)", "Less 样式表(L)", "HSS 样式表(H)"],
+    "zh_TW": ["CSS 樣式表(H)", "SCSS 樣式表(S)", "Less 樣式表(L)", "HSS 樣式表(H)"],
+}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -62,24 +68,27 @@ def main():
                         for item in choices.values()
                         if item["path"].rsplit("/", 1)[0] == family_path
                     ]
-                    assert children == titles[:4], children
-                    identity = (
-                        next(
+                    assert children == QUICK_CAPTIONS[args.language], children
+                    if variant < 4:
+                        identity = next(
                             identity
                             for identity, item in choices.items()
                             if item["path"] == family_path + f"/{variant}"
                         )
-                        if variant < 4
-                        else menu_id(app.state, name)
-                    )
-                    assert choices[identity]["enabled"] == "1" and choices[identity]["checked"] == "0", choices[
-                        identity
-                    ]
-                    app.choose(identity)
-                    assert menus(app.state)[identity]["checked"] == "1"
+                        assert choices[identity]["enabled"] == "1" and choices[identity]["checked"] == "0", choices[
+                            identity
+                        ]
+                        app.choose(identity)
+                        assert menus(app.state)[identity]["checked"] == "1"
+                    else:
+                        assert app.state["scheme_override"] == "", app.state
+                        app.scheme(name)
+                        assert app.state["scheme_override"] == name, app.state
                     assert app.state["dirty"] == "0" and app.state["encoding"] == "UTF-8" and app.state["bom"] == "0"
                     app.choose(menu_id(app.state, automatic))
-                    assert menus(app.state)[identity]["checked"] == "0"
+                    if variant < 4:
+                        assert menus(app.state)[identity]["checked"] == "0"
+                    assert app.state["scheme_override"] == "", app.state
                     if restart == 0:
                         native_edit(app.process, app.state)
                         app.state = wait_state(app.folder, app.process, lambda state: state["dirty"] == "1")

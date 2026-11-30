@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
@@ -440,8 +441,7 @@ void SameFileState(EditorFrame* frame) {
     TestFiles::WriteBytes(path, text);
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Gbk).status == OpenStatus::Opened,
             "same-file source must open");
-    wxCommandEvent cpp(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
-    frame->GetEventHandler()->ProcessEvent(cpp);
+    TestSyntax::SelectScheme(frame, "C/C++");
     auto* editor = frame->Editor();
     editor->Send(SetSel, 4232, 4374);
     editor->Send(SetFirstVisibleLine, 20);
@@ -453,7 +453,7 @@ void SameFileState(EditorFrame* frame) {
     driver.selected = 0;
     Require(frame->ReloadWithEncoding().status == OpenStatus::Opened, "same-file explicit reload must succeed");
     driver.Stop();
-    Require(frame->GetMenuBar()->IsChecked(cpp.GetId()) && editor->Send(GetAnchor) == 4232 &&
+    Require(TestSyntax::SchemeSelected(frame, "C/C++") && editor->Send(GetAnchor) == 4232 &&
                 editor->Send(GetCurrentPos) == 4374 && editor->Send(GetFirstVisibleLine) == first &&
                 editor->Send(GetXOffset) == x && editor->Send(GetReadOnly) && TestEditor::Text(frame) == text &&
                 TestFiles::Bytes(path) == text,
@@ -487,8 +487,7 @@ void QuickReloadView(EditorFrame* frame) {
         Require(label ? item->GetItemLabelText() == label && item->IsEnabled() : item->IsSeparator(),
                 "named document must enable Reload commands in the original order");
     }
-    const int language = menus->FindMenuItem("Scheme", "C/C++");
-    NativeSearch::Command(frame, language);
+    TestSyntax::SelectScheme(frame, "C/C++");
     auto* editor = frame->Editor();
     editor->SetWordWrapMode(Scintilla::Wrap::None);
     editor->Send(SetSel, 4240, 4232);
@@ -503,9 +502,10 @@ void QuickReloadView(EditorFrame* frame) {
     TestFiles::WriteBytes(path, replacement);
     NativeQuickCommand(frame, asDefault, false);
     Require(TestEditor::Text(frame) == replacement && TestFiles::Bytes(path) == replacement &&
-                menus->IsChecked(language) && editor->Send(GetReadOnly) && editor->Send(GetAnchor) == 4240 &&
-                editor->Send(GetCurrentPos) == 4232 && editor->Send(GetFirstVisibleLine) == top &&
-                editor->Send(GetXOffset) == horizontal && editor->Send(GetTabWidth) == 7 && editor->Send(GetUseTabs) &&
+                TestSyntax::SchemeSelected(frame, "C/C++") && editor->Send(GetReadOnly) &&
+                editor->Send(GetAnchor) == 4240 && editor->Send(GetCurrentPos) == 4232 &&
+                editor->Send(GetFirstVisibleLine) == top && editor->Send(GetXOffset) == horizontal &&
+                editor->Send(GetTabWidth) == 7 && editor->Send(GetUseTabs) &&
                 editor->Send(GetEOLMode) == std::to_underlying(Scintilla::EndOfLine::Lf) && !editor->Send(CanUndo),
             "quick reload must reapply file variables and retain scheme, reverse selection, viewport and protection");
     editor->Send(SetReadOnly, 0);

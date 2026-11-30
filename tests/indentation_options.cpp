@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "tab_settings_helpers.h"
 #include <print>
@@ -20,7 +21,7 @@ void Check(EditorControl* editor, int tab, int indent, bool spaces) {
             "effective independent widths and spaces policy must follow original precedence");
 }
 void Language(EditorFrame* frame, const char* name) {
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", name));
+    TestSyntax::SelectScheme(frame, name, NativeSearch::Command);
 }
 void Reset(EditorControl* editor, const char* text, intptr_t anchor, intptr_t caret) {
     using enum Scintilla::Message;

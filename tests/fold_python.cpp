@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor/editor_control.h"
 #include <array>
@@ -47,7 +48,7 @@ void PythonNativeFolds(EditorFrame* frame, const std::string& source) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
     Paint(editor);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
@@ -148,7 +149,7 @@ void PythonDocumentTransitions(EditorFrame* frame, const std::string& source) {
     MarginClick(editor, 0);
     Require(frame->Save().status == SaveStatus::Saved && !editor->Send(GetFoldExpanded, 0),
             "ordinary Save must retain Python contraction state");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
     Require(!editor->Send(GetFoldExpanded, 0), "repeated Python choice must retain folds");
     Require(frame->Open(std::nullopt).status == OpenStatus::Cancelled &&
                 frame->Open(filename + ".missing").status == OpenStatus::Failed && !editor->Send(GetFoldExpanded, 0),
@@ -158,12 +159,12 @@ void PythonDocumentTransitions(EditorFrame* frame, const std::string& source) {
             "fold operations and Save must preserve independently read disk bytes");
     saved.close();
     for (const auto* language : {"Plain Text", "C/C++", "JSON"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         Paint(editor);
         Reachable(editor);
         if (std::string(language) == "Plain Text")
             Require(editor->Send(GetMarginWidthN, 2) > 0, "Plain Text must retain the original fold margin");
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Python"));
+        TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
         Paint(editor);
         Reachable(editor);
         Require(Header(editor, 4) && editor->Send(GetFoldExpanded, 4) && NativeSearch::Text(editor) == source &&

@@ -45,7 +45,7 @@ def main():
             try:
                 assert app.state["document_status"] == f"UTF-8 | {expected} | EOL: CRLF", app.state
                 for item, result in (("Python", "Python (override)"), ("Automatic", expected)):
-                    app.named_menu("Scheme", item)
+                    app.scheme(item)
                     assert app.state["document_status"] == f"UTF-8 | {result} | EOL: CRLF", app.state
                 for suffix, language in (
                     (".py", "Plain Text" if "[Styles]\nAutoSelect=0" in settings else "Python"),

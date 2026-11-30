@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include <print>
@@ -28,10 +29,8 @@ using TestSyntax::Command;
 using TestSyntax::Paint;
 using TestSyntax::Style;
 void Choose(EditorFrame* frame, const wxString& name) {
-    const int id = frame->GetMenuBar()->FindMenuItem("Scheme", name);
-    Require(id != wxNOT_FOUND, "Scheme menu must offer the original shell dialect");
-    Command(frame, id);
-    Require(frame->GetMenuBar()->FindItem(id)->IsChecked(), "selected shell dialect must be checked");
+    TestSyntax::SelectScheme(frame, name, Command);
+    Require(TestSyntax::SchemeSelected(frame, name), "selected shell dialect must remain selected");
 }
 struct StyleRun {
     size_t end;

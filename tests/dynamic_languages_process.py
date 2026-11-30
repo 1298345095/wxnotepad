@@ -47,10 +47,9 @@ with tempfile.TemporaryDirectory(prefix="dynamic-languages-") as name:
                     restart = menu_id(app.state, "Restart")
                     automatic = menu_id(app.state, "Automatic")
                 caption = captions[code][index]
-                chosen = menu_id(app.state, caption)
                 assert caption in app.state["document_status"], app.state
                 assert app.state["tab_width"] == "6" and app.state["indent_width"] == "2", app.state
-                app.choose(chosen)
+                app.scheme(caption)
                 before = dict(app.state)
                 assert before["lexer"] == PINNED_LEXERS[suffix], before
                 assert before["style_at_caret"] == PINNED_COMMENT_STYLES[suffix], before

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -93,7 +94,7 @@ void ReadOnlyLanguageFolds(EditorFrame* frame, int show) {
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.text));
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", fixture.language));
+        TestSyntax::SelectScheme(frame, fixture.language, NativeSearch::Command);
         NativeFold::Paint(editor);
         editor->Send(EmptyUndoBuffer);
         editor->Send(SetSavePoint);
@@ -174,7 +175,7 @@ public:
                         "both original folding preferences must default enabled");
                 const char* source = "void outer() {\n  if (true) {\n    call();\n  }\n}\nafter();\n";
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source));
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+                TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
                 EllipsisStyle(editor);
                 NativeFold::Paint(editor);
                 editor->Send(EmptyUndoBuffer);

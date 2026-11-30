@@ -38,8 +38,8 @@ def main():
             app = Application(executable, folder, environment, startup)
             try:
                 assert f" | {expected} | " in app.state["document_status"], app.state
-                app.named_menu("Scheme", "SVG")
-                app.named_menu("Scheme", "Automatic")
+                app.scheme("SVG")
+                app.scheme("Automatic")
                 assert f" | {expected} | " in app.state["document_status"], app.state
                 app.menu("Save Settings Now")
                 app.close()
@@ -69,10 +69,10 @@ def main():
                 "JSP",
                 "JSPX",
             ):
-                app.named_menu("Scheme", language)
+                app.scheme(language)
                 tabs(app.state, 5, 2, 0)
             for language in ("XML Document", "SVG", "XML Schema", "XSLT", "DTD", "Property List"):
-                app.named_menu("Scheme", language)
+                app.scheme(language)
                 tabs(app.state, 9, 6, 0)
             app.menu("Save Settings Now")
             app.close()

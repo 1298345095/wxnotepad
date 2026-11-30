@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -53,9 +54,7 @@ FoldSearchControls FindFoldedMatches(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const std::string fixture = "void outer() {\n  if (true) {\n    needle();\n  }\n}\n";
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.c_str()));
-    auto* cpp = frame->GetMenuBar()->FindItem(frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
-    Require(cpp, "C++ language menu must exist");
-    Command(frame, cpp->GetId());
+    TestSyntax::SelectScheme(frame, "C/C++", Command);
     editor->Send(Colourise, 0, -1);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);

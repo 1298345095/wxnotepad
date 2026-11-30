@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -238,8 +239,7 @@ void Identity(EditorFrame* frame, const std::filesystem::path& directory) {
                                  "one\r\ntwo\nthree\r";
     TestFiles::WriteBytes(source, original);
     Require(frame->Open(Filename(source)).status == OpenStatus::Opened, "copy source must open");
-    const auto language = frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++");
-    NativeSearch::Command(frame, language);
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     TestEditor::Append(frame, "中文!");
     auto* editor = frame->Editor();
     editor->Send(SetSel, 7, 2);
@@ -252,7 +252,7 @@ void Identity(EditorFrame* frame, const std::filesystem::path& directory) {
                 Bytes(source) == original,
             "copy must independently write BOM, Unicode and mixed EOL without saving the source");
     Require(frame->DocumentPath() == Filename(source) && frame->GetTitle() == title &&
-                frame->GetMenuBar()->IsChecked(language) && TestEditor::Text(frame) == text &&
+                TestSyntax::SchemeSelected(frame, "C/C++") && TestEditor::Text(frame) == text &&
                 frame->DocumentHasUtf8Bom() && editor->Send(GetModify),
             "copy must retain original identity, scheme, encoding, text and dirty state");
     TestEditor::RequireSelection(editor, 7, 2, "copy must retain reversed selection");
@@ -302,7 +302,7 @@ void RememberDirectory(EditorFrame* frame, const std::filesystem::path& director
     menu.Stop();
     Require(menu.choosers == 1 && Bytes(output) == Bytes(directory / "source.txt") &&
                 frame->DocumentPath() == Filename(directory / "source.txt") &&
-                frame->GetMenuBar()->IsChecked(frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++")),
+                TestSyntax::SchemeSelected(frame, "C/C++"),
             "real Save Copy menu command must write through native chooser and retain original identity");
     const auto existing = remembered / "overwrite.txt";
     TestFiles::WriteBytes(existing, "keep");

@@ -89,9 +89,17 @@ View
 Scheme
   Syntax Scheme (F12); Customize Schemes (Ctrl+F12); Favorite Schemes
   Use Default Code Style (Shift+F12)
-  Automatic; Text File; CSV File; CSS Style Sheet; JavaScript; Web Source Code
-  Markdown; Math; Shell Script; Visual Basic; XML Document
-  Remaining delivered schemes in original fixed order
+  Automatic
+  Text File > Text File; 2nd Text File
+  CSV File
+  CSS Style Sheet > CSS Style Sheet; SCSS Style Sheet; Less Style Sheet; HSS Style Sheet
+  JavaScript > JavaScript; JavaScript JSX; TypeScript; TypeScript TSX
+  Web Source Code > Web Source Code; PHP Page; JSP Page; JSP XML; ASP.NET (C#); ASP.NET (VB.NET); ASP (VBScript); ASP (JScript); Apache Config
+  Markdown > GitHub GFM; GitLab GLFM; Pandoc
+  Math > Mathematica; MATLAB; Octave; Scilab
+  Shell Script > Shell Script; C Shell; M4 Macro
+  Visual Basic > Visual Basic; VBA / VB 6.0; VBScript
+  XML Document > XML Document; XML Schema; XSLT Stylesheet; XML DTD; Property List; SVG Document
 Settings
   Insert Tabs as Spaces; Tab Settings; Word Wrap Settings; Long Line Settings; Auto Completion Settings; Auto Completion Ignore Case; Auto Indent
   Select and Edit Options
@@ -145,8 +153,11 @@ wxnotepad retains these specific placements:
   escapes follow Evaluate JS Expression in Tools > Web Tools; a separator starts
   the URL conversion group.
 - HTML/XML Tag intentionally appears in both Enclose Selection and Insert.
-- Automatic precedes the original scheme families. CSV File follows Text File;
-  the remaining standalone schemes retain the original fixed order.
+- Automatic precedes the original quick choices. CSV File follows Text File;
+  the nine original families retain their fixed submenu order and menu-specific
+  captions. Other schemes are selected through Syntax Scheme (F12), rather than
+  appended to the menu. The full chooser retains all 89 base schemes; those
+  choices and the 39 quick choices together expose all 113 catalog entries.
 - Settings > Appearance > Color Mode retains the approved System/Light/Dark
   design in place of the original manual theme selection.
 - Auto Indent stays next to tab and long-line preferences in Settings.

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <wx/wx.h>
@@ -57,7 +58,7 @@ public:
                         "Enter and indentation form one undo step");
                 std::puts("PASS: default leading whitespace and newline history");
                 for (const auto* language : {"Plain Text", "C/C++", "Python"}) {
-                    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+                    TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
                     editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::Lf)));
                     Case(editor, " \tword", 6, 6, " \tword\n \t", 9);
                     Case(editor, "  {}", 3, 3, "  {\n  \t\n  }", 7);
@@ -79,7 +80,7 @@ public:
                     Case(editor, "", 0, 0, "\n", 1);
                 }
                 std::puts("PASS: delivered schemes preserve delimiter, colon, comment, whitespace and selection rules");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "JSON"));
+                TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
                 Case(editor, "{}", 1, 1, "{\n  \n}", 4);
                 editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)));
                 Case(editor, "[]", 1, 1, "[\r\n  \r\n]", 5);

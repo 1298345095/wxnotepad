@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor/word_completion.h"
 #include "syntax/syntax_catalog.h"
@@ -111,7 +112,7 @@ void NativeAllocationFailure(const EditorFrame* frame, const FailurePoint& point
 
 void CheckAllocationFailures(EditorFrame* frame, bool presented) {
     Require(presented, "native compositor presents the completion allocation fixture");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     // Keep the original seven native failure stages. Their allocation sizes
     // select known candidate work before the popup's noexcept native callbacks.
     const std::array points{

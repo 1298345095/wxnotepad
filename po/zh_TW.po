@@ -143,6 +143,10 @@ msgid "%zu replacement"
 msgid_plural "%zu replacements"
 msgstr[0] "取代 %zu 處"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&2nd Text File"
+msgstr "第二文字檔案(&2)"
+
 #: src/app/dialogs/toolbar_customization_dialog.cpp
 msgid "&Add ->"
 msgstr "新增(&A) ->"
@@ -160,6 +164,10 @@ msgstr "所有層級(&A)\tShift+Alt+A"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "&Always show this dialog."
 msgstr "總是顯示此對話框(&A)。"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Apache Config"
+msgstr "&Apache 設定"
 
 # Original Notepad4 zh-Hant: IDD_MODIFYLINES/IDC_MODIFY_LINE_APPEND (line suffix); adapted where needed.
 #: src/app/dialogs/modify_lines_dialog.cpp
@@ -220,7 +228,10 @@ msgstr "瀏覽目錄(&B)..."
 msgid "&Browse..."
 msgstr "瀏覽(&B)..."
 
-#. TRANSLATORS: Original Scheme/CSS Style Sheet family and dialect order.
+#: src/syntax/syntax_catalog.cpp
+msgid "&C Shell"
+msgstr "&C Shell"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&CSS Style Sheet"
 msgstr "CSS 樣式表(&H)"
@@ -451,6 +462,10 @@ msgstr "跳到(&G)"
 msgid "&Goto Line...\tCtrl+G"
 msgstr "跳到行(&G)...\tCtrl+G"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&HSS Style Sheet"
+msgstr "HSS 樣式表(&H)"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_INSERT_XMLTAG; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&HTML/XML Tag...\tAlt+X"
@@ -472,6 +487,10 @@ msgstr "匯入(&I)..."
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Indent"
 msgstr "增加縮排(&I)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&JSP Page"
+msgstr "&JSP 頁面"
 
 #. TRANSLATORS: Original Scheme/JavaScript family, including TypeScript and JSX/TSX.
 #: src/syntax/syntax_catalog.cpp
@@ -508,6 +527,10 @@ msgstr "靠左(&L)。"
 msgid "&Legacy GDI"
 msgstr "傳統 GDI(&L)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Less Style Sheet"
+msgstr "Less 樣式表(&L)"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Light"
 msgstr "淺色(&L)"
@@ -537,6 +560,14 @@ msgstr "長行標記(&L)\tCtrl+Shift+L"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Lower Case\tCtrl+U"
 msgstr "小寫(&L)\tCtrl+U"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&M4 Macro"
+msgstr "&M4 巨集"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&MATLAB"
+msgstr "&MATLAB"
 
 #: src/app/editor_frame_favorites.cpp
 msgid "&Manage...\tAlt+F9"
@@ -624,6 +655,10 @@ msgstr "無(&N)。"
 msgid "&Normal"
 msgstr "一般(&M)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&Octave"
+msgstr "&Octave"
+
 # Original Notepad4 zh-Hant: IDM_VIEW_MARKOCCURRENCES_OFF; adapted where needed.
 #. TRANSLATORS: Disable hexadecimal color previews (IDM_VIEW_SHOWCALLTIP_OFF).
 #: src/app/editor_frame_view_commands.cpp
@@ -667,10 +702,18 @@ msgstr "起始標籤（含屬性）(&O)："
 msgid "&Other Timestamps"
 msgstr "其他時間戳(&O)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&PHP Page"
+msgstr "&PHP 頁面"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_PADWITHSPACES; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Pad With Spaces\tAlt+P"
 msgstr "用空白補齊(&P)\tAlt+P"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Pandoc"
+msgstr "&Pandoc"
 
 #. TRANSLATORS: IDR_POPUPMENU paste clipboard text.
 #: src/app/editor_frame_commands.cpp
@@ -695,6 +738,10 @@ msgstr "預覽(&P)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Print...\tCtrl+P"
 msgstr "列印(&P)...\tCtrl+P"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Property List"
+msgstr "&Property List"
 
 # Original Notepad4 zh-Hant: IDM_FILE_READONLY_MODE; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -776,6 +823,10 @@ msgstr "執行(&R)"
 msgid "&Run Command...\tCtrl+R"
 msgstr "執行命令(&R)...\tCtrl+R"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&SCSS Style Sheet"
+msgstr "SCSS 樣式表(&S)"
+
 # Original Notepad4 zh-Hant: IDS_ASK_SAVE (save action); adapted where needed.
 #: src/app/editor_frame.cpp
 msgid "&Save"
@@ -790,6 +841,10 @@ msgstr "儲存(&S)\tCtrl+S"
 #: src/app/document_tools.cpp
 msgid "&Save Before Running Tools"
 msgstr "執行工具前儲存(&S)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Scilab"
+msgstr "&Scilab"
 
 # Original Notepad4 zh-Hant: IDR_MAINWND/Search menu; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -810,6 +865,10 @@ msgstr "選取的文字(&S)"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Sentence Case\tCtrl+Alt+O"
 msgstr "句子樣式(&S)\tCtrl+Alt+O"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&Shell Script"
+msgstr "&Shell 腳本"
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Show Hex Code"
@@ -882,6 +941,10 @@ msgstr "切換摺疊(&T)"
 msgid "&Tools"
 msgstr "工具(&T)"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "&TypeScript"
+msgstr "&TypeScript"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_INSERT_UTC_DATETIME; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&UTC Date Time"
@@ -916,6 +979,10 @@ msgstr "&Unix/macOS (LF)"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Upper Case\tCtrl+Shift+U"
 msgstr "大寫(&U)\tCtrl+Shift+U"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "&VBA / VB 6.0"
+msgstr "&VBA / VB 6.0"
 
 # Original Notepad4 zh-Hant: IDR_MAINWND/View menu; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -1074,6 +1141,14 @@ msgid "ANSYS APDL"
 msgstr "ANSYS APDL"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "ASP (J&Script)"
+msgstr "ASP (J&Script)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP (V&BScript)"
+msgstr "ASP (V&BScrpt)"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "ASP JavaScript"
 msgstr "ASP JavaScript"
 
@@ -1084,6 +1159,14 @@ msgstr "ASP 標記"
 #: src/syntax/syntax_catalog.cpp
 msgid "ASP VBScript"
 msgstr "ASP VBScript"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP.NET (&C#)"
+msgstr "ASP.NET (&C#)"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "ASP.NET (&VB.NET)"
+msgstr "ASP.NET (&VB.NET)"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "ASP.NET C#"
@@ -1476,6 +1559,11 @@ msgstr[0] "CR+LF：%llu 行。"
 msgid "CR: %llu line."
 msgid_plural "CR: %llu lines."
 msgstr[0] "CR：%llu 行。"
+
+#. TRANSLATORS: Original Scheme/CSS Style Sheet family and dialect order.
+#: src/syntax/syntax_catalog.cpp
+msgid "CSS Style S&heet"
+msgstr "CSS 樣式表(&H)"
 
 #. TRANSLATORS: Original CSS stylesheet scheme title.
 #: src/syntax/syntax_catalog.cpp
@@ -2694,6 +2782,14 @@ msgid "GN Build Script"
 msgstr "GN 建置指令碼"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "Git&Hub GFM"
+msgstr "Git&Hub GFM"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Git&Lab GLFM"
+msgstr "Git&Lab GLFM"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "GitHub GFM"
 msgstr "GitHub GFM"
 
@@ -3104,6 +3200,10 @@ msgid "JSP"
 msgstr "JSP"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "JSP &XML"
+msgstr "JSP &XML"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "JSPX"
 msgstr "JSPX"
 
@@ -3136,6 +3236,10 @@ msgstr "日語片假名轉平假名(&H)"
 #: src/syntax/syntax_catalog.cpp
 msgid "Java Source"
 msgstr "Java 原始碼"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Java&Script JSX"
+msgstr "Java&Script JSX"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "JavaScript"
@@ -4263,6 +4367,10 @@ msgid "SQL Query"
 msgstr "SQL 查詢"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "SV&G Document"
+msgstr "SV&G 文件"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "SVG"
 msgstr "SVG"
 
@@ -5226,6 +5334,10 @@ msgid "TypeScript"
 msgstr "TypeScript"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "TypeScript TS&X"
+msgstr "TypeScript TS&X"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "Typst File"
 msgstr "Typst 檔案"
 
@@ -5391,6 +5503,10 @@ msgid "Use Scheme Tab Settings"
 msgstr "使用語法 Tab 設定"
 
 #: src/syntax/syntax_catalog.cpp
+msgid "VB&Script"
+msgstr "VB&Script"
+
+#: src/syntax/syntax_catalog.cpp
 msgid "VBA / VB 6.0"
 msgstr "VBA / VB 6.0"
 
@@ -5453,6 +5569,10 @@ msgstr "Vim 指令碼"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Visible rows"
 msgstr "可見行數"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "Visual &Basic"
+msgstr "Visual &Basic"
 
 # Original Notepad4 zh-Hant: IDM_VIEW_MATCHBRACES; adapted where needed.
 #: src/app/editor_frame_view_commands.cpp
@@ -5580,6 +5700,14 @@ msgstr "續行縮排 2 層"
 msgid "Wrap indent same as first subline"
 msgstr "續行縮排與第一個子行相同"
 
+#: src/syntax/syntax_catalog.cpp
+msgid "XML &DTD"
+msgstr "XML &DTD"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "XML &Schema"
+msgstr "XML &Schema"
+
 #: src/syntax/generated/style_profiles.h
 msgid "XML Attribute"
 msgstr "XML 屬性"
@@ -5623,6 +5751,10 @@ msgstr "XML 標記"
 #: src/syntax/generated/style_profiles.h
 msgid "XML Value"
 msgstr "XML 值"
+
+#: src/syntax/syntax_catalog.cpp
+msgid "XSL&T Stylesheet"
+msgstr "XSL&T 樣式表"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "XSLT"

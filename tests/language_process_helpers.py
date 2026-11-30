@@ -8,7 +8,6 @@ from localization_package import (
     Process,
     _retain_startup_failure,
     environment,
-    menu_id,
     menus,
     settings,
     wait_child,
@@ -87,7 +86,7 @@ class LanguageScene:
         ):
             assert self.child.state[field] == before[field], (field, before, self.child.state)
         assert self.child.process.pid != self.app.process.pid
-        assert menus(self.child.state)[menu_id(self.child.state, caption)]["checked"] == "1", self.child.state
+        assert self.child.state["scheme_override"] == caption, self.child.state
         assert caption in self.child.state["document_status"], self.child.state
         self.child.send("save")
         assert self.path.read_bytes() == original

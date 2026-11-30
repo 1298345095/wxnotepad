@@ -61,13 +61,11 @@ def main():
                     assert (app.state["tab_width"], app.state["use_tabs"]) == (
                         ("4", "1") if extension == "mak" else ("7", "0")
                     ), app.state
-                    identity_menu = menu_id(app.state, title)
-                    assert menus(app.state)[identity_menu]["enabled"] == "1"
-                    app.choose(identity_menu)
-                    assert menus(app.state)[identity_menu]["checked"] == "1"
+                    app.scheme(title)
+                    assert app.state["scheme_override"] == title, app.state
                     assert app.state["dirty"] == "0" and app.state["encoding"] == "UTF-8"
                     app.choose(menu_id(app.state, automatic))
-                    assert menus(app.state)[identity_menu]["checked"] == "0"
+                    assert app.state["scheme_override"] == "", app.state
                     if restart == 0:
                         native_edit(app.process, app.state)
                         app.state = wait_state(app.folder, app.process, lambda state: state["dirty"] == "1")

@@ -9,7 +9,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_package import menu_id, menus
+from localization_package import menus
 from localization_process import Acceptance
 from resource_process import command, wait_state
 
@@ -152,7 +152,7 @@ def scenarios(fixture):
                 assert app.state["dirty"] == "0" and path.read_bytes() == b"009", app.state
             if code == "en":
                 for scheme in ("JSON", "Python", "C/C++", "Plain Text"):
-                    app.choose(menu_id(app.state, scheme))
+                    app.scheme(scheme, fixture.dialogs)
                     metadata = app.state["document_status"]
                     app.choose(select_all)
                     key(fixture, app, "equal", {"dirty": "1"}, control=True, alt=True)

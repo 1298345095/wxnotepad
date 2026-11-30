@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include <array>
@@ -198,7 +199,7 @@ void WrapAndLifecycle(EditorFrame* frame, PixelReader& pixels) {
     const auto anchor = editor->Send(GetAnchor);
     const auto caret = editor->Send(GetCurrentPos);
     for (const char* language : {"C/C++", "Plain Text", "Python", "JSON"}) {
-        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", language));
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
         Require(editor->Send(GetElementColour, static_cast<uintptr_t>(std::to_underlying(
                                                    Scintilla::Element::CaretLineBack))) == 0x5AC3C0C2 &&
                     editor->Send(GetCaretLineHighlightSubLine),
@@ -219,7 +220,7 @@ void WrapAndLifecycle(EditorFrame* frame, PixelReader& pixels) {
     Require(editor->Send(StyleGetSize, static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::Default))) ==
                 12,
             "highlight keeps delivered native 12-point base font");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "C/C++"));
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
     TestEditor::ResetStream(editor, "int main() {\n    return 0;\n}\nlast\n");
     editor->Send(Colourise, 0, -1);
     editor->Send(SetFoldLevel, 0, 0x2400);

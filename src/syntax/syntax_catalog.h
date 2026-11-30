@@ -211,8 +211,9 @@ enum class SyntaxMenuFamily : uint8_t {
 };
 struct SyntaxMenuPlacement {
     SyntaxMenuFamily family = SyntaxMenuFamily::Standalone;
-    // Original menu order within the family, independent of enum/settings IDs.
+    // Original quick-submenu order; standalone schemes remain in the F12 chooser.
     unsigned order = std::numeric_limits<unsigned>::max();
+    const char* caption = nullptr;
 };
 struct SyntaxMenuGroup {
     SyntaxMenuFamily family;

@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor/editor_control.h"
 #include "app/editor_frame.h"
@@ -40,7 +41,7 @@ public:
                 const std::string source = "{\n  \"items\": [\n    {\n      \"text\": \"{ [ \\\" } ]\"\n    },\n    "
                                            "2\n  ],\n  \"tail\": true\n}\n";
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "JSON"));
+                TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
                 Paint(editor);
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);
@@ -116,12 +117,12 @@ public:
                 MarginClick(editor, 1);
                 Require(frame->Save().status == SaveStatus::Saved && !editor->Send(GetFoldExpanded, 1),
                         "unchanged-language Save must preserve JSON folds");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "JSON"));
+                TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
                 Require(!editor->Send(GetFoldExpanded, 1), "choosing JSON again must preserve its nested fold state");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text"));
+                TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
                 Require(editor->Send(GetMarginWidthN, 2) > 0 && editor->Send(GetLineVisible, 3),
                         "Plain Text must retain the original fold margin and reveal old contracted JSON text");
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "JSON"));
+                TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
                 Paint(editor);
                 Require(Header(editor, 0) && Header(editor, 1) && Header(editor, 2) &&
                             editor->Send(GetFoldExpanded, 1) && editor->Send(GetLineVisible, 3),

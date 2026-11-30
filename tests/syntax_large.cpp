@@ -1,3 +1,4 @@
+#include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
@@ -60,16 +61,14 @@ public:
                             editor->Send(GetLexer) == SCLEX_CPP && editor->Send(GetStyleIndexAt, 0) == SCE_C_WORD2 &&
                             StatusMetadata(frame).Contains("C/C++"),
                         "a supported document above 32 MiB must retain its normal language, lexer and token styles");
-                const int plain = frame->GetMenuBar()->FindMenuItem("Scheme", "Plain Text");
-                wxCommandEvent choose(wxEVT_MENU, plain);
-                Require(frame->GetEventHandler()->ProcessEvent(choose), "real Plain Text menu must be handled");
+                TestSyntax::SelectScheme(frame, "Plain Text");
                 Paint(editor);
                 Require(editor->Send(GetLexer) == SCLEX_NULL && editor->Send(GetStyleIndexAt, 0) == 0 &&
                             editor->Send(GetMarginWidthN, 2) > 0 &&
                             StatusMetadata(frame).Contains("Plain Text (override)"),
                         "manual Plain Text above 32 MiB must use the existing no-lexer and cleared-style path");
                 Require(frame->Save().status == SaveStatus::Saved && Bytes(source) == bytes &&
-                            editor->Send(GetLexer) == SCLEX_NULL && frame->GetMenuBar()->IsChecked(plain),
+                            editor->Send(GetLexer) == SCLEX_NULL && TestSyntax::SchemeSelected(frame, "Plain Text"),
                         "ordinary large-file Save must retain manual Plain Text and independent exact bytes");
                 Require(frame->SaveAs(Filename(copy)).status == SaveStatus::Saved && Bytes(copy) == bytes &&
                             editor->Send(GetLexer) == SCLEX_NULL,

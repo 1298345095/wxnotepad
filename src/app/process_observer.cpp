@@ -12,6 +12,7 @@
 #include <wx/menu.h>
 #include <wx/statusbr.h>
 #include <wx/toolbar.h>
+#include <wx/treectrl.h>
 #include <wx/log.h>
 #include <cstdio>
 #include <limits>
@@ -94,7 +95,7 @@ wxString ObserveMenu(const wxMenu& menu, const wxString& path) {
 } // namespace
 
 ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
-    : frame_(&frame), observation_(std::move(directory)), observer_(this) {
+    : frame_(&frame), observation_(std::move(directory)), observer_(this), modalPublisher_(this) {
     frame_->Bind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
 #ifdef __WXGTK__
     // The wxFrame can survive native surface recreation between observer polls.
@@ -103,7 +104,17 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
                      }),
                      this);
 #endif
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); });
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); }, observer_.GetId());
+    // The command timer cannot re-enter its own native modal loop. A separate
+    // timer publishes only the real scheme tree while that command is pending.
+    Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
+            if (!frame_ || !dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+            auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
+            if (tree && tree->IsShownOnScreen()) Publish();
+        },
+        modalPublisher_.GetId());
     CallAfter([this] {
         if (frame_) {
             Publish();
@@ -114,6 +125,7 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
 
 ProcessObserver::~ProcessObserver() {
     observer_.Stop();
+    modalPublisher_.Stop();
     if (frame_) {
 #ifdef __WXGTK__
         g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
@@ -125,6 +137,7 @@ ProcessObserver::~ProcessObserver() {
 void ProcessObserver::OnFrameDestroyed(wxWindowDestroyEvent& event) {
     if (event.GetEventObject() == frame_) {
         observer_.Stop();
+        modalPublisher_.Stop();
 #ifdef __WXGTK__
         g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
 #endif
@@ -181,9 +194,13 @@ void ProcessObserver::Publish() {
         return;
     }
 #endif
-    frame_->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-    frame_->Update();
-    frame_->Editor()->Update();
+    // Modal drivers may read the actual tree while a menu command is pending.
+    // Do not pump native UI callbacks from that read-only publication.
+    if (!dispatching_) {
+        frame_->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        frame_->Update();
+        frame_->Editor()->Update();
+    }
     lastDirty_ = frame_->Editor()->Send(GetModify) != 0;
     lastActive_ = frame_->IsActive();
     lastShown_ = frame_->IsShown() && !frame_->IsIconized();
@@ -276,6 +293,25 @@ void ProcessObserver::Publish() {
     contents += wxString::Format("can_undo\t%d\ncan_redo\t%d\n", frame_->Editor()->Send(CanUndo) != 0,
                                  frame_->Editor()->Send(CanRedo) != 0);
     contents += "fold_headers\t" + ObserveFoldHeaders(*frame_->Editor()) + "\n";
+    const auto scheme = frame_->DocumentLanguageOverride();
+    contents += "scheme_override\t" + (scheme ? LanguageName(*scheme) : wxString()) + "\n";
+    // Observe the real modal tree for external native-key drivers. This seam
+    // provides no selection command and never applies a language itself.
+    if (auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
+        tree && tree->IsShownOnScreen()) {
+        size_t row = 0;
+        const auto visit = [&](auto&& self, wxTreeItemId parent) -> void {
+            wxTreeItemIdValue cookie;
+            for (auto item = tree->GetFirstChild(parent, cookie); item.IsOk();
+                 item = tree->GetNextChild(parent, cookie)) {
+                contents += wxString::Format("scheme_tree.%zu.label\t", row) + tree->GetItemText(item) + "\n";
+                if (item == tree->GetSelection()) contents += wxString::Format("scheme_tree_selected\t%zu\n", row);
+                ++row;
+                if (tree->IsExpanded(item)) self(self, item);
+            }
+        };
+        visit(visit, tree->GetRootItem());
+    }
     std::array<char, 256> font{};
     constexpr auto defaultStyle = static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::Default));
     frame_->Editor()->Send(StyleGetFont, defaultStyle, reinterpret_cast<intptr_t>(font.data()));
@@ -377,13 +413,17 @@ void ProcessObserver::Observe() {
         const auto command = ConsumeCommand(path);
         if (!command) return;
         commandPending_ = false;
-        sequence_ = command->sequence;
         WXNOTE_TRACE("observer.request", "\ttarget=%p\trequest=%llu", static_cast<void*>(frame_),
-                     DiagnosticRequest(sequence_));
+                     DiagnosticRequest(command->sequence));
         const auto& operation = command->operation;
         dispatching_ = true;
+        modalPublisher_.Start(observer_.GetInterval());
         DispatchObservedCommand(*frame_, operation, command->source, result_);
+        modalPublisher_.Stop();
         dispatching_ = false;
+        // Keep the previous acknowledgement during nested modal event loops.
+        // The new sequence confirms completion of the entire command callback.
+        sequence_ = command->sequence;
         // Restart can defer frame destruction until the next idle event.
         // Publish refreshes its menus, which must stop once shutdown begins.
         if (!frame_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
