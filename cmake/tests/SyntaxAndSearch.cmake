@@ -57,6 +57,12 @@ set_tests_properties(original_guides_settings_lifecycle PROPERTIES TIMEOUT 90)
 add_test(NAME original_clear_document_process COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/clear_document_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_clear_document_process PROPERTIES TIMEOUT 60)
+foreach(language zh_CN zh_TW)
+    add_test(NAME original_clear_document_process_${language} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/clear_document_process.py" "$<TARGET_FILE:wxnotepad>"
+        --language "${language}")
+    set_tests_properties(original_clear_document_process_${language} PROPERTIES TIMEOUT 60)
+endforeach()
 add_editor_test(document_controls original_document_controls 90)
 add_test(NAME original_boundary_settings_lifecycle COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/boundary_settings_process.py" "$<TARGET_FILE:document_controls>")

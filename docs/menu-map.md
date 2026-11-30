@@ -37,7 +37,7 @@ File
 Edit
   Undo; Redo
   Cut; Copy; Paste; Delete; Select All; Swap
-  Clear Clipboard
+  Clear Document; Clear Clipboard
   Copy to Clipboard > File Name; File Name and Ext.; Full Path Name; Copy All; Copy Add; Copy as RTF; Window Position
   Selection
     Duplicate
