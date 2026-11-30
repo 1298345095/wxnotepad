@@ -65,7 +65,13 @@ void Limits(EditorFrame* frame, const std::array<intptr_t, 5>& expected) {
         Choose(frame, mode);
         // A GTK resize/wrap allocation can follow menu dispatch. Observe the
         // settled native paint before scrolling, as in the resize fixtures.
-        NativePaint::Complete(editor);
+        NativePaint::Complete(editor, [editor, expectedDisplayRows = expected[0] + 1] {
+            // Painting the visible rows does not finish offscreen wrapping.
+            // Observe the original sample's complete pcs mapping before input.
+            return !editor->Send(GetWrapMode) ||
+                   editor->Send(VisibleFromDocLine, static_cast<uintptr_t>(editor->Send(GetLineCount))) ==
+                       expectedDisplayRows;
+        });
         const auto beforeScroll = editor->Send(GetFirstVisibleLine);
         Bottom(editor);
         const auto actual = editor->Send(GetFirstVisibleLine);
