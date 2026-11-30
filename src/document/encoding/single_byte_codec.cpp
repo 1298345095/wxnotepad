@@ -5,12 +5,45 @@
 #include <array>
 #include <algorithm>
 #include <optional>
+#ifdef __WXMSW__
+#include <windows.h>
+#endif
 
 namespace {
+// CP720 is absent from Linux iconv. This exact high-byte mapping is the
+// pinned original application's all-256 Open capture (encoding_316), verified
+// against Windows NLS. Low bytes retain their same-valued control/ASCII units.
+constexpr std::array<char32_t, 128> dos720HighBytes = {{
+    0x0080, 0x0081, 0x00e9, 0x00e2, 0x0084, 0x00e0, 0x0086, 0x00e7, 0x00ea, 0x00eb, 0x00e8, 0x00ef, 0x00ee,
+    0x008d, 0x008e, 0x008f, 0x0090, 0x0651, 0x0652, 0x00f4, 0x00a4, 0x0640, 0x00fb, 0x00f9, 0x0621, 0x0622,
+    0x0623, 0x0624, 0x00a3, 0x0625, 0x0626, 0x0627, 0x0628, 0x0629, 0x062a, 0x062b, 0x062c, 0x062d, 0x062e,
+    0x062f, 0x0630, 0x0631, 0x0632, 0x0633, 0x0634, 0x0635, 0x00ab, 0x00bb, 0x2591, 0x2592, 0x2593, 0x2502,
+    0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255d, 0x255c, 0x255b, 0x2510, 0x2514,
+    0x2534, 0x252c, 0x251c, 0x2500, 0x253c, 0x255e, 0x255f, 0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550,
+    0x256c, 0x2567, 0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256b, 0x256a, 0x2518, 0x250c,
+    0x2588, 0x2584, 0x258c, 0x2590, 0x2580, 0x0636, 0x0637, 0x0638, 0x0639, 0x063a, 0x0641, 0x00b5, 0x0642,
+    0x0643, 0x0644, 0x0645, 0x0646, 0x0647, 0x0648, 0x0649, 0x064a, 0x2261, 0x064b, 0x064c, 0x064d, 0x064e,
+    0x064f, 0x0650, 0x2248, 0x00b0, 0x2219, 0x00b7, 0x221a, 0x207f, 0x00b2, 0x25a0, 0x00a0,
+}};
 // Pinned original all-256 file captures preserve Windows' otherwise undefined
 // positions. Linux iconv rejects these positions; use the observed mappings.
 std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
+    if (page == 720) return value < 128 ? value : dos720HighBytes[value - 128];
     switch (page) {
+    case 864:
+        if (value == 0x25) return 0x25;
+        if (value == 0x9b || value == 0x9c || value == 0x9f) return value;
+        if (value == 0xa6 || value == 0xa7) return 0xf8be + value - 0xa6;
+        if (value == 0xff) return 0xf8c0;
+        break;
+    case 869:
+        if ((value >= 0x80 && value <= 0x85) || value == 0x87 || value == 0x93 || value == 0x94) return value;
+        break;
+    case 857:
+        if (value == 0xd5) return 0xf8bb;
+        if (value == 0xe7) return 0xf8bc;
+        if (value == 0xf2) return 0xf8bd;
+        break;
     case 1253:
         if (value == 0xaa) return 0xf8f9;
         if (value == 0xd2) return 0xf8fa;
@@ -35,9 +68,11 @@ std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
 }
 std::array<std::string, 256> MakeByteMappings(unsigned page) {
     std::array<std::string, 256> mappings;
+#ifndef __WXMSW__
     const wxCSConv converter(page == 28591   ? wxString("ISO-8859-1")
                              : page == 28605 ? wxString("ISO-8859-15")
                                              : wxString::Format("CP%u", page));
+#endif
     for (size_t value = 0; value < mappings.size(); ++value) {
         // Original all-256 application captures establish these nominally
         // undefined Windows bytes as same-valued C1 controls. Unix iconv
@@ -49,6 +84,14 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
         else if (const auto original = OriginalWindowsByte(page, value))
             mappings[value] = wxString(static_cast<wxUniChar>(*original)).utf8_string();
         else {
+#ifdef __WXMSW__
+            // wx's charset-name table omits most original DOS pages. Use the
+            // pinned original's numeric NLS converter instead of an ANSI fallback.
+            const char byte = static_cast<char>(value);
+            wchar_t unit = 0;
+            if (MultiByteToWideChar(page, 0, &byte, 1, &unit, 1) == 1)
+                mappings[value] = wxString(static_cast<wxUniChar>(unit)).utf8_string();
+#else
             // iconv can buffer a CP1255 base character until the next input.
             // Include a NUL sentinel in both wxString conversion passes, then
             // remove only that sentinel (an original NUL remains intact).
@@ -59,6 +102,7 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
             if (mappings[value].empty() && value >= 0x80 && value <= 0x9f &&
                 ((page >= 1253 && page <= 1258) || page == 874))
                 mappings[value] = wxString(static_cast<wxUniChar>(value)).utf8_string();
+#endif
         }
     }
     return mappings;
@@ -66,6 +110,22 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
 const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
     static const auto windows1252 = MakeByteMappings(1252);
     static const auto dos437 = MakeByteMappings(437);
+    static const auto dos850 = MakeByteMappings(850);
+    static const auto dos858 = MakeByteMappings(858);
+    static const auto dos852 = MakeByteMappings(852);
+    static const auto dos720 = MakeByteMappings(720);
+    static const auto dos864 = MakeByteMappings(864);
+    static const auto dos775 = MakeByteMappings(775);
+    static const auto dos855 = MakeByteMappings(855);
+    static const auto dos866 = MakeByteMappings(866);
+    static const auto dos863 = MakeByteMappings(863);
+    static const auto dos737 = MakeByteMappings(737);
+    static const auto dos869 = MakeByteMappings(869);
+    static const auto dos862 = MakeByteMappings(862);
+    static const auto dos861 = MakeByteMappings(861);
+    static const auto dos865 = MakeByteMappings(865);
+    static const auto dos860 = MakeByteMappings(860);
+    static const auto dos857 = MakeByteMappings(857);
     static const auto windows1250 = MakeByteMappings(1250);
     static const auto windows1251 = MakeByteMappings(1251);
     static const auto windows1253 = MakeByteMappings(1253);
@@ -79,6 +139,38 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
     static const auto iso8859_15 = MakeByteMappings(28605);
     using enum FileEncoding;
     switch (encoding) {
+    case Dos850:
+        return dos850;
+    case Dos858:
+        return dos858;
+    case Dos852:
+        return dos852;
+    case Dos720:
+        return dos720;
+    case Dos864:
+        return dos864;
+    case Dos775:
+        return dos775;
+    case Dos855:
+        return dos855;
+    case Dos866:
+        return dos866;
+    case Dos863:
+        return dos863;
+    case Dos737:
+        return dos737;
+    case Dos869:
+        return dos869;
+    case Dos862:
+        return dos862;
+    case Dos861:
+        return dos861;
+    case Dos865:
+        return dos865;
+    case Dos860:
+        return dos860;
+    case Dos857:
+        return dos857;
     case Windows1250:
         return windows1250;
     case Windows1251:
@@ -114,7 +206,10 @@ bool IsSingleByteEncoding(FileEncoding encoding) {
     return encoding == Windows1250 || encoding == Windows1251 || encoding == Windows1252 || encoding == Dos437 ||
            encoding == Iso8859_1 || encoding == Iso8859_15 || encoding == Windows1253 || encoding == Windows1254 ||
            encoding == Windows1255 || encoding == Windows1256 || encoding == Windows1257 || encoding == Windows1258 ||
-           encoding == Windows874;
+           encoding == Windows874 || encoding == Dos850 || encoding == Dos858 || encoding == Dos852 ||
+           encoding == Dos720 || encoding == Dos864 || encoding == Dos775 || encoding == Dos855 || encoding == Dos866 ||
+           encoding == Dos863 || encoding == Dos737 || encoding == Dos869 || encoding == Dos862 || encoding == Dos861 ||
+           encoding == Dos865 || encoding == Dos860 || encoding == Dos857;
 }
 
 std::string DecodeSingleByte(std::string_view bytes, FileEncoding encoding) {

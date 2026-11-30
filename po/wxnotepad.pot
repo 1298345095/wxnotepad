@@ -3514,6 +3514,66 @@ msgid "OCaml Source"
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Arabic (DOS-864)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Baltic (DOS-775)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Cyrillic (primarily Russian) (IBM855)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM French Canadian (DOS-863)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Greek (DOS-737)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Hebrew (DOS-862)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Icelandic (DOS-861)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-1 (DOS-850)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-1 + Euro Symbol (DOS-858)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Latin-2 (DOS-852)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Modern Greek (DOS-869)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Nordic (DOS-865)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Portuguese (DOS-860)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Russian (DOS-866)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "OEM Turkish (DOS-857)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
 msgid "OEM United States (DOS-437)"
 msgstr ""
 
@@ -4944,6 +5004,10 @@ msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Transparent ASMO (DOS-720)"
 msgstr ""
 
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.

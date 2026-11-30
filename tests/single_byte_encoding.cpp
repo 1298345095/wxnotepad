@@ -32,7 +32,26 @@ struct Codec {
     std::string bytes, text;
     const char* group = nullptr;
 };
-#ifdef REMAINING_WINDOWS_CODECS
+#if defined(OEM_DOS_CODECS)
+const std::array<Codec, 16> codecs = {{
+    {850, "OEM Latin-1 (DOS-850)", "DOS-850", "IBM850", "\x80\x82", "Çé", "Western European"},
+    {858, "OEM Latin-1 + Euro Symbol (DOS-858)", "DOS-858", "IBM858", "\x80\x82", "Çé", "Western European"},
+    {852, "OEM Latin-2 (DOS-852)", "DOS-852", "IBM852", "\x80\x82", "Çé", "Central and Eastern European"},
+    {720, "Transparent ASMO (DOS-720)", "DOS-720", "DOS-720", "\xa0\xa1", "بة", "Arabic"},
+    {864, "OEM Arabic (DOS-864)", "OEM Arabic", "IBM864", "\xc7\xc8", "ﺍﺑ", "Arabic"},
+    {775, "OEM Baltic (DOS-775)", "DOS-775", "IBM775", "\x80\x82", "Ćé", "Baltic and Northern European"},
+    {855, "OEM Cyrillic (primarily Russian) (IBM855)", "OEM Cyrillic", "IBM855", "\x80\x82", "ђѓ", "Cyrillic"},
+    {866, "OEM Russian (DOS-866)", "DOS-866", "CP866", "\x80\x82", "АВ", "Cyrillic"},
+    {863, "OEM French Canadian (DOS-863)", "DOS-863", "IBM863", "\x80\x82", "Çé", "Western European"},
+    {737, "OEM Greek (DOS-737)", "DOS-737", "IBM737", "\x80\x82", "ΑΓ", "Greek"},
+    {869, "OEM Modern Greek (DOS-869)", "DOS-869", "IBM869", "\x86\x9b", "Άά", "Greek"},
+    {862, "OEM Hebrew (DOS-862)", "DOS-862", "DOS-862", "\x80\x82", "אג", "Hebrew"},
+    {861, "OEM Icelandic (DOS-861)", "DOS-861", "IBM861", "\x80\x82", "Çé", "Baltic and Northern European"},
+    {865, "OEM Nordic (DOS-865)", "DOS-865", "IBM865", "\x80\x82", "Çé", "Baltic and Northern European"},
+    {860, "OEM Portuguese (DOS-860)", "DOS-860", "IBM860", "\x80\x82", "Çé", "Western European"},
+    {857, "OEM Turkish (DOS-857)", "DOS-857", "IBM857", "\x80\x82", "Çé", "Turkish"},
+}};
+#elif defined(REMAINING_WINDOWS_CODECS)
 const std::array<Codec, 7> codecs = {{
     {1253, "Windows-1253", "Windows-1253", "Windows-1253", "\xc1\xe1", "Αα", "Greek"},
     {1254, "Windows-1254", "Windows-1254", "Windows-1254", "\xd0\xfd", "Ğı", "Turkish"},
@@ -322,7 +341,26 @@ void Saves(EditorFrame* frame) {
 }
 void Detection(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("single-byte-detection.txt");
-#ifdef REMAINING_WINDOWS_CODECS
+#if defined(OEM_DOS_CODECS)
+    const std::array<std::vector<const char*>, 16> aliases = {{
+        {"IBM850", "ibm850", "cp850"},
+        {"IBM858", "ibm858", "ibm00858", "cp858"},
+        {"IBM852", "ibm852", "cp852"},
+        {"DOS-720", "dos720", "cp720"},
+        {"IBM864", "ibm864", "cp864"},
+        {"IBM775", "ibm775", "cp775"},
+        {"IBM855", "ibm855", "cp855"},
+        {"CP866", "cp866", "ibm866"},
+        {"IBM863", "ibm863", "cp863"},
+        {"IBM737", "ibm737", "cp737"},
+        {"IBM869", "ibm869", "cp869"},
+        {"DOS-862", "dos862", "cp862"},
+        {"IBM861", "ibm861", "cp861"},
+        {"IBM865", "ibm865", "cp865"},
+        {"IBM860", "ibm860", "cp860"},
+        {"IBM857", "ibm857", "cp857"},
+    }};
+#elif defined(REMAINING_WINDOWS_CODECS)
     const std::array<std::vector<const char*>, 7> aliases = {{
         {"Windows-1253", "windows1253", "cp1253"},
         {"Windows-1254", "windows1254", "cp1254"},

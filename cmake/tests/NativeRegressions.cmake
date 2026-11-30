@@ -1028,3 +1028,42 @@ add_test(NAME original_remaining_windows_current_process COMMAND "${Python3_EXEC
     --cmake-dir "${CMAKE_BINARY_DIR}"
     --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/remaining-windows-current-process")
 set_tests_properties(original_remaining_windows_current_process PROPERTIES TIMEOUT 90)
+
+add_executable(oem_dos_codec tests/oem_dos_codec.cpp)
+target_link_libraries(oem_dos_codec PRIVATE editor_features)
+target_compile_definitions(oem_dos_codec PRIVATE
+    "OEM_DOS_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_316\"")
+if(MSVC)
+    target_compile_options(oem_dos_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_oem_dos_codecs COMMAND oem_dos_codec)
+set_tests_properties(original_oem_dos_codecs PROPERTIES TIMEOUT 30)
+
+add_gui_program(oem_dos_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(oem_dos_encoding PRIVATE OEM_DOS_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_316\"")
+add_dependencies(oem_dos_encoding wxnotepad_catalogs)
+add_test(NAME original_oem_dos_encoding COMMAND oem_dos_encoding)
+set_tests_properties(original_oem_dos_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_oem_dos_native_keys COMMAND oem_dos_encoding)
+set_tests_properties(original_oem_dos_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_oem_dos_localized_${language} COMMAND oem_dos_encoding)
+    set_tests_properties(original_oem_dos_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+
+# Four pages per process case retain the original 90-second lifecycle guard.
+foreach(group RANGE 0 3)
+    add_test(NAME original_oem_dos_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/oem_dos_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}"
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-process-${group}")
+    set_tests_properties(original_oem_dos_process_${group} PROPERTIES TIMEOUT 90)
+    add_test(NAME original_oem_dos_current_process_${group} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/oem_dos_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --group "${group}" --current
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/oem-dos-current-process-${group}")
+    set_tests_properties(original_oem_dos_current_process_${group} PROPERTIES TIMEOUT 90)
+endforeach()

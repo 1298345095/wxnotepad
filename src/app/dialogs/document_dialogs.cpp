@@ -114,10 +114,12 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
-    constexpr std::array choices = {Utf8,        Utf16Le,     Gbk,         Utf16Be,     Gb18030,     Big5,
-                                    Windows1252, Dos437,      Windows932,  Windows949,  Windows1250, Windows1251,
-                                    Iso8859_1,   Iso8859_15,  Windows1253, Windows1254, Windows1255, Windows1256,
-                                    Windows1257, Windows1258, Windows874};
+    constexpr std::array choices = {
+        Utf8,        Utf16Le,     Gbk,         Utf16Be,     Gb18030,    Big5,       Windows1252, Dos437,
+        Windows932,  Windows949,  Windows1250, Windows1251, Iso8859_1,  Iso8859_15, Windows1253, Windows1254,
+        Windows1255, Windows1256, Windows1257, Windows1258, Windows874, Dos850,     Dos858,      Dos852,
+        Dos720,      Dos864,      Dos775,      Dos855,      Dos866,     Dos863,     Dos737,      Dos869,
+        Dos862,      Dos861,      Dos865,      Dos860,      Dos857};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -184,6 +186,10 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     // TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
     add(western, _("Latin-1 (ISO 8859-1)"), EncodingChoice(FileEncoding::Iso8859_1));
     add(western, _("Latin-9 (ISO 8859-15)"), EncodingChoice(FileEncoding::Iso8859_15));
+    add(western, _("OEM Latin-1 (DOS-850)"), EncodingChoice(FileEncoding::Dos850));
+    add(western, _("OEM Latin-1 + Euro Symbol (DOS-858)"), EncodingChoice(FileEncoding::Dos858));
+    add(western, _("OEM Portuguese (DOS-860)"), EncodingChoice(FileEncoding::Dos860));
+    add(western, _("OEM French Canadian (DOS-863)"), EncodingChoice(FileEncoding::Dos863));
     // Original Encoding_AddToTreeView keeps Unicode and Western European
     // first, then orders delivered categories by their translated labels.
     const auto addGroup = [&](const wxString& label) {
@@ -196,8 +202,13 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     };
     const auto arabic = addGroup(_("Arabic"));
     add(arabic, _("Windows-1256"), EncodingChoice(FileEncoding::Windows1256));
+    add(arabic, _("Transparent ASMO (DOS-720)"), EncodingChoice(FileEncoding::Dos720));
+    add(arabic, _("OEM Arabic (DOS-864)"), EncodingChoice(FileEncoding::Dos864));
     const auto baltic = addGroup(_("Baltic and Northern European"));
     add(baltic, _("ANSI Baltic (Windows-1257)"), EncodingChoice(FileEncoding::Windows1257));
+    add(baltic, _("OEM Baltic (DOS-775)"), EncodingChoice(FileEncoding::Dos775));
+    add(baltic, _("OEM Icelandic (DOS-861)"), EncodingChoice(FileEncoding::Dos861));
+    add(baltic, _("OEM Nordic (DOS-865)"), EncodingChoice(FileEncoding::Dos865));
     const auto chinese = addGroup(_("Chinese"));
     add(chinese, _("Simplified Chinese (GBK, GB2312)"), EncodingChoice(FileEncoding::Gbk));
     add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
@@ -213,18 +224,25 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
     const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));
+    add(central, _("OEM Latin-2 (DOS-852)"), EncodingChoice(FileEncoding::Dos852));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CYRILLIC, encoding-selection category.
     const auto cyrillic = addGroup(_("Cyrillic"));
     add(cyrillic, _("Windows-1251"), EncodingChoice(FileEncoding::Windows1251));
+    add(cyrillic, _("OEM Cyrillic (primarily Russian) (IBM855)"), EncodingChoice(FileEncoding::Dos855));
+    add(cyrillic, _("OEM Russian (DOS-866)"), EncodingChoice(FileEncoding::Dos866));
     const auto greek = addGroup(_("Greek"));
     add(greek, _("Windows-1253"), EncodingChoice(FileEncoding::Windows1253));
+    add(greek, _("OEM Greek (DOS-737)"), EncodingChoice(FileEncoding::Dos737));
+    add(greek, _("OEM Modern Greek (DOS-869)"), EncodingChoice(FileEncoding::Dos869));
     const auto hebrew = addGroup(_("Hebrew"));
     add(hebrew, _("Windows-1255"), EncodingChoice(FileEncoding::Windows1255));
+    add(hebrew, _("OEM Hebrew (DOS-862)"), EncodingChoice(FileEncoding::Dos862));
     const auto southeast = addGroup(_("Southeast Asia"));
     add(southeast, _("Thai (TIS-620, Windows-874, ISO 8859-11)"), EncodingChoice(FileEncoding::Windows874));
     add(southeast, _("Vietnamese (Windows-1258)"), EncodingChoice(FileEncoding::Windows1258));
     const auto turkish = addGroup(_("Turkish"));
     add(turkish, _("Windows-1254"), EncodingChoice(FileEncoding::Windows1254));
+    add(turkish, _("OEM Turkish (DOS-857)"), EncodingChoice(FileEncoding::Dos857));
     tree->ExpandAll();
     contents->Add(tree, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(DialogPaddingDip));
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL,

@@ -72,6 +72,22 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Windows1257, 1257, "Windows-1257", "CP1257"},
     {FileEncoding::Windows1258, 1258, "Windows-1258", "CP1258"},
     {FileEncoding::Windows874, 874, "TIS-620", "CP874"},
+    {FileEncoding::Dos850, 850, "DOS-850", "CP850"},
+    {FileEncoding::Dos858, 858, "DOS-858", "CP858"},
+    {FileEncoding::Dos852, 852, "DOS-852", "CP852"},
+    {FileEncoding::Dos720, 720, "DOS-720", "CP720"},
+    {FileEncoding::Dos864, 864, "OEM Arabic", "CP864"},
+    {FileEncoding::Dos775, 775, "DOS-775", "CP775"},
+    {FileEncoding::Dos855, 855, "OEM Cyrillic", "CP855"},
+    {FileEncoding::Dos866, 866, "DOS-866", "CP866"},
+    {FileEncoding::Dos863, 863, "DOS-863", "CP863"},
+    {FileEncoding::Dos737, 737, "DOS-737", "CP737"},
+    {FileEncoding::Dos869, 869, "DOS-869", "CP869"},
+    {FileEncoding::Dos862, 862, "DOS-862", "CP862"},
+    {FileEncoding::Dos861, 861, "DOS-861", "CP861"},
+    {FileEncoding::Dos865, 865, "DOS-865", "CP865"},
+    {FileEncoding::Dos860, 860, "DOS-860", "CP860"},
+    {FileEncoding::Dos857, 857, "DOS-857", "CP857"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -176,7 +192,11 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     // Windows accepts every byte in these single-byte repertoires. In
     // particular iconv rejects CP1252's five C1 mappings and may not expose the
     // numeric ISO-8859-1 converter name used before the original alias rewrite.
-    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 28591 || page == 28605) return true;
+    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 28591 || page == 28605 || page == 850 ||
+        page == 858 || page == 852 || page == 720 || page == 864 || page == 775 || page == 855 || page == 866 ||
+        page == 863 || page == 737 || page == 869 || page == 862 || page == 861 || page == 865 || page == 860 ||
+        page == 857)
+        return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
