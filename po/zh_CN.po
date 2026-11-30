@@ -2354,6 +2354,11 @@ msgstr "启用多选(&M)"
 msgid "Enable &periodic backup."
 msgstr "启用定期备份(&P)。"
 
+#. TRANSLATORS: Original IDM_SET_LATEX_INPUT_METHOD, after Auto Completion Ignore Case.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Enable LaTe&X Input Method"
+msgstr "启用 LaTeX 输入法(&X)"
+
 #: src/app/dialogs/enclose_selection_dialog.cpp
 msgid "Enclose Selection"
 msgstr "包围选中文本"
