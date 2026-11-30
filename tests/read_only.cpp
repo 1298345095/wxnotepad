@@ -179,7 +179,8 @@ void CommandOutcomes(EditorFrame* frame) {
             menuLabel = "Duplicate";
         else if (label == "Transpose Lines")
             menuLabel = "Transpose";
-        const int id = frame->GetMenuBar()->FindMenuItem(eolCommand ? "File" : "Edit", menuLabel);
+        const char* menu = eolCommand ? "File" : label.starts_with("URL ") ? "Tools" : "Edit";
+        const int id = frame->GetMenuBar()->FindMenuItem(menu, menuLabel);
         Require(id != wxNOT_FOUND && frame->GetMenuBar()->IsEnabled(id) == enabled,
                 "original nonempty/capability-based editing menu remains enabled during protection");
         Require(frame->GetMenuBar()->IsEnabled(wxID_CUT) && !frame->GetMenuBar()->IsEnabled(wxID_UNDO) &&
