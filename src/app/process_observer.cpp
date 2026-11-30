@@ -78,19 +78,27 @@ void DispatchObservedCommand(EditorFrame& frame, const wxString& operation, cons
     }
 }
 
-wxString ObserveMenu(const wxMenu& menu, const wxString& path) {
-    wxString state;
+void ObserveMenu(const wxMenu& menu, const wxString& path, wxString& state) {
     size_t index = 0;
     for (const auto* item : menu.GetMenuItems()) {
-        const auto itemPath = path + wxString::Format("/%zu", index++);
+        const auto itemIndex = index++;
         if (item->IsSeparator()) continue;
+        const auto itemPath = path + wxString::Format("/%zu", itemIndex);
         const auto key = wxString::Format("menu.%d.", item->GetId());
-        state += key + "path\t" + itemPath + "\n" + key + "label\t" + item->GetItemLabel() + "\n";
-        state += key + wxString::Format("enabled\t%d\n", item->IsEnabled());
-        state += key + wxString::Format("checked\t%d\n", item->IsCheckable() && item->IsChecked());
-        if (const auto* children = item->GetSubMenu()) state += ObserveMenu(*children, itemPath);
+        state += key;
+        state += wxS("path\t");
+        state += itemPath;
+        state += '\n';
+        state += key;
+        state += wxS("label\t");
+        state += item->GetItemLabel();
+        state += '\n';
+        state += key;
+        state += item->IsEnabled() ? wxS("enabled\t1\n") : wxS("enabled\t0\n");
+        state += key;
+        state += item->IsCheckable() && item->IsChecked() ? wxS("checked\t1\n") : wxS("checked\t0\n");
+        if (const auto* children = item->GetSubMenu()) ObserveMenu(*children, itemPath, state);
     }
-    return state;
 }
 } // namespace
 
@@ -337,7 +345,7 @@ void ProcessObserver::Publish() {
     const auto* menuBar = frame_->GetMenuBar();
     for (size_t index = 0; index < menuBar->GetMenuCount(); ++index) {
         contents += wxString::Format("menu_top.%zu.label\t", index) + menuBar->GetMenuLabel(index) + "\n";
-        contents += ObserveMenu(*menuBar->GetMenu(index), wxString::Format("%zu", index));
+        ObserveMenu(*menuBar->GetMenu(index), wxString::Format("%zu", index), contents);
     }
     // A reader can temporarily deny replacement on Windows. IPC errors must
     // stay out of wxLogGui: its deferred modal dialog can outlive the frame.
