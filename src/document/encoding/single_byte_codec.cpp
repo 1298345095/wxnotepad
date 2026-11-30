@@ -39,7 +39,6 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
                              : page == 28605 ? wxString("ISO-8859-15")
                                              : wxString::Format("CP%u", page));
     for (size_t value = 0; value < mappings.size(); ++value) {
-        const char byte = static_cast<char>(value);
         // Original all-256 application captures establish these nominally
         // undefined Windows bytes as same-valued C1 controls. Unix iconv
         // rejects them (encoding_175 and encoding_303 fixtures).
@@ -50,7 +49,13 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
         else if (const auto original = OriginalWindowsByte(page, value))
             mappings[value] = wxString(static_cast<wxUniChar>(*original)).utf8_string();
         else {
-            mappings[value] = wxString(&byte, converter, 1).utf8_string();
+            // iconv can buffer a CP1255 base character until the next input.
+            // Include a NUL sentinel in both wxString conversion passes, then
+            // remove only that sentinel (an original NUL remains intact).
+            const char terminated[] = {static_cast<char>(value), '\0'};
+            auto decoded = wxString(terminated, converter, sizeof(terminated));
+            if (!decoded.empty()) decoded.RemoveLast();
+            mappings[value] = decoded.utf8_string();
             if (mappings[value].empty() && value >= 0x80 && value <= 0x9f &&
                 ((page >= 1253 && page <= 1258) || page == 874))
                 mappings[value] = wxString(static_cast<wxUniChar>(value)).utf8_string();
