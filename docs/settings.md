@@ -187,7 +187,7 @@ the text undo stack and save point; enabling it again does not recover the old
 snapshots. Frames without a settings store keep both preferences in memory.
 
 Save Settings On Exit is enabled by default. A disabled exit save writes only
-`SaveSettings=0`, retaining the previously stored view choices. Save Settings Now
+`SaveSettings=0`, retaining the previously stored view choices. Save Settings Now (F7)
 writes current choices even while exit saving is disabled. Default-valued fields
 are omitted, as in the original. Other keys, sections and comments survive. Writes
 use the original Unicode INI format (UTF-16LE with BOM); the reader also accepts

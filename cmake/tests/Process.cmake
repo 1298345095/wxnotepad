@@ -41,6 +41,9 @@ set_tests_properties(native_diagnostic_process PROPERTIES TIMEOUT 60)
 add_test(NAME original_settings_lifecycle COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_settings_lifecycle PROPERTIES TIMEOUT 60)
+add_test(NAME original_settings_access_process COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/settings_access_process.py" "$<TARGET_FILE:wxnotepad>")
+set_tests_properties(original_settings_access_process PROPERTIES TIMEOUT 120)
 add_test(NAME original_file_watching_settings COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_watching_settings_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(original_file_watching_settings PROPERTIES TIMEOUT 60)
