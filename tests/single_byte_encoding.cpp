@@ -131,6 +131,14 @@ void OriginalBytes(EditorFrame* frame) {
         const auto choice = DefaultEncodingChoice(page);
         Require(choice.has_value(), "original numeric default resolves to a delivered single-byte encoding");
         const auto path = TestFiles::TemporaryDirectory("single-byte-" + std::to_string(page) + ".txt");
+        const std::string boundaries("A\0\r\n", 4);
+        const auto boundaryBytes = codec.bytes + boundaries + codec.bytes;
+        TestFiles::WriteBytes(path, boundaryBytes);
+        Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) == codec.text + boundaries + codec.text,
+                "explicit single-byte load preserves terminal and repeated repertoire around NUL and CRLF");
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == boundaryBytes,
+                "actual Save preserves independent single-byte boundary bytes including NUL and CRLF");
         TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / "all256.bin"));
         const auto prefix = "cp" + std::to_string(page);
         Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
