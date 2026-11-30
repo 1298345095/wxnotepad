@@ -118,6 +118,12 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::MacTurkish, 10081, "Mac Turkish", "CP10081"},
     {FileEncoding::MacRomanian, 10010, "Mac Romanian", "CP10010"},
     {FileEncoding::MacUkrainian, 10017, "Mac Ukrainian", "CP10017"},
+    {FileEncoding::Ebcdic37, 37, "EBCDIC (US-Canada)", "CP37"},
+    {FileEncoding::Ebcdic1140, 1140, "EBCDIC (US-Canada Euro)", "CP1140"},
+    {FileEncoding::Ebcdic500, 500, "EBCDIC (Intl.)", "CP500"},
+    {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
+    {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
+    {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -238,7 +244,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 20866 || page == 21866 || page == 850 ||
         page == 858 || page == 852 || page == 720 || page == 864 || page == 775 || page == 855 || page == 866 ||
         page == 863 || page == 737 || page == 869 || page == 862 || page == 861 || page == 865 || page == 860 ||
-        page == 857)
+        page == 857 || page == 37 || page == 1140 || page == 500 || page == 870 || page == 875 || page == 1026)
         return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)

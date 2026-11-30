@@ -2816,6 +2816,11 @@ msgstr "GraphViz Dot"
 msgid "Greek"
 msgstr "希腊语"
 
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_CP875.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Greek Modern (CP875)"
+msgstr "现代希腊语(CP875)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Groovy Script"
 msgstr "Groovy 脚本"
@@ -2993,6 +2998,11 @@ msgstr "插入(&N)"
 msgid "IAFS — Inhibit Arabic form s&haping"
 msgstr "IAFS — 禁用阿拉伯字形塑形(&I)"
 
+# Original: IDS_ENCODINGGROUP_EBCDIC.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "IBM EBCDIC"
+msgstr "IBM EBCDIC"
+
 #: src/syntax/generated/style_profiles.h
 msgid "IME Indicator"
 msgstr "输入法指示"
@@ -3123,6 +3133,11 @@ msgstr "接口"
 #: src/syntax/generated/style_profiles.h
 msgid "Internal Filter"
 msgstr "内部滤镜"
+
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_IBM500.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "International (IBM500)"
+msgstr "国际码(IBM500)"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Intrinsic"
@@ -3282,6 +3297,11 @@ msgstr "Latin-1 (ISO 8859-1)"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (Windows-1252)"
 msgstr "Latin-1 (Windows-1252)"
+
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_IBM870.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (IBM870)"
+msgstr "Latin-2 (IBM870)"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-2 (ISO 8859-2)"
@@ -5374,6 +5394,11 @@ msgstr "元组"
 msgid "Turkish"
 msgstr "土耳其"
 
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_IBM1026.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Turkish (Latin-5) (IBM1026)"
+msgstr "土耳其语(Latin-5) (IBM1026)"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Type"
 msgstr "类型"
@@ -5413,6 +5438,16 @@ msgstr "URL 组成部分编码"
 #: src/editor/special_insert.h
 msgid "US — Unit Separator (&Segment separator)"
 msgstr "US — 单元分隔符(片段分隔符)(&U)"
+
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_IBM037.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "US-Canada (IBM037)"
+msgstr "美国-加拿大(IBM037)"
+
+# Original: locale/zh-Hans/Notepad4.rc, IDS_ENCODING_IBM1140.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "US-Canada + Euro Symbol (IBM1140)"
+msgstr "美国-加拿大 + 欧元符号(IBM1140)"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "UTF-16BE with BOM"

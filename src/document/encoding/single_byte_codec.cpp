@@ -34,6 +34,21 @@ std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
     if (const auto iso = OriginalIsoByte(page, value)) return iso;
     if (page == 720) return value < 128 ? value : dos720HighBytes[value - 128];
     switch (page) {
+    // Independently captured Windows EBCDIC positions differ from Linux iconv.
+    case 870:
+        if (value == 0xb0) return 0x02d9;
+        break;
+    case 875:
+        if (value == 0x6a) return 0x007c;
+        if (value == 0x74) return 0x00a0;
+        if (value == 0xdd) return 0x0387;
+        if (value == 0xdc || value == 0xe1 || value == 0xec || value == 0xed || value == 0xfc || value == 0xfd)
+            return 0x001a;
+        break;
+    case 1026:
+        if (value == 0x9d) return 0x00b8;
+        if (value == 0xbc) return 0x00af;
+        break;
     case 864:
         if (value == 0x25) return 0x25;
         if (value == 0x9b || value == 0x9c || value == 0x9f) return value;
@@ -74,6 +89,7 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
     std::array<std::string, 256> mappings;
 #ifndef __WXMSW__
     const wxCSConv converter(page >= 28591 && page <= 28606 ? wxString::Format("ISO-8859-%u", page - 28590)
+                             : page == 37                   ? wxString("IBM037")
                              : page == 20866                ? wxString("KOI8-R")
                              : page == 21866                ? wxString("KOI8-U")
                                                             : wxString::Format("CP%u", page));
@@ -208,6 +224,12 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
     static const auto iso8859_16 = MakeByteMappings(28606);
     static const auto koi8r = MakeByteMappings(20866);
     static const auto koi8u = MakeByteMappings(21866);
+    static const auto ebcdic37 = MakeByteMappings(37);
+    static const auto ebcdic1140 = MakeByteMappings(1140);
+    static const auto ebcdic500 = MakeByteMappings(500);
+    static const auto ebcdic870 = MakeByteMappings(870);
+    static const auto ebcdic875 = MakeByteMappings(875);
+    static const auto ebcdic1026 = MakeByteMappings(1026);
     static const auto iso8859_1 = MakeByteMappings(28591);
     static const auto iso8859_15 = MakeByteMappings(28605);
     using enum FileEncoding;
@@ -292,6 +314,18 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
         return koi8r;
     case Koi8U:
         return koi8u;
+    case Ebcdic37:
+        return ebcdic37;
+    case Ebcdic1140:
+        return ebcdic1140;
+    case Ebcdic500:
+        return ebcdic500;
+    case Ebcdic870:
+        return ebcdic870;
+    case Ebcdic875:
+        return ebcdic875;
+    case Ebcdic1026:
+        return ebcdic1026;
     case Iso8859_1:
         return iso8859_1;
     case Iso8859_15:
@@ -319,7 +353,9 @@ bool IsSingleByteEncoding(FileEncoding encoding) {
            encoding == Iso8859_8I || encoding == Koi8R || encoding == Koi8U || encoding == MacRoman ||
            encoding == MacLatin2 || encoding == MacArabic || encoding == MacCroatian || encoding == MacCyrillic ||
            encoding == MacGreek || encoding == MacHebrew || encoding == MacIcelandic || encoding == MacThai ||
-           encoding == MacTurkish || encoding == MacRomanian || encoding == MacUkrainian;
+           encoding == MacTurkish || encoding == MacRomanian || encoding == MacUkrainian || encoding == Ebcdic37 ||
+           encoding == Ebcdic1140 || encoding == Ebcdic500 || encoding == Ebcdic870 || encoding == Ebcdic875 ||
+           encoding == Ebcdic1026;
 }
 
 std::string DecodeSingleByte(std::string_view bytes, FileEncoding encoding) {
@@ -335,6 +371,9 @@ LegacyEncoded EncodeSingleByte(std::string_view utf8, FileEncoding encoding) {
     // UTF-16 code unit. wx/iconv best-fit and undefined-byte behavior differ;
     // inverting the measured decode mapping preserves the original repertoire.
     const auto& mappings = ByteMappings(encoding);
+    // Original Save substitutes the destination's question-mark byte:
+    // ASCII-compatible pages use 3F, while EBCDIC uses 6F.
+    const auto replacement = static_cast<char>(std::find(mappings.begin(), mappings.end(), "?") - mappings.begin());
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {
         const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);
@@ -345,7 +384,7 @@ LegacyEncoded EncodeSingleByte(std::string_view utf8, FileEncoding encoding) {
                 static_cast<char>(OriginalMacSaveByte(encoding, static_cast<unsigned>(found - mappings.begin())));
         else {
             result.loss = true;
-            result.bytes.append(Scintilla::Internal::UTF16LengthFromUTF8ByteCount(length), '?');
+            result.bytes.append(Scintilla::Internal::UTF16LengthFromUTF8ByteCount(length), replacement);
         }
         offset += length;
     }

@@ -70,7 +70,13 @@ enum class FileEncoding {
     MacThai,
     MacTurkish,
     MacRomanian,
-    MacUkrainian
+    MacUkrainian,
+    Ebcdic37,
+    Ebcdic1140,
+    Ebcdic500,
+    Ebcdic870,
+    Ebcdic875,
+    Ebcdic1026
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

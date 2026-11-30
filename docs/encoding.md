@@ -242,7 +242,6 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | Unicode | UTF-7 (65000) |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
 | Macintosh | 10000, 10029, 10004, 10008, 10002, 10082, 10007, 10006, 10005, 10079, 10001, 10003, 10021, 10081, 10010, 10017 |
-| EBCDIC | 37, 1140, 500, 870, 875, 1026 |
 | Stateful | HZ 52936; ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 |
 
 ANSI and OEM catalog entries resolve through the native inputs. They are usable
@@ -404,3 +403,39 @@ Strict weak/default/declaration candidates reject the original private-use
 slots; explicit source selection preserves those characters. The existing
 loss confirmation and one-placeholder-per-UTF-16-unit behavior remain in force.
 See [the Macintosh fixtures](../tests/fixtures/encoding_317/README.md).
+
+## EBCDIC file bytes and Unicode text
+
+The six original EBCDIC identities are 37, 1140, 500, 870, 875 and 1026.
+Their numeric defaults, original aliases, source/current identities, status
+labels and identifiers use the existing file lifecycle. The IBM EBCDIC picker
+group stays last, with the original six-entry order in all three interface
+languages. No EBCDIC detection guess is added.
+
+Windows uses each numeric NLS converter. Linux provides the exact IBM037,
+CP1140, CP500, CP870, CP875 and CP1026 converters, with twelve independently
+observed compatibility positions in CP870, CP875 and CP1026. CP37 and CP1140
+differ at byte 9F: currency sign versus Euro. CP875's six undefined positions
+decode as U+001A and save as 3F. Original strict default/declaration validation
+accepts every byte in all six pages, including these CP875 positions.
+
+All control bytes decode before editor newline handling. EBCDIC CRLF is 0D25,
+LF is 25, TAB is 05 and space is 40. Byte 15 remains U+0085 and byte 0A remains
+U+008E; newline conversion changes the decoded CR/LF characters and then
+encodes the result. Loss confirmation replaces each unsupported UTF-16 unit
+with the EBCDIC question mark at 6F, preserving rich editor text and history.
+Save variants use the current encoding; explicit-legacy backups retain the
+original UTF-8 editor-buffer boundary.
+
+Independent original captures in tests/fixtures/encoding_322 cover every byte,
+undefined positions, NUL, mixed controls, newline conversion, loss acceptance
+and cancellation, and configured-default/declaration loading. The existing
+packaged child-process flows preserve the separate source/current choices
+through Restart and New Window.
+
+For EBCDIC source bytes C1 9F 0D 25 and UTF-8 current encoding, a child using
+default CP1252 loads ÁŸ followed by CR and a literal percent sign. Its EOL mode
+is therefore CR, while the parent's decoded EBCDIC text uses CRLF. A legacy
+current child also derives EOL mode from the newly decoded source. Independent
+original parent/child captures specify this distinction; the process fixtures
+assert the child's exact mode as well as its Save bytes and retained parent state.

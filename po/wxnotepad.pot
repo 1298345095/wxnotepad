@@ -2684,6 +2684,10 @@ msgstr ""
 msgid "Greek"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Greek Modern (CP875)"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Groovy Script"
 msgstr ""
@@ -2859,6 +2863,10 @@ msgstr ""
 msgid "IAFS — Inhibit Arabic form s&haping"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "IBM EBCDIC"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "IME Indicator"
 msgstr ""
@@ -2982,6 +2990,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "Internal Filter"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "International (IBM500)"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -3140,6 +3152,10 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (Windows-1252)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Latin-2 (IBM870)"
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
@@ -5159,6 +5175,10 @@ msgstr ""
 msgid "Turkish"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Turkish (Latin-5) (IBM1026)"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Type"
 msgstr ""
@@ -5197,6 +5217,14 @@ msgstr ""
 
 #: src/editor/special_insert.h
 msgid "US — Unit Separator (&Segment separator)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "US-Canada (IBM037)"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "US-Canada + Euro Symbol (IBM1140)"
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
