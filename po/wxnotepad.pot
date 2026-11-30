@@ -978,6 +978,10 @@ msgstr ""
 msgid "ANSI Art"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ANSI Baltic (Windows-1257)"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "ANSYS APDL"
 msgstr ""
@@ -1100,6 +1104,10 @@ msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Applies to literal searches. Use word boundaries in a regular expression."
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Arabic"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -1232,6 +1240,10 @@ msgstr ""
 #. TRANSLATORS: IDD_AUTOSAVE IDC_AUTOSAVE_PERIOD accessible input name; units are seconds.
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "Backup period in seconds"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Baltic and Northern European"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -2641,6 +2653,10 @@ msgstr ""
 msgid "GraphViz Dot"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Greek"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Groovy Script"
 msgstr ""
@@ -2745,6 +2761,10 @@ msgstr ""
 
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Headers and Footers"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Hebrew"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -4444,6 +4464,10 @@ msgstr ""
 msgid "Source encoding"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Southeast Asia"
+msgstr ""
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_DELIMITER_SPACE; a space character delimiter.
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 #: src/app/dialogs/csv_options_dialog.cpp
@@ -4726,6 +4750,10 @@ msgstr ""
 msgid "Text qualifier"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
+msgstr ""
+
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
 msgid "The command contains an unfinished quote."
@@ -4934,6 +4962,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "Tuple"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Turkish"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -5153,6 +5185,10 @@ msgstr ""
 msgid "Verilog HDL Source"
 msgstr ""
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Vietnamese (Windows-1258)"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Vim Script"
 msgstr ""
@@ -5227,6 +5263,22 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1253"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1254"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1255"
+msgstr ""
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1256"
 msgstr ""
 
 #. TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.

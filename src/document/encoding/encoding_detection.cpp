@@ -65,6 +65,13 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Windows1251, 1251, "Windows-1251", "CP1251"},
     {FileEncoding::Iso8859_1, 28591, "ISO 8859-1", "CP28591"},
     {FileEncoding::Iso8859_15, 28605, "ISO 8859-15", "CP28605"},
+    {FileEncoding::Windows1253, 1253, "Windows-1253", "CP1253"},
+    {FileEncoding::Windows1254, 1254, "Windows-1254", "CP1254"},
+    {FileEncoding::Windows1255, 1255, "Windows-1255", "CP1255"},
+    {FileEncoding::Windows1256, 1256, "Windows-1256", "CP1256"},
+    {FileEncoding::Windows1257, 1257, "Windows-1257", "CP1257"},
+    {FileEncoding::Windows1258, 1258, "Windows-1258", "CP1258"},
+    {FileEncoding::Windows874, 874, "TIS-620", "CP874"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -169,7 +176,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     // Windows accepts every byte in these single-byte repertoires. In
     // particular iconv rejects CP1252's five C1 mappings and may not expose the
     // numeric ISO-8859-1 converter name used before the original alias rewrite.
-    if (page == 1250 || page == 1251 || page == 1252 || page == 437 || page == 28591 || page == 28605) return true;
+    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 28591 || page == 28605) return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)

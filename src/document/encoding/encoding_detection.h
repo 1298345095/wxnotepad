@@ -19,7 +19,14 @@ enum class FileEncoding {
     Windows1250,
     Windows1251,
     Iso8859_1,
-    Iso8859_15
+    Iso8859_15,
+    Windows1253,
+    Windows1254,
+    Windows1255,
+    Windows1256,
+    Windows1257,
+    Windows1258,
+    Windows874
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

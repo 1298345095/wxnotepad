@@ -1064,6 +1064,10 @@ msgstr "ALM — 阿拉伯字母标记(&B)"
 msgid "ANSI Art"
 msgstr "ANSI 艺术"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ANSI Baltic (Windows-1257)"
+msgstr "ANSI 波罗的语 (Windows-1257)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "ANSYS APDL"
 msgstr "ANSYS APDL"
@@ -1189,6 +1193,10 @@ msgstr "外观(&R)"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Applies to literal searches. Use word boundaries in a regular expression."
 msgstr "适用于字面文本搜索。正则表达式中请使用单词边界。"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Arabic"
+msgstr "阿拉伯文"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Array @var"
@@ -1324,6 +1332,10 @@ msgstr "备份间隔（秒）(&S)："
 #: src/app/dialogs/auto_save_settings_dialog.cpp
 msgid "Backup period in seconds"
 msgstr "备份间隔（秒）"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Baltic and Northern European"
+msgstr "波罗的海和北欧"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Bash"
@@ -2773,6 +2785,10 @@ msgstr "Gradle 构建脚本"
 msgid "GraphViz Dot"
 msgstr "GraphViz Dot"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Greek"
+msgstr "希腊语"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Groovy Script"
 msgstr "Groovy 脚本"
@@ -2879,6 +2895,10 @@ msgstr "页眉："
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Headers and Footers"
 msgstr "页眉和页脚"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Hebrew"
+msgstr "希伯来语"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Here-doc (Backticks)"
@@ -4631,6 +4651,10 @@ msgstr "源文件和目标文件"
 msgid "Source encoding"
 msgstr "源编码"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Southeast Asia"
+msgstr "东南亚"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_DELIMITER_SPACE; a space character delimiter.
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 #: src/app/dialogs/csv_options_dialog.cpp
@@ -4923,6 +4947,10 @@ msgstr "文本文件"
 msgid "Text qualifier"
 msgstr "文本限定符"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
+msgstr "泰语 (TIS-620, Windows-874, ISO 8859-11)"
+
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
 msgid "The command contains an unfinished quote."
@@ -5150,6 +5178,10 @@ msgstr "三引号字符串"
 #: src/syntax/generated/style_profiles.h
 msgid "Tuple"
 msgstr "元组"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Turkish"
+msgstr "土耳其"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Type"
@@ -5383,6 +5415,10 @@ msgstr "逐字字符串"
 msgid "Verilog HDL Source"
 msgstr "Verilog HDL 源代码"
 
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Vietnamese (Windows-1258)"
+msgstr "越南语 (Windows-1258)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Vim Script"
 msgstr "Vim 脚本"
@@ -5460,6 +5496,22 @@ msgstr "Windows (CR+LF)"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"
 msgstr "Windows-1251"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1253"
+msgstr "Windows-1253"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1254"
+msgstr "Windows-1254"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1255"
+msgstr "Windows-1255"
+
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Windows-1256"
+msgstr "Windows-1256"
 
 #. TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
 #: src/app/main.cpp
