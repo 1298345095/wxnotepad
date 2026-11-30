@@ -18,15 +18,18 @@ def main():
         shutil.copy2(source, executable)
         config = folder / "Notepad4.ini"
         environment = dict(os.environ, PATH=str(source.parent) + os.pathsep + os.environ["PATH"])
-        base = "; retained\n[Settings]\nUnrelated=keep\nWarnLineEndings=0\nFileWatchingMode=0\n"
+        base = "; retained\n[Settings]\n"
 
         def seed(column, visible=True, save=True):
             config.write_text(
                 english_settings(
-                    base + f"LongLinesLimit={column}\nMarkLongLines={int(visible)}\n"
-                    f"LongLineMode=2\nSaveSettings={int(save)}\n"
+                    base + f"SaveSettings={int(save)}\nUnrelated=keep\nWarnLineEndings=0\nFileWatchingMode=0\n"
+                    f"LongLinesLimit={column}\nMarkLongLines={int(visible)}\nLongLineMode=2\n"
                 ),
                 encoding="utf-16",
+                # The normal INI writer always serializes CRLF and writes the
+                # SaveSettings flag first even when preference saving is off.
+                newline="\r\n",
             )
 
         def run(mode, column, action, after, modeline=False):

@@ -79,7 +79,7 @@ void CheckMenu(EditorFrame* frame) {
     Order(Submenu(bar->GetMenu(0), "Open As"),
           {"Open As GBK...", "Open As UTF-16LE...", "Open As Windows-1252...", "Open As DOS-437..."});
     Order(bar->GetMenu(1),
-          {"Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All", "Swap", "Clear Clipboard",
+          {"Undo", "Redo", "Cut", "Copy", "Paste", "Delete", "Select All", "Swap", "Clear Document", "Clear Clipboard",
            "Copy to Clipboard", "Selection", "Enclose Selection", "Lines", "Convert", "Insert", "Special"});
     auto* conversion = Submenu(bar->GetMenu(1), "Convert");
     Order(conversion, {"Upper Case", "Lower Case", "Invert Case", "Title Case", "Sentence Case", "Tabify Selection",
@@ -155,21 +155,27 @@ void CheckMenu(EditorFrame* frame) {
     Order(Submenu(bar->GetMenu(2), "Goto"),
           {"Goto Line...", "Goto Block Start", "Goto Block End", "Goto Previous Block", "Goto Next Block",
            "Goto Previous Sibling Block", "Goto Next Sibling Block", "Goto Selection Start", "Goto Selection End"});
-    Order(bar->GetMenu(5),
-          {"Insert Tabs as Spaces", "Tab Settings...", "Word Wrap Settings...", "Long Line Settings...",
-           "Auto Completion Settings...", "Auto Completion Ignore Case", "Auto Indent", "Select and Edit Options",
-           "Appearance", "Window Options", "Window Title Display", "Single File Instance",
-           "File Change Notification...", "AutoSave Settings...", "Extra Esc Key Function", "Other Settings",
-#ifdef __WXMSW__
-           "Advanced Settings",
-#endif
-           "Save Settings On Exit", "Save Settings Now"});
-    Groups(bar->GetMenu(5), {"Insert Tabs as Spaces", "Appearance", "Single File Instance",
-#ifdef __WXMSW__
-                             "Advanced Settings"});
-#else
-                             "Save Settings On Exit"});
-#endif
+    Order(bar->GetMenu(5), {"Insert Tabs as Spaces",
+                            "Tab Settings...",
+                            "Word Wrap Settings...",
+                            "Long Line Settings...",
+                            "Auto Completion Settings...",
+                            "Auto Completion Ignore Case",
+                            "Enable LaTeX Input Method",
+                            "Auto Indent",
+                            "Select and Edit Options",
+                            "Appearance",
+                            "Window Options",
+                            "Window Title Display",
+                            "Single File Instance",
+                            "File Change Notification...",
+                            "AutoSave Settings...",
+                            "Extra Esc Key Function",
+                            "Other Settings",
+                            "Advanced Settings",
+                            "Save Settings On Exit",
+                            "Save Settings Now"});
+    Groups(bar->GetMenu(5), {"Insert Tabs as Spaces", "Appearance", "Single File Instance", "Advanced Settings"});
     auto* appearance = Submenu(bar->GetMenu(5), "Appearance");
     // Pinned Notepad4.rc: Window Options precedes Window Title Display, and
     // Single File Instance starts the following group before File Change Notification.
@@ -189,13 +195,15 @@ void CheckMenu(EditorFrame* frame) {
     Groups(appearance, {"Color Mode", "Full Screen Mode", "Language"});
     Order(Submenu(bar->GetMenu(5), "Other Settings"), {"Remember Recent Files", "Remember Search Options"});
     Order(Submenu(bar->GetMenu(5), "Extra Esc Key Function"), {"None", "Minimize wxnotepad", "Exit wxnotepad"});
-#ifdef __WXMSW__
     auto* advanced = Submenu(bar->GetMenu(5), "Advanced Settings");
+#ifdef __WXMSW__
     // Pinned Notepad4.rc: Font Quality follows Rendering Technology and has
     // its own Default command, separate from Scheme / Style Theme / Default.
-    Order(advanced, {"Rendering Technology", "Font Quality"});
+    Order(advanced, {"Rendering Technology", "Font Quality", "Open Notepad4.ini"});
     Order(Submenu(advanced, "Rendering Technology"), {"Legacy GDI", "Direct2D"});
     Order(Submenu(advanced, "Font Quality"), {"Default", "None", "Standard", "ClearType"});
+#else
+    Order(advanced, {"Open Notepad4.ini"});
 #endif
     Order(Submenu(bar->GetMenu(5), "Select and Edit Options"),
           {"Enable Multiple Selection", "Copy Selection As Find Text", "Copy Paste Buffer As Find Text",
