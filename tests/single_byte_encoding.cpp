@@ -588,8 +588,8 @@ void Detection(EditorFrame* frame) {
         wxYield();
     }
 #if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS) && !defined(MAC_SINGLE_BYTE_CODECS)
-    Require(MatchSourceEncoding("cp037").unsupportedCodePage == 37 &&
-                MatchSourceEncoding("Macintosh").unsupportedCodePage == 10000,
+    Require(MatchSourceEncoding("x-Chinese-CNS").unsupportedCodePage == 20000 &&
+                MatchSourceEncoding("x-mac-japanese").unsupportedCodePage == 10001,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
 #endif
     std::puts(
