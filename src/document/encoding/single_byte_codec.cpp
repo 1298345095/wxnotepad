@@ -4,15 +4,41 @@
 #include <wx/string.h>
 #include <array>
 #include <algorithm>
+#include <optional>
 
 namespace {
+// Pinned original all-256 file captures preserve Windows' otherwise undefined
+// positions. Linux iconv rejects these positions; use the observed mappings.
+std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
+    switch (page) {
+    case 1253:
+        if (value == 0xaa) return 0xf8f9;
+        if (value == 0xd2) return 0xf8fa;
+        if (value == 0xff) return 0xf8fb;
+        break;
+    case 1255:
+        if (value == 0xca) return 0x05ba;
+        if (value >= 0xd9 && value <= 0xdf) return 0xf88d + value - 0xd9;
+        if (value == 0xfb || value == 0xfc) return 0xf894 + value - 0xfb;
+        if (value == 0xff) return 0xf896;
+        break;
+    case 1257:
+        if (value == 0xa1) return 0xf8fc;
+        if (value == 0xa5) return 0xf8fd;
+        break;
+    case 874:
+        if (value >= 0xdb && value <= 0xde) return 0xf8c1 + value - 0xdb;
+        if (value >= 0xfc && value <= 0xff) return 0xf8c5 + value - 0xfc;
+        break;
+    }
+    return std::nullopt;
+}
 std::array<std::string, 256> MakeByteMappings(unsigned page) {
     std::array<std::string, 256> mappings;
     const wxCSConv converter(page == 28591   ? wxString("ISO-8859-1")
                              : page == 28605 ? wxString("ISO-8859-15")
                                              : wxString::Format("CP%u", page));
     for (size_t value = 0; value < mappings.size(); ++value) {
-        const char byte = static_cast<char>(value);
         // Original all-256 application captures establish these nominally
         // undefined Windows bytes as same-valued C1 controls. Unix iconv
         // rejects them (encoding_175 and encoding_303 fixtures).
@@ -20,8 +46,20 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
             (page == 1250 && (value == 0x81 || value == 0x83 || value == 0x88 || value == 0x90 || value == 0x98)) ||
             (page == 1251 && value == 0x98))
             mappings[value] = wxString(static_cast<wxUniChar>(value)).utf8_string();
-        else
-            mappings[value] = wxString(&byte, converter, 1).utf8_string();
+        else if (const auto original = OriginalWindowsByte(page, value))
+            mappings[value] = wxString(static_cast<wxUniChar>(*original)).utf8_string();
+        else {
+            // iconv can buffer a CP1255 base character until the next input.
+            // Include a NUL sentinel in both wxString conversion passes, then
+            // remove only that sentinel (an original NUL remains intact).
+            const char terminated[] = {static_cast<char>(value), '\0'};
+            auto decoded = wxString(terminated, converter, sizeof(terminated));
+            if (!decoded.empty()) decoded.RemoveLast();
+            mappings[value] = decoded.utf8_string();
+            if (mappings[value].empty() && value >= 0x80 && value <= 0x9f &&
+                ((page >= 1253 && page <= 1258) || page == 874))
+                mappings[value] = wxString(static_cast<wxUniChar>(value)).utf8_string();
+        }
     }
     return mappings;
 }
@@ -30,6 +68,13 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
     static const auto dos437 = MakeByteMappings(437);
     static const auto windows1250 = MakeByteMappings(1250);
     static const auto windows1251 = MakeByteMappings(1251);
+    static const auto windows1253 = MakeByteMappings(1253);
+    static const auto windows1254 = MakeByteMappings(1254);
+    static const auto windows1255 = MakeByteMappings(1255);
+    static const auto windows1256 = MakeByteMappings(1256);
+    static const auto windows1257 = MakeByteMappings(1257);
+    static const auto windows1258 = MakeByteMappings(1258);
+    static const auto windows874 = MakeByteMappings(874);
     static const auto iso8859_1 = MakeByteMappings(28591);
     static const auto iso8859_15 = MakeByteMappings(28605);
     using enum FileEncoding;
@@ -38,6 +83,20 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
         return windows1250;
     case Windows1251:
         return windows1251;
+    case Windows1253:
+        return windows1253;
+    case Windows1254:
+        return windows1254;
+    case Windows1255:
+        return windows1255;
+    case Windows1256:
+        return windows1256;
+    case Windows1257:
+        return windows1257;
+    case Windows1258:
+        return windows1258;
+    case Windows874:
+        return windows874;
     case Iso8859_1:
         return iso8859_1;
     case Iso8859_15:
@@ -53,7 +112,9 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
 bool IsSingleByteEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Windows1250 || encoding == Windows1251 || encoding == Windows1252 || encoding == Dos437 ||
-           encoding == Iso8859_1 || encoding == Iso8859_15;
+           encoding == Iso8859_1 || encoding == Iso8859_15 || encoding == Windows1253 || encoding == Windows1254 ||
+           encoding == Windows1255 || encoding == Windows1256 || encoding == Windows1257 || encoding == Windows1258 ||
+           encoding == Windows874;
 }
 
 std::string DecodeSingleByte(std::string_view bytes, FileEncoding encoding) {

@@ -114,8 +114,10 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
-    constexpr std::array choices = {Utf8,   Utf16Le,    Gbk,        Utf16Be,     Gb18030,     Big5,      Windows1252,
-                                    Dos437, Windows932, Windows949, Windows1250, Windows1251, Iso8859_1, Iso8859_15};
+    constexpr std::array choices = {Utf8,        Utf16Le,     Gbk,         Utf16Be,     Gb18030,     Big5,
+                                    Windows1252, Dos437,      Windows932,  Windows949,  Windows1250, Windows1251,
+                                    Iso8859_1,   Iso8859_15,  Windows1253, Windows1254, Windows1255, Windows1256,
+                                    Windows1257, Windows1258, Windows874};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -176,30 +178,53 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(unicode, "UTF-16BE", EncodingChoice(FileEncoding::Utf16Be));
     add(unicode, "UTF-8", EncodingChoice(FileEncoding::Utf8));
     add(unicode, _("UTF-8 with BOM"), EncodingChoice(FileEncoding::Utf8, true));
-    const auto chinese = tree->AppendItem(root, _("Chinese"));
-    add(chinese, _("Simplified Chinese (GBK, GB2312)"), EncodingChoice(FileEncoding::Gbk));
-    add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
-    add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
-    // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
-    const auto japanese = tree->AppendItem(root, _("Japanese"));
-    // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
-    add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
-    // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
-    const auto korean = tree->AppendItem(root, _("Korean"));
-    // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
-    add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
     const auto western = tree->AppendItem(root, _("Western European"));
     add(western, _("Latin-1 (Windows-1252)"), EncodingChoice(FileEncoding::Windows1252));
     add(western, _("OEM United States (DOS-437)"), EncodingChoice(FileEncoding::Dos437));
     // TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
     add(western, _("Latin-1 (ISO 8859-1)"), EncodingChoice(FileEncoding::Iso8859_1));
     add(western, _("Latin-9 (ISO 8859-15)"), EncodingChoice(FileEncoding::Iso8859_15));
+    // Original Encoding_AddToTreeView keeps Unicode and Western European
+    // first, then orders delivered categories by their translated labels.
+    const auto addGroup = [&](const wxString& label) {
+        auto previous = western;
+        for (auto item = tree->GetNextSibling(western); item.IsOk(); item = tree->GetNextSibling(item)) {
+            if (label.Cmp(tree->GetItemText(item)) < 0) break;
+            previous = item;
+        }
+        return tree->InsertItem(root, previous, label);
+    };
+    const auto arabic = addGroup(_("Arabic"));
+    add(arabic, _("Windows-1256"), EncodingChoice(FileEncoding::Windows1256));
+    const auto baltic = addGroup(_("Baltic and Northern European"));
+    add(baltic, _("ANSI Baltic (Windows-1257)"), EncodingChoice(FileEncoding::Windows1257));
+    const auto chinese = addGroup(_("Chinese"));
+    add(chinese, _("Simplified Chinese (GBK, GB2312)"), EncodingChoice(FileEncoding::Gbk));
+    add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
+    add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
+    // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
+    const auto japanese = addGroup(_("Japanese"));
+    // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
+    add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
+    // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
+    const auto korean = addGroup(_("Korean"));
+    // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
+    add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
-    const auto central = tree->AppendItem(root, _("Central and Eastern European"));
+    const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CYRILLIC, encoding-selection category.
-    const auto cyrillic = tree->AppendItem(root, _("Cyrillic"));
+    const auto cyrillic = addGroup(_("Cyrillic"));
     add(cyrillic, _("Windows-1251"), EncodingChoice(FileEncoding::Windows1251));
+    const auto greek = addGroup(_("Greek"));
+    add(greek, _("Windows-1253"), EncodingChoice(FileEncoding::Windows1253));
+    const auto hebrew = addGroup(_("Hebrew"));
+    add(hebrew, _("Windows-1255"), EncodingChoice(FileEncoding::Windows1255));
+    const auto southeast = addGroup(_("Southeast Asia"));
+    add(southeast, _("Thai (TIS-620, Windows-874, ISO 8859-11)"), EncodingChoice(FileEncoding::Windows874));
+    add(southeast, _("Vietnamese (Windows-1258)"), EncodingChoice(FileEncoding::Windows1258));
+    const auto turkish = addGroup(_("Turkish"));
+    add(turkish, _("Windows-1254"), EncodingChoice(FileEncoding::Windows1254));
     tree->ExpandAll();
     contents->Add(tree, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(DialogPaddingDip));
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL,

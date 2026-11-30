@@ -5,6 +5,12 @@ creating the frame and applies the stored values to the existing editor. Feature
 modules do not read configuration files. Later settings work adds original fields
 to this same store and applies them through the responsible feature module.
 
+The wxnotepad `--config <path>` option selects a configuration before settings
+are loaded. Relative paths resolve from the caller's working directory. The
+instance uses that same resolved path for settings writes and passes it to
+New Window, Open in New Window and Restart. A missing selected file uses
+built-in defaults without creating a file during configuration selection.
+
 `[Settings] AlwaysOnTop` defaults to `0`. Settings > Window Options > Always On
 Top, Alt+Shift+T and optional toolbar identity 26 toggle the same native frame.
 The preference follows Save Settings Now and Save Settings On Exit; default `0`
@@ -187,12 +193,21 @@ the text undo stack and save point; enabling it again does not recover the old
 snapshots. Frames without a settings store keep both preferences in memory.
 
 Save Settings On Exit is enabled by default. A disabled exit save writes only
-`SaveSettings=0`, retaining the previously stored view choices. Save Settings Now
+`SaveSettings=0`, retaining the previously stored view choices. Save Settings Now (F7)
 writes current choices even while exit saving is disabled. Default-valued fields
 are omitted, as in the original. Other keys, sections and comments survive. Writes
 use the original Unicode INI format (UTF-16LE with BOM); the reader also accepts
 existing text INI files through the platform text converter.
 If an existing INI cannot be read completely, settings writes fail without replacing it.
+
+Settings > Advanced Settings > Open Notepad4.ini (Ctrl+F7) opens the current
+instance's resolved configuration through the ordinary document-opening flow.
+It asks about unsaved document changes, preserves the current document on
+Cancel or read failure, and reports a missing configuration as an ordinary
+open error. Opening never saves settings first; F7 explicitly creates or saves
+the configuration. This is the approved adjustment to the pinned Notepad4
+behavior, which saves settings before asking about the current document.
+Configuration editing retains normal encoding, read-only, save and history behavior.
 
 Windows restores `[Settings] RenderingTechnology`, defaulting to `1` (DirectWrite).
 Settings > Advanced Settings > Rendering Technology retains the original labels

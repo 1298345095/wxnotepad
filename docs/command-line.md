@@ -4,6 +4,12 @@ Run `wxnotepad [options] [file]`. A relative file path is resolved from the
 caller's working directory. Quote paths containing spaces. File paths can contain
 Unicode characters, including supplementary characters.
 
+`--config <path>` selects this instance's configuration file. This wxnotepad
+option accepts a relative path from the caller's working directory. New Window,
+Open in New Window and Restart retain the resolved path. A missing selected
+configuration uses built-in defaults until settings are explicitly saved with F7
+or ordinary enabled exit saving. Selecting it does not copy the portable INI.
+
 Windows accepts `/e`, `-e` and `--e` (and the corresponding prefixes for the other
 options below). Linux accepts `-e` and `--e`; a leading `/` always belongs to an
 absolute path. A standalone `-` or `--` ends option processing: the remaining

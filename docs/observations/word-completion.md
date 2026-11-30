@@ -77,3 +77,22 @@ modified production/test translation units. Logs and frozen raw captures are in
 Human visual/IME checks remain part of the root's final integrated validation;
 Linux IME is deferred. Automatic triggers and the full settings controls belong
 to #192.
+
+## LaTeX input method setting
+
+Issue #311 exposes Settings > Enable LaTeX Input Method immediately after
+Auto Completion Ignore Case, matching the pinned `IDM_SET_LATEX_INPUT_METHOD`.
+The checked state reads the current editor's completion settings. Toggling updates
+the existing completion policy and dismisses its current candidate list without
+editing text or selection. The original `LaTeXInputMethod` preference retains its
+existing import, Save Settings Now, Save Settings On Exit and restart lifecycle.
+English, Simplified Chinese and Traditional Chinese use the existing gettext
+catalogs and the original command captions.
+
+`original_latex_input_method` covers native command typing, enabled LaTeX Tab
+conversion and disabled literal Tab, caret/selection, single Undo, ordinary word
+completion in both states, and opening the actual native Settings menu without
+text or configuration writes. `original_latex_input_settings_process` and its
+`_zh_CN` / `_zh_TW` variants cover actual localized menu state and position,
+import/defaults, explicit/exit saves and independent restarted processes.
+The existing Linux real-IME acceptance remains deferred.

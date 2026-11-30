@@ -3,7 +3,7 @@
 File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
-BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250/1251/1252,
+BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
 DOS-437, CP932, CP949, ISO-8859-1 and ISO-8859-15 in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
@@ -58,7 +58,7 @@ take effect on the next Open/reload through the decision order below.
 ## Automatic source detection
 
 The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
-CP54936 (GB18030), CP950 (Big5), Windows-1250/1251/1252, DOS-437,
+CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437,
 ISO-8859-1 and ISO-8859-15, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
@@ -238,7 +238,6 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | Group | Unmigrated encodings / code pages |
 | --- | --- |
 | Unicode | UTF-7 (65000) |
-| Windows | 1253–1258, 874 |
 | Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
 | ISO | 28592–28600, 28603–28604, 28606, Arabic logical 38596, Hebrew logical 38598 |
 | KOI8 | 20866, 21866 |
@@ -250,6 +249,35 @@ choices are reported rather than relabeled. The remaining original codecs are:
 ANSI and OEM catalog entries resolve through the native inputs. They are usable
 only when the resulting codec is migrated. UTF-32 is outside this pinned
 original catalog.
+
+## Remaining Windows single-byte codecs
+
+Windows-1253, Windows-1254, Windows-1255, Windows-1256, Windows-1257,
+Windows-1258 and Windows-874 retain numeric settings 1253–1258 and 874 and
+all pinned command-line aliases. Windows-874 uses the original short display
+name TIS-620 and catalog identifier Windows-874. F8 reloads source bytes;
+F9 and Default select the current/default identity. The current picker uses
+the original Greek, Turkish, Hebrew, Arabic, Baltic and Northern European,
+and Southeast Asia categories. Unicode and Western European remain first;
+the other categories sort by their translated names as in the original.
+
+All seven use the existing single-byte file lifecycle and warning flow.
+The independent original all-256 captures in `tests/fixtures/encoding_314`
+include NUL, every undefined byte and mixed controls. The Windows converters
+map all 256 bytes exactly. Linux provides each named CP converter, with
+focused compatibility mappings for Windows C1 controls and private-use
+positions; CP1255 CA maps to U+05BA. CP1256 needs no compatibility mapping.
+Every input byte round-trips, including the original private-use positions.
+The existing inverse mapping implements no-best-fit saving and one question
+mark per unsupported UTF-16 unit after confirmation, with no new detection
+heuristics or converter dependencies.
+
+The approved Cancel interaction for these codecs follows the existing shared
+wxnotepad Save flow: Cancel in the loss warning returns immediately, preserving
+text, history, format and disk. The pinned original instead opens Save As after
+this Cancel; cancelling that second dialog has the same retained-state result.
+The original capture verifies both stages independently. This specific dialog
+difference is retained without changing the shared save behavior.
 
 ## Single-byte conversion and warnings
 

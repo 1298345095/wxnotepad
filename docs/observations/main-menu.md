@@ -16,6 +16,13 @@ first Insert command, followed by a separator; Special starts with Character
 to Hex. Both existing HTML/XML Tag entries remain available. Existing command
 handlers, availability rules and shortcuts are preserved.
 
+Clear Document follows the separator after Swap and precedes Clear Clipboard,
+matching the original. It sends the original `SCI_CLEARALL` message: deletion
+acts on the whole document, belongs to text Undo/Redo, and follows Scintilla's
+read-only selection behavior. Its menu availability depends on a nonempty
+document. English, Simplified Chinese and Traditional Chinese use the existing
+application catalogs.
+
 Scheme puts Use Default Code Style before language selection. The existing
 Automatic override is retained. Delivered dialects follow the original Text
 File, JavaScript, Web Source Code, Markdown, Shell Script and XML Document

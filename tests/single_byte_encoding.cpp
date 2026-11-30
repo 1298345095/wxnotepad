@@ -30,13 +30,27 @@ struct Codec {
     const char* sourceLabel;
     const char* identifier;
     std::string bytes, text;
+    const char* group = nullptr;
 };
+#ifdef REMAINING_WINDOWS_CODECS
+const std::array<Codec, 7> codecs = {{
+    {1253, "Windows-1253", "Windows-1253", "Windows-1253", "\xc1\xe1", "Αα", "Greek"},
+    {1254, "Windows-1254", "Windows-1254", "Windows-1254", "\xd0\xfd", "Ğı", "Turkish"},
+    {1255, "Windows-1255", "Windows-1255", "Windows-1255", "\xe0\xfa", "את", "Hebrew"},
+    {1256, "Windows-1256", "Windows-1256", "Windows-1256", "\xc7\xe1", "ال", "Arabic"},
+    {1257, "ANSI Baltic (Windows-1257)", "Windows-1257", "Windows-1257", "\xc0\xe0", "Ąą",
+     "Baltic and Northern European"},
+    {1258, "Vietnamese (Windows-1258)", "Windows-1258", "Windows-1258", "\xd5\xf5", "Ơơ", "Southeast Asia"},
+    {874, "Thai (TIS-620, Windows-874, ISO 8859-11)", "TIS-620", "Windows-874", "\xa1\xa2", "กข", "Southeast Asia"},
+}};
+#else
 const std::array<Codec, 4> codecs = {{
     {1250, "Latin-2 (Windows-1250)", "Windows-1250", "Windows-1250", "\x8a\xe8", "Šč"},
     {1251, "Windows-1251", "Windows-1251", "Windows-1251", "\xcf\xf0", "Пр"},
     {28591, "Latin-1 (ISO 8859-1)", "ISO 8859-1", "ISO-8859-1", "\x80\xa3", "\u0080£"},
     {28605, "Latin-9 (ISO 8859-15)", "ISO 8859-15", "ISO-8859-15", "\xa4\xbc", "€Œ"},
 }};
+#endif
 void Command(EditorFrame* frame, const wxString& menu, const wxString& label) {
     const int id = frame->GetMenuBar()->FindMenuItem(menu, label);
     Require(id != wxNOT_FOUND, "original encoding menu command exists");
@@ -47,6 +61,7 @@ class Picker final : public wxTimer {
 public:
     wxString selected;
     wxString initial;
+    wxString expectedGroup;
     bool source = false;
     bool cancel = false;
     bool found = false;
@@ -104,14 +119,26 @@ private:
         if (!tree) return;
         initial = tree->GetItemText(tree->GetSelection());
         found = NativeDialogs::SelectTreeLabel(*tree, selected);
+        if (found && !expectedGroup.empty())
+            Require(tree->GetItemText(tree->GetItemParent(tree->GetSelection())) == expectedGroup,
+                    "current/default picker retains the original encoding category");
     }
 };
 void OriginalBytes(EditorFrame* frame) {
     const std::filesystem::path fixtures(SINGLE_BYTE_FIXTURES);
-    for (const int page : {1250, 1251, 28591, 28605}) {
+    for (const auto& codec : codecs) {
+        const int page = codec.page;
         const auto choice = DefaultEncodingChoice(page);
         Require(choice.has_value(), "original numeric default resolves to a delivered single-byte encoding");
         const auto path = TestFiles::TemporaryDirectory("single-byte-" + std::to_string(page) + ".txt");
+        const std::string boundaries("A\0\r\n", 4);
+        const auto boundaryBytes = codec.bytes + boundaries + codec.bytes;
+        TestFiles::WriteBytes(path, boundaryBytes);
+        Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) == codec.text + boundaries + codec.text,
+                "explicit single-byte load preserves terminal and repeated repertoire around NUL and CRLF");
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == boundaryBytes,
+                "actual Save preserves independent single-byte boundary bytes including NUL and CRLF");
         TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / "all256.bin"));
         const auto prefix = "cp" + std::to_string(page);
         Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
@@ -136,6 +163,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
         frame->Editor()->Send(SetSel, 0, codec.text.size());
         {
             Picker driver(wxGetTranslation(codec.label));
+            if (codec.group) driver.expectedGroup = wxGetTranslation(codec.group);
             if (native)
                 NativeKeys::Shortcut(frame, WXK_F9, false);
             else
@@ -203,6 +231,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
         }
         {
             Picker driver(wxGetTranslation(codec.label));
+            if (codec.group) driver.expectedGroup = wxGetTranslation(codec.group);
             driver.defaults = true;
             Command(frame, wxGetTranslation("&File"), wxGetTranslation("&Default..."));
             driver.Stop();
@@ -293,12 +322,24 @@ void Saves(EditorFrame* frame) {
 }
 void Detection(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("single-byte-detection.txt");
+#ifdef REMAINING_WINDOWS_CODECS
+    const std::array<std::vector<const char*>, 7> aliases = {{
+        {"Windows-1253", "windows1253", "cp1253"},
+        {"Windows-1254", "windows1254", "cp1254"},
+        {"Windows-1255", "windows1255", "cp1255"},
+        {"Windows-1256", "windows1256", "cp1256"},
+        {"Windows-1257", "windows1257", "cp1257"},
+        {"Windows-1258", "windows1258", "cp1258"},
+        {"Windows-874", "windows874", "dos874", "cp874", "iso885911", "tis620", "isoir166", "thai"},
+    }};
+#else
     const std::array<std::vector<const char*>, 4> aliases = {{
         {"Windows-1250", "windows1250", "xcp1250", "cp1250"},
         {"Windows-1251", "windows1251", "xcp1251", "cp1251"},
         {"ISO-8859-1", "iso88591", "cp819", "latin1", "ibm819", "isoir100", "l1", "latin"},
         {"ISO-8859-15", "iso885915", "latin9", "l9"},
     }};
+#endif
     for (size_t index = 0; index < codecs.size(); ++index) {
         const auto& codec = codecs[index];
         const auto choice = DefaultEncodingChoice(codec.page);
@@ -347,7 +388,7 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-    Require(MatchSourceEncoding("Windows-1253").unsupportedCodePage == 1253 &&
+    Require(MatchSourceEncoding("cp850").unsupportedCodePage == 850 &&
                 MatchSourceEncoding("ISO-8859-2").unsupportedCodePage == 28592,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
     std::puts(
@@ -434,7 +475,7 @@ public:
                     Detection(frame);
                     Backups();
                 }
-                std::puts("PASS: original four single-byte file repertoires");
+                std::puts("PASS: original single-byte file repertoires");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
                 result_ = 1;

@@ -172,6 +172,10 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
         position,
         "--startup-color-mode",
         wxString::Format("%d", std::to_underlying((settings_ ? settings_->values : defaults_).colorMode))};
+    if (settings_) {
+        arguments.emplace_back("--config");
+        arguments.push_back(settings_->Path());
+    }
     if (currentFile && !document_.Path().empty()) {
         if (editor_->Send(Scintilla::Message::GetReadOnly)) arguments.emplace_back("--read-only");
         arguments.emplace_back("--startup-encoding");

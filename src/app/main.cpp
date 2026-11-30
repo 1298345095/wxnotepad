@@ -23,6 +23,7 @@
 namespace {
 struct StartupOptions : WindowRequest {
     wxString observation;
+    std::optional<wxString> configuration;
     std::optional<wxString> windowPosition;
     bool publicWindowPosition = false;
     wxString schemeName;
@@ -120,6 +121,14 @@ struct StartupOptions : WindowRequest {
 
     std::optional<bool> ParseInternalOption(const wxString& argument, int argc, const wxCmdLineArgsArray& argv,
                                             int& index) {
+        if (argument == "--config") {
+            if (index == argc || wxString(argv[index]).empty()) {
+                missingParameter = argument;
+                return false;
+            }
+            configuration = argv[index++];
+            return true;
+        }
         if (argument == "--read-only") {
             readOnly = true;
             return true;
@@ -469,10 +478,18 @@ public:
     }
     bool OnInit() override {
         WXNOTE_TRACE("process.start");
-        // Read MultiFileArg before collecting paths. Pinned Notepad4 loads this
-        // default after parsing, making the setting ineffective without +.
-        settings_ = std::make_unique<SettingsStore>();
+        // Select this instance's configuration before reading MultiFileArg.
+        // The first parse only locates options preceding the file arguments.
+        // Reparse with the selected store's actual path-collection policy.
         StartupOptions options;
+        options.Parse(argc, argv, false);
+        if (options.configuration) {
+            wxFileName configuration(*options.configuration);
+            configuration.MakeAbsolute();
+            settings_ = std::make_unique<SettingsStore>(configuration.GetFullPath());
+        } else
+            settings_ = std::make_unique<SettingsStore>();
+        options = StartupOptions{};
         const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
         if (!parsed && !options.unsupportedSourceCodePage.has_value() && options.missingParameter.empty()) return false;
         AppLocalization::Initialize(settings_->values.uiLanguage);
