@@ -26,6 +26,7 @@ private:
     wxString sequence_ = "0";
     wxString result_ = "ok";
     wxTimer observer_;
+    wxTimer modalPublisher_;
     bool lastDirty_ = false;
     bool lastActive_ = false;
     bool lastShown_ = false;

@@ -95,7 +95,7 @@ wxString ObserveMenu(const wxMenu& menu, const wxString& path) {
 } // namespace
 
 ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
-    : frame_(&frame), observation_(std::move(directory)), observer_(this) {
+    : frame_(&frame), observation_(std::move(directory)), observer_(this), modalPublisher_(this) {
     frame_->Bind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
 #ifdef __WXGTK__
     // The wxFrame can survive native surface recreation between observer polls.
@@ -104,7 +104,17 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
                      }),
                      this);
 #endif
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); });
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Observe(); }, observer_.GetId());
+    // The command timer cannot re-enter its own native modal loop. A separate
+    // timer publishes only the real scheme tree while that command is pending.
+    Bind(
+        wxEVT_TIMER,
+        [this](wxTimerEvent&) {
+            if (!frame_ || !dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+            auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
+            if (tree && tree->IsShownOnScreen()) Publish();
+        },
+        modalPublisher_.GetId());
     CallAfter([this] {
         if (frame_) {
             Publish();
@@ -115,6 +125,7 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
 
 ProcessObserver::~ProcessObserver() {
     observer_.Stop();
+    modalPublisher_.Stop();
     if (frame_) {
 #ifdef __WXGTK__
         g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
@@ -126,6 +137,7 @@ ProcessObserver::~ProcessObserver() {
 void ProcessObserver::OnFrameDestroyed(wxWindowDestroyEvent& event) {
     if (event.GetEventObject() == frame_) {
         observer_.Stop();
+        modalPublisher_.Stop();
 #ifdef __WXGTK__
         g_signal_handlers_disconnect_by_data(GTK_WIDGET(frame_->GetHandle()), this);
 #endif
@@ -182,9 +194,13 @@ void ProcessObserver::Publish() {
         return;
     }
 #endif
-    frame_->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-    frame_->Update();
-    frame_->Editor()->Update();
+    // Modal drivers may read the actual tree while a menu command is pending.
+    // Do not pump native UI callbacks from that read-only publication.
+    if (!dispatching_) {
+        frame_->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        frame_->Update();
+        frame_->Editor()->Update();
+    }
     lastDirty_ = frame_->Editor()->Send(GetModify) != 0;
     lastActive_ = frame_->IsActive();
     lastShown_ = frame_->IsShown() && !frame_->IsIconized();
@@ -397,13 +413,17 @@ void ProcessObserver::Observe() {
         const auto command = ConsumeCommand(path);
         if (!command) return;
         commandPending_ = false;
-        sequence_ = command->sequence;
         WXNOTE_TRACE("observer.request", "\ttarget=%p\trequest=%llu", static_cast<void*>(frame_),
-                     DiagnosticRequest(sequence_));
+                     DiagnosticRequest(command->sequence));
         const auto& operation = command->operation;
         dispatching_ = true;
+        modalPublisher_.Start(observer_.GetInterval());
         DispatchObservedCommand(*frame_, operation, command->source, result_);
+        modalPublisher_.Stop();
         dispatching_ = false;
+        // Keep the previous acknowledgement during nested modal event loops.
+        // The new sequence confirms completion of the entire command callback.
+        sequence_ = command->sequence;
         // Restart can defer frame destruction until the next idle event.
         // Publish refreshes its menus, which must stop once shutdown begins.
         if (!frame_ || wxTheApp->IsScheduledForDestruction(frame_)) return;

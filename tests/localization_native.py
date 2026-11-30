@@ -6,7 +6,7 @@ import sys
 import time
 from ctypes import wintypes
 
-from resource_process import wait_state
+from resource_process import command, wait_state
 from weston_scene import mapped_toplevel
 
 ATSPI_IPC_ERROR = 1  # ATSPI_ERROR_IPC; this native error enum is not exposed by the GI bindings.
@@ -524,34 +524,57 @@ class Dialogs:
                 raise AssertionError(f"Native {key} expected {expected_state}; last app state: {latest}") from error
 
     def select_scheme(self, app, name):
-        self.key(app, "F12")
+        # Open the actual F12 menu command through the serialized observer.
+        # Its acknowledgement follows the complete callback, including menu UI
+        # updates after the modal dialog closes. Tree snapshots are read-only.
+        from localization_package import menus
+
+        choose = next(identity for identity, item in menus(app.state).items() if item["path"] == "4/0")
+        app.sequence += 1
+        sequence = app.sequence
+        command(app.folder, f"{sequence}\nmenu\n{choose}\n")
         # Read actual expanded rows rather than fixed tree positions. An ASCII
         # prefix shortens navigation when the translated caption retains one.
         title = {"&File": "Select Scheme", "文件(&F)": "选择语法高亮", "檔案(&F)": "選擇語法高亮"}[
             app.state["menu_top.0.label"]
         ]
         window = self.wait(app.process, title)
+
+        def tree_state(predicate):
+            app.state = wait_state(app.folder, app.process, predicate, timeout=10)
+            return app.state
+
+        tree_state(lambda state: "scheme_tree_selected" in state)
         self.key(app, "Home", window=window)
-        if name[0].isascii() and name[0].isalpha():
+        tree_state(lambda state: state.get("scheme_tree_selected") == "0")
+        # A matching Home row cannot acknowledge a later type-ahead key: a
+        # queued 't' would still move away from Text File after this wait.
+        if (
+            name[0].isascii()
+            and name[0].isalpha()
+            and not app.state["scheme_tree.0.label"].casefold().startswith(name[0].casefold())
+        ):
             self.key(app, name[0].lower(), window=window)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            app.snapshot()
-            rows = {
-                int(field.split(".")[1]): value
-                for field, value in app.state.items()
-                if field.startswith("scheme_tree.") and field.endswith(".label")
-            }
-            if rows and "scheme_tree_selected" in app.state:
-                break
-            time.sleep(0.01)
+            tree_state(
+                lambda state: (
+                    state.get(f"scheme_tree.{state.get('scheme_tree_selected')}.label", "")
+                    .casefold()
+                    .startswith(name[0].casefold())
+                )
+            )
+        rows = {
+            int(field.split(".")[1]): value
+            for field, value in app.state.items()
+            if field.startswith("scheme_tree.") and field.endswith(".label")
+        }
         targets = [index for index, label in rows.items() if label == name or label.startswith(name + " ")]
         assert targets, (name, rows)
         current = int(app.state["scheme_tree_selected"])
         target = min(targets, key=lambda index: abs(index - current))
-        for _ in range(abs(target - current)):
-            self.key(app, "Down" if target > current else "Up", window=window)
-        app.snapshot()
+        direction = 1 if target > current else -1
+        for position in range(current + direction, target + direction, direction):
+            self.key(app, "Down" if direction > 0 else "Up", window=window)
+            tree_state(lambda state: state.get("scheme_tree_selected") == str(position))
         assert app.state["scheme_tree_selected"] == str(target), app.state
         label = rows[target]
         assert app.state[f"scheme_tree.{target}.label"] == label, app.state
@@ -559,8 +582,9 @@ class Dialogs:
         buttons = self.texts(window)
         okay = next(caption for caption in ("OK", "确定", "確認") if caption in buttons)
         self.click(window, okay)
-        app.snapshot()
-        assert "scheme_tree_selected" not in app.state and app.state["scheme_override"] == name, app.state
+        tree_state(lambda state: state["sequence"] == str(sequence))
+        assert app.state["result"] == "ok" and "scheme_tree_selected" not in app.state, app.state
+        assert app.state["scheme_override"] == name, app.state
 
     def chooser_lookup(self, query, deadline, description):
         """Read a chooser snapshot; never repeat an action after an uncertain reply."""
