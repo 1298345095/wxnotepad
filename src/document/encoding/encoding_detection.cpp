@@ -522,6 +522,11 @@ const FileEncodingInfo& FindFileEncodingInfo(FileEncoding encoding) {
     return fileEncodings[static_cast<size_t>(std::to_underlying(encoding))];
 }
 
+bool IsSevenBitFileEncoding(FileEncoding encoding) {
+    constexpr std::array pages = {65000U, 52936U, 50220U, 50221U, 50222U, 50225U, 50227U, 50229U};
+    return std::ranges::find(pages, FindFileEncodingInfo(encoding).codePage) != pages.end();
+}
+
 std::string_view OriginalEncodingIdentifier(const EncodingChoice& encoding) {
     const auto names = catalog[EncodingIndex(encoding)].names;
     const auto separator = names.find(',');
