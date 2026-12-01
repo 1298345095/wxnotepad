@@ -127,6 +127,9 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Dos437,
                                     Windows932,
                                     EucJp,
+                                    Iso2022Kr,
+                                    Iso2022CnSimplified,
+                                    Iso2022CnTraditional,
                                     Windows949,
                                     Johab,
                                     EucKr,
@@ -297,15 +300,21 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto chinese = addGroup(_("Chinese"));
     add(chinese, _("Simplified Chinese (GBK, GB2312)"), EncodingChoice(FileEncoding::Gbk));
     add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
-    // TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
-    add(chinese, _("Simplified Chinese (HZ-GB2312)"), EncodingChoice(FileEncoding::Hz));
     // TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
     add(chinese, _("Simplified Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseSimplified));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
+    add(chinese, _("Simplified Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnSimplified));
+
+    // TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+    add(chinese, _("Simplified Chinese (HZ-GB2312)"), EncodingChoice(FileEncoding::Hz));
     add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
+
     // TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
     add(chinese, _("Traditional Chinese (CNS)"), EncodingChoice(FileEncoding::ChineseCns));
     // TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
     add(chinese, _("Traditional Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseTraditional));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
+    add(chinese, _("Traditional Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnTraditional));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
@@ -324,6 +333,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
     // TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
     add(korean, _("Mac Korean"), EncodingChoice(FileEncoding::MacKorean));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_KR, code page 50225.
+    add(korean, _("ISO 2022 Korean"), EncodingChoice(FileEncoding::Iso2022Kr));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
     const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));

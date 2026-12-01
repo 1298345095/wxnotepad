@@ -1251,6 +1251,18 @@ add_gui_program(file_properties_links tests/file_properties_links.cpp app_shell)
 add_dependencies(file_properties_links wxnotepad_catalogs)
 add_subdirectory(tests/file_properties_links)
 
+add_executable(iso2022_kr_cn_codec tests/iso2022_kr_cn_codec.cpp)
+target_link_libraries(iso2022_kr_cn_codec PRIVATE editor_features)
+target_compile_definitions(iso2022_kr_cn_codec PRIVATE
+    "ISO2022_KR_CN_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_325\"")
+if(MSVC)
+    target_compile_options(iso2022_kr_cn_codec PRIVATE /utf-8)
+endif()
+add_gui_program(iso2022_kr_cn_encoding tests/iso2022_kr_cn_encoding.cpp app_shell)
+target_compile_definitions(iso2022_kr_cn_encoding PRIVATE
+    "ISO2022_KR_CN_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_325\"")
+add_dependencies(iso2022_kr_cn_encoding wxnotepad_catalogs)
+
 add_executable(chinese_cns_codec tests/chinese_cns_codec.cpp)
 target_link_libraries(chinese_cns_codec PRIVATE editor_features)
 target_compile_definitions(chinese_cns_codec PRIVATE
