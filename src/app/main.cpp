@@ -148,7 +148,15 @@ struct StartupOptions : WindowRequest {
             colorMode = static_cast<ColorMode>(value);
         } else if (argument == "--startup-encoding")
             return ParseEncoding(argv[index++]);
-        else if (argument == "--startup-scheme")
+        else if (argument == "--startup-source-encoding") {
+            long setting = 0;
+            if (!wxString(argv[index++]).ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
+                setting > std::numeric_limits<int>::max())
+                return false;
+            const auto choice = DefaultEncodingChoice(static_cast<int>(setting));
+            if (!choice) return false;
+            source = *choice;
+        } else if (argument == "--startup-scheme")
             return ParseScheme(argv[index++]);
         else if (argument == "--startup-caret")
             return ParseCaret(argv[index++]);
