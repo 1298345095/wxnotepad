@@ -40,7 +40,7 @@ class MissingCoverage(unittest.TestCase):
     "Coverage scope requires Linux GCC 15 and CMake",
 )
 class InstrumentationScope(unittest.TestCase):
-    def test_imported_core_retains_maintained_inline_header_coverage(self):
+    def test_maintained_target_covers_shared_header_without_instrumenting_imported_core(self):
         with tempfile.TemporaryDirectory(prefix="wxnotepad-coverage-scope-") as temporary:
             root = Path(temporary)
             source = root / "src"
@@ -78,26 +78,20 @@ class InstrumentationScope(unittest.TestCase):
             )
             subprocess.run(["cmake", "--build", build], check=True, capture_output=True)
             subprocess.run([build / "coverage_scope"], check=True)
-            reports = root / "raw"
-            reports.mkdir()
-            note = next((build / "CMakeFiles/notepad4_core.dir").rglob("*.gcno"))
-            subprocess.run(
-                ["gcov-15", "-b", "-c", "-p", "--hash-filenames", note], cwd=reports, check=True, capture_output=True
-            )
+            self.assertEqual(list((build / "CMakeFiles/notepad4_core.dir").rglob("*.gcno")), [])
+            output = root / "collected"
+            COLLECTOR.collect(build, output, root)
             actual = {}
-            for report in reports.glob("*.gcov"):
+            for report in (output / "gcov").glob("*.gcov"):
                 text = report.read_text(encoding="utf-8")
                 path = Path(text.splitlines()[0].split("Source:", 1)[1].strip()).resolve()
                 actual[path] = text
             self.assertIn(header, actual)
-            self.assertRegex(actual[header], r"(?m)^\s*1:\s*3:")
+            self.assertRegex(actual[header], r"(?m)^\s*1\*?:\s*3:")
             self.assertIn("taken 1", actual[header])
             self.assertIn("taken 0", actual[header])
-            self.assertIn(vendor / "vendor.cpp", actual)
-            self.assertIn("called 1", actual[vendor / "vendor.cpp"])
-            output = root / "collected"
-            COLLECTOR.collect(build, output, root)
-            self.assertEqual(len(list((output / "gcov").glob("*adapter.h*"))), 2)
+            self.assertEqual(set(actual), {header, source / "application.cpp"})
+            self.assertEqual(len(list((output / "gcov").glob("*adapter.h*"))), 1)
 
 
 @unittest.skipUnless(
