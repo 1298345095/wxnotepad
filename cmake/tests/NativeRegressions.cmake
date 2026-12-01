@@ -1262,3 +1262,53 @@ add_gui_program(iso2022_kr_cn_encoding tests/iso2022_kr_cn_encoding.cpp app_shel
 target_compile_definitions(iso2022_kr_cn_encoding PRIVATE
     "ISO2022_KR_CN_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_325\"")
 add_dependencies(iso2022_kr_cn_encoding wxnotepad_catalogs)
+
+add_executable(chinese_cns_codec tests/chinese_cns_codec.cpp)
+target_link_libraries(chinese_cns_codec PRIVATE editor_features)
+target_compile_definitions(chinese_cns_codec PRIVATE
+    "CHINESE_CNS_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_321\"")
+if(MSVC)
+    target_compile_options(chinese_cns_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_chinese_cns_codec COMMAND chinese_cns_codec)
+set_tests_properties(original_chinese_cns_codec PROPERTIES TIMEOUT 30 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_gui_program(chinese_cns_encoding tests/chinese_cns_encoding.cpp app_shell)
+target_compile_definitions(chinese_cns_encoding PRIVATE
+    "CHINESE_CNS_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_321\"")
+add_dependencies(chinese_cns_encoding wxnotepad_catalogs)
+add_test(NAME original_chinese_cns_encoding COMMAND chinese_cns_encoding)
+set_tests_properties(original_chinese_cns_encoding PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME original_chinese_cns_native_keys COMMAND chinese_cns_encoding)
+set_tests_properties(original_chinese_cns_native_keys PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    ENVIRONMENT "WXNOTEPAD_CHINESE_CNS_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_chinese_cns_localized_${language} COMMAND chinese_cns_encoding)
+    set_tests_properties(original_chinese_cns_localized_${language} PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        ENVIRONMENT "WXNOTEPAD_CHINESE_CNS_NATIVE_KEYS=1;WXNOTEPAD_CHINESE_CNS_LANGUAGE=${language}")
+endforeach()
+foreach(direction source current)
+    set(chinese_cns_direction)
+    if(direction STREQUAL "current")
+        set(chinese_cns_direction --current)
+    endif()
+    add_test(NAME original_chinese_cns_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/chinese_cns_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" ${chinese_cns_direction}
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/chinese-cns-${direction}-process")
+    set_tests_properties(original_chinese_cns_${direction}_process PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+endforeach()
+add_executable(utf7_hz_codec tests/utf7_hz_codec.cpp)
+target_link_libraries(utf7_hz_codec PRIVATE editor_features)
+target_compile_definitions(utf7_hz_codec PRIVATE
+    "UTF7_HZ_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_323\"")
+if(MSVC)
+    target_compile_options(utf7_hz_codec PRIVATE /utf-8)
+endif()
+add_gui_program(utf7_hz_encoding tests/utf7_hz_encoding.cpp app_shell)
+target_compile_definitions(utf7_hz_encoding PRIVATE
+    "UTF7_HZ_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_323\"")
+add_dependencies(utf7_hz_encoding wxnotepad_catalogs)
+add_subdirectory(tests/utf7_hz)

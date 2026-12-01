@@ -115,11 +115,14 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
     constexpr std::array choices = {Utf8,
+                                    Utf7,
+                                    Hz,
                                     Utf16Le,
                                     Gbk,
                                     Utf16Be,
                                     Gb18030,
                                     Big5,
+                                    ChineseCns,
                                     Windows1252,
                                     Dos437,
                                     Windows932,
@@ -255,6 +258,7 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(unicode, "UTF-16BE", EncodingChoice(FileEncoding::Utf16Be));
     add(unicode, "UTF-8", EncodingChoice(FileEncoding::Utf8));
     add(unicode, _("UTF-8 with BOM"), EncodingChoice(FileEncoding::Utf8, true));
+    add(unicode, "UTF-7", EncodingChoice(FileEncoding::Utf7));
     const auto western = tree->AppendItem(root, _("Western European"));
     add(western, _("Latin-1 (Windows-1252)"), EncodingChoice(FileEncoding::Windows1252));
     // TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
@@ -298,11 +302,17 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
     // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
     add(chinese, _("Simplified Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnSimplified));
+
+    // TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+    add(chinese, _("Simplified Chinese (HZ-GB2312)"), EncodingChoice(FileEncoding::Hz));
     // TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
     add(chinese, _("Simplified Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseSimplified));
     add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
     // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
     add(chinese, _("Traditional Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnTraditional));
+
+    // TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+    add(chinese, _("Traditional Chinese (CNS)"), EncodingChoice(FileEncoding::ChineseCns));
     // TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
     add(chinese, _("Traditional Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseTraditional));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.

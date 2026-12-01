@@ -5052,6 +5052,11 @@ msgstr "簡體中文 (GB18030)"
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr "簡體中文 (GBK, GB2312)"
 
+#. TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (HZ-GB2312)"
+msgstr "簡體中文 (HZ-GB2312)"
+
 #. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (ISO 2022)"
@@ -5635,6 +5640,11 @@ msgstr "上："
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
 msgstr "繁體中文 (Big5, Big5-HKSCS)"
+
+#. TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (CNS)"
+msgstr "繁體中文 (CNS)"
 
 #. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
 #: src/app/dialogs/document_dialogs.cpp

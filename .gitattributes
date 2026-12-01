@@ -48,3 +48,7 @@ src/document/encoding/mac_cjk_mappings.h text eol=lf
 /tests/fixtures/encoding_319/*.bin binary
 /tests/fixtures/encoding_319/*.utf8 binary
 src/document/encoding/korean_multibyte_mappings.h text eol=lf
+
+/tests/fixtures/encoding_321/*.bin binary
+/tests/fixtures/encoding_321/*.utf8 binary
+src/document/encoding/chinese_cns_mappings.h text eol=lf

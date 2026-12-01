@@ -137,6 +137,10 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Iso2022Kr, 50225, "ISO-2022-KR", "CP50225"},
     {FileEncoding::Iso2022CnSimplified, 50227, "ISO-2022-CN(S)", "CP50227"},
     {FileEncoding::Iso2022CnTraditional, 50229, "ISO-2022-CN(T)", "CP50229"},
+
+    {FileEncoding::ChineseCns, 20000, "CNS (CP20000)", "CP20000"},
+    {FileEncoding::Utf7, 65000, "UTF-7", "CP65000"},
+    {FileEncoding::Hz, 52936, "HZ-GB2312", "CP52936"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -274,6 +278,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
         return DecodeJapaneseKorean(bytes, page == 51949 ? FileEncoding::EucKr : FileEncoding::Johab, true).has_value();
     if (page == 54936 || page == 950)
         return DecodeChinese(bytes, page == 54936 ? FileEncoding::Gb18030 : FileEncoding::Big5, true).has_value();
+    if (page == 20000) return DecodeChinese(bytes, FileEncoding::ChineseCns, true).has_value();
     if (page == 65001) return IsUtf8(bytes);
     if (page == 0) return false;
 #ifdef __WXMSW__
