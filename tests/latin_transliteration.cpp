@@ -18,6 +18,20 @@
 
 namespace {
 using enum Scintilla::Message;
+namespace StateColumn {
+constexpr size_t Command = 0;
+constexpr size_t Sample = 1;
+constexpr size_t Shape = 2;
+constexpr size_t BeforeText = 3;
+constexpr size_t After = 4;
+constexpr size_t AfterCanUndo = 8;
+constexpr size_t Undo = 16;
+constexpr size_t UndoCanRedo = 21;
+constexpr size_t Redo = 28;
+constexpr size_t FirstSelectionAnchor = 40;
+constexpr size_t FirstSelectionCaret = 41;
+constexpr size_t SelectionStride = 2;
+} // namespace StateColumn
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
 }
@@ -71,25 +85,29 @@ void Reference(EditorFrame* frame) {
     const auto rows = Rows(LATIN_REFERENCE);
     Require(rows.size() == 192, "all independent original Latin selection/history scenes are retained");
     for (const auto& fields : rows) {
-        const int command = std::stoi(fields[0]);
-        const auto before = TestFiles::Unhex(fields[3]);
-        Reset(editor, before, fields[2]);
-        TestTransliteration::PrepareSelection(frame, before, fields[2]);
+        const int command = std::stoi(fields[StateColumn::Command]);
+        const auto before = TestFiles::Unhex(fields[StateColumn::BeforeText]);
+        Reset(editor, before, fields[StateColumn::Shape]);
+        TestTransliteration::PrepareSelection(frame, before, fields[StateColumn::Shape]);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(frame->GetMenuBar()->IsEnabled(Menu(frame, command)) == !editor->Send(GetSelectionEmpty),
                 "original Latin selection enablement includes read-only selections");
         NativeSearch::Command(frame, Menu(frame, command));
-        CompareState(editor, fields, 4);
+        CompareState(editor, fields, StateColumn::After);
         for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
-            Require(editor->Send(GetSelectionNAnchor, index) == std::stoll(fields.at(40 + index * 2)) &&
-                        editor->Send(GetSelectionNCaret, index) == std::stoll(fields.at(41 + index * 2)),
-                    "every original selected range and direction is retained");
+            Require(
+                editor->Send(GetSelectionNAnchor, index) ==
+                        std::stoll(
+                            fields.at(StateColumn::FirstSelectionAnchor + index * StateColumn::SelectionStride)) &&
+                    editor->Send(GetSelectionNCaret, index) ==
+                        std::stoll(fields.at(StateColumn::FirstSelectionCaret + index * StateColumn::SelectionStride)),
+                "every original selected range and direction is retained");
         }
         editor->Send(SetReadOnly, 0);
-        if (std::stoll(fields.at(8))) editor->Send(Undo);
-        CompareState(editor, fields, 16);
-        if (std::stoll(fields.at(21))) editor->Send(Redo);
-        CompareState(editor, fields, 28);
+        if (std::stoll(fields.at(StateColumn::AfterCanUndo))) editor->Send(Undo);
+        CompareState(editor, fields, StateColumn::Undo);
+        if (std::stoll(fields.at(StateColumn::UndoCanRedo))) editor->Send(Redo);
+        CompareState(editor, fields, StateColumn::Redo);
     }
     std::puts("PASS: 192 original Latin selection/history scenes");
 }
@@ -204,18 +222,19 @@ void LocalizedCommands(EditorFrame* frame, int language) {
         if (!parent) parent = item->GetMenu();
         Require(item->GetMenu() == parent, "all four Latin commands retain one original menu group");
         const auto found = std::find_if(rows.begin(), rows.end(), [command](const auto& row) {
-            return std::stoi(row[0]) == command && row[1] == "0" && row[2] == "forward";
+            return std::stoi(row[StateColumn::Command]) == command && row[StateColumn::Sample] == "0" &&
+                   row[StateColumn::Shape] == "forward";
         });
         Require(found != rows.end(), "independent original scene exists for every localized command");
-        const auto before = TestFiles::Unhex((*found)[3]);
+        const auto before = TestFiles::Unhex((*found)[StateColumn::BeforeText]);
         Reset(frame->Editor(), before, "forward");
         TestTransliteration::PrepareSelection(frame, before, "forward");
         NativeSearch::Command(frame, item->GetId());
-        CompareState(frame->Editor(), *found, 4);
+        CompareState(frame->Editor(), *found, StateColumn::After);
         frame->Editor()->Send(Undo);
-        CompareState(frame->Editor(), *found, 16);
+        CompareState(frame->Editor(), *found, StateColumn::Undo);
         frame->Editor()->Send(Redo);
-        CompareState(frame->Editor(), *found, 28);
+        CompareState(frame->Editor(), *found, StateColumn::Redo);
         ++index;
     }
     Require(parent && parent->GetMenuItemCount() >= 5, "original Latin group is present");

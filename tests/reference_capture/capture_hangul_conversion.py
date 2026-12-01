@@ -16,6 +16,13 @@ from pathlib import Path
 from original_host import Original, user
 from transliteration_capture import capture_command_history, prepare_selection
 
+TH32CS_SNAPMODULE = 0x00000008
+TH32CS_SNAPMODULE32 = 0x00000010
+PROCESS_VM_OPERATION = 0x0008
+PROCESS_VM_READ = 0x0010
+PROCESS_VM_WRITE = 0x0020
+PAGE_EXECUTE_READWRITE = 0x40
+
 SAMPLES = (
     "漢字 大韓民國 韓國 한글 ABC 😀\r\n",
     "年初 年末 昨年 來年 立式 獨立 女子 女學生 少女 美女 不正 不得已 不便 不可能",
@@ -62,7 +69,7 @@ class UnavailableApi:
         kernel.FlushInstructionCache.argtypes = [w.HANDLE, c.c_void_p, c.c_size_t]
         local = c.WinDLL(library)
         offset = c.cast(getattr(local, function), c.c_void_p).value - local._handle
-        snapshot = kernel.CreateToolhelp32Snapshot(0x18, original.process.pid)
+        snapshot = kernel.CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, original.process.pid)
         module = Module()
         module.size = c.sizeof(module)
         base = None
@@ -77,7 +84,9 @@ class UnavailableApi:
             kernel.CloseHandle(snapshot)
         assert base, f"original loaded {library} before unavailable capture"
         self.address = base + offset
-        self.process = kernel.OpenProcess(0x38, False, original.process.pid)
+        self.process = kernel.OpenProcess(
+            PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, False, original.process.pid
+        )
         assert self.process
         self.saved = c.create_string_buffer(6)
         assert kernel.ReadProcessMemory(self.process, self.address, self.saved, 6, None)
@@ -85,7 +94,7 @@ class UnavailableApi:
 
     def replace(self, data):
         old = w.DWORD()
-        assert self.kernel.VirtualProtectEx(self.process, self.address, 6, 0x40, c.byref(old))
+        assert self.kernel.VirtualProtectEx(self.process, self.address, 6, PAGE_EXECUTE_READWRITE, c.byref(old))
         try:
             assert self.kernel.WriteProcessMemory(self.process, self.address, data, 6, None)
             assert self.kernel.FlushInstructionCache(self.process, self.address, 6)

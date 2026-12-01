@@ -1,5 +1,6 @@
 #pragma once
 #include "editor_test_helpers.h"
+#include "windows_export_test_helpers.h"
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
 #include <array>
@@ -26,12 +27,7 @@ public:
 protected:
     void Restore() { Replace(saved_); }
     void Replace(const std::array<unsigned char, 12>& bytes) {
-        DWORD previous = 0;
-        if (!VirtualProtect(address_, bytes.size(), PAGE_EXECUTE_READWRITE, &previous)) std::abort();
-        std::memcpy(address_, bytes.data(), bytes.size());
-        FlushInstructionCache(GetCurrentProcess(), address_, bytes.size());
-        DWORD discarded = 0;
-        if (!VirtualProtect(address_, bytes.size(), previous, &discarded)) std::abort();
+        TestWindows::ReplaceExportBytes(address_, bytes.data(), bytes.size());
     }
     HMODULE library_;
     void* address_;
