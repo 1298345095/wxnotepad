@@ -2,6 +2,7 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/iso2022_decode.h"
 #include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/chinese_cns_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/wx_conversion.h"
 #include <array>
@@ -20,28 +21,22 @@ struct Designation {
     Plane shifted;
 };
 constexpr std::array designations = {
-    Designation{"&@$B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
-    Designation{"\x1b(J", Plane::Ascii, Plane::Kana},
-    Designation{"\x1b(I", Plane::Kana, Plane::Kana},
-    Designation{"\x1b$@", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(@", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(D", Plane::Jis212, Plane::Jis212},
-    Designation{"\x1b$)A", Plane::Gb, Plane::Gb},
-    Designation{"\x1b$)C", Plane::Korean, Plane::Korean},
-    Designation{"\x1b$)G", Plane::Cns1, Plane::Cns1},
+    Designation{"&@$B", Plane::Jis, Plane::Jis},        Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
+    Designation{"\x1b(J", Plane::Ascii, Plane::Kana},     Designation{"\x1b(I", Plane::Kana, Plane::Kana},
+    Designation{"\x1b$@", Plane::Jis, Plane::Jis},        Designation{"\x1b$B", Plane::Jis, Plane::Jis},
+    Designation{"\x1b$(@", Plane::Jis, Plane::Jis},       Designation{"\x1b$(B", Plane::Jis, Plane::Jis},
+    Designation{"\x1b$(D", Plane::Jis212, Plane::Jis212}, Designation{"\x1b$)A", Plane::Gb, Plane::Gb},
+    Designation{"\x1b$)C", Plane::Korean, Plane::Korean}, Designation{"\x1b$)G", Plane::Cns1, Plane::Cns1},
     Designation{"\x1b$*H", Plane::Cns2, Plane::Cns2},
 };
 constexpr unsigned char Escape = 0x1b;
 constexpr unsigned char ShiftOut = 0x0e;
 constexpr unsigned char ShiftIn = 0x0f;
 
-std::string DecodeCapturedPlane(std::string_view bytes, bool gb) {
-    const auto& leads = gb ? iso2022Page20936Leads : iso2022Page20000Leads;
-    const auto& singles = gb ? iso2022Page20936Singles : iso2022Page20000Singles;
-    const auto& pairs = gb ? iso2022Page20936Pairs : iso2022Page20000Pairs;
+std::string DecodeCapturedPlane(std::string_view bytes) {
+    const auto& leads = iso2022Page20936Leads;
+    const auto& singles = iso2022Page20936Singles;
+    const auto& pairs = iso2022Page20936Pairs;
     std::wstring text;
     for (size_t offset = 0; offset < bytes.size();) {
         const auto lead = static_cast<unsigned char>(bytes[offset++]);
@@ -56,7 +51,8 @@ std::string DecodeCapturedPlane(std::string_view bytes, bool gb) {
 std::string DecodePlane(std::string_view bytes, Plane plane) {
     if (plane == Plane::Korean) return DecodeJapaneseKorean(bytes, FileEncoding::EucKr).value();
     if (plane == Plane::Jis || plane == Plane::Jis212) return DecodeEucJp(bytes).value();
-    return DecodeCapturedPlane(bytes, plane == Plane::Gb);
+    if (plane == Plane::Cns1 || plane == Plane::Cns2) return DecodeChineseCns(bytes, false).value();
+    return DecodeCapturedPlane(bytes);
 }
 #endif
 } // namespace
@@ -124,7 +120,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
         }
         if (active == Plane::Ascii) {
             auto end = offset + 1;
-            while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut) ++end;
+            while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut)
+                ++end;
             // Linux retains undesignated high-bit fragments as marked raw bytes.
             appendRaw(bytes.substr(offset, end - offset));
             offset = end;
@@ -134,7 +131,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
                 continue;
             }
             const auto kana = ch & 0x7f;
-            const wchar_t scalar = kana >= 0x21 && kana <= 0x5f ? static_cast<wchar_t>(0xff61 + kana - 0x21) : L'\u30fb';
+            const wchar_t scalar =
+                kana >= 0x21 && kana <= 0x5f ? static_cast<wchar_t>(0xff61 + kana - 0x21) : L'\u30fb';
             result += EncodingConversion::FromWide(wxMBConvUTF8(), std::wstring_view(&scalar, 1)).value();
             ++offset;
         } else {
