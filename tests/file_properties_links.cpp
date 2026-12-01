@@ -99,7 +99,7 @@ void NativeActions(EditorFrame& frame, const std::filesystem::path& root, const 
     frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(file->IsEnabled(file->FindItem("Properties...")) && file->IsEnabled(file->FindItem("Create Desktop Link")),
             "named document enables shell actions even in read-only editing mode");
-    if (mode == "missing-desktop") {
+    if (mode == "missing-desktop" || mode == "disabled-desktop-slash") {
         Require(!frame.CreateDesktopLink(error) && !error.empty(),
                 "missing/disabled desktop reports localized failure");
     } else {

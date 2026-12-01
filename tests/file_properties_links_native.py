@@ -30,9 +30,11 @@ def run(executable, mode, manager, evidence):
         desktop = home / "Desktop 中文 space"
         for directory in (home, config, data / "applications"):
             directory.mkdir(parents=True, exist_ok=True)
-        if mode != "missing-desktop":
+        if mode not in ("missing-desktop", "disabled-desktop-slash"):
             desktop.mkdir()
-        configured_desktop = str(desktop) if mode != "missing-desktop" else "$HOME"
+        configured_desktop = str(desktop) if mode not in ("missing-desktop", "disabled-desktop-slash") else "$HOME"
+        if mode == "disabled-desktop-slash":
+            configured_desktop = "$HOME/"
         (config / "user-dirs.dirs").write_text(f'XDG_DESKTOP_DIR="{configured_desktop}"\n', encoding="utf-8")
         handler = Path(__file__).with_name("file_properties_link_handler.py").resolve()
         (data / "applications" / "wxnotepad-file-action.desktop").write_text(
@@ -112,7 +114,7 @@ def run(executable, mode, manager, evidence):
                 print("Actual native Properties windows:", observed, flush=True)
                 (root / "properties-observed").write_text(json.dumps(observed), encoding="utf-8")
             assert child.wait(timeout=35) == 0, "native file action fixture passes"
-            if mode != "missing-desktop":
+            if mode not in ("missing-desktop", "disabled-desktop-slash"):
                 record = json.loads((root / "opened.json").read_text(encoding="utf-8"))
                 source = root / "wxnotepad331 current 中文 space.txt"
                 assert Path(record["target"]) == source
@@ -140,7 +142,7 @@ def main():
     manager = os.environ.get("WXNOTEPAD_THUNAR", shutil.which("thunar"))
     if args.properties:
         assert manager, "native Properties validation requires test-only Thunar"
-    modes = ("properties",) if args.properties else ("absent-properties", "missing-desktop")
+    modes = ("properties",) if args.properties else ("absent-properties", "missing-desktop", "disabled-desktop-slash")
     for mode in modes:
         run(args.executable.resolve(), mode, manager, args.evidence)
 
