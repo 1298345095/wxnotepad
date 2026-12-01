@@ -1,10 +1,12 @@
 """External native dialog/accessibility driver for owned packaged app processes."""
 
 import ctypes
+import json
 import os
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 from resource_process import command, wait_state
 from weston_scene import mapped_toplevel
@@ -146,19 +148,42 @@ class Dialogs:
         last_error = None
         mapping_observed = False
         self.wait_sequence += 1
+        self.wait_observations = []
+
+        def query(name, function, *args):
+            started = time.monotonic()
+            sample = {"query": name}
+            observation["queries"].append(sample)
+            try:
+                return function(*args)
+            except Exception as error:
+                sample["error"] = repr(error)
+                raise
+            finally:
+                sample["seconds"] = time.monotonic() - started
+
         while time.monotonic() < deadline:
             assert process.poll() is None, process.returncode
+            observation = {
+                "monotonic": time.monotonic(),
+                "queries": [],
+                "mapped": None,
+                "showing": None,
+                "defunct": None,
+            }
+            self.wait_observations.append(observation)
             try:
-                observed = self.windows(process)
+                observed = query("owned windows", self.windows, process)
                 observed_titles = []
+                observation["titles"] = observed_titles
                 for window in observed:
-                    name = self.title(window)
+                    name = query("title", self.title, window)
                     observed_titles.append(name)
                     if name == title:
                         if sys.platform == "win32" or os.environ.get("GDK_BACKEND") != "wayland":
                             return window
                         try:
-                            mapped, scene = self.wayland_mapping(process.pid, title, deadline)
+                            mapped, scene = query("Wayland mapping", self.wayland_mapping, process.pid, title, deadline)
                         except AssertionError as failure:
                             # A native read can finish after the budget expires,
                             # before the first scene probe. Keep that failure's
@@ -168,8 +193,15 @@ class Dialogs:
                             except Exception as capture_error:
                                 failure.add_note(f"Could not retain native dialog failure: {capture_error}")
                             raise
-                        window.clear_cache()
-                        if mapped and window.get_state_set().contains(self.atspi.StateType.SHOWING):
+                        observation["mapped"] = mapped
+                        query("clear cache", window.clear_cache)
+                        if mapped:
+                            states = query("fresh states", window.get_state_set)
+                            observation["showing"] = states.contains(self.atspi.StateType.SHOWING)
+                            defunct = getattr(self.atspi.StateType, "DEFUNCT", None)
+                            if defunct is not None:
+                                observation["defunct"] = states.contains(defunct)
+                        if mapped and observation["showing"]:
                             self.retain_native_scene(process.pid, "mapped", scene)
                             return window
                         if not mapping_observed:
@@ -179,9 +211,11 @@ class Dialogs:
                 # lookup: the editor's accessibility tree can consume the wait
                 # budget even when the requested dialog is already available.
                 for window in observed:
-                    if message is not None and any(message in text for text in self.texts(window)):
+                    if message is not None and any(
+                        message in text for text in query("message text", self.texts, window)
+                    ):
                         return window
-                    if sys.platform != "win32" and window.get_role() == self.atspi.Role.ALERT:
+                    if sys.platform != "win32" and query("role", window.get_role) == self.atspi.Role.ALERT:
                         # GTK3 exposes the alert type (Question/Error) as its AT-SPI
                         # name. Select the actual visible application message.
                         fragments = {
@@ -190,7 +224,9 @@ class Dialogs:
                             "Restart failed": "Could not restart wxnotepad.",
                             "Could not save settings": "Could not write ",
                         }
-                        if title in fragments and any(fragments[title] in text for text in self.texts(window)):
+                        if title in fragments and any(
+                            fragments[title] in text for text in query("alert text", self.texts, window)
+                        ):
                             return window
             except read_errors as error:
                 if (
@@ -207,7 +243,8 @@ class Dialogs:
             time.sleep(0.03)
         self.observe_wait_failure(process, title, observed)
         raise AssertionError(
-            f"Native dialog {title!r} not ready: {observed_titles}; last read-only error: {last_error}"
+            f"Native dialog {title!r} not ready: {observed_titles}; last read-only error: {last_error}; "
+            f"last observation: {self.wait_observations[-1] if self.wait_observations else None}"
         )
 
     def wayland_mapping(self, pid, title, deadline):
@@ -227,15 +264,35 @@ class Dialogs:
             path.write_text(scene, encoding="utf-8")
 
     def observe_wait_failure(self, process, title, windows):
-        if self.evidence is None or sys.platform == "win32":
+        if sys.platform == "win32":
             return
-        import json
         import subprocess
 
         from localization_layout import capture_and_check
 
-        prefix = self.evidence / f"native-wait-{process.pid}-{self.wait_sequence}"
-        prefix.parent.mkdir(parents=True, exist_ok=True)
+        observations = getattr(self, "wait_observations", [])
+        print(
+            f"Native dialog {title!r} failed after {len(observations)} observations: "
+            f"{observations[-1] if observations else None}",
+            file=sys.stderr,
+            flush=True,
+        )
+        prefixes = []
+        if self.evidence is not None:
+            prefixes.append(self.evidence / f"native-wait-{process.pid}-{self.wait_sequence}")
+        if directory := os.environ.get("WXNOTEPAD_DISPLAY_LOG_DIR"):
+            prefixes.append(Path(directory) / f"native-wait-{os.getpid()}-{process.pid}-{self.wait_sequence}")
+        if not prefixes:
+            return
+        for prefix in prefixes:
+            prefix.parent.mkdir(parents=True, exist_ok=True)
+
+        def retain(suffix, content):
+            for prefix in prefixes:
+                prefix.with_suffix(suffix).write_text(content, encoding="utf-8")
+
+        report = {"expected": title, "windows": [], "observations": observations}
+        retain(".json", json.dumps(report, ensure_ascii=False))
         states = []
         for window in windows:
             item = {
@@ -245,19 +302,19 @@ class Dialogs:
             window.clear_cache()
             item["refreshed_states"] = [str(state) for state in window.get_state_set().get_states()]
             states.append(item)
-        prefix.with_suffix(".json").write_text(
-            json.dumps({"expected": title, "windows": states}, ensure_ascii=False), encoding="utf-8"
-        )
+        report["windows"] = states
+        retain(".json", json.dumps(report, ensure_ascii=False))
         if os.environ.get("GDK_BACKEND") == "wayland":
             result = subprocess.run(["weston-debug", "scene-graph"], capture_output=True, text=True, timeout=2)
-            prefix.with_suffix(".scene.txt").write_text(result.stdout + result.stderr, encoding="utf-8")
+            retain(".scene.txt", result.stdout + result.stderr)
         display = getattr(capture_and_check, "_display", None)
         if display is not None:
             from gi.repository import Gdk
 
             root = display.get_default_screen().get_root_window()
             pixbuf = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
-            assert pixbuf and pixbuf.savev(str(prefix.with_suffix(".png")), "png", [], [])
+            for prefix in prefixes:
+                assert pixbuf and pixbuf.savev(str(prefix.with_suffix(".png")), "png", [], [])
 
     def click(self, window, caption, *, deadline=None):
         if deadline is None:

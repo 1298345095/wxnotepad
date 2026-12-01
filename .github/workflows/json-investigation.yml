@@ -1,6 +1,8 @@
-name: Wayland JSON investigation
+name: Wayland scheme evidence
 
 on:
+  push:
+    branches: [codex/ci-wayland-evidence-2026-12-01]
   workflow_dispatch:
 
 permissions:
@@ -12,13 +14,13 @@ concurrency:
 
 jobs:
   investigate:
-    name: Repeat Wayland JSON with timeout evidence
+    name: Observe coverage scheme lifecycles
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
       PYTHONUTF8: '1'
-      SCCACHE_GHA_ENABLED: 'true'
-      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+      WXNOTEPAD_COVERAGE_ROOT: ${{ github.workspace }}
+      SCCACHE_DISABLE: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -32,42 +34,61 @@ jobs:
         uses: ./.github/actions/dependencies
         with:
           profile: gui
-      - name: Set up compiler cache
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: v0.19.0
+      - name: Install fixed coverage dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/reports/coverage
+          python -m venv .ci/coverage-venv
+          .ci/coverage-venv/bin/python -m pip install --disable-pip-version-check \
+            -r .github/requirements-coverage.txt
       - name: Configure
         shell: bash
-        env:
-          CXXFLAGS: '-g1'
-        run: python -X utf8 .github/scripts/ci.py configure --compiler-cache
-      - name: Build JSON target
+        run: .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py configure --coverage
+      - name: Build instrumented application
         id: build
         shell: bash
         run: |
           set -euo pipefail
-          cmake --build .ci/build/cmake --config Release --parallel --target syntax_json \
-            2>&1 | tee .ci/reports/json-build.log
-      - name: Enable native timeout cores
+          cmake --build .ci/build/coverage-cmake --config Release --parallel --target wxnotepad \
+            2>&1 | tee .ci/reports/scheme-build.log
+      - name: Enable native crash cores
         shell: bash
         run: |
           set -euo pipefail
           command -v gdb
           mkdir -p .ci/reports/cores
           sudo sysctl -w "kernel.core_pattern=$PWD/.ci/reports/cores/core.%p.%E"
-      - name: Repeat original JSON case
+      - name: Observe the registered scheme cases in four private sessions
         shell: bash
-        env:
-          WXNOTEPAD_DISPLAY_LOG_DIR: ${{ github.workspace }}/.ci/reports/json-repeat-display
         run: |
           set -euo pipefail
           ulimit -c unlimited
-          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- \
-            python -X utf8 tools/clipboard_isolated.py wayland \
-            ctest --test-dir .ci/build/cmake -C Release -R '^json_highlighting$' \
-            --repeat until-fail:20 --output-on-failure --no-tests=error \
-            --output-junit "$GITHUB_WORKSPACE/.ci/reports/json-repeat.xml" \
-            --output-log "$GITHUB_WORKSPACE/.ci/reports/json-repeat.log"
+          run_worker() {
+            local worker="$1"
+            for attempt in 1 2 3; do
+              local report=".ci/reports/scheme-worker-${worker}-run-${attempt}"
+              echo "Starting scheme worker ${worker}, attempt ${attempt}"
+              if ! .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py test \
+                --backend wayland --cmake-dir .ci/build/coverage-cmake --jobs 1 \
+                --tests '^(original_scheme_settings_lifecycle|original_build_patch_process_zh_CN)$' \
+                --report-dir "$report" > "${report}.log" 2>&1; then
+                cat "${report}.log"
+                return 1
+              fi
+              echo "Passed scheme worker ${worker}, attempt ${attempt}"
+            done
+          }
+          workers=()
+          for worker in 1 2 3 4; do
+            run_worker "$worker" &
+            workers+=("$!")
+          done
+          result=0
+          for worker_pid in "${workers[@]}"; do
+            wait "$worker_pid" || result=1
+          done
+          exit "$result"
       - name: Collect native crash evidence
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
@@ -76,12 +97,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: json-wayland-investigation-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: scheme-wayland-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             .ci/reports/
-            .ci/build/cmake/Testing/Temporary/
-            .ci/build/cmake/syntax_json
-            .ci/build/cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/coverage-cmake/Testing/Temporary/
+            .ci/build/coverage-cmake/wxnotepad
+            .ci/build/coverage-cmake/CMakeFiles/CMakeConfigureLog.yaml
             .ci/build/original-core/wxnotepad-source.json
             vcpkg.json
           include-hidden-files: true
