@@ -185,6 +185,14 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
         if (encoding.encoding == FileEncoding::Utf16Le || encoding.encoding == FileEncoding::Utf16Be)
             encoding.bom = true;
         arguments.push_back(wxString::Format("%d", EncodingSetting(encoding)));
+        if (const auto source = document_.DiskSourceEncoding();
+            source && (IsSevenBitFileEncoding(encoding.encoding) || IsSevenBitFileEncoding(source->encoding))) {
+            // Internal seven-bit handoff keeps the last disk source separate
+            // from the selected Save format. Reuse OpenRestartDocument's
+            // explicit-source then current-format restoration path.
+            arguments.emplace_back("--startup-source-encoding");
+            arguments.push_back(wxString::Format("%d", EncodingSetting(*source)));
+        }
         arguments.emplace_back("--startup-scheme");
         arguments.push_back(
             wxString::Format("%d", static_cast<int>(std::to_underlying(document_.EffectiveLanguage()))));

@@ -124,6 +124,9 @@ public:
     EncodingChoice CurrentEncoding() const {
         return EncodingChoice(encoding_, hasBom_, systemDefaultEncoding_, systemOemEncoding_);
     }
+    // Last successful disk read/write format; unlike the save point this
+    // survives current-format changes and native ANSI text conversion.
+    std::optional<EncodingChoice> DiskSourceEncoding() const { return diskSourceEncoding_; }
     bool IsModified() const;
     // An omitted decision retains noninteractive selection. At most one decision
     // is requested; acceptance is followed by a fresh state read.
@@ -170,6 +173,7 @@ private:
     bool systemDefaultEncoding_ = false;
     bool systemOemEncoding_ = false;
     std::optional<EncodingChoice> originalEncoding_ = EncodingChoice(FileEncoding::Utf8);
+    std::optional<EncodingChoice> diskSourceEncoding_;
     OriginalFileVariables fileVariables_;
     std::optional<SyntaxLanguage> languageOverride_;
     // Original pLexCurrent selects settings/styles/filter; np2LexLangIndex can

@@ -95,6 +95,7 @@ struct FileEncodingInfo {
     const char* observationName;
 };
 const FileEncodingInfo& FindFileEncodingInfo(FileEncoding encoding);
+bool IsSevenBitFileEncoding(FileEncoding encoding);
 
 enum class QuickReloadEncoding : std::uint8_t { Ansi, Oem, Default };
 struct EncodingChoice {

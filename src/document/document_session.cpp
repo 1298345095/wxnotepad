@@ -584,6 +584,7 @@ void DocumentSession::CommitSaveState(const wxString& destination, std::optional
     }
     path_ = destination;
     originalEncoding_ = CurrentEncoding();
+    diskSourceEncoding_ = CurrentEncoding();
     RefreshReadOnlyFile();
     if (fileType && !languageOverride_) DetectAutomaticLanguage();
     // Original EditSaveFile saves the conversion without changing editor text or history.
@@ -646,6 +647,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
                                 samePath, std::move(loaded.raw));
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = std::move(loaded.variables);
+    diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
     // or resolving a saved visual column against the new tab width.
     if (configureLoadedDocument) configureLoadedDocument();
@@ -706,6 +708,7 @@ void DocumentSession::New() {
     StopAutoSave(true);
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = {};
+    diskSourceEncoding_.reset();
 }
 
 bool DocumentSession::IsModified() const {
