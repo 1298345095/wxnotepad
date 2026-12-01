@@ -320,6 +320,30 @@ public:
     }
 };
 
+void NativeCurrentReload(EditorFrame& frame) {
+    using enum Scintilla::Message;
+    const auto native = NativeEncodingChoice();
+    Require(native && frame.SelectEncoding(*native), "the actual host-native ANSI current format is selected");
+    auto* editor = frame.Editor();
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("gQ=="));
+    editor->Send(SetSel, 0, 4);
+    editor->ConvertBase64(Base64Conversion::Decode, {}, true);
+    const auto source = TestFiles::TemporaryDirectory("large-mode-native-current.txt");
+    Require(frame.SaveFirst(TestFiles::Filename(source)).status == SaveStatus::Saved &&
+                TestFiles::Bytes(source) == "\x{81}",
+            "the real native ANSI workflow saves the independently known raw 81 byte");
+    ReloadErrorResponse response;
+    NativeSearch::Command(&frame, Command(frame, "Reload"));
+    response.Stop();
+    Require(!response.shown && editor->Send(GetDocumentOptions) == OriginalUnstyledLargeOptions &&
+                frame.DocumentEncoding() == native->encoding && !frame.DocumentHasBom() &&
+                !frame.DocumentIsModified() && frame.Save().status == SaveStatus::Saved &&
+                TestFiles::Bytes(source) == "\x{81}",
+            "large reload reads arbitrary native ANSI bytes with the actual current format on every host");
+    std::filesystem::remove(source);
+    std::puts("PASS: current native ANSI reload preserves raw 81 bytes including UTF-8 native hosts");
+}
+
 void FailedReload(EditorFrame& frame) {
     using enum Scintilla::Message;
     const auto source = TestFiles::TemporaryDirectory("large-mode-missing.cpp");
@@ -502,6 +526,7 @@ public:
                     RunCase(*settings_, EmptyConversion);
                     RunCase(*settings_, CancelledReload);
                     RunCase(*settings_, FailedReload);
+                    RunCase(*settings_, NativeCurrentReload);
                     RunCase(*settings_, ReadOnlyFileConversion);
                     NativeByteConversion();
                 }
