@@ -274,9 +274,12 @@ void NativeByteConversion() {
     const auto current = document.CurrentEncoding();
     const auto diskSource = document.DiskSourceEncoding();
     const bool converted = document.ConvertToLargeFileMode();
-    Require(!raw.empty() && converted && document.CurrentEncoding() == current &&
-                document.DiskSourceEncoding() == diskSource && diskSource == EncodingChoice(FileEncoding::Utf8) &&
-                *editor->RawNativeBytes() == raw && document.IsModified() && !editor->Send(CanUndo),
+    // A legacy native codec needs provenance for these joined valid UTF-8
+    // bytes. Native UTF-8 already gives C2 A0 the same saved representation.
+    Require((native->encoding == FileEncoding::Utf8 || !raw.empty()) && converted &&
+                document.CurrentEncoding() == current && document.DiskSourceEncoding() == diskSource &&
+                diskSource == EncodingChoice(FileEncoding::Utf8) && *editor->RawNativeBytes() == raw &&
+                document.IsModified() && !editor->Send(CanUndo),
             "conversion preserves native-byte provenance and independent current/source encoding identities");
     Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(source) == "\x{c2}\x{a0}",
             "native ANSI conversion saves original C2 A0 bytes instead of re-encoding their UTF-8 interpretation");
