@@ -192,6 +192,7 @@ private:
     void OpenFileFavorites();
     void ManageFileFavorites();
     void AppendReloadEncodingCommands(wxMenu* reload);
+    void AppendLargeFileModeCommand(wxMenu* menu, bool reload = false);
     void AppendEncodingCommands(wxMenu* file);
     std::unique_ptr<wxMenu> CreateEditMenu();
     std::unique_ptr<wxMenu> CreateLanguageMenu();

@@ -344,6 +344,18 @@ Automated IME geometry checks do not establish real Microsoft Pinyin interaction
 the existing human IME records remain applicable and Linux IME remains deferred.
 Hosted-runner resource measurements are not performance acceptance thresholds.
 
+`original_large_file_mode` exercises the actual File Mode and Reload commands
+against the pinned original storage, encoding, view and history observations.
+It also verifies the approved defect correction that retains unsaved text
+dirtiness after conversion. `original_large_file_mode_measurement` uses hidden
+controls for 10/100 MiB Open, current-encoding large-mode reload, search/edit,
+Save and ordinary Undo/Redo/New. Logs retain API timings and native saved-document
+memory after one quiet second, with expected-file buffers released before the
+memory snapshot. These observations have no speed or memory budget. The public
+position roundtrip crosses signed 32-bit coordinates without introducing a
+1 GiB acceptance gate. Use the normal `ci.py test` wrapper to select these cases
+on Windows, X11 or Wayland.
+
 ## Dependencies and reproducibility
 
 Linux CI and packaged binaries target Ubuntu 26.04+ with GCC 15 and its matching

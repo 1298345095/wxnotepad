@@ -1,0 +1,55 @@
+{
+  "revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+  "response": 7,
+  "prompts": 2,
+  "rows": [
+    {
+      "name": "loaded-utf8",
+      "text": "41424344",
+      "options": 0,
+      "lexer": 3,
+      "modify": 0,
+      "anchor": 0,
+      "caret": 0,
+      "eol": 0,
+      "codepage": 65001,
+      "disk": "41424344"
+    },
+    {
+      "name": "current-utf16le-bom",
+      "text": "41424344",
+      "options": 0,
+      "lexer": 3,
+      "modify": 0,
+      "anchor": 3,
+      "caret": 1,
+      "eol": 0,
+      "codepage": 65001,
+      "disk": "41424344"
+    },
+    {
+      "name": "reload-large-current-utf16le",
+      "text": "41424344",
+      "options": 256,
+      "lexer": 3,
+      "modify": 0,
+      "anchor": 0,
+      "caret": 0,
+      "eol": 0,
+      "codepage": 65001,
+      "disk": null
+    },
+    {
+      "name": "saved-reloaded-current-format",
+      "text": "41424344",
+      "options": 256,
+      "lexer": 3,
+      "modify": 0,
+      "anchor": 0,
+      "caret": 0,
+      "eol": 0,
+      "codepage": 65001,
+      "disk": "fffe4100420043004400"
+    }
+  ]
+}

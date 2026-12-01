@@ -63,7 +63,12 @@ struct ReloadQuickEncoding {
     QuickReloadEncoding encoding;
     std::function<bool()> beforeReplace{};
 };
-using Intent = std::variant<Open, Reload, ReloadWithEncoding, ReloadAsUtf8, ReloadQuickEncoding>;
+struct ReloadLargeFileMode {
+    // Explicit current-format decoding and style-free large storage. The menu
+    // owns the original live-conversion fallback after a cancelled/failed read.
+    std::function<bool()> beforeReplace{};
+};
+using Intent = std::variant<Open, Reload, ReloadWithEncoding, ReloadAsUtf8, ReloadQuickEncoding, ReloadLargeFileMode>;
 } // namespace DocumentLoad
 struct LineEndingCounts {
     size_t crlf = 0;
@@ -128,6 +133,10 @@ public:
     // survives current-format changes and native ANSI text conversion.
     std::optional<EncodingChoice> DiskSourceEncoding() const { return diskSourceEncoding_; }
     bool IsModified() const;
+    bool IsLargeFileMode() const;
+    // One-way core storage conversion, without disk I/O. Resets original
+    // history/view state while retaining unsaved text dirtiness and formats.
+    bool ConvertToLargeFileMode();
     // An omitted decision retains noninteractive selection. At most one decision
     // is requested; acceptance is followed by a fresh state read.
     bool SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide = {});
@@ -190,5 +199,5 @@ private:
                       std::optional<SaveFileType> fileType = std::nullopt, bool copy = false,
                       SaveTimeMode timeMode = SaveTimeMode::Current);
     OpenResult Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
-                       bool keepLanguage = false, NativeByteRanges raw = {});
+                       bool keepLanguage = false, NativeByteRanges raw = {}, bool largeFileMode = false);
 };

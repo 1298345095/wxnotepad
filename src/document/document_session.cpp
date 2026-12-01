@@ -34,6 +34,26 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
+    using enum Scintilla::Message;
+    // Original EditReplaceDocument plus fvCurFile.Apply: these preferences
+    // belong to the core document and would otherwise revert to its defaults.
+    constexpr std::array properties = {std::pair{GetCodePage, SetCodePage},
+                                       std::pair{GetEOLMode, SetEOLMode},
+                                       std::pair{GetTabWidth, SetTabWidth},
+                                       std::pair{GetIndent, SetIndent},
+                                       std::pair{GetUseTabs, SetUseTabs},
+                                       std::pair{GetTabIndents, SetTabIndents},
+                                       std::pair{GetBackSpaceUnIndents, SetBackSpaceUnIndents}};
+    std::array<intptr_t, properties.size()> values{};
+    for (size_t index = 0; index < properties.size(); ++index)
+        values[index] = editor.Send(properties[index].first);
+    editor.Send(SetDocPointer, 0, document);
+    editor.Send(ReleaseDocument, 0, document);
+    for (size_t index = 0; index < properties.size(); ++index)
+        editor.Send(properties[index].second, static_cast<uintptr_t>(values[index]));
+}
+
 LineEndingCounts CountLineEndings(std::string_view bytes) {
     LineEndingCounts counts;
     for (size_t i = 0; i < bytes.size(); ++i) {
@@ -327,6 +347,7 @@ struct LoadPlan {
     std::optional<EncodingChoice> weakEncoding;
     const std::function<bool()>* beforeReplace = nullptr;
     LoadDecisionTiming decisionTiming = LoadDecisionTiming::AfterRead;
+    bool largeFileMode = false;
 
     bool ConfirmReplacement() const { return !beforeReplace || !*beforeReplace || (*beforeReplace)(); }
 };
@@ -348,6 +369,10 @@ struct PlanDocumentLoad {
     }
     LoadPlan operator()(const DocumentLoad::ReloadQuickEncoding& intent) const {
         return {CurrentPath(), intent.encoding, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead};
+    }
+    LoadPlan operator()(const DocumentLoad::ReloadLargeFileMode& intent) const {
+        return {CurrentPath(),         document.CurrentEncoding(),     {},
+                &intent.beforeReplace, LoadDecisionTiming::BeforeRead, true};
     }
 };
 
@@ -658,7 +683,8 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     auto& loaded = std::get<LoadedDocument>(candidate);
     const auto result = Replace(loaded.text, loadPath.GetFullPath(),
                                 EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem),
-                                samePath, std::move(loaded.raw));
+                                samePath, std::move(loaded.raw), plan.largeFileMode);
+    if (result.status != OpenStatus::Opened) return result;
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = std::move(loaded.variables);
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
@@ -672,9 +698,22 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
 }
 
 OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
-                                    bool keepLanguage, NativeByteRanges raw) {
+                                    bool keepLanguage, NativeByteRanges raw, bool largeFileMode) {
     using enum Scintilla::Message;
     const auto lineEndings = CountLineEndings(bytes);
+    // Pinned EditSetNewText includes the extra CR per line needed by a later
+    // CRLF conversion when choosing between 32-bit and 64-bit document storage.
+    constexpr uint64_t MaxSmallDocumentUnits = (uint64_t{1} << 31) - 16;
+    const auto lineCount = lineEndings.crlf + lineEndings.cr + lineEndings.lf + 1;
+    intptr_t replacement = 0;
+    constexpr auto largeMask =
+        std::to_underlying(Scintilla::DocumentOption::TextLarge | Scintilla::DocumentOption::StylesNone);
+    const auto options = editor_.Send(GetDocumentOptions);
+    if ((largeFileMode || IsLargeFileMode() || bytes.size() + lineCount >= MaxSmallDocumentUnits) &&
+        (options & largeMask) != largeMask) {
+        replacement = editor_.Send(CreateDocument, bytes.size() + 1, options | largeMask);
+        if (!replacement) return {OpenStatus::Failed, _("Could not create large-file storage.")};
+    }
     editor_.Send(SetReadOnly, 0);
     const auto changeHistory = editor_.Send(GetChangeHistory);
     editor_.Send(SetChangeHistory, 0);
@@ -683,6 +722,10 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(SetUndoCollection, 0);
     editor_.Send(ClearAll);
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    if (replacement) {
+        ReplaceEditorDocument(editor_, replacement);
+        editor_.Send(SetUndoCollection, 0);
+    }
     if (raw.empty())
         editor_.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     else {
@@ -727,6 +770,63 @@ void DocumentSession::New() {
 
 bool DocumentSession::IsModified() const {
     return editor_.Send(Scintilla::Message::GetModify) || originalEncoding_ != CurrentEncoding();
+}
+
+bool DocumentSession::IsLargeFileMode() const {
+    return (editor_.Send(Scintilla::Message::GetDocumentOptions) &
+            std::to_underlying(Scintilla::DocumentOption::TextLarge)) != 0;
+}
+
+bool DocumentSession::ConvertToLargeFileMode() {
+    using enum Scintilla::Message;
+    if (IsLargeFileMode()) return true;
+    const bool textModified = editor_.Send(GetModify) != 0;
+    const auto length = editor_.Send(GetLength);
+    const auto options = editor_.Send(GetDocumentOptions) | std::to_underlying(Scintilla::DocumentOption::TextLarge);
+    std::string text(static_cast<size_t>(length) + 1, '\0');
+    editor_.Send(GetText, static_cast<uintptr_t>(length), reinterpret_cast<intptr_t>(text.data()));
+    text.resize(static_cast<size_t>(length));
+    const auto raw = editor_.RawNativeBytes();
+    const auto xOffset = editor_.Send(GetXOffset);
+    const auto scrollWidth = editor_.Send(GetScrollWidth);
+    const auto changeHistory = editor_.Send(GetChangeHistory);
+    const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
+    const auto document = editor_.Send(CreateDocument, static_cast<uintptr_t>(length + 1), options);
+    if (!document) return false;
+    editor_.Send(SetReadOnly, 0);
+    editor_.Send(Cancel);
+    editor_.Send(SetChangeHistory, 0);
+    editor_.Send(SetUndoSelectionHistory, 0);
+    editor_.Send(SetUndoCollection, 0);
+    editor_.Send(EmptyUndoBuffer);
+    editor_.Send(ClearAll);
+    ReplaceEditorDocument(editor_, document);
+    editor_.Send(SetUndoCollection, 0);
+    if (raw->empty())
+        editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
+    else {
+        editor_.Send(SetTargetStart, 0);
+        editor_.Send(SetTargetEnd, 0);
+        editor_.ReplaceTargetWithNativeBytes(text, *raw);
+    }
+    editor_.Send(SetUndoCollection, 1);
+    editor_.Send(EmptyUndoBuffer);
+    editor_.Send(SetSavePoint);
+    // User-approved #313 defect correction: original conversion loses unsaved
+    // edits on New/Close by marking them clean. Keep an unreachable savepoint
+    // after resetting history; current/source encoding identities stay intact.
+    if (textModified) {
+        constexpr int UnreachableSavePoint = -1;
+        editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
+    }
+    editor_.Send(SetChangeHistory, static_cast<uintptr_t>(changeHistory));
+    editor_.Send(SetUndoSelectionHistory, static_cast<uintptr_t>(selectionHistory));
+    ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
+    // The wx ClearAll adapter resets width tracking. Original conversion keeps
+    // its horizontal view while clearing the vertical view and selection.
+    editor_.Send(SetScrollWidth, static_cast<uintptr_t>(scrollWidth));
+    editor_.Send(SetXOffset, static_cast<uintptr_t>(xOffset));
+    return true;
 }
 
 bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide) {
