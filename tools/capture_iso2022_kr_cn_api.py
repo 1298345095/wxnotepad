@@ -74,6 +74,24 @@ def main():
             if text != data.decode("ascii"):
                 rows.append([data.hex(), text])
     (output / "escapes.json").write_text(json.dumps(rows, ensure_ascii=True, indent=2), encoding="utf8")
+    if len(sys.argv) > 2:
+        cases = Path(sys.argv[2])
+        for page in (50225, 50227, 50229):
+            rows = []
+            for line in (cases / f"cp{page}.cases.txt").read_text(encoding="ascii").splitlines():
+                encoded, _, _ = line.split("\t")
+                data = bytes.fromhex(encoded)
+                text = decode(data, page) or ""
+                saved = c.create_string_buffer(max(16, len(text) * 8))
+                count = (
+                    kernel.WideCharToMultiByte(
+                        page, 0, text, len(text.encode("utf-16le")) // 2, saved, len(saved), None, None
+                    )
+                    if text
+                    else 0
+                )
+                rows.append("\t".join((encoded, text.encode().hex(), saved.raw[:count].hex())))
+            (output / f"cp{page}.converter-cases.txt").write_text("\n".join(rows) + "\n", encoding="ascii")
     print("Captured original NLS ISO-2022 mappings and escape inventory", flush=True)
 
 
