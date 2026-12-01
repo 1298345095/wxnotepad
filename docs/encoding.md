@@ -1,5 +1,28 @@
 # Original encoding selection
 
+The Japanese catalog also delivers the three separate original ISO-2022-JP
+identities: CP50220 (no halfwidth Katakana), CP50221 (ESC(I one-byte Kana), and
+CP50222 (SO/SI Kana). Their numeric settings, original aliases, labels and
+identifiers remain distinct. CP50220 expands halfwidth kana to fullwidth JIS;
+CP50221 and CP50222 emit their independently captured designation/shift bytes.
+All three preserve the original JIS X 0212 repertoire and zero-flags Save
+behavior: unrepresentable characters silently substitute without a loss prompt.
+No ISO-2022 detection heuristic is added; explicit source selection and the
+existing default/ASCII preferences control decoding.
+
+Windows uses each actual numeric NLS code page. Linux uses independently
+captured mappings and measured state handling because its generic ISO-2022-JP
+converters do not supply these three Windows variants. Undesignated high-bit
+fragments remain literal raw bytes on Linux, including byte sequences that
+happen to form valid UTF-8; Windows retains its original host-ACP fallback.
+External explicit selection keeps the chosen ISO identity for high-bit input,
+an approved correction to the original ANSI fallback. Internal New Window and
+Restart carry the actual last disk source separately from the selected current
+Save format for the new seven-bit codecs. This preserves source/current
+differences without decoding the file using an unsaved destination choice.
+Independent original fixtures and approved-policy differences are recorded in
+`tests/fixtures/encoding_324/README.md`.
+
 File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,

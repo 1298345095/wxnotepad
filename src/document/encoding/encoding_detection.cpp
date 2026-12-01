@@ -141,6 +141,9 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::ChineseCns, 20000, "CNS (CP20000)", "CP20000"},
     {FileEncoding::Utf7, 65000, "UTF-7", "CP65000"},
     {FileEncoding::Hz, 52936, "HZ-GB2312", "CP52936"},
+    {FileEncoding::Iso2022Jp, 50220, "ISO-2022-JP", "CP50220"},
+    {FileEncoding::CsIso2022Jp, 50221, "CS ISO-2022-JP", "CP50221"},
+    {FileEncoding::Iso2022JpSosi, 50222, "ISO-2022-JP SO/SI", "CP50222"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {

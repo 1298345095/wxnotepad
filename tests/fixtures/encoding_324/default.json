@@ -1,0 +1,110 @@
+[
+  {
+    "page": 50220,
+    "ascii_utf8": false,
+    "state": {
+      "hex": "e697a5e69cac0d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  },
+  {
+    "page": 50220,
+    "ascii_utf8": true,
+    "state": {
+      "hex": "1b2442467c4b5c1b28420d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  },
+  {
+    "page": 50221,
+    "ascii_utf8": false,
+    "state": {
+      "hex": "e697a5e69cac0d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  },
+  {
+    "page": 50221,
+    "ascii_utf8": true,
+    "state": {
+      "hex": "1b2442467c4b5c1b28420d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  },
+  {
+    "page": 50222,
+    "ascii_utf8": false,
+    "state": {
+      "hex": "e697a5e69cac0d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  },
+  {
+    "page": 50222,
+    "ascii_utf8": true,
+    "state": {
+      "hex": "1b2442467c4b5c1b28420d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    }
+  }
+]

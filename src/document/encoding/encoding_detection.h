@@ -89,7 +89,10 @@ enum class FileEncoding {
     Iso2022CnTraditional,
     ChineseCns,
     Utf7,
-    Hz
+    Hz,
+    Iso2022Jp,
+    CsIso2022Jp,
+    Iso2022JpSosi
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

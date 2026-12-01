@@ -114,3 +114,34 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(original_iso2022_kr_cn_raw_process PROPERTIES TIMEOUT 90
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()
+
+add_test(NAME original_iso2022_jp_codec COMMAND iso2022_jp_codec)
+set_tests_properties(original_iso2022_jp_codec PROPERTIES TIMEOUT 30 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME original_iso2022_jp_encoding COMMAND iso2022_jp_encoding)
+set_tests_properties(original_iso2022_jp_encoding PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME original_iso2022_jp_native_keys COMMAND iso2022_jp_encoding)
+set_tests_properties(original_iso2022_jp_native_keys PROPERTIES TIMEOUT 90
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" ENVIRONMENT "WXNOTEPAD_ISO2022_JP_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_iso2022_jp_localized_${language} COMMAND iso2022_jp_encoding)
+    set_tests_properties(original_iso2022_jp_localized_${language} PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        ENVIRONMENT "WXNOTEPAD_ISO2022_JP_NATIVE_KEYS=1;WXNOTEPAD_ISO2022_JP_LANGUAGE=${language}")
+endforeach()
+add_test(NAME original_iso2022_jp_source_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_SOURCE_DIR}/tests/iso2022_jp_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-source-process")
+set_tests_properties(original_iso2022_jp_source_process PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_test(NAME original_iso2022_jp_current_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_SOURCE_DIR}/tests/iso2022_jp_current_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-current-process")
+set_tests_properties(original_iso2022_jp_current_process PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+if(NOT WIN32)
+    add_test(NAME original_iso2022_jp_raw_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/iso2022_jp_raw_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}"
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-raw-process")
+    set_tests_properties(original_iso2022_jp_raw_process PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()
