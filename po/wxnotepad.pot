@@ -2248,6 +2248,11 @@ msgstr ""
 msgid "E&xport..."
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr ""

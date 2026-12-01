@@ -123,7 +123,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
         Iso8859_5,    Iso8859_6,   Iso8859_7,   Iso8859_8,   Iso8859_9,    Iso8859_10, Iso8859_13,  Iso8859_14,
         Iso8859_16,   Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U,        MacRoman,   MacLatin2,   MacArabic,
         MacCroatian,  MacCyrillic, MacGreek,    MacHebrew,   MacIcelandic, MacThai,    MacTurkish,  MacRomanian,
-        MacUkrainian, Ebcdic37,    Ebcdic1140,  Ebcdic500,   Ebcdic870,    Ebcdic875,  Ebcdic1026};
+        MacUkrainian, Ebcdic37,    Ebcdic1140,  Ebcdic500,   Ebcdic870,    Ebcdic875,  Ebcdic1026,  EucJp};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -230,6 +230,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
     add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+    add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.

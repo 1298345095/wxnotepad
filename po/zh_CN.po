@@ -2359,6 +2359,11 @@ msgstr "退出 wxnotepad(&X)"
 msgid "E&xport..."
 msgstr "导出(&X)..."
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr "EUC 日语"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr "Elixir 源代码"

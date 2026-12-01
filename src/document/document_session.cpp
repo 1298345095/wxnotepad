@@ -8,6 +8,7 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
 #include "editor/platform/native_encoding.h"
@@ -62,6 +63,7 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     if (encoding == Gbk) return EncodeGbk(bytes);
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == Windows932 || encoding == Windows949) return EncodeJapaneseKorean(bytes, encoding);
+    if (encoding == EucJp) return EncodeEucJp(bytes);
     return EncodeChinese(bytes, encoding);
 }
 
@@ -123,7 +125,7 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949;
+           encoding == Windows932 || encoding == Windows949 || encoding == EucJp;
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -201,8 +203,9 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
         bytes = *decoded;
     } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
-    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949) {
-        const auto decoded = DecodeJapaneseKorean(bytes, loaded.encoding);
+    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucJp) {
+        const auto decoded =
+            loaded.encoding == EucJp ? DecodeEucJp(bytes) : DecodeJapaneseKorean(bytes, loaded.encoding);
         if (!decoded)
             // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
             return wxString(_("The file could not be decoded with the selected Japanese or Korean encoding."));

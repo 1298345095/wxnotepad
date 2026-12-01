@@ -6,6 +6,7 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include <wx/filename.h>
 #include <wx/intl.h>
@@ -124,6 +125,7 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
     {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
     {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
+    {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -247,6 +249,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
         page == 857 || page == 37 || page == 1140 || page == 500 || page == 870 || page == 875 || page == 1026)
         return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
+    if (page == 20932) return DecodeEucJp(bytes, true).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
             .has_value();

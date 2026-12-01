@@ -1194,3 +1194,37 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(core_port_adapters PRIVATE -Wl,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv)
     add_subdirectory(tests/core_adapters)
 endif()
+
+add_executable(euc_jp_codec tests/euc_jp_codec.cpp)
+target_link_libraries(euc_jp_codec PRIVATE editor_features)
+target_compile_definitions(euc_jp_codec PRIVATE
+    "EUC_JP_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_318\"")
+if(MSVC)
+    target_compile_options(euc_jp_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_euc_jp_codec COMMAND euc_jp_codec)
+set_tests_properties(original_euc_jp_codec PROPERTIES TIMEOUT 30)
+
+add_editor_test(euc_jp_encoding original_euc_jp_encoding 90)
+target_compile_definitions(euc_jp_encoding PRIVATE
+    "EUC_JP_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_318\"")
+add_test(NAME original_euc_jp_native_keys COMMAND euc_jp_encoding)
+set_tests_properties(original_euc_jp_native_keys PROPERTIES TIMEOUT 90 ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_euc_jp_localized_${language} COMMAND euc_jp_encoding)
+    set_tests_properties(original_euc_jp_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1;WXNOTEPAD_EUC_JP_LANGUAGE=${language}")
+endforeach()
+add_dependencies(euc_jp_encoding wxnotepad_catalogs)
+
+foreach(direction source current)
+    set(euc_jp_direction)
+    if(direction STREQUAL "current")
+        set(euc_jp_direction --current)
+    endif()
+    add_test(NAME original_euc_jp_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/euc_jp_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" ${euc_jp_direction}
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/euc-jp-${direction}-process")
+    set_tests_properties(original_euc_jp_${direction}_process PROPERTIES TIMEOUT 90)
+endforeach()

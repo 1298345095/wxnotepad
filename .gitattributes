@@ -35,3 +35,6 @@ licenses/*.txt text eol=lf -whitespace
 
 /tests/fixtures/encoding_317/*.bin binary
 /tests/fixtures/encoding_317/*.utf8 binary
+
+/tests/fixtures/encoding_318/*.bin binary
+/tests/fixtures/encoding_318/*.utf8 binary
