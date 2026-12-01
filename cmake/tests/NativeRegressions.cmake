@@ -1207,5 +1207,17 @@ target_compile_definitions(mac_cjk_encoding PRIVATE MAC_CJK_CODECS
     "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
 add_dependencies(mac_cjk_encoding wxnotepad_catalogs)
 
+add_executable(korean_multibyte_codec tests/korean_multibyte_codec.cpp)
+target_link_libraries(korean_multibyte_codec PRIVATE editor_features)
+target_compile_definitions(korean_multibyte_codec PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+if(MSVC)
+    target_compile_options(korean_multibyte_codec PRIVATE /utf-8)
+endif()
+add_gui_program(korean_multibyte_encoding tests/korean_multibyte_encoding.cpp app_shell)
+target_compile_definitions(korean_multibyte_encoding PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+add_dependencies(korean_multibyte_encoding wxnotepad_catalogs)
+
 # Register new CJK cases after the existing fuzz and core-adapter child directories.
 add_subdirectory(tests/cjk_codecs)

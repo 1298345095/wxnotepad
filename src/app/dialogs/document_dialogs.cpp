@@ -124,6 +124,8 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Dos437,
                                     Windows932,
                                     Windows949,
+                                    Johab,
+                                    EucKr,
                                     Windows1250,
                                     Windows1251,
                                     Iso8859_1,
@@ -305,6 +307,10 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
     add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
+    // TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+    add(korean, _("Johab"), EncodingChoice(FileEncoding::Johab));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+    add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
     // TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
     add(korean, _("Mac Korean"), EncodingChoice(FileEncoding::MacKorean));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
