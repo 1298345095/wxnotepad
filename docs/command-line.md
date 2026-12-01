@@ -25,7 +25,7 @@ wxnotepad -e windows-1252 -s json -ro -g 2,2 + "first.txt" "second 中文😀.tx
 
 | Option | Meaning |
 | --- | --- |
-| `e encoding` | Source encoding used to interpret existing file bytes. Original aliases ignore ASCII case, hyphens and underscores: for example `utf-8`, `utf-16le`, `utf-16be`, `windows-1252`, `cp437`, `gb2312`, `gb18030`, `big5`, `ansi` and `oem`. Unsupported encodings produce an error. Automatic detection remains available by omitting this option. |
+| `e encoding` | Source encoding used to interpret existing file bytes. All pinned original catalog aliases are delivered and ignore ASCII case, hyphens and underscores: for example `utf-8`, `utf-7`, `windows-1252`, `gb2312`, `x-Chinese-CNS`, `hz`, `iso-2022-jp`, `csISO2022JP`, `iso2022jpsio`, `iso-2022-kr`, `x-cp50227`, `iso-2022-cn`, `ansi` and `oem`. An unavailable resolved native codec reports an error. Omit this option for automatic detection; an unknown name retains the original automatic-detection behavior. |
 | `s scheme` | Select a delivered syntax scheme by its configured extension, for example `cpp`, `py` or `json`. Original scheme-name prefixes of at least three characters are also accepted. An unmatched scheme uses normal file detection. |
 | `g line[,character[,bytes]]` | Jump to a one-based line and character. An odd third value counts bytes instead of characters; a byte offset inside a Unicode character resolves to its beginning. |
 | `G line[,column[,tab-width]]` | Jump using one-based display columns. The optional tab width affects this jump without changing the document's tab settings. |
@@ -103,7 +103,8 @@ an unchanged save. This source option is separate from internal restoration of
 the current document format.
 
 Internal Restart and New Window preserve the last successful disk read/write
-encoding separately when either the source or current format is UTF-7 or HZ.
+encoding separately when either the source or current format is UTF-7, HZ or
+one of the six original ISO-2022 variants.
 The child decodes the existing file with that source, then restores the current
 Save format. This approved relaunch correction leaves public `-e` source-only;
 it does not add another public option. Other handoffs retain their documented
