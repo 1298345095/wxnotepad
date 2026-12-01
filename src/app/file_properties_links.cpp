@@ -82,7 +82,7 @@ bool EditorFrame::CreateDesktopLink(wxString& error) {
         SHGetNewLinkInfoW(document_.Path().wc_str(), desktop, destination, &mustCopy, SHGNLI_PREFIXNAME) != FALSE;
     CoTaskMemFree(desktop);
     if (!named) {
-        error = wxSysErrorMsg();
+        error = _("The desktop link could not be created.");
         return false;
     }
     // Windows file names cannot contain quotes or end in a directory separator.
