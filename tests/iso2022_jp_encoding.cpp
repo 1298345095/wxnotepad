@@ -51,6 +51,24 @@ void Fixtures(EditorFrame* frame) {
                 Require(opened.status == OpenStatus::Opened && TestEditor::Text(frame) == text &&
                             frame->DocumentEncoding() == codec.encoding,
                         "explicit original ESC/SO/SI, malformed, NUL and cross-line Open bytes");
+#ifndef __WXMSW__
+                if (std::string_view(suffix) == ".linux-explicit.txt") {
+                    using enum Scintilla::Message;
+                    TestEditor::Append(frame, "x");
+                    frame->Editor()->Send(Undo);
+                    frame->Editor()->Send(SetSel, 0, std::min<size_t>(2, text.size()));
+                    const auto history = frame->Editor()->Send(GetUndoActions);
+                    frame->Editor()->Send(SetReadOnly, 1);
+                    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
+                                TestEditor::Text(frame) == text && frame->Editor()->Send(GetReadOnly) &&
+                                frame->Editor()->Send(GetUndoActions) == history,
+                            "approved Linux literal raw spans survive edit/Undo, read-only Save and byte provenance");
+                    TestEditor::RequireSelection(frame->Editor(), 0,
+                                                 static_cast<intptr_t>(std::min<size_t>(2, text.size())),
+                                                 "raw Save preserves selection");
+                    frame->Editor()->Send(SetReadOnly, 0);
+                }
+#endif
                 Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
                             !frame->DocumentIsModified(),
                         "ordinary Save writes independently captured canonical bytes and establishes save point");
