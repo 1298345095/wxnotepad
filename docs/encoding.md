@@ -614,3 +614,33 @@ current choice is restored. A UTF-8 source with EUC-JP current is reinterpreted
 as CP20932 in the child. Its malformed/control characters can require loss
 confirmation and canonicalize on Save; tests assert the original child's real
 bytes instead of assuming a round trip.
+
+## Original ISO-2022 Korean and Chinese variants
+
+ISO 2022 Korean (50225), Simplified Chinese ISO 2022 (50227), and Traditional
+Chinese ISO 2022 (50229) preserve separate numeric settings, original aliases,
+encoding identifiers, picker groups and status identities. They share the
+existing explicit Open, F8/F9, default, Save/As/Copy, backup and process flows.
+No additional detection heuristic is introduced. ASCII-as-UTF-8 preferences
+continue to apply to automatically opened seven-bit files.
+
+Windows uses each original numeric NLS converter, including its actual native
+ANSI fallback for raw high-bit input. Linux uses the captured original state
+and repertoire mappings, rather than aliasing GNU ISO-2022-CN or KR. Korean,
+GB, both CNS planes and original Japanese designations retain state across
+lines; original malformed and embedded-NUL behavior is covered by independent
+[original file observations](../tests/fixtures/encoding_325/README.md).
+
+On Linux, bytes outside designated character sets remain literal raw bytes.
+Existing editor byte provenance follows those fragments through edits and Undo,
+and Save, Save As, Save Copy and backups preserve their actual values. This
+also covers raw fragments that happen to look like valid UTF-8. They are never
+passed to the Unicode encoder. This platform distinction avoids imposing one
+Windows machine's ANSI codepage on Linux. Windows retains true NLS behavior.
+
+These original zero-flags encodings silently substitute unsupported characters;
+they do not show a loss confirmation. Supplementary characters use two question
+marks. Canonical Save retains each variant's own designation and shift bytes,
+including CP50229's distinct CNS plane transitions and the original absence of
+a final shift-in byte. Internal Restart/New Window carries actual disk source
+separately from the current Save format for the newly delivered seven-bit codecs.

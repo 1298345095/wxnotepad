@@ -3080,6 +3080,11 @@ msgstr "ISO 2022 (允许单字节假名)"
 msgid "ISO 2022 (no halfwidth Katakana)"
 msgstr "ISO 2022 (无半宽片假名)"
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_KR, code page 50225.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 Korean"
+msgstr "ISO 2022 韩文"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "ISO 8859-5"
 msgstr "ISO 8859-5"
@@ -4903,6 +4908,11 @@ msgstr "简体中文 (GBK, GB2312)"
 msgid "Simplified Chinese (HZ-GB2312)"
 msgstr "简体中文(HZ-GB2312)"
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (ISO 2022)"
+msgstr "简体中文 (ISO 2022)"
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (Mac)"
@@ -5481,6 +5491,11 @@ msgstr "繁体中文 (Big5, Big5-HKSCS)"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (CNS)"
 msgstr "繁体中文 (CNS)"
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (ISO 2022)"
+msgstr "繁体中文 (ISO 2022)"
 
 #. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
