@@ -122,6 +122,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Utf16Be,
                                     Gb18030,
                                     Big5,
+                                    ChineseCns,
                                     Windows1252,
                                     Dos437,
                                     Windows932,
@@ -301,6 +302,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     // TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
     add(chinese, _("Simplified Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseSimplified));
     add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
+    // TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+    add(chinese, _("Traditional Chinese (CNS)"), EncodingChoice(FileEncoding::ChineseCns));
     // TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
     add(chinese, _("Traditional Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseTraditional));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.

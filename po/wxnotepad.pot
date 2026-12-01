@@ -5246,6 +5246,11 @@ msgstr ""
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (CNS)"
+msgstr ""
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Mac)"

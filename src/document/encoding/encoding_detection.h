@@ -84,6 +84,7 @@ enum class FileEncoding {
     EucKr,
     Johab,
     EucJp,
+    ChineseCns,
     Utf7,
     Hz
 };
