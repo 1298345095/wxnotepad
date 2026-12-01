@@ -900,8 +900,9 @@ resolution groups, right/left default positioning and removed-monitor history.
 The monitors are removed before the private session exits. These are GUI test
 dependencies and do not enter the application SDK or runtime output.
 
-If the position process test's native work-area containment assertion fails on
-X11, it retains the original measurements, observer state, application output,
+If the position process test's native work-area containment assertion or the
+display fixture's saved-rectangle assertion fails on X11, it retains the
+original measurements and saved values, observer state, application output,
 process resources and X11 window/work-area/monitor queries under
 `window-position-<pid>/` in that shard's display reports. Capture runs only after
 the assertion fails; query errors become notes on the original failure. The
