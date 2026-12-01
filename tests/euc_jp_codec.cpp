@@ -15,7 +15,7 @@ void Require(bool condition, const char* message) {
 int main() {
     try {
         const auto source = MatchSourceEncoding("EUC-JP");
-        Require(source.encoding.has_value() && !source.unsupportedCodePage,
+        Require(source.encoding.has_value() && !source.unsupportedCodePage.has_value(),
                 "original EUC-JP alias resolves to delivered CP20932");
         const auto choice = EncodingChoice(*source.encoding);
         Require(FindFileEncodingInfo(*source.encoding).codePage == 20932 && EncodingSetting(choice) == 20932 &&

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <wx/windowptr.h>
+
 #include "app/editor_frame.h"
 #include "editor_test_helpers.h"
 #include "encoding_dialog_helpers.h"
@@ -269,9 +271,9 @@ inline void Backups(std::span<const Codec> codecs, const char* suffix, const cha
         settings.values.fileWatching.mode = FileWatchingMode::None;
         settings.values.autoSave.flags = AutoSaveOption::Periodic | AutoSaveOption::ManuallyDelete;
         settings.values.autoSave.periodMilliseconds = BackupPeriodMilliseconds;
-        auto* frame = new EditorFrame(&settings);
+        wxWindowPtr<EditorFrame> frame(new EditorFrame(&settings));
         Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened, openMessage);
-        TestEditor::Append(frame, "!");
+        TestEditor::Append(frame.get(), "!");
         const auto backups = [&] {
             std::vector<std::filesystem::path> result;
             for (const auto& item : std::filesystem::directory_iterator(folder))
@@ -293,9 +295,9 @@ inline void Backups(std::span<const Codec> codecs, const char* suffix, const cha
                     "manual and automatic explicit-legacy backups share the original UTF-8 buffer bytes");
         Require(TestFiles::Bytes(path) == codec.bytes && frame->DocumentPath() == TestFiles::Filename(path) &&
                     frame->DocumentEncoding() == codec.encoding && frame->DocumentIsModified() &&
-                    frame->Editor()->Send(CanUndo) && TestEditor::Text(frame) == codec.text + "!",
+                    frame->Editor()->Send(CanUndo) && TestEditor::Text(frame.get()) == codec.text + "!",
                 "backup retains original disk file, identity, live text, save point and Undo");
-        frame->Destroy();
+        frame.reset();
     }
 }
 inline void LocalizedPickers(EditorFrame* frame, std::span<const Codec> codecs, const char* filename,

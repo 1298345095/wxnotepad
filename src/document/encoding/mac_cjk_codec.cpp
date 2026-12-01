@@ -57,8 +57,8 @@ std::optional<std::string> DecodeMacCjk(std::string_view bytes, FileEncoding enc
         if (mapping.lead[lead] && offset < bytes.size() && bytes[offset] != '\0') {
             const auto trail = static_cast<unsigned char>(bytes[offset++]);
             const auto scalar = Find(mapping.decode, (unsigned{lead} << 8) | trail);
-            if (!scalar && strict) return std::nullopt;
-            text += scalar ? static_cast<wchar_t>(*scalar) : mapping.replacement;
+            if (!scalar.has_value() && strict) return std::nullopt;
+            text += scalar.has_value() ? static_cast<wchar_t>(*scalar) : mapping.replacement;
         } else {
             if (strict && !mapping.strictSingle[lead]) return std::nullopt;
             text += static_cast<wchar_t>(mapping.single[lead]);
@@ -74,7 +74,7 @@ LegacyEncoded EncodeMacCjk(std::string_view utf8, FileEncoding encoding) {
         const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);
         const auto width = Scintilla::Internal::UTF8BytesOfLead(*lead);
         const auto scalar = static_cast<unsigned>(Scintilla::Internal::UnicodeFromUTF8(lead));
-        if (const auto encoded = Find(mapping.encode, scalar)) {
+        if (const auto encoded = Find(mapping.encode, scalar); encoded.has_value()) {
             if (*encoded > 0xff) result.bytes += static_cast<char>(*encoded >> 8);
             result.bytes += static_cast<char>(*encoded);
         } else {
