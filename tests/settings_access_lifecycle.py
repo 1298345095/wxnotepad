@@ -2,9 +2,11 @@
 
 import argparse
 import ctypes
+import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 from english_settings import english_settings
 from localization_native import Dialogs
 from localization_package import Process, menu_id, menus, wait_child
-from resource_process import native_edit, wait_state
+from resource_process import native_edit, observation_context, wait_state
 from settings_access_process import shortcut
 
 LANGUAGES = {
@@ -42,9 +44,36 @@ def entry(app, label):
 def dirty(app):
     length = int(app.state["length"])
     native_edit(app.process, app.state)
-    app.state = wait_state(
-        app.folder, app.process, lambda state: state["dirty"] == "1" and int(state["length"]) == length + 1
-    )
+    try:
+        app.state = wait_state(
+            app.folder, app.process, lambda state: state["dirty"] == "1" and int(state["length"]) == length + 1
+        )
+    except AssertionError as error:
+        context = observation_context(app.folder, app.process)
+        context["before"] = app.state
+        context["expected_length"] = length + 1
+        if sys.platform != "win32":
+            context["native_queries"] = {}
+            for query in (
+                ("getwindowfocus", "getwindowname"),
+                ("getwindowfocus", "getwindowpid"),
+                ("getmouselocation", "--shell"),
+            ):
+                try:
+                    result = subprocess.run(["xdotool", *query], capture_output=True, text=True, timeout=2)
+                except subprocess.TimeoutExpired as capture_error:
+                    context["native_queries"][" ".join(query)] = str(capture_error)
+                    continue
+                context["native_queries"][" ".join(query)] = {
+                    "returncode": result.returncode,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                }
+        evidence = Path(__file__).resolve().parents[1] / ".ci/reports" / f"settings-input-{app.process.pid}.json"
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        evidence.write_text(json.dumps(context, ensure_ascii=False, indent=2), encoding="utf-8")
+        error.add_note(f"Expected dirty=1 and length={length + 1}; retained actual state at {evidence}")
+        raise
 
 
 def answer(dialogs, app, language, choice, window=None):

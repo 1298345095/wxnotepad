@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       scenario:
-        description: Registered Windows cases
+        description: Registered native cases
         type: choice
-        options: [prefix, clipboard, swap, swap-prefix, ci-swap-prefix, focus-transfer, search]
+        options: [prefix, clipboard, swap, swap-prefix, ci-swap-prefix, focus-transfer, search, file-drop, settings-wayland]
         default: prefix
       runs:
         description: Attempts per session; stop after the first failure
@@ -25,11 +25,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-investigation-${{ github.ref }}
+  group: windows-investigation-${{ github.ref }}-${{ inputs.scenario || 'prefix' }}
   cancel-in-progress: false
 
 jobs:
   investigate:
+    if: inputs.scenario != 'settings-wayland'
     name: Windows context investigation
     runs-on: windows-2025
     timeout-minutes: 45
@@ -139,7 +140,70 @@ jobs:
             .ci/build/cmake/Testing/Temporary/
             .ci/build/cmake/search_continuation.exe
             .ci/build/cmake/search_continuation.pdb
+            .ci/build/cmake/stream_drag.exe
+            .ci/build/cmake/stream_drag.pdb
             .ci/build/cmake/*.dll
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  settings-wayland:
+    if: inputs.scenario == 'settings-wayland'
+    name: Wayland settings input investigation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      WXNOTEPAD_COVERAGE_ROOT: ${{ github.workspace }}
+      SCCACHE_DISABLE: '1'
+      INVESTIGATION_RUNS: ${{ inputs.runs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Install matching coverage dependency
+        shell: bash
+        run: |
+          python -m venv .ci/coverage-venv
+          .ci/coverage-venv/bin/python -m pip install --disable-pip-version-check -r .github/requirements-coverage.txt
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Configure matching coverage build
+        shell: bash
+        run: .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py configure --coverage
+      - name: Build original prefix targets
+        shell: bash
+        run: |
+          cmake --build .ci/build/coverage-cmake --parallel 4 --target \
+            wxnotepad run_command date_time_format sdk_capabilities default_encoding
+      - name: Repeat the original twelve-case prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${INVESTIGATION_RUNS:-3}" =~ ^[1-9][0-9]*$ ]]
+          for attempt in $(seq 1 "${INVESTIGATION_RUNS:-3}"); do
+            .ci/coverage-venv/bin/python -m coverage run .github/scripts/ci.py test \
+              --backend wayland --jobs 4 --cmake-dir .ci/build/coverage-cmake \
+              --tests '^(original_run_command|original_date_time_literals|sdk_retained_capabilities|native_probe_process_runner|original_default_encoding_dialog|original_default_encoding_settings|native_diagnostic_process|original_settings_lifecycle|original_settings_access_process|original_settings_access_lifecycle_(en|zh_CN|zh_TW))$' \
+              --report-dir ".ci/reports/settings-prefix-$attempt"
+          done
+      - name: Preserve input investigation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: settings-wayland-input-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            .ci/build/coverage-cmake/Testing/Temporary/
+            .ci/build/coverage-cmake/wxnotepad
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

@@ -16,6 +16,7 @@ CONTEXT_CASE = "original_editor_context_menu"
 SWAP_CASE = "original_clipboard_swap"
 FOCUS_CASE = "native_windows_clipboard_focus_transfer"
 SEARCH_CASE = "original_search_continuation"
+FILE_DROP_CASE = "native_file_drop_delayed_source"
 # CTest omits an unbuilt executable's command from its JSON listing. Keep the
 # inspected predecessor targets explicit so cold investigations can build them.
 PREFIX_TARGETS = (
@@ -75,6 +76,8 @@ def plan(cmake_dir, scenario):
         required = FOCUS_CASE
     elif scenario == "search":
         required = SEARCH_CASE
+    elif scenario == "file-drop":
+        required = FILE_DROP_CASE
     elif scenario in ("swap", "swap-prefix", "ci-swap-prefix"):
         required = SWAP_CASE
     else:
@@ -93,6 +96,9 @@ def plan(cmake_dir, scenario):
     elif scenario == "search":
         selected = [cases[names.index(SEARCH_CASE)]]
         targets = ("search_continuation",)
+    elif scenario == "file-drop":
+        selected = [cases[names.index(FILE_DROP_CASE)]]
+        targets = ("stream_drag",)
     else:
         selected = [cases[names.index(required)]]
         targets = ("clipboard_smoke",)  # Includes its existing clipboard_peer dependency.
@@ -222,7 +228,16 @@ def parse_arguments():
     parser.add_argument("action", choices=("plan", "build", "run"))
     parser.add_argument(
         "--scenario",
-        choices=("prefix", "clipboard", "swap", "swap-prefix", "ci-swap-prefix", "focus-transfer", "search"),
+        choices=(
+            "prefix",
+            "clipboard",
+            "swap",
+            "swap-prefix",
+            "ci-swap-prefix",
+            "focus-transfer",
+            "search",
+            "file-drop",
+        ),
         default="prefix",
     )
     parser.add_argument("--cmake-dir", type=Path, default=ci.BUILD / "cmake")

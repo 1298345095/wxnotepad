@@ -13,6 +13,7 @@
 #include <wx/process.h>
 #include "steady_stopwatch.h"
 #include <cstdio>
+#include <cstdint>
 #include <print>
 #include <atomic>
 #include <stdexcept>
@@ -1025,10 +1026,25 @@ void NativeFileDrop(EditorFrame* frame, PeerDelay delay = PeerDelay::None) {
     NativeDialogs::FileCommandDriver saveFile(NativeDialogs::FileDialogProfile::Open, wxID_YES);
     drop({TestFiles::Filename(second)});
     saveFile.Stop();
-    Require(saveFile.prompts == 1 && Text(editor) == "ignored file\n" &&
-                TestFiles::Bytes(first) == "native first file\npending" &&
-                frame->DocumentPath() == TestFiles::Filename(second),
-            "actual native file offer Save must write the original document before opening the next");
+    try {
+        Require(saveFile.prompts == 1 && Text(editor) == "ignored file\n" &&
+                    TestFiles::Bytes(first) == "native first file\npending" &&
+                    frame->DocumentPath() == TestFiles::Filename(second),
+                "actual native file offer Save must write the original document before opening the next");
+    } catch (const std::exception&) {
+        DiagnosticPrint::Print(stderr, "File Save failure: prompts={} choosers={} errors={} path={} expected={}\n",
+                               saveFile.prompts, saveFile.choosers, saveFile.errors,
+                               frame->DocumentPath().utf8_string(), TestFiles::Filename(second).utf8_string());
+        PrintBytes("actual editor", Text(editor));
+        PrintBytes("actual saved first", TestFiles::Bytes(first));
+#ifdef __WXMSW__
+        DiagnosticPrint::Print(stderr, "foreground={} capture={} editor-window={}\n",
+                               reinterpret_cast<std::uintptr_t>(GetForegroundWindow()),
+                               reinterpret_cast<std::uintptr_t>(GetCapture()),
+                               reinterpret_cast<std::uintptr_t>(editor->GetHandle()));
+#endif
+        throw;
+    }
     std::puts("PASS: native directory chooser ordering and file Cancel/Save retain document and disk semantics");
     // Peer teardown pumps events; stop observing the fixture before deleting it.
     frame->SetFileWatchingOptions({FileWatchingMode::None});
