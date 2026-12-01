@@ -118,11 +118,21 @@ void RawFragments(EditorFrame* frame) {
                 "Redo restores raw bytes beside edited Unicode");
         frame->Editor()->Send(InsertText, 0, reinterpret_cast<intptr_t>("X"));
         const auto rawStart = static_cast<intptr_t>(codec.text.size()) + 1;
-        frame->Editor()->Send(SetSel, rawStart, rawStart + 1);
+        frame->Editor()->Send(SetSel, rawStart, rawStart + static_cast<intptr_t>(raw.size()));
         frame->Editor()->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>(""));
         Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
-                    TestFiles::Bytes(copy) == "X" + codec.bytes + raw.substr(1) + "Z!",
+                    TestFiles::Bytes(copy) == "X" + codec.bytes + "Z!",
                 "insertion before and deletion within loaded raw spans update actual saved provenance");
+        frame->Editor()->Send(Undo);
+        frame->Editor()->Send(Undo);
+        Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                    TestFiles::Bytes(copy) == input + "!",
+                "Undo restores the removed loaded raw span at its original byte offset");
+        frame->Editor()->Send(Redo);
+        frame->Editor()->Send(Redo);
+        Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                    TestFiles::Bytes(copy) == "X" + codec.bytes + "Z!",
+                "Redo removes the loaded raw provenance again and saves only the surviving text");
         frame->Editor()->Send(Undo);
         frame->Editor()->Send(Undo);
         Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
