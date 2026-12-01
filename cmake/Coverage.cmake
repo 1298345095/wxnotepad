@@ -1,8 +1,11 @@
-# Keep instrumentation local to project targets, including inline code exercised
-# by test executables. Imported SDK libraries and ordinary builds are unchanged.
+# Measure maintained targets, including inline adapters exercised by tests.
+# The frozen upstream core, imported SDK and ordinary builds keep their normal flags.
 if(WXNOTEPAD_ENABLE_COVERAGE)
     get_property(coverage_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS coverage_targets)
+        if(target STREQUAL "notepad4_core")
+            continue()
+        endif()
         get_target_property(target_type ${target} TYPE)
         if(target_type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|OBJECT_LIBRARY)$")
             target_compile_options(${target} PRIVATE

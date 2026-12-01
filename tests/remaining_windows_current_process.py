@@ -11,7 +11,7 @@ from single_byte_encoding_process import unchanged
 from startup_multifile_process import package_pids, stop_scene
 
 
-def run(args, *, codecs=CODECS, fixtures=None):
+def run(args, *, codecs=CODECS, fixtures=None, child_eol_mode=None):
     args.evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="remaining-windows-current-") as name:
         root = Path(name)
@@ -57,6 +57,8 @@ def run(args, *, codecs=CODECS, fixtures=None):
                     assert child.state["encoding"] == f"CP{page}" and child.state["read_only"] == "1", child.state
                     assert child.state["length"] == str(len(child_text.encode())), child.state
                     assert child.state["dirty"] == "0" and child.state["bom"] == "0", child.state
+                    if child_eol_mode is not None:
+                        assert child.state["eol_mode"] == child_eol_mode, child.state
                     assert child.state["can_undo"] == "0" and child.state["can_redo"] == "0", child.state
                     assert path.read_bytes() == source
                     destination = root / f"saved-{page}-{transition}.txt"

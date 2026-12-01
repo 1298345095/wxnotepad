@@ -10,18 +10,31 @@ PEER_TIMEOUT_SECONDS = 5
 TEST_TIMEOUT_SECONDS = 10
 
 
-def request(directory, peer, command):
+def request(directory, peer, command, deadline=None):
     response = directory / "response"
     response.unlink(missing_ok=True)
     temporary = directory / "request.tmp"
     temporary.write_text(command, encoding="utf-8")
     temporary.replace(directory / "request")
-    deadline = time.monotonic() + PEER_TIMEOUT_SECONDS
+    if deadline is None:
+        deadline = time.monotonic() + PEER_TIMEOUT_SECONDS
     while not response.exists():
         if peer.poll() is not None or time.monotonic() >= deadline:
             raise RuntimeError(f"Owned clipboard peer did not answer {command}")
         time.sleep(0.01)
     return response.read_text(encoding="utf-8")
+
+
+def hold_clipboard(directory, peer):
+    deadline = time.monotonic() + PEER_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        response = request(directory, peer, "hold", deadline)
+        if response == "held":
+            return
+        if response != "failed":
+            break
+        time.sleep(min(0.01, max(0, deadline - time.monotonic())))
+    raise AssertionError("The independent peer must hold the clipboard")
 
 
 def main():
@@ -36,8 +49,7 @@ def main():
     with (directory / "peer.log").open("wb") as peer_log:
         peer = subprocess.Popen([args.clipboard_peer.resolve(), directory], stdout=peer_log, stderr=subprocess.STDOUT)
         try:
-            if request(directory, peer, "hold") != "held":
-                raise AssertionError("The independent peer must hold the clipboard")
+            hold_clipboard(directory, peer)
             with (directory / "stdout.log").open("wb") as stdout, (directory / "stderr.log").open("wb") as stderr:
                 result = subprocess.run(
                     [args.search_seeding.resolve()],

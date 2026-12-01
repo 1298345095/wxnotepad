@@ -24,6 +24,7 @@
 
 namespace {
 #include "iso_byte_mappings.h"
+#include "mac_byte_mappings.h"
 // Original Edit.h catalog indices. These differ from the persisted INI order.
 enum OriginalEncodingIndex {
     CPI_NONE = -1,
@@ -105,6 +106,24 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Iso8859_8I, 38598, "ISO 8859-8-I", "CP38598"},
     {FileEncoding::Koi8R, 20866, "KOI8-R", "CP20866"},
     {FileEncoding::Koi8U, 21866, "KOI8-U", "CP21866"},
+    {FileEncoding::MacRoman, 10000, "Mac Roman", "CP10000"},
+    {FileEncoding::MacLatin2, 10029, "Mac Latin-2", "CP10029"},
+    {FileEncoding::MacArabic, 10004, "Mac Arabic", "CP10004"},
+    {FileEncoding::MacCroatian, 10082, "Mac Croatian", "CP10082"},
+    {FileEncoding::MacCyrillic, 10007, "Mac Cyrillic", "CP10007"},
+    {FileEncoding::MacGreek, 10006, "Mac Greek", "CP10006"},
+    {FileEncoding::MacHebrew, 10005, "Mac Hebrew", "CP10005"},
+    {FileEncoding::MacIcelandic, 10079, "Mac Icelandic", "CP10079"},
+    {FileEncoding::MacThai, 10021, "Mac Thai", "CP10021"},
+    {FileEncoding::MacTurkish, 10081, "Mac Turkish", "CP10081"},
+    {FileEncoding::MacRomanian, 10010, "Mac Romanian", "CP10010"},
+    {FileEncoding::MacUkrainian, 10017, "Mac Ukrainian", "CP10017"},
+    {FileEncoding::Ebcdic37, 37, "EBCDIC (US-Canada)", "CP37"},
+    {FileEncoding::Ebcdic1140, 1140, "EBCDIC (US-Canada Euro)", "CP1140"},
+    {FileEncoding::Ebcdic500, 500, "EBCDIC (Intl.)", "CP500"},
+    {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
+    {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
+    {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -206,6 +225,16 @@ int PersistedEncodingSetting(int index) {
 }
 
 bool ValidLegacy(unsigned page, std::string_view bytes) {
+    // Original strict weak/default/declaration validation rejects Macintosh
+    // private-use slots, while explicit Open retains the captured mappings.
+    if (OriginalMacByte(page, 0)) {
+        constexpr char32_t PrivateUseStart = 0xe000;
+        constexpr char32_t PrivateUseEnd = 0xf8ff;
+        return std::none_of(bytes.begin(), bytes.end(), [page](unsigned char value) {
+            const auto mapped = *OriginalMacByte(page, value);
+            return mapped >= PrivateUseStart && mapped <= PrivateUseEnd;
+        });
+    }
     // Explicit ISO decoding retains undefined positions, but original strict
     // weak/default/declaration validation rejects those positions.
     if ((page >= 28591 && page <= 28606) || page == 38596 || page == 38598) {
@@ -215,7 +244,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 20866 || page == 21866 || page == 850 ||
         page == 858 || page == 852 || page == 720 || page == 864 || page == 775 || page == 855 || page == 866 ||
         page == 863 || page == 737 || page == 869 || page == 862 || page == 861 || page == 865 || page == 860 ||
-        page == 857)
+        page == 857 || page == 37 || page == 1140 || page == 500 || page == 870 || page == 875 || page == 1026)
         return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 932 || page == 949)

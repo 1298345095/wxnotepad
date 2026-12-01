@@ -58,7 +58,25 @@ enum class FileEncoding {
     Iso8859_6I,
     Iso8859_8I,
     Koi8R,
-    Koi8U
+    Koi8U,
+    MacRoman,
+    MacLatin2,
+    MacArabic,
+    MacCroatian,
+    MacCyrillic,
+    MacGreek,
+    MacHebrew,
+    MacIcelandic,
+    MacThai,
+    MacTurkish,
+    MacRomanian,
+    MacUkrainian,
+    Ebcdic37,
+    Ebcdic1140,
+    Ebcdic500,
+    Ebcdic870,
+    Ebcdic875,
+    Ebcdic1026
 };
 struct FileEncodingInfo {
     FileEncoding encoding;
