@@ -51,6 +51,7 @@ struct OriginalSettings {
     bool showMenu = true;
     bool showToolbar = true;
     bool alwaysOnTop = false;
+    bool minimizeToTray = false;
     int autoScaleToolbar = DisplayUnits::DefaultDpi;
     wxString toolbarButtons = DefaultToolbarButtons;
     bool showStatusbar = true;

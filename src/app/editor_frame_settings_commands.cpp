@@ -213,6 +213,21 @@ void EditorFrame::AppendWindowOptions(wxMenu* view) {
             event.Check(AlwaysOnTopActive());
         },
         alwaysOnTop);
+    const int minimizeToTray = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_VIEW_MINTOTRAY, immediately after Always On Top.
+    windowOptions->AppendCheckItem(minimizeToTray, _("Minimi&ze to Tray"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            preferences.minimizeToTray = !preferences.minimizeToTray;
+            if (!preferences.minimizeToTray && trayIcon_) RestoreFromTray();
+        },
+        minimizeToTray);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Check((settings_ ? settings_->values : defaults_).minimizeToTray); },
+        minimizeToTray);
     windowOptions->AppendSeparator();
     // TRANSLATORS: Original IDM_VIEW_REUSEWINDOW menu caption under Window Options.
     AppendRoutingOption(windowOptions.get(), _("&Reuse Window"), true);

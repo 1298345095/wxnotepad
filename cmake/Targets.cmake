@@ -198,6 +198,7 @@ add_library(app_shell STATIC
     src/app/dialogs/file_favorites_dialog.cpp
     src/app/code_format.cpp
     src/app/app_icon.cpp
+    src/app/tray_icon.cpp
     src/app/dialogs/auto_completion_settings_dialog.cpp
     src/app/dialogs/auto_save_settings_dialog.cpp
     src/app/dialogs/column_wrap_dialog.cpp

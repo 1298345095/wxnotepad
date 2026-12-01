@@ -704,6 +704,11 @@ msgstr "開啟檔案、資料夾、連結等(&O)"
 msgid "&Open Notepad4.ini"
 msgstr "開啟 Notepad4.ini(&O)"
 
+#. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
+#: src/app/tray_icon.cpp
+msgid "&Open wxnotepad"
+msgstr "開啟 wxnotepad(&O)"
+
 # Original Notepad4 zh-Hant: IDM_FILE_OPEN; adapted where needed.
 #: src/app/editor_frame_commands.cpp
 msgid "&Open...\tCtrl+O"
@@ -2488,7 +2493,7 @@ msgstr "在選取範圍內繪製方塊游標(&S)"
 msgid "E&xit\tAlt+F4"
 msgstr "結束(&X)\tAlt+F4"
 
-#: src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/tray_icon.cpp
 msgid "E&xit wxnotepad"
 msgstr "離開 wxnotepad(&X)"
 
@@ -3875,6 +3880,11 @@ msgstr "方法定義"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Micro&second (us)"
 msgstr "微秒(&S) (us)"
+
+#. TRANSLATORS: Original IDM_VIEW_MINTOTRAY, immediately after Always On Top.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Minimi&ze to Tray"
+msgstr "最小化到狀態列(&Z)"
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Minimum number length"

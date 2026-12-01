@@ -601,6 +601,11 @@ msgstr ""
 msgid "&Open Notepad4.ini"
 msgstr ""
 
+#. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
+#: src/app/tray_icon.cpp
+msgid "&Open wxnotepad"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "&Open...\tCtrl+O"
 msgstr ""
@@ -2279,7 +2284,7 @@ msgstr ""
 msgid "E&xit\tAlt+F4"
 msgstr ""
 
-#: src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/tray_icon.cpp
 msgid "E&xit wxnotepad"
 msgstr ""
 
@@ -3594,6 +3599,11 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Micro&second (us)"
+msgstr ""
+
+#. TRANSLATORS: Original IDM_VIEW_MINTOTRAY, immediately after Always On Top.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Minimi&ze to Tray"
 msgstr ""
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp

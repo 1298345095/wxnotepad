@@ -19,6 +19,7 @@
 class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
+class ApplicationTrayIcon;
 enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
@@ -30,6 +31,8 @@ class EditorFrame final : public wxFrame {
 public:
     explicit EditorFrame(SettingsStore* settings = nullptr, std::optional<bool> alwaysOnTopOverride = std::nullopt);
     ~EditorFrame() override;
+    void Iconize(bool iconize = true) override;
+    void RestoreFromTray(bool activate = true);
 #ifdef __WXMSW__
     bool MSWTranslateMessage(WXMSG* message) override;
     bool Destroy() override;
@@ -126,6 +129,11 @@ private:
     void ApplyAlwaysOnTop();
     void ToggleAlwaysOnTop();
     bool HandleEscapeKey(int modifiers);
+    void MinimizeToTray();
+    void ExitApplication();
+    std::shared_ptr<ApplicationTrayIcon> trayIcon_;
+    bool trayFallback_ = false;
+    bool explicitExit_ = false;
 #ifdef __WXMSW__
     struct FullScreenPlacement;
     std::unique_ptr<FullScreenPlacement> fullScreenPlacement_;

@@ -924,6 +924,16 @@ within three seconds. Only the new Escape cases use this wrapper; existing
 session concurrency and case deadlines are unchanged. Wayland uses the retained
 private Weston compositor. Openbox is not an application runtime dependency.
 
+The tray fixtures run KDE's actual system-tray applet using the test-only Ubuntu
+`plasma-workspace`, `plasma-desktop` and `plasma-sdk` packages on both private
+backends. Each fixture owns KDED and Plasmoid Viewer, isolated configuration and
+cache directories, and checks the real host before starting the editor. Local
+extracted packages can be selected with `WXNOTEPAD_KDE_PREFIX`. Native AT-SPI
+observes and activates the host's rendered application icon. A separate owned
+session bus rejects actual item registration to verify that publication failure
+keeps the ordinary native window and taskbar entry reachable. These are test
+dependencies; the application uses the already linked GIO/D-Bus interface.
+
 ```text
 python3 .github/scripts/ci.py test --backend x11 --cmake-dir /path/to/native/cmake-build
 python3 .github/scripts/ci.py test --backend wayland --cmake-dir /path/to/native/cmake-build
