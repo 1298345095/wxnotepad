@@ -2,6 +2,7 @@
 #include <utility>
 #ifdef __WXMSW__
 #include "editor/platform/directwrite_surface.h"
+#include "editor/platform/windows_els.h"
 #endif
 #include "editor/display_units.h"
 #include "editor/editor_ids.h"
@@ -213,6 +214,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     // the preceding insertion was rejected, then continue selection repair.
     try {
 #ifdef __WXMSW__
+        if (message == Message::CustomCaseMapping && IsElsTransliteration(static_cast<int>(wParam)))
+            return TransliterateSelections(static_cast<int>(wParam));
         if (message == Message::SetTechnology) {
             const auto requested = static_cast<Scintilla::Technology>(wParam);
             if ((requested == Scintilla::Technology::Default || requested == Scintilla::Technology::DirectWrite) &&
@@ -1041,10 +1044,43 @@ std::unique_ptr<core::CaseFolder> EditorControl::Core::CaseFolderForEncoding() c
 }
 
 std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMapping mapping) const {
+#ifdef __WXMSW__
+    if (IsElsTransliteration(std::to_underlying(mapping)) && !preparedElsMappings_.empty()) {
+        auto result = preparedElsMappings_.front();
+        preparedElsMappings_ = preparedElsMappings_.subspan(1);
+        return result;
+    }
+#endif
     if (mapping == CaseMapping::upper) return core::CaseConvertString(value, core::CaseConversion::upper);
     if (mapping == CaseMapping::lower) return core::CaseConvertString(value, core::CaseConversion::lower);
     return MapCustomCase(value, std::to_underlying(mapping));
 }
+
+#ifdef __WXMSW__
+bool EditorControl::Core::TransliterateSelections(int command) {
+    // ELS must finish every range before the original core opens its UndoGroup:
+    // a failed later service call must retain text, save point and pending Redo.
+    std::vector<std::string> mapped;
+    for (size_t index = 0; index < sel.Count(); ++index) {
+        auto range = sel.Range(index);
+        range.ClearVirtualSpace();
+        if (!range.Length()) continue;
+        const auto text = RangeText(range.Start().Position(), range.End().Position());
+        auto result = MapElsTransliteration(text, command);
+        if (!result) return false;
+        mapped.push_back(std::move(*result));
+    }
+    preparedElsMappings_ = mapped;
+    struct ClearMappings {
+        std::span<const std::string>& mappings;
+        ~ClearMappings() { mappings = {}; }
+    } clear{preparedElsMappings_};
+    // Keep original core selection direction, rectangle, read-only and undo
+    // behavior; CaseMapString consumes only this synchronous operation's data.
+    ChangeCaseOfSelection(static_cast<CaseMapping>(command));
+    return true;
+}
+#endif
 
 bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point now) const noexcept {
 #ifdef __WXMSW__

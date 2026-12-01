@@ -49,12 +49,11 @@ std::string ConvertChinese(std::string_view text, bool simplified) {
     if (text.empty()) return original;
 #ifdef __WXMSW__
     // The same local services selected by pinned EditMapTextCase.
-    static constexpr GUID ToSimplified{
-        0xa3a8333b, 0xf4fc, 0x42f6, {0xa0, 0xc4, 0x04, 0x62, 0xfe, 0x73, 0x17, 0xcb}};
-    static constexpr GUID ToTraditional{
-        0x3caccdc8, 0x5590, 0x42dc, {0x9a, 0x7b, 0xb5, 0xa6, 0xb5, 0xb3, 0xb6, 0x3b}};
+    static constexpr GUID ToSimplified{0xa3a8333b, 0xf4fc, 0x42f6, {0xa0, 0xc4, 0x04, 0x62, 0xfe, 0x73, 0x17, 0xcb}};
+    static constexpr GUID ToTraditional{0x3caccdc8, 0x5590, 0x42dc, {0x9a, 0x7b, 0xb5, 0xa6, 0xb5, 0xb3, 0xb6, 0x3b}};
     const auto mapped = MapWindowsEls(text, simplified ? ToSimplified : ToTraditional);
-    auto output = mapped ? *mapped : NlsChinese(text, simplified);
+    // Preserve the original fallback for empty or leading-NUL ELS data.
+    auto output = mapped && !mapped->empty() && mapped->front() ? *mapped : NlsChinese(text, simplified);
 #else
     auto output = NlsChinese(text, simplified);
 #endif
