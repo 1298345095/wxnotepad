@@ -52,7 +52,7 @@ def main():
                 )
             lines.append("};")
     lines.append("// clang-format on")
-    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    args.output.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
