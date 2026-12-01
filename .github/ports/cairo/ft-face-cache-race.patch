@@ -1,0 +1,60 @@
+--- a/src/cairo-ft-font.c
++++ b/src/cairo-ft-font.c
+@@ -716,16 +716,19 @@
+     FT_Error error;
+ 
+     CAIRO_MUTEX_LOCK (unscaled->mutex);
++    font_map = _cairo_ft_unscaled_font_map_lock ();
+     unscaled->lock_count++;
+ 
+     if (unscaled->face)
++    {
++        _cairo_ft_unscaled_font_map_unlock ();
+ 	return unscaled->face;
++    }
+ 
+     /* If this unscaled font was created from an FT_Face then we just
+      * returned it above. */
+     assert (!unscaled->from_face);
+ 
+-    font_map = _cairo_ft_unscaled_font_map_lock ();
+     {
+ 	assert (font_map != NULL);
+ 
+@@ -741,7 +744,6 @@
+ 	    _font_map_release_face_lock_held (font_map, entry);
+ 	}
+     }
+-    _cairo_ft_unscaled_font_map_unlock ();
+ 
+     error = FT_New_Face (font_map->ft_library,
+ 			 unscaled->filename,
+@@ -750,6 +752,7 @@
+     if (error)
+     {
+ 	unscaled->lock_count--;
++        _cairo_ft_unscaled_font_map_unlock ();
+ 	CAIRO_MUTEX_UNLOCK (unscaled->mutex);
+ 	_cairo_error_throw (_cairo_ft_to_cairo_error (error));
+ 	return NULL;
+@@ -761,6 +764,8 @@
+     unscaled->have_color_set = TRUE;
+ 
+     font_map->num_open_faces++;
++
++    _cairo_ft_unscaled_font_map_unlock ();
+ 
+     return face;
+ }
+@@ -771,9 +776,11 @@
+ static void
+ _cairo_ft_unscaled_font_unlock_face (cairo_ft_unscaled_font_t *unscaled)
+ {
++    _cairo_ft_unscaled_font_map_lock ();
+     assert (unscaled->lock_count > 0);
+ 
+     unscaled->lock_count--;
++    _cairo_ft_unscaled_font_map_unlock ();
+ 
+     CAIRO_MUTEX_UNLOCK (unscaled->mutex);
+ }
