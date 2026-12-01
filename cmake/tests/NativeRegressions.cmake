@@ -1233,3 +1233,12 @@ add_dependencies(euc_jp_encoding wxnotepad_catalogs)
 
 # Register new CJK cases after the existing fuzz and core-adapter child directories.
 add_subdirectory(tests/cjk_codecs)
+
+if(WIN32)
+    add_gui_program(latin_transliteration tests/latin_transliteration.cpp app_shell)
+    target_compile_definitions(latin_transliteration PRIVATE
+        "LATIN_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_reference.tsv\""
+        "LATIN_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_files_reference.tsv\"")
+    add_dependencies(latin_transliteration wxnotepad_catalogs)
+    add_subdirectory(tests/latin_transliteration)
+endif()
