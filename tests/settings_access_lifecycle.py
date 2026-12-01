@@ -25,6 +25,7 @@ LANGUAGES = {
     "zh_TW": (1028, "開啟 Notepad4.ini(&O)", "進階設定(&D)", "立即儲存設定(&N)", "儲存變更？", "唯讀模式(&R)"),
 }
 DOCUMENT_FIELDS = ("document_path", "length", "dirty", "encoding", "bom", "read_only", "caret_position", "can_undo")
+EDIT_OBSERVATION_SECONDS = 15
 
 
 def application(source, directory):
@@ -43,10 +44,19 @@ def entry(app, label):
 
 def dirty(app):
     length = int(app.state["length"])
-    native_edit(app.process, app.state)
+    deadline = time.monotonic() + EDIT_OBSERVATION_SECONDS if app.state["backend"] == "GdkWaylandDisplay" else None
     try:
+        if deadline is not None:
+            app.state = wait_state(
+                app.folder, app.process, lambda state: state["active"] == "1", timeout=EDIT_OBSERVATION_SECONDS
+            )
+        native_edit(app.process, app.state)
+        timeout = max(0, deadline - time.monotonic()) if deadline is not None else EDIT_OBSERVATION_SECONDS
         app.state = wait_state(
-            app.folder, app.process, lambda state: state["dirty"] == "1" and int(state["length"]) == length + 1
+            app.folder,
+            app.process,
+            lambda state: state["dirty"] == "1" and int(state["length"]) == length + 1,
+            timeout=timeout,
         )
     except AssertionError as error:
         context = observation_context(app.folder, app.process)
