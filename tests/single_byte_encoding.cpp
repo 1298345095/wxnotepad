@@ -47,6 +47,8 @@ const std::string encodedCrLf = "\x0d\x25";
 #include "iso_koi8_encoding_cases.h"
 #elif defined(MAC_SINGLE_BYTE_CODECS)
 #include "mac_single_byte_encoding_cases.h"
+#elif defined(MAC_CJK_CODECS)
+#include "mac_cjk_encoding_cases.h"
 #elif defined(OEM_DOS_CODECS)
 const std::array<Codec, 16> codecs = {{
     {850, "OEM Latin-1 (DOS-850)", "DOS-850", "IBM850", "\x80\x82", "Çé", "Western European"},
@@ -195,7 +197,11 @@ void OriginalBytes(EditorFrame* frame) {
                 "explicit single-byte load preserves terminal and repeated repertoire around NUL and CRLF");
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == boundaryBytes,
                 "actual Save preserves independent single-byte boundary bytes including NUL and CRLF");
+#ifdef MAC_CJK_CODECS
+        TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / "all-single-pairs.bin"));
+#else
         TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / "all256.bin"));
+#endif
         const auto prefix = "cp" + std::to_string(page);
         Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
                     TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".utf8")) &&
@@ -204,7 +210,7 @@ void OriginalBytes(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved &&
                     TestFiles::Bytes(path) == TestFiles::Bytes(fixtures / (prefix + ".saved.bin")),
                 "actual Save matches independent original all-256 reverse mapping");
-#ifdef MAC_SINGLE_BYTE_CODECS
+#if defined(MAC_SINGLE_BYTE_CODECS) || defined(MAC_CJK_CODECS)
         TestFiles::WriteBytes(path, TestFiles::Bytes(fixtures / (prefix + ".controls.bin")));
         Require(frame->Open(TestFiles::Filename(path), choice->encoding).status == OpenStatus::Opened &&
                     TestEditor::Text(frame) == TestFiles::Bytes(fixtures / (prefix + ".controls.utf8")),
@@ -488,6 +494,8 @@ void Detection(EditorFrame* frame) {
     const auto& aliases = isoAliases;
 #elif defined(MAC_SINGLE_BYTE_CODECS)
     const auto& aliases = macAliases;
+#elif defined(MAC_CJK_CODECS)
+    const auto& aliases = macCjkAliases;
 #elif defined(OEM_DOS_CODECS)
     const std::array<std::vector<const char*>, 16> aliases = {{
         {"IBM850", "ibm850", "cp850"},
@@ -587,7 +595,8 @@ void Detection(EditorFrame* frame) {
         other->Destroy();
         wxYield();
     }
-#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS) && !defined(MAC_SINGLE_BYTE_CODECS)
+#if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS) &&                                \
+    !defined(MAC_SINGLE_BYTE_CODECS) && !defined(MAC_CJK_CODECS)
     Require(MatchSourceEncoding("x-Chinese-CNS").unsupportedCodePage == 20000 &&
                 MatchSourceEncoding("x-mac-japanese").unsupportedCodePage == 10001,
             "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
