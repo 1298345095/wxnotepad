@@ -1185,3 +1185,13 @@ foreach(group RANGE 0 1)
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/ebcdic-current-process-${group}")
     set_tests_properties(original_ebcdic_current_process_${group} PROPERTIES TIMEOUT 90)
 endforeach()
+
+# Append to preserve every existing test's registration order and shard membership.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(core_port_adapters tests/core_port_adapters.cpp)
+    target_include_directories(core_port_adapters PRIVATE src)
+    target_link_libraries(core_port_adapters PRIVATE wx::base Threads::Threads)
+    target_link_options(core_port_adapters PRIVATE -Wl,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv)
+    add_test(NAME native_core_port_adapters COMMAND core_port_adapters)
+    set_tests_properties(native_core_port_adapters PROPERTIES TIMEOUT 20)
+endif()
