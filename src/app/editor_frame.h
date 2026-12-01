@@ -125,6 +125,10 @@ private:
     bool AlwaysOnTopActive() const;
     void ApplyAlwaysOnTop();
     void ToggleAlwaysOnTop();
+    bool SupportsWindowTransparency() const;
+    void ApplyWindowTransparency(bool active);
+    void ToggleWindowTransparency(TransparentMode mode);
+    bool transparencyFailed_ = false;
     bool HandleEscapeKey(int modifiers);
 #ifdef __WXMSW__
     struct FullScreenPlacement;

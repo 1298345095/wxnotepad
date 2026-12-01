@@ -936,6 +936,13 @@ within three seconds. Only the new Escape cases use this wrapper; existing
 session concurrency and case deadlines are unchanged. Wayland uses the retained
 private Weston compositor. Openbox is not an application runtime dependency.
 
+The whole-window transparency cases additionally start test-only Picom with
+its XRender backend inside the same private Xvfb/Openbox session. They require
+the native compositor selection and sample actual composited desktop pixels;
+an opacity property alone does not establish visual transparency. Set
+`WXNOTEPAD_PICOM` to an extracted test-only executable when it is not on PATH.
+Wayland exercises the explicitly unavailable whole-window capability path.
+
 ```text
 python3 .github/scripts/ci.py test --backend x11 --cmake-dir /path/to/native/cmake-build
 python3 .github/scripts/ci.py test --backend wayland --cmake-dir /path/to/native/cmake-build
