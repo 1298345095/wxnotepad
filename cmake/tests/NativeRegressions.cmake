@@ -1202,32 +1202,10 @@ target_compile_definitions(mac_cjk_codec PRIVATE
 if(MSVC)
     target_compile_options(mac_cjk_codec PRIVATE /utf-8)
 endif()
-add_test(NAME original_mac_cjk_codecs COMMAND mac_cjk_codec)
-set_tests_properties(original_mac_cjk_codecs PROPERTIES TIMEOUT 30)
 add_gui_program(mac_cjk_encoding tests/single_byte_encoding.cpp app_shell)
 target_compile_definitions(mac_cjk_encoding PRIVATE MAC_CJK_CODECS
     "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
 add_dependencies(mac_cjk_encoding wxnotepad_catalogs)
-add_test(NAME original_mac_cjk_encoding COMMAND mac_cjk_encoding)
-set_tests_properties(original_mac_cjk_encoding PROPERTIES TIMEOUT 90)
-add_test(NAME original_mac_cjk_native_keys COMMAND mac_cjk_encoding)
-set_tests_properties(original_mac_cjk_native_keys PROPERTIES TIMEOUT 90
-    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
-foreach(language 2052 1028)
-    add_test(NAME original_mac_cjk_localized_${language} COMMAND mac_cjk_encoding)
-    set_tests_properties(original_mac_cjk_localized_${language} PROPERTIES TIMEOUT 90
-        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
-endforeach()
-add_test(NAME original_mac_cjk_process COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}"
-    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-process")
-set_tests_properties(original_mac_cjk_process PROPERTIES TIMEOUT 90)
-add_test(NAME original_mac_cjk_current_process COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}" --current
-    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-current-process")
-set_tests_properties(original_mac_cjk_current_process PROPERTIES TIMEOUT 90)
 
 add_executable(korean_multibyte_codec tests/korean_multibyte_codec.cpp)
 target_link_libraries(korean_multibyte_codec PRIVATE editor_features)
@@ -1236,30 +1214,10 @@ target_compile_definitions(korean_multibyte_codec PRIVATE
 if(MSVC)
     target_compile_options(korean_multibyte_codec PRIVATE /utf-8)
 endif()
-add_test(NAME original_korean_multibyte_codecs COMMAND korean_multibyte_codec)
-set_tests_properties(original_korean_multibyte_codecs PROPERTIES TIMEOUT 30)
-
-add_editor_test(korean_multibyte_encoding original_korean_multibyte_encoding 90)
+add_gui_program(korean_multibyte_encoding tests/korean_multibyte_encoding.cpp app_shell)
 target_compile_definitions(korean_multibyte_encoding PRIVATE
     "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
-add_test(NAME original_korean_multibyte_native_keys COMMAND korean_multibyte_encoding)
-set_tests_properties(original_korean_multibyte_native_keys PROPERTIES TIMEOUT 90
-    ENVIRONMENT "WXNOTEPAD_KOREAN_MULTIBYTE_NATIVE_KEYS=1")
-foreach(language 2052 1028)
-    add_test(NAME original_korean_multibyte_localized_${language} COMMAND korean_multibyte_encoding)
-    set_tests_properties(original_korean_multibyte_localized_${language} PROPERTIES TIMEOUT 90
-        ENVIRONMENT "WXNOTEPAD_KOREAN_MULTIBYTE_NATIVE_KEYS=1;WXNOTEPAD_KOREAN_MULTIBYTE_LANGUAGE=${language}")
-endforeach()
 add_dependencies(korean_multibyte_encoding wxnotepad_catalogs)
 
-add_test(NAME original_korean_multibyte_process COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}"
-    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-process")
-set_tests_properties(original_korean_multibyte_process PROPERTIES TIMEOUT 90)
-
-add_test(NAME original_korean_multibyte_current_process COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_current_process.py" "$<TARGET_FILE:wxnotepad>"
-    --cmake-dir "${CMAKE_BINARY_DIR}"
-    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-current_process")
-set_tests_properties(original_korean_multibyte_current_process PROPERTIES TIMEOUT 90)
+# Register new CJK cases after the existing fuzz and core-adapter child directories.
+add_subdirectory(tests/cjk_codecs)
