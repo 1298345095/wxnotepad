@@ -2,9 +2,11 @@
 
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
+#include "file_helpers.h"
 #include "native_search_helpers.h"
 #include <array>
 #include <string_view>
+#include <vector>
 
 namespace TestTransliteration {
 inline constexpr std::array StateMessages{
@@ -28,6 +30,50 @@ inline void RequireState(EditorControl* editor, std::string_view text, const Sta
             throw TestEditor::Failure("selection conversion matches original endpoints, history and format state");
         }
     }
+}
+
+inline void CompareFrozenState(EditorControl* editor, const std::vector<std::string>& fields, size_t offset,
+                               std::string_view description) {
+    StateValues values;
+    for (size_t index = 0; index < values.size(); ++index)
+        values[index] = std::stoll(fields.at(offset + 1 + index));
+    RequireState(editor, TestFiles::Unhex(fields.at(offset)), values, description);
+}
+
+inline void RequireSelectionRanges(EditorControl* editor, const std::vector<std::string>& fields,
+                                   size_t firstAnchorColumn, const char* message) {
+    using enum Scintilla::Message;
+    constexpr size_t SelectionStride = 2;
+    for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
+        const auto anchorColumn = firstAnchorColumn + index * SelectionStride;
+        if (editor->Send(GetSelectionNAnchor, index) != std::stoll(fields.at(anchorColumn)) ||
+            editor->Send(GetSelectionNCaret, index) != std::stoll(fields.at(anchorColumn + 1)))
+            throw TestEditor::Failure(message);
+    }
+}
+
+inline void PrepareReferenceFont(EditorControl* editor) {
+#ifdef __WXGTK__
+    // Keep the frozen rectangle's Latin/CJK column grid independent of GTK's
+    // proportional default font and separately selected CJK fallback face.
+    auto fonts = editor->Fonts();
+    fonts.codeStyle = fonts.textStyle = "font:Noto Sans Mono CJK SC; size:12";
+    editor->SetFontSettings(fonts);
+    ApplyFontSettings(*editor, SyntaxLanguage::PlainText);
+    editor->Send(Scintilla::Message::StyleClearAll);
+#else
+    (void)editor;
+#endif
+}
+
+inline void ResetSelection(EditorControl* editor, std::string_view text, std::string_view shape) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
+    editor->Send(AddText, text.size(), reinterpret_cast<intptr_t>(text.data()));
+    editor->Send(SetSel, shape == "reverse" ? text.size() : 0,
+                 shape == "reverse" || shape == "empty" ? 0 : static_cast<intptr_t>(text.size()));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
 }
 
 inline void PrepareSelection(EditorFrame* frame, std::string_view text, std::string_view shape) {

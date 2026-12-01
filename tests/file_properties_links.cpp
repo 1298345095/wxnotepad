@@ -8,6 +8,7 @@
 #include <array>
 #include <chrono>
 #include <fstream>
+#include <memory>
 #ifdef __WXGTK__
 #include <gio/gio.h>
 #endif
@@ -19,11 +20,11 @@ namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
-int language = 1033;
+constexpr int DefaultLanguage = 1033;
 int FindItem(wxMenu& menu, const char* label) {
     return menu.FindItem(wxMenuItem::GetLabelText(wxGetTranslation(label)));
 }
-void Menu(EditorFrame& frame) {
+void Menu(EditorFrame& frame, int language) {
     auto* file = frame.GetMenuBar()->GetMenu(0);
     const int properties = FindItem(*file, "Propert&ies...");
     const int containing = FindItem(*file, "Open Containing &Folder");
@@ -87,10 +88,58 @@ struct State {
     bool bom;
     std::array<intptr_t, messages.size()> values{};
 };
-void NativeActions(EditorFrame& frame, SettingsStore& settings, const std::filesystem::path& root,
-                   const wxString& mode) {
+void DesktopLink(EditorFrame& frame, [[maybe_unused]] const std::filesystem::path& root,
+                 [[maybe_unused]] const std::filesystem::path& source, const wxString& mode, wxString& error) {
+    if (mode == "missing-desktop" || mode == "disabled-desktop-slash") {
+        Require(!frame.CreateDesktopLink(error) && !error.empty(),
+                "missing/disabled desktop reports localized failure");
+    } else {
+        Require(frame.CreateDesktopLink(error), "create actual native desktop link");
+#ifdef __WXGTK__
+        const auto link = TestFiles::Utf8Path(g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP)) / source.filename();
+        Require(std::filesystem::is_symlink(link) && std::filesystem::read_symlink(link) == source,
+                "desktop symbolic link targets the current Unicode/space disk file");
+        Require(!frame.CreateDesktopLink(error) && !error.empty(),
+                "existing desktop file is retained and creation fails");
+        Require(std::filesystem::read_symlink(link) == source,
+                "creation failure leaves the existing desktop link intact");
+        Require(LaunchDesktopTarget(frame, TestFiles::Filename(link), {}, error),
+                "native association opens actual desktop link");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!std::filesystem::exists(root / "opened.json") && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(10);
+        }
+        Require(std::filesystem::exists(root / "opened.json"), "actual desktop-link handler publishes opened file");
+#endif
+    }
+}
+void Properties(EditorFrame& frame, const std::filesystem::path& root, const wxString& mode, int language,
+                wxString& error) {
+    if (mode == "properties") {
+        Require(frame.ShowFileProperties(error), "actual file manager accepts native Properties request");
+        TestFiles::WriteBytes(root / "properties-accepted", "accepted");
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (!std::filesystem::exists(root / "properties-observed") && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(10);
+        }
+        Require(std::filesystem::exists(root / "properties-observed"),
+                "external native observer sees Properties window");
+    } else {
+        Require(!frame.ShowFileProperties(error) && !error.empty(),
+                "absent file-manager Properties capability reports failure");
+        const wxString capabilityFailure =
+            wxString::FromUTF8(language == 2052   ? "桌面文件管理器无法显示文件属性。"
+                               : language == 1028 ? "桌面檔案管理員無法顯示檔案內容。"
+                                                  : "The desktop file manager could not show file properties.");
+        Require(error.StartsWith(capabilityFailure), "missing Properties capability uses deployed localized feedback");
+    }
+}
+void NativeActions(EditorFrame& frame, SettingsStore& settings, const std::filesystem::path& root, const wxString& mode,
+                   int language) {
     wxString error;
-    State unnamed(frame);
+    const State unnamed(frame);
     Require(!frame.ShowFileProperties(error) && !error.empty(), "unnamed Properties reports an error");
     Require(!frame.CreateDesktopLink(error) && !error.empty(), "unnamed desktop link reports an error");
     const wxString missing = wxString::FromUTF8(language == 2052   ? "当前文件在磁盘上不存在。"
@@ -124,51 +173,11 @@ void NativeActions(EditorFrame& frame, SettingsStore& settings, const std::files
     Require(file->IsEnabled(FindItem(*file, "Propert&ies...")) &&
                 file->IsEnabled(FindItem(*file, "Create Desktop Lin&k")),
             "named document enables shell actions even in read-only editing mode");
-    if (mode == "missing-desktop" || mode == "disabled-desktop-slash") {
-        Require(!frame.CreateDesktopLink(error) && !error.empty(),
-                "missing/disabled desktop reports localized failure");
-    } else {
-        Require(frame.CreateDesktopLink(error), "create actual native desktop link");
-#ifdef __WXGTK__
-        const auto link = TestFiles::Utf8Path(g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP)) / source.filename();
-        Require(std::filesystem::is_symlink(link) && std::filesystem::read_symlink(link) == source,
-                "desktop symbolic link targets the current Unicode/space disk file");
-        Require(!frame.CreateDesktopLink(error) && !error.empty(),
-                "existing desktop file is retained and creation fails");
-        Require(std::filesystem::read_symlink(link) == source,
-                "creation failure leaves the existing desktop link intact");
-        Require(LaunchDesktopTarget(frame, TestFiles::Filename(link), {}, error),
-                "native association opens actual desktop link");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (!std::filesystem::exists(root / "opened.json") && std::chrono::steady_clock::now() < deadline) {
-            wxYield();
-            wxMilliSleep(10);
-        }
-        Require(std::filesystem::exists(root / "opened.json"), "actual desktop-link handler publishes opened file");
-#endif
-    }
+    DesktopLink(frame, root, source, mode, error);
     Require(settings.values.recentFiles == recentFiles && settings.values.saveBeforeRunningTools,
             "shell actions retain recent-file history and Save Before Running Tools preference");
     named.Check(frame);
-    if (mode == "properties") {
-        Require(frame.ShowFileProperties(error), "actual file manager accepts native Properties request");
-        TestFiles::WriteBytes(root / "properties-accepted", "accepted");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
-        while (!std::filesystem::exists(root / "properties-observed") && std::chrono::steady_clock::now() < deadline) {
-            wxYield();
-            wxMilliSleep(10);
-        }
-        Require(std::filesystem::exists(root / "properties-observed"),
-                "external native observer sees Properties window");
-    } else {
-        Require(!frame.ShowFileProperties(error) && !error.empty(),
-                "absent file-manager Properties capability reports failure");
-        const wxString capabilityFailure =
-            wxString::FromUTF8(language == 2052   ? "桌面文件管理器无法显示文件属性。"
-                               : language == 1028 ? "桌面檔案管理員無法顯示檔案內容。"
-                                                  : "The desktop file manager could not show file properties.");
-        Require(error.StartsWith(capabilityFailure), "missing Properties capability uses deployed localized feedback");
-    }
+    Properties(frame, root, mode, language, error);
     Require(settings.values.recentFiles == recentFiles && settings.values.saveBeforeRunningTools,
             "shell actions retain recent-file history and Save Before Running Tools preference");
     named.Check(frame);
@@ -189,20 +198,22 @@ class FileActionsApp final : public wxApp {
 public:
     bool OnInit() override {
         wxString configuredLanguage;
-        if (wxGetEnv("WXNOTEPAD_FILE_ACTION_LANGUAGE", &configuredLanguage)) language = wxAtoi(configuredLanguage);
+        const int language = wxGetEnv("WXNOTEPAD_FILE_ACTION_LANGUAGE", &configuredLanguage)
+                                 ? wxAtoi(configuredLanguage)
+                                 : DefaultLanguage;
         AppLocalization::Initialize(static_cast<uint16_t>(language));
         if (argc >= 4) {
             settings_ = std::make_unique<SettingsStore>(wxFileName(wxString(argv[2]), "owned.ini").GetFullPath());
             settings_->values.saveBeforeRunningTools = true;
             settings_->values.recentFiles = {"prior history.txt"};
         }
-        auto* frame = new EditorFrame(settings_.get());
-        CallAfter([this, frame] {
+        auto frame = std::make_unique<EditorFrame>(settings_.get());
+        CallAfter([this, frame = frame.get(), language] {
             try {
-                Menu(*frame);
+                Menu(*frame, language);
                 if (argc >= 4 && wxString(argv[1]) == "--native")
                     NativeActions(*frame, *settings_, TestFiles::Utf8Path(wxString(argv[2]).utf8_string()),
-                                  wxString(argv[3]));
+                                  wxString(argv[3]), language);
                 std::puts("PASS: file properties and desktop link menu");
                 result_ = 0;
             } catch (const std::exception& error) {
@@ -211,6 +222,8 @@ public:
             frame->Destroy();
             ExitMainLoop();
         });
+        // wxWidgets owns top-level windows and performs deferred deletion via Destroy().
+        SetTopWindow(frame.release());
         return true;
     }
     int OnRun() override {
