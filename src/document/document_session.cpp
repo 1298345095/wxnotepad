@@ -11,6 +11,7 @@
 #include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/iso2022_jp_codec.h"
 #include "document/encoding/iso2022_decode.h"
+#include "document/encoding/utf7_hz_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
@@ -67,6 +68,8 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == EucJp) return EncodeEucJp(bytes);
     if (IsIso2022JpEncoding(encoding)) return EncodeIso2022Jp(bytes, encoding);
+    if (encoding == Utf7) return EncodeUtf7(bytes);
+    if (encoding == Hz) return EncodeHz(bytes);
     if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
         return EncodeJapaneseKorean(bytes, encoding);
     if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
@@ -143,8 +146,8 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab ||
-           encoding == EucJp || IsIso2022JpEncoding(encoding) || IsMacCjkEncoding(encoding);
+           encoding == ChineseCns || encoding == Windows932 || encoding == Windows949 || encoding == EucKr ||
+           encoding == Johab || encoding == EucJp || encoding == Utf7 || encoding == Hz || IsIso2022JpEncoding(encoding) || IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -216,7 +219,9 @@ struct LoadedDocument {
 wxString DecodeLegacyDocument(LoadedDocument& loaded) {
     using enum FileEncoding;
     auto& bytes = loaded.text;
-    if (loaded.encoding == Gbk) {
+    if (loaded.encoding == Utf7 || loaded.encoding == Hz) {
+        bytes = (loaded.encoding == Utf7 ? DecodeUtf7(bytes) : DecodeHz(bytes)).value();
+    } else if (loaded.encoding == Gbk) {
         const auto decoded = DecodeGbk(bytes);
         if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
         bytes = *decoded;
@@ -234,7 +239,7 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
             // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
             return wxString(_("The file could not be decoded with the selected Japanese or Korean encoding."));
         bytes = *decoded;
-    } else if (loaded.encoding == Gb18030 || loaded.encoding == Big5) {
+    } else if (loaded.encoding == Gb18030 || loaded.encoding == Big5 || loaded.encoding == ChineseCns) {
         const auto decoded = DecodeChinese(bytes, loaded.encoding);
         if (!decoded) return wxString(_("The file could not be decoded with the selected Chinese encoding."));
         bytes = *decoded;

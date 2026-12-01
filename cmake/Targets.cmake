@@ -171,10 +171,12 @@ add_library(editor_features STATIC
     src/document/encoding/gbk_codec.cpp
     src/document/encoding/single_byte_codec.cpp
     src/document/encoding/chinese_codec.cpp
+    src/document/encoding/chinese_cns_codec.cpp
     src/document/encoding/japanese_korean_codec.cpp
     src/document/encoding/euc_jp_codec.cpp
     src/document/encoding/iso2022_decode.cpp
     src/document/encoding/iso2022_jp_codec.cpp
+    src/document/encoding/utf7_hz_codec.cpp
     src/document/encoding/mac_cjk_codec.cpp
 
     src/document/encoding/korean_multibyte_codec.cpp

@@ -84,6 +84,9 @@ enum class FileEncoding {
     EucKr,
     Johab,
     EucJp,
+    ChineseCns,
+    Utf7,
+    Hz,
     Iso2022Jp,
     CsIso2022Jp,
     Iso2022JpSosi

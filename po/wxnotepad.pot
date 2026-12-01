@@ -4710,6 +4710,11 @@ msgstr ""
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (HZ-GB2312)"
+msgstr ""
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (Mac)"
@@ -5254,6 +5259,11 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (CNS)"
 msgstr ""
 
 #. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
