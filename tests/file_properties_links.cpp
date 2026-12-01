@@ -108,14 +108,16 @@ void NativeActions(EditorFrame& frame, SettingsStore& settings, const std::files
     TestEditor::Append(&frame, "redo");
     frame.Editor()->Send(Message::EndUndoAction);
     frame.Editor()->Send(Message::Undo);
+    Require(frame.DocumentIsModified() && frame.Editor()->Send(Message::CanRedo),
+            "named fixture contains a dirty buffer and pending redo before read-only mode suppresses CanRedo");
     frame.Editor()->Send(Message::SetMultipleSelection, 1);
     frame.Editor()->Send(Message::SetSelection, 5, 1);
     frame.Editor()->Send(Message::AddSelection, 12, 9);
     frame.Editor()->Send(Message::SetReadOnly, 1);
     const State named(frame);
-    Require(frame.DocumentIsModified() && frame.Editor()->Send(Message::CanRedo) &&
-                frame.Editor()->Send(Message::GetReadOnly),
-            "named state fixture contains dirty text, pending redo and read-only multiple selection");
+    Require(frame.DocumentIsModified() && frame.Editor()->Send(Message::GetReadOnly) &&
+                frame.Editor()->Send(Message::GetSelections) == 2,
+            "named fixture contains dirty text and read-only multiple selection");
     const auto recentFiles = settings.values.recentFiles;
     auto* file = frame.GetMenuBar()->GetMenu(0);
     frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
