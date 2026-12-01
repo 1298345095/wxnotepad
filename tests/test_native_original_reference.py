@@ -139,7 +139,10 @@ class ReferenceBuildModes(unittest.TestCase):
         self.assertFalse((self.build / "compiler-commands.jsonl").exists())
         captures = self.records("captures.jsonl")
         self.assertEqual([item["mode"] for item in captures], ["viewport", "current", "dpi96"])
-        self.assertEqual([item["compat"] for item in captures], ["fixture-layer", "fixture-layer", "DPIUNAWARE"])
+        self.assertEqual([item["compat"] for item in captures[:2]], ["fixture-layer", "fixture-layer"])
+        # Windows canonicalizes recognized compatibility layers in the child environment.
+        self.assertEqual(captures[2]["compat"].casefold(), "dpiunaware")
+        self.assertEqual(self.commands[2][1]["env"]["__COMPAT_LAYER"], "DPIUNAWARE")
         self.assertEqual(captures[0]["args"], [str(self.output)])
         for item, variant in zip(captures[1:], ("current", "dpi96"), strict=True):
             self.assertEqual(item["args"], ["--word-wrap", str(self.root / "tests/data"), str(self.wrap / variant)])
