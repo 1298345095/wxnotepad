@@ -242,10 +242,10 @@ original names, aliases and numeric settings. Current integration status:
 
 | Group | Encodings / code pages | Status |
 | --- | --- | --- |
-| Unicode | UTF-7 (65000; persisted setting 8) | Codec and file workflows integrated; shared relaunch correction pending |
+| Unicode | UTF-7 (65000; persisted setting 8) | Integrated; Linux workflow validation pending |
 | Asian | EUC-JP 20932, Chinese CNS 20000 | Delivered |
 | Macintosh | 10008, 10002, 10001, 10003 | Delivered |
-| Stateful | HZ 52936 | Codec and file workflows integrated; shared relaunch correction pending |
+| Stateful | HZ 52936 | Integrated; Linux workflow validation pending |
 | Stateful | ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 | Pending integration |
 
 ANSI and OEM catalog entries resolve through the native inputs. They are usable
@@ -283,14 +283,17 @@ Explicit UTF-7/HZ source selection also retains the requested identity for
 malformed high-bit input instead of falling back to native ANSI. Neither change
 adds an automatic encoding guess.
 
-Two additional approved changes are pending integration. Linux ISO-2022 input
-will preserve invalid high-bit fragments as original raw bytes rather than
-reinterpret them as CP936; Windows native NLS/ACP behavior remains unchanged.
-For UTF-7, HZ and the six ISO-2022 variants in this batch, internal Restart/New
-Window handoff will carry the actual source encoding separately, then apply
-the current encoding as the Save format. Earlier multibyte codecs, including
-CNS, retain their documented original handoff behavior. Public `-e` continues
-to select only the source encoding.
+Internal Restart/New Window handoff now carries the last successful disk
+read/write encoding separately when either that source or the current Save
+format is UTF-7 or HZ. It decodes with that source, then applies the current
+encoding as the Save format. The shared predicate also covers the six pending
+ISO-2022 variants. Handoffs involving neither a seven-bit source nor a seven-bit
+current encoding retain their documented original behavior, including the
+earlier multibyte cases. Public `-e` continues to select only the source encoding.
+
+The approved Linux ISO-2022 change is still pending integration: invalid
+high-bit fragments will remain original raw bytes rather than being
+reinterpreted as CP936. Windows native NLS/ACP behavior remains unchanged.
 
 ## Remaining Windows single-byte codecs
 
