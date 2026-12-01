@@ -102,5 +102,12 @@ recode rule applies. Native bytes that cannot be recoded remain available for
 an unchanged save. This source option is separate from internal restoration of
 the current document format.
 
+Internal Restart and New Window preserve the last successful disk read/write
+encoding separately when either the source or current format is UTF-7 or HZ.
+The child decodes the existing file with that source, then restores the current
+Save format. This approved relaunch correction leaves public `-e` source-only;
+it does not add another public option. Other handoffs retain their documented
+original behavior.
+
 The named `--startup-*`, `--window-position`, `--read-only` and `--observe`
 arguments remain reserved for application relaunch and acceptance observation.
