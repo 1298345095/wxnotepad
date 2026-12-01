@@ -597,9 +597,11 @@ void Detection(EditorFrame* frame) {
     }
 #if !defined(ISO_KOI8_CODECS) && !defined(OEM_DOS_CODECS) && !defined(EBCDIC_CODECS) &&                                \
     !defined(MAC_SINGLE_BYTE_CODECS) && !defined(MAC_CJK_CODECS)
-    Require(MatchSourceEncoding("x-Chinese-CNS").unsupportedCodePage == 20000 &&
-                MatchSourceEncoding("ISO-2022-CN").unsupportedCodePage == 50229,
-            "remaining unsupported catalog identities are explicit and never relabeled as delivered encodings");
+    const auto cns = MatchSourceEncoding("x-Chinese-CNS");
+    const auto iso2022Cn = MatchSourceEncoding("ISO-2022-CN");
+    Require(cns.encoding == FileEncoding::ChineseCns && !cns.unsupportedCodePage &&
+                iso2022Cn.encoding == FileEncoding::Iso2022CnTraditional && !iso2022Cn.unsupportedCodePage,
+            "delivered CNS and ISO-2022-CN aliases retain their distinct supported numeric identities");
 #endif
     std::puts(
         "PASS: all original aliases, explicit ISO identity, declaration rewrite, UTF-8/BOM precedence and defaults");
