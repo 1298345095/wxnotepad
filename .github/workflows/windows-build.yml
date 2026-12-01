@@ -1,0 +1,141 @@
+name: Windows build
+
+on:
+  workflow_call:
+    outputs:
+      runtime-artifact-id:
+        description: Immutable artifact containing the Windows test runtime
+        value: ${{ jobs.build.outputs.runtime-artifact-id }}
+      python-version:
+        description: Exact Python version used to configure native fixtures
+        value: ${{ jobs.build.outputs.python-version }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build shared Windows test runtime
+    runs-on: windows-2025
+    timeout-minutes: 90
+    outputs:
+      runtime-artifact-id: ${{ steps.runtime.outputs.artifact-id }}
+      python-version: ${{ steps.python.outputs.python-version }}
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Test build preparation and CI invocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/reports
+          python -m unittest discover -s tests -p 'test_*.py' -v \
+            2>&1 | tee .ci/reports/preparation-tests.log
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Set up compiler cache
+        id: compiler_cache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - name: Verify compiler cache hits and header invalidation
+        shell: bash
+        run: python -X utf8 tests/ci_compiler_cache.py -v
+      - name: Configure
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py configure --compiler-cache
+      - name: Build application and tests
+        id: build
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py build
+      - name: Record application compile and link commands
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: ninja -C .ci/build/cmake -t commands wxnotepad > .ci/reports/application-build-commands.txt
+      - name: Verify pinned scheme importer CLIs
+        uses: ./.github/actions/scheme-import-checks
+      - name: Record ordinary compilation cache statistics
+        if: ${{ !cancelled() && steps.compiler_cache.outcome == 'success' && steps.build.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | tee .ci/reports/sccache-build.txt
+      - name: Build opt-in diagnostic binaries
+        id: diagnostic_build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py diagnostic-build --compiler-cache
+      - name: Record diagnostic compilation cache statistics
+        if: ${{ !cancelled() && steps.compiler_cache.outcome == 'success' && steps.diagnostic_build.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | tee .ci/reports/sccache-diagnostic.txt
+      - name: Build independent original reference control
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 tests/reference_capture/native_original_reference.py \
+            --archive .ci/build/notepad4-source.tar --build-dir .ci/original-reference \
+            --compiler-cache --build-only \
+            2>&1 | tee .ci/reports/original-reference-build.log
+      - name: Collect tested build output
+        id: bundle
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py bundle
+      - name: Verify configured SDK and distributed dependency footprint
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/check_sdk.py --cmake-dir .ci/build/cmake --artifact-dir .ci/artifact --output .ci/reports/sdk-contract.json
+      - name: Record binary size and verify complete artwork
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/binary_size.py --artifact-dir .ci/artifact --source-root . --output .ci/reports/binary-size.json
+      - name: Pack shared Windows test runtime
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_test_bundle.py pack --output .ci/transport/windows-tests.tar.gz
+      - name: Upload shared Windows test runtime
+        id: runtime
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-test-runtime-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: .ci/transport/windows-tests.tar.gz
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Preserve Windows build evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: evidence-windows-build-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            .ci/build/cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/cmake/compile_commands.json
+            .ci/build/diagnostic-cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/original-reference/cmake/compile_commands.json
+            .ci/original-reference/*.json
+            .ci/build/original-core/wxnotepad-source.json
+            .ci/build/notepad4-source.tar
+            .ci/vcpkg/buildtrees/**/*.log
+            vcpkg.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

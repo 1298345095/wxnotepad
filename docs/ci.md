@@ -65,17 +65,41 @@ for X11/Wayland and ordinary/coverage builds. Each PR restores its latest histor
 falling back to the target branch, and writes a fresh run/attempt key. The first
 successful run supplies history for subsequent runs.
 
-The reusable `native-tests.yml` workflow owns platform setup and evidence capture.
-All Windows VMs prepare the same reference controls and foreground policy. Extra
-Windows regression repetitions, diagnostic checks and packaging run on shard 1;
-Linux diagnostics run on both backends and X11 publishes the Linux package.
-Every runner retains uniquely named evidence. The existing **Windows MSVC** and
-**Linux GCC 15 / X11 + Wayland** checks aggregate their respective jobs, requiring
-every job to succeed, including when a matrix job fails, is cancelled or is skipped.
+The `windows-build.yml` workflow builds the Windows application, complete native
+suite, diagnostic binaries and independent original reference control once. It
+also runs the preparation tests, compiler-cache probe, scheme importer checks,
+SDK verification and artwork/package checks. It uploads one compressed test
+runtime, and its four dependent jobs in `native-tests.yml` download that immutable
+artifact by ID. Failed-job reruns reuse the producer's artifact ID even when the
+workflow attempt number changes. The transport artifact is retained for seven days.
+
+The test runtime contains recursive test executables and matching symbols,
+ordinary and diagnostic CTest registrations, CMake caches, locale catalogs,
+source/archive records, SDK license records and the gettext runtime tools. Object
+files, static libraries and build-system intermediate files stay on the producer.
+The transfer manifest records the source commit, absolute checkout and Python
+paths, Python version, file hashes and complete ordinary/selected diagnostic test
+lists. Each worker verifies the manifest and restored CTest selections before
+native execution. This retains the absolute paths compiled into native fixtures.
+The producer records package size and packing time; each worker records restore
+time, with upload/download durations available in the corresponding Actions steps.
+
+All Windows test VMs prepare their own display and foreground policy, then run
+the shared original reference executable to collect their own GDI and word-wrap
+observations. The reference runner's `--build-only` mode prepares the binary and
+its pinned-source receipt on the producer; `--run-only` verifies that receipt and
+executes the existing native measurements on each test VM. The default mode still
+builds and runs for local/manual investigations. Extra Windows regression
+repetitions, diagnostic execution and application artifact publication run on
+shard 1. Linux diagnostics run on both backends and X11 publishes the Linux package.
+Every runner retains uniquely named evidence. The existing **Windows MSVC** check
+requires the shared build and all four test jobs to succeed; **Linux GCC 15 / X11 +
+Wayland** requires both backend jobs. Failed, cancelled or skipped dependencies
+fail their aggregate check.
 
 | Concurrent work per commit | Maximum jobs |
 | --- | ---: |
-| Windows native suite | 4 |
+| Windows shared build, followed by native suite | 1, then 4 |
 | Ordinary Linux X11 and Wayland | 2 |
 | Linux coverage X11 and Wayland | 2 |
 | Native clang-tidy | 4 |
@@ -83,8 +107,9 @@ every job to succeed, including when a matrix job fails, is cancelled or is skip
 | Fuzz | 1 |
 | Total heavy jobs | 15 |
 
-Formatting precedes clang-tidy; aggregate checks and SonarCloud follow the jobs
-they replace. Workflow concurrency continues cancelling older runs for the same
+The Windows producer finishes before its four consumers start. Formatting precedes
+clang-tidy; aggregate checks and SonarCloud follow the jobs they replace.
+Workflow concurrency continues cancelling older runs for the same
 PR or ref. Different PRs and repositories share the owner's hosted-runner limit;
 matrix `max-parallel` limits only that matrix. GitHub Free currently allows 20
 standard hosted jobs per account, even though standard runner usage in public
@@ -282,8 +307,9 @@ and verifies forward/backward UTC jumps without changing the host clock.
 The Modify Lines native dialog uses the same asynchronous compositor-presentation
 confirmation as its parent frame before sending input to its multiline fields.
 
-Windows builds an independent untouched pinned Win32 control for its existing
-GDI viewport reference and the word-wrap layout reference. The latter replays
+The Windows producer builds an independent untouched pinned Win32 control once
+for the existing GDI viewport and word-wrap layout references. Each test VM runs
+that control locally to collect its own reference data. The word-wrap control replays
 all 32 frozen scenes at current DPI and complementary 96 DPI. Frozen original
 dialog settings, folds, selection and history remain invariant; native font
 metrics and wrapped-row counts come from that same-host original control.

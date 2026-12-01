@@ -14,8 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-build:
+    name: Windows build
+    uses: ./.github/workflows/windows-build.yml
+
   windows-tests:
     name: Windows / shard ${{ matrix.shard }} of 4
+    needs: windows-build
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -25,6 +30,8 @@ jobs:
     with:
       runner: windows-2025
       backend: windows
+      windows-artifact-id: ${{ needs.windows-build.outputs.runtime-artifact-id }}
+      python-version: ${{ needs.windows-build.outputs.python-version }}
       artifact: windows-x64
       shard-index: ${{ matrix.shard }}
       shard-count: 4
@@ -33,17 +40,18 @@ jobs:
 
   windows:
     name: Windows MSVC
-    needs: windows-tests
+    needs: [windows-build, windows-tests]
     if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
-      - name: Require every Windows shard
+      - name: Require the shared build and every Windows shard
         env:
+          BUILD_RESULT: ${{ needs.windows-build.result }}
           RESULT: ${{ needs.windows-tests.result }}
         run: |
-          if [[ "$RESULT" != success ]]; then
-            printf 'Windows shards finished with %s\n' "$RESULT" >&2
+          if [[ "$BUILD_RESULT" != success || "$RESULT" != success ]]; then
+            printf 'Windows build finished with %s; shards finished with %s\n' "$BUILD_RESULT" "$RESULT" >&2
             exit 1
           fi
 
