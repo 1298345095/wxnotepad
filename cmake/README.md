@@ -32,8 +32,10 @@ order:
 | `tests/SyntaxAndSearch.cmake` | Syntax, folding, completion, file workflows and search. |
 | `tests/NativeRegressions.cmake` | Appended platform, renderer, allocation-failure and native-readiness regressions. |
 
-The CI runner assigns tests to private-display shards using the CTest listing
-order. Keep the include and registration order stable when moving existing
-tests. Append new registrations at the end of `tests/NativeRegressions.cmake`
-to preserve existing shard membership. Keep a target's setup and its test
+The CI runner assigns tests to runner partitions using the CTest listing order.
+Private-display sessions use the same order without timing history, or balance
+recorded durations while retaining registration order inside each session.
+Keep the include and registration order stable when moving existing tests.
+Append new registrations at the end of `tests/NativeRegressions.cmake` to preserve
+existing runner partition membership. Keep a target's setup and its test
 properties together; later regressions may reuse targets from earlier groups.

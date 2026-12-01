@@ -1,0 +1,330 @@
+name: Native tests
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+      backend:
+        type: string
+        required: true
+      artifact:
+        type: string
+        required: true
+      shard-index:
+        type: number
+        default: 1
+      shard-count:
+        type: number
+        default: 1
+      publish-build:
+        type: boolean
+        default: true
+      extra-checks:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Build and test
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      PYTHONUTF8: '1'
+      SCCACHE_GHA_ENABLED: 'true'
+      SCCACHE_GHA_VERSION: wxnotepad-cxx-v1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14'
+      - name: Test build preparation and CI invocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .ci/reports
+          python -m unittest discover -s tests -p 'test_*.py' -v \
+            2>&1 | tee .ci/reports/preparation-tests.log
+      - name: Set up dependencies
+        uses: ./.github/actions/dependencies
+        with:
+          profile: gui
+      - name: Validate parallel X11 display allocation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in Xvfb xauth xdpyinfo dbus-run-session xdotool ctest xev setxkbmap xkbcomp; do command -v "$tool"; done
+          timeout 90s python -X utf8 tests/test_xvfb_session.py -v \
+            2>&1 | tee .ci/reports/display-startup-tests.log
+      - name: Set up compiler cache
+        id: compiler_cache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.19.0
+      - name: Verify compiler cache hits and header invalidation
+        shell: bash
+        run: python -X utf8 tests/ci_compiler_cache.py -v
+      - name: Validate Linux native crash evidence
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gdb
+          python -X utf8 tests/ci_cores_integration.py -v
+      - name: Validate Linux debug-symbol packaging
+        if: runner.os == 'Linux'
+        shell: bash
+        run: python -X utf8 tests/ci_bundle.py -v
+      - name: Configure
+        shell: bash
+        env:
+          CXXFLAGS: ${{ runner.os == 'Linux' && '-g1' || '' }}
+        run: python -X utf8 .github/scripts/ci.py configure --compiler-cache
+      - name: Build application and tests
+        id: build
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py build
+      - name: Record application compile and link commands
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: ninja -C .ci/build/cmake -t commands wxnotepad > .ci/reports/application-build-commands.txt
+      - name: Verify pinned scheme importer CLIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 tests/scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-rust-go-lua.log
+          python -X utf8 tests/java_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-java-csharp-kotlin.log
+          python -X utf8 tests/script_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-batch-powershell-autohotkey.log
+          python -X utf8 tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
+          python -X utf8 tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-swift-zig.log
+          python -X utf8 tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-ini-make-diff.log
+          python -X utf8 tests/config_scheme_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-config.log
+          python -X utf8 tests/markdown_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-markdown.log
+          python -X utf8 tests/all_schemes_import_cli.py --source .ci/build/upstream \
+            2>&1 | tee .ci/reports/scheme-import-all-schemes.log
+      - name: Record ordinary compilation cache statistics
+        if: ${{ !cancelled() && steps.compiler_cache.outcome == 'success' && steps.build.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | tee .ci/reports/sccache-build.txt
+      - name: Enable Linux native core dumps
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gdb
+          mkdir -p .ci/reports/cores
+          sudo sysctl -w "kernel.core_pattern=$PWD/.ci/reports/cores/core.%p.%E"
+      - name: Prepare Windows native test display
+        id: windows_display
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The original viewport fixture needs more than the runner's default 1024-pixel desktop.
+          $testDisplayWidth = 1920
+          $testDisplayHeight = 1080
+          Set-DisplayResolution -Width $testDisplayWidth -Height $testDisplayHeight -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bounds | ConvertTo-Json | Tee-Object -FilePath .ci/reports/windows-display.json
+          if ($bounds.Width -lt $testDisplayWidth -or $bounds.Height -lt $testDisplayHeight) {
+            throw "Native test display is $($bounds.Width)x$($bounds.Height); expected at least ${testDisplayWidth}x${testDisplayHeight}."
+          }
+      - name: Prepare Windows native foreground activation
+        id: windows_foreground
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.windows_display.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py prepare --state-file .ci/reports/windows-foreground.json
+      - name: Collect independent original GDI viewport reference
+        id: original_reference
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.windows_foreground.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -X utf8 tests/reference_capture/native_original_reference.py \
+            --archive .ci/build/notepad4-source.tar \
+            --build-dir .ci/original-reference \
+            --output .ci/reports/original-gdi-viewport.tsv --compiler-cache \
+            --word-wrap-output-dir .ci/reports/original-word-wrap \
+            2>&1 | tee .ci/reports/original-gdi-reference.log
+      - name: Capture Windows visual brace and mixed-EOL crash dumps
+        id: windows_crash_capture
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.original_reference.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $crashDumpDirectory = Join-Path $env:GITHUB_WORKSPACE '.ci/reports/windows-dumps'
+          $fullDumpType = 2
+          $dumpFileLimit = 3
+          New-Item -ItemType Directory -Path $crashDumpDirectory -Force | Out-Null
+          $dumpSettings = foreach ($target in @('visual_brace.exe', 'eol_open.exe')) {
+            $crashDumpKey = Join-Path 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps' $target
+            New-Item -Path $crashDumpKey -Force | Out-Null
+            New-ItemProperty -Path $crashDumpKey -Name DumpFolder -Value $crashDumpDirectory -PropertyType ExpandString -Force | Out-Null
+            New-ItemProperty -Path $crashDumpKey -Name DumpType -Value $fullDumpType -PropertyType DWord -Force | Out-Null
+            New-ItemProperty -Path $crashDumpKey -Name DumpCount -Value $dumpFileLimit -PropertyType DWord -Force | Out-Null
+            Get-ItemProperty -Path $crashDumpKey | Select-Object PSChildName, DumpFolder, DumpType, DumpCount
+          }
+          $dumpSettings | ConvertTo-Json | Tee-Object -FilePath .ci/reports/windows-crash-dumps.json
+      - name: Test Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.windows_crash_capture.outcome == 'success' }}
+        shell: bash
+        env:
+          WXNOTEPAD_ORIGINAL_GDI_REFERENCE: ${{ github.workspace }}/.ci/reports/original-gdi-viewport.tsv
+          WXNOTEPAD_ORIGINAL_WRAP_REFERENCE: ${{ github.workspace }}/.ci/reports/original-word-wrap
+        run: >-
+          python -X utf8 .github/scripts/ci.py test --backend windows
+          --shard-index ${{ inputs.shard-index }} --shard-count ${{ inputs.shard-count }}
+      - name: Repeat Windows visual brace regression with crash evidence
+        if: ${{ !cancelled() && inputs.extra-checks && runner.os == 'Windows' && steps.build.outcome == 'success' && steps.windows_foreground.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python -X utf8 .github/scripts/ci.py probe --report-dir .ci/reports/visual-brace-repeat `
+            --cwd .ci/build/cmake --timeout 90 --runs 20 -- "$env:GITHUB_WORKSPACE/.ci/build/cmake/visual_brace.exe"
+      - name: Repeat Windows mixed-EOL regression with crash evidence
+        if: ${{ !cancelled() && inputs.extra-checks && runner.os == 'Windows' && steps.build.outcome == 'success' && steps.windows_foreground.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          python -X utf8 .github/scripts/ci.py probe --report-dir .ci/reports/eol-open-repeat `
+            --cwd .ci/build/cmake --timeout 30 --runs 3 -- "$env:GITHUB_WORKSPACE/.ci/build/cmake/eol_open.exe"
+      - name: Restore Linux test timings
+        id: test_timings
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci/reports/test-timings.json
+          key: test-timings-v1-${{ runner.os }}-${{ inputs.backend }}-release-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('branch-{0}', github.ref_name) }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            test-timings-v1-${{ runner.os }}-${{ inputs.backend }}-release-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('branch-{0}', github.ref_name) }}-
+            test-timings-v1-${{ runner.os }}-${{ inputs.backend }}-release-branch-${{ github.base_ref || github.event.repository.default_branch }}-
+      - name: Test private ${{ inputs.backend }}
+        id: linux_tests
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          TEST_BACKEND: ${{ inputs.backend }}
+        run: |
+          ulimit -c unlimited
+          python -X utf8 .github/scripts/ci.py test --backend "$TEST_BACKEND" \
+            --timings .ci/reports/test-timings.json
+      - name: Save successful Linux test timings
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.test_timings.outcome == 'success' && steps.linux_tests.outcome == 'success' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: .ci/reports/test-timings.json
+          key: ${{ steps.test_timings.outputs.cache-primary-key }}
+      - name: Build opt-in diagnostic binaries
+        id: diagnostic_build
+        if: ${{ !cancelled() && inputs.extra-checks && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          CXXFLAGS: ${{ runner.os == 'Linux' && '-g1' || '' }}
+        run: python -X utf8 .github/scripts/ci.py diagnostic-build --compiler-cache
+      - name: Record diagnostic compilation cache statistics
+        if: ${{ !cancelled() && steps.compiler_cache.outcome == 'success' && steps.diagnostic_build.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sccache --show-stats | tee .ci/reports/sccache-diagnostic.txt
+      - name: Test Windows diagnostics
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.diagnostic_build.outcome == 'success' && steps.windows_foreground.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py diagnostic-test --backend windows
+      - name: Test private ${{ inputs.backend }} diagnostics
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.diagnostic_build.outcome == 'success' }}
+        shell: bash
+        env:
+          TEST_BACKEND: ${{ inputs.backend }}
+        run: |
+          ulimit -c unlimited
+          python -X utf8 .github/scripts/ci.py diagnostic-test --backend "$TEST_BACKEND"
+      - name: Restore Windows native foreground activation
+        if: ${{ always() && runner.os == 'Windows' && steps.windows_foreground.outcome != 'skipped' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py restore --state-file .ci/reports/windows-foreground.json
+      - name: Collect Linux native crash evidence
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/collect_cores.py
+      - name: Collect tested build output
+        id: bundle
+        if: ${{ !cancelled() && inputs.publish-build && steps.build.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py bundle
+      - name: Verify configured SDK and distributed dependency footprint
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/check_sdk.py --cmake-dir .ci/build/cmake --artifact-dir .ci/artifact --output .ci/reports/sdk-contract.json
+      - name: Record binary size and verify complete artwork
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/binary_size.py --artifact-dir .ci/artifact --source-root . --output .ci/reports/binary-size.json
+      - name: Upload build output
+        if: ${{ !cancelled() && inputs.publish-build && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: build-${{ inputs.artifact }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: .ci/artifact/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve logs and test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: evidence-${{ inputs.artifact }}-${{ inputs.backend }}-shard-${{ inputs.shard-index }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: |
+            .ci/reports/
+            .ci/build/cmake/Testing/Temporary/
+            .ci/build/diagnostic-cmake/Testing/Temporary/
+            .ci/build/diagnostic-cmake/wxnotepad*
+            .ci/build/diagnostic-cmake/editing_keys*
+            .ci/build/diagnostic-cmake/close_smoke*
+            .ci/build/cmake/CMakeFiles/CMakeConfigureLog.yaml
+            .ci/build/cmake/compile_commands.json
+            .ci/build/cmake/visual_brace.exe
+            .ci/build/cmake/visual_brace.pdb
+            .ci/build/cmake/eol_open.exe
+            .ci/build/cmake/eol_open.pdb
+            .ci/build/cmake/character_information.exe
+            .ci/build/cmake/character_information.pdb
+            .ci/build/cmake/base64_conversion.exe
+            .ci/build/cmake/base64_conversion.pdb
+            .ci/build/cmake/native_byte_information.exe
+            .ci/build/cmake/native_byte_information.pdb
+            .ci/original-reference/cmake/native_original_viewport.exe
+            .ci/original-reference/cmake/native_original_viewport.pdb
+            tests/data/word_wrap_*.tsv
+            .ci/build/cmake/clipboard_smoke
+            .ci/build/cmake/clipboard_peer
+            .ci/build/cmake/stream_drag
+            .ci/build/cmake/wxnotepad
+            .ci/symbols/
+            .ci/artifact/lib/
+            .ci/build/original-core/wxnotepad-source.json
+            .ci/build/notepad4-source.tar
+            .ci/vcpkg/buildtrees/**/*.log
+            vcpkg.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

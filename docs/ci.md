@@ -15,8 +15,9 @@ and retain shareable results; they do not replace local verification.
 Builds and native clang-tidy use the runner's available CPU count instead of a
 fixed two workers. Both entry points accept `--jobs N` for an explicit limit.
 
-The Linux CI job builds once, then partitions each backend's complete selected
-CTest list across private sessions, using the available CPU count by default.
+Ordinary Linux CI runs X11 and Wayland in separate jobs. Each job builds with the
+existing compiler cache, then partitions its backend's complete selected CTest
+list across private sessions, using the available CPU count by default.
 Each shard owns its Xvfb, D-Bus and Weston session, focus driver, CTest workspace,
 JUnit result and display logs. Tests inside a shard remain serial; shards run
 concurrently without sharing native dialogs or clipboard ownership. Xvfb allocates
@@ -35,10 +36,60 @@ same regression with the Python helper tests. It runs outside the GUI shards so
 its forty sessions do not multiply the configured backend session count. Registration,
 commands and original working directories come from the configured CTest tree.
 The per-backend test plan records every selected test and its shard. `test --jobs N`
-sets the Linux session count. Wayland still runs if X11 tests fail after a successful
-build. Standalone resource measurements remain serial. Windows uses one desktop
-and clipboard, and runs its full registered suite serially on the hosted VM: the four tests
-excluded on the development machine's shared desktop are not silently excluded.
+sets the Linux session count. Matrix fail-fast is disabled so each backend finishes
+and retains evidence independently. Standalone resource measurements remain serial.
+Windows partitions its complete registered suite across four hosted VMs, with one
+desktop and clipboard per VM. Each VM runs its selected tests serially on the
+Default desktop. The four tests excluded on the development machine's shared
+desktop remain included in hosted CI.
+
+### Scheduling and runner budget
+
+`ci.py test --shard-index N --shard-count M` selects a 1-based runner partition
+from the configured CTest list in registration order. Runner partitions use a
+fixed round-robin assignment, independently of timing history, so all runners
+agree on a disjoint, complete selection. The default `1/1` runs the full selected
+suite. Windows uses four runner partitions; each Linux backend uses one runner
+with multiple private display sessions. Registration order is retained within
+each session. `<backend>-test-plan.json` records both the complete selection and the actual
+runner/session assignment.
+
+Linux accepts `--timings PATH`, a JSON object mapping test names to positive
+durations in seconds. When timing history exists, longest tests are assigned to
+the session with the smallest accumulated estimated duration; new tests use the
+median recorded duration. Without history, sessions retain round-robin scheduling.
+JUnit results update successful and failed test durations after execution; skipped
+or zero-duration cases do not overwrite history. Malformed existing history fails
+with a diagnostic. CI saves history only after a successful test step, separately
+for X11/Wayland and ordinary/coverage builds. Each PR restores its latest history,
+falling back to the target branch, and writes a fresh run/attempt key. The first
+successful run supplies history for subsequent runs.
+
+The reusable `native-tests.yml` workflow owns platform setup and evidence capture.
+All Windows VMs prepare the same reference controls and foreground policy. Extra
+Windows regression repetitions, diagnostic checks and packaging run on shard 1;
+Linux diagnostics run on both backends and X11 publishes the Linux package.
+Every runner retains uniquely named evidence. The existing **Windows MSVC** and
+**Linux GCC 15 / X11 + Wayland** checks aggregate their respective jobs, requiring
+every job to succeed, including when a matrix job fails, is cancelled or is skipped.
+
+| Concurrent work per commit | Maximum jobs |
+| --- | ---: |
+| Windows native suite | 4 |
+| Ordinary Linux X11 and Wayland | 2 |
+| Linux coverage X11 and Wayland | 2 |
+| Native clang-tidy | 4 |
+| CodeQL C++ and Actions | 2 |
+| Fuzz | 1 |
+| Total heavy jobs | 15 |
+
+Formatting precedes clang-tidy; aggregate checks and SonarCloud follow the jobs
+they replace. Workflow concurrency continues cancelling older runs for the same
+PR or ref. Different PRs and repositories share the owner's hosted-runner limit;
+matrix `max-parallel` limits only that matrix. GitHub Free currently allows 20
+standard hosted jobs per account, even though standard runner usage in public
+repositories is free. See [Actions limits](https://docs.github.com/en/actions/reference/limits)
+and [billing and usage](https://docs.github.com/en/actions/concepts/billing-and-usage).
 
 After authenticating its allocated display, the session replaces the two XKB
 keypad video-mode symbols with ordinary keypad Add/Subtract symbols. A temporary
@@ -66,7 +117,7 @@ The Windows `native_windows_failure_capture` regression compares the configured
 Python path with its compiled value and launches the real capture helper against
 an owned hidden window. CMake normalizes path separators before embedding the
 Python executable in a C++ string literal.
-Ordinary Windows CI runs the complete registered suite once. The historical
+Ordinary Windows CI runs the complete registered suite once across its four VMs. The historical
 context-menu prefix replay, hundred first-pointer processes and twenty complete
 menu processes are available only through the manual `ci-swap-prefix`
 investigation below. The complete suite retains all menu and clipboard assertions,
@@ -269,7 +320,7 @@ Linux CI and packaged binaries target Ubuntu 26.04+ with GCC 15 and its matching
 C++23 `std::print`/`std::println`, checking exact formatted UTF-8 bytes.
 Native analysis and fuzzing use Clang 21 against the same Linux environment.
 The runtime baseline increase from Ubuntu 24.04 was explicitly approved; existing
-test registration order, assertions, timeouts, parallelism and quality gates stay
+test registration order, assertions, timeouts and quality gates stay
 in force. CI and native GTK drivers use Python 3.14, matching Ubuntu 26.04's
 compiled GI bindings; after a system Python upgrade, use a fresh CMake build and recreate
 any virtual environment rather than reusing cached interpreter paths.
@@ -418,6 +469,14 @@ or self-hosted desktop requirements in these workflows.
 The formatter is a blocking check. Native clang-tidy analyzes every maintained
 translation unit selected from the actual compilation database, covering both
 application and test sources while retaining project-header diagnostics.
+Four runner jobs partition the sorted, deduplicated translation-unit paths by
+round-robin assignment. `checks.py tidy --shard-index N --shard-count M` exposes
+the same 1-based selection locally; the default `1/1` analyzes the full set.
+`--jobs` still controls worker processes within a runner. `tidy-run.json` records
+the selection counts and total elapsed time, and each `tidy-summary.json` entry
+includes its elapsed seconds. The existing **Native clang-tidy** check requires
+formatting and all four analyzer jobs to succeed. Failed shards retain successful
+and failed per-file results in their individual evidence artifacts.
 It runs `clang-analyzer-*`, `bugprone-*`, `performance-*` and `portability-*`.
 Compiler errors and core/Unix analyzer findings fail the job. Other check families
 remain visible in per-file logs and exported fix records for classification;
@@ -611,7 +670,7 @@ under `.ci/reports/windows-dumps`. These targets have produced an observed
 `0xc0000374` heap failure and a `mixed_line_ending_open` process crash,
 respectively. The evidence upload includes that directory, the per-target WER
 configuration, the exact test executables and any generated PDBs.
-After the complete Windows suite, `ci.py probe` runs the visual brace test up to
+After Windows shard 1's assigned tests, `ci.py probe` runs the visual brace test up to
 20 times with its original 90-second deadline, and the mixed-EOL test up to
 three times with its original 30-second deadline. Both use the build working
 directory. Each run's combined output and process result remain in

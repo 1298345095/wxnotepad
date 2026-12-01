@@ -1,11 +1,13 @@
 """Exercise parallel CI partitions with real CTest processes and working directories."""
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
@@ -113,6 +115,147 @@ class ParallelCTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual([path.name for path in self.results.glob("*.done")], ["2.done"])
 
+    def test_runner_shards_execute_the_complete_selection_exactly_once(self):
+        with (self.source / "CMakeLists.txt").open("a", encoding="utf-8") as output:
+            for index in range(3, 8):
+                name = f"owned-extra-{index}"
+                self.names.append(name)
+                values = [sys.executable, self.source / "probe.py", self.results, index, "", self.build]
+                arguments = " ".join(
+                    f"[==[{Path(value).as_posix() if isinstance(value, Path) else value}]==]" for value in values
+                )
+                output.write(f"add_test(NAME {name} COMMAND {arguments})\n")
+        subprocess.run(
+            ["cmake", "-S", self.source, "-B", self.build], check=True, capture_output=True, text=True, encoding="utf-8"
+        )
+        shards = []
+        plans = []
+        for runner in range(1, 5):
+            plan_path = self.directory / f"runner-{runner}.json"
+            shards.extend(
+                CI.test_shards(
+                    self.build,
+                    None,
+                    1,
+                    self.directory / f"runner-{runner}",
+                    shard_index=runner,
+                    shard_count=4,
+                    timings={self.names[0]: 20 * runner, self.names[1]: 1 / runner},
+                    plan_path=plan_path,
+                )
+            )
+            plans.append(json.loads(plan_path.read_text(encoding="utf-8")))
+        self.assertEqual([plan["runner_tests"] for plan in plans], [self.names[index::4] for index in range(4)])
+        self.assertTrue(all(plan["selected_tests"] == self.names for plan in plans))
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(self.execute, shards))
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            sorted(path.name for path in self.results.glob("*.done")), [f"{index}.done" for index in range(8)]
+        )
+
+    def test_timing_balanced_sessions_keep_registration_order_and_each_case(self):
+        plan_path = self.directory / "weighted-plan.json"
+        timings = dict(zip(self.names, [9.0, 8.0, 7.0], strict=True))
+        shards = CI.test_shards(self.build, None, 2, self.directory / "weighted", timings=timings, plan_path=plan_path)
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        loads = [sum(timings[name] for name in names) for _, names in shards]
+        self.assertLess(max(loads), max(sum(timings[name] for name in self.names[index::2]) for index in range(2)))
+        self.assertEqual(plan["session_strategy"], "historical-duration")
+        self.assertEqual(plan["known_durations"], 3)
+        for _, names in shards:
+            self.assertEqual(names, sorted(names, key=self.names.index))
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(self.execute, shards))
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(path.name for path in self.results.glob("*.done")), ["0.done", "1.done", "2.done"])
+
+    def test_unknown_durations_use_the_known_median_and_missing_history_keeps_round_robin(self):
+        _, partial = CI.test_partitions(self.build, None, 2, timings={self.names[0]: 9, self.names[1]: 8})
+        self.assertEqual(partial["default_seconds"], 8.5)
+        self.assertEqual(partial["known_durations"], 2)
+        for history in ({}, {"removed-test": 90}):
+            with self.subTest(history=history):
+                _, plan = CI.test_partitions(self.build, None, 2, timings=history)
+                self.assertEqual(plan["session_strategy"], "registration-round-robin")
+                self.assertEqual([item["tests"] for item in plan["sessions"]], [self.names[::2], self.names[1::2]])
+                self.assertEqual(plan["default_seconds"], 1.0)
+
+    def test_windows_runner_executes_only_its_partition_and_records_first_timings(self):
+        reports = self.directory / "windows runner three"
+        timings = self.directory / "new history" / "times.json"
+        with (
+            mock.patch.object(CI, "WINDOWS", True),
+            mock.patch.object(CI, "windows_desktop_names", return_value={"thread": "Default", "input": "Default"}),
+        ):
+            CI.test(
+                "windows",
+                self.build,
+                None,
+                1,
+                report_directory=reports,
+                shard_index=3,
+                shard_count=3,
+                timings=timings,
+            )
+        self.assertEqual([path.name for path in self.results.glob("*.done")], ["2.done"])
+        plan = json.loads((reports / "windows-test-plan.json").read_text(encoding="utf-8"))
+        self.assertEqual(plan["selected_tests"], self.names)
+        self.assertEqual(plan["runner_tests"], [self.names[2]])
+        recorded = json.loads(timings.read_text(encoding="utf-8"))
+        self.assertEqual(list(recorded), [self.names[2]])
+        self.assertGreater(recorded[self.names[2]], 0)
+
+    def test_invalid_partition_arguments_fail_before_starting_tests(self):
+        for arguments in (
+            ["--shard-index", "0"],
+            ["--shard-count", "0"],
+            ["--shard-index", "3", "--shard-count", "2"],
+            ["--jobs", "0"],
+        ):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    [sys.executable, ROOT / ".github/scripts/ci.py", "test", "--backend", "x11", *arguments],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("must be", result.stderr)
+        with self.assertRaisesRegex(SystemExit, "exceeds the 3 selected"):
+            CI.test_shards(self.build, None, 1, self.directory / "too many runners", shard_count=4)
+        self.assertEqual(list(self.results.glob("*.started")), [])
+
+    def test_invalid_timing_history_fails_clearly_before_starting_tests(self):
+        timings = self.directory / "times.json"
+        self.assertEqual(CI.load_test_timings(timings), {})
+        for contents in (
+            "{",
+            "[]",
+            '{"case": 0}',
+            '{"case": -1}',
+            '{"case": NaN}',
+            '{"case": Infinity}',
+            '{"case": true}',
+            '{"case": "1"}',
+            '{"": 1}',
+        ):
+            with self.subTest(contents=contents):
+                timings.write_text(contents, encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "Invalid test timings.*times.json"):
+                    CI.test(
+                        "windows" if CI.WINDOWS else "x11",
+                        self.build,
+                        None,
+                        1,
+                        timings=timings,
+                        report_directory=self.directory / "invalid-history reports",
+                    )
+        self.assertFalse((self.directory / "invalid-history reports").exists())
+        self.assertEqual(list(self.results.glob("*.started")), [])
+
     def test_nested_registered_test_executes_with_its_original_directory_and_environment(self):
         nested = self.source / "nested tests" / "deep"
         nested.mkdir(parents=True)
@@ -136,7 +279,7 @@ class ParallelCTest(unittest.TestCase):
         )
         (nested / "CMakeLists.txt").write_text(
             f"add_test(NAME owned-child COMMAND {arguments})\n"
-            'set_tests_properties(owned-child PROPERTIES ENVIRONMENT "WXNOTEPAD_CHILD_VALUE=registered")\n',
+            'set_tests_properties(owned-child PROPERTIES TIMEOUT 3 ENVIRONMENT "WXNOTEPAD_CHILD_VALUE=registered")\n',
             encoding="utf-8",
         )
         with (self.source / "CMakeLists.txt").open("a", encoding="utf-8") as output:
@@ -149,6 +292,67 @@ class ParallelCTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.results / "nested.done").read_text(encoding="utf-8"), "nested")
         self.assertEqual([path.name for path in self.results.glob("*.done")], ["nested.done"])
+        registration = json.loads(
+            subprocess.check_output(
+                ["ctest", "--test-dir", shards[0][0], "--show-only=json-v1", "-R", "^owned-child$"],
+                text=True,
+                encoding="utf-8",
+            )
+        )["tests"][0]
+        self.assertIn({"name": "TIMEOUT", "value": 3.0}, registration["properties"])
+
+    def test_registered_timeout_fails_and_still_updates_timing_history(self):
+        probe = self.source / "timeout.py"
+        probe.write_text(
+            "import os,time\nfrom pathlib import Path\n"
+            'assert Path.cwd().name=="custom working directory"\n'
+            'assert os.environ["WXNOTEPAD_TIMEOUT_VALUE"]=="retained"\n'
+            'print("owned timeout probe reached its wait",flush=True)\n'
+            "time.sleep(20)\n",
+            encoding="utf-8",
+        )
+        custom = self.source / "custom working directory"
+        with (self.source / "CMakeLists.txt").open("a", encoding="utf-8") as output:
+            output.write(
+                f"add_test(NAME owned-timeout COMMAND [==[{sys.executable}]==] [==[{probe.as_posix()}]==])\n"
+                "set_tests_properties(owned-timeout PROPERTIES TIMEOUT 0.5 "
+                'ENVIRONMENT "WXNOTEPAD_TIMEOUT_VALUE=retained" '
+                f"WORKING_DIRECTORY [==[{custom.as_posix()}]==])\n"
+            )
+        subprocess.run(
+            ["cmake", "-S", self.source, "-B", self.build], check=True, capture_output=True, text=True, encoding="utf-8"
+        )
+        reports = self.directory / "timeout evidence"
+        timings = self.directory / "timings.json"
+        timings.write_text('{"untouched": 7}', encoding="utf-8")
+        shards = CI.test_shards(self.build, "^owned-timeout$", 1, reports)
+        result = self.execute(shards[0])
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Timeout", result.stdout)
+        self.assertIn("owned timeout probe reached its wait", result.stdout)
+        junit = shards[0][0] / "tests.xml"
+        case = ET.parse(junit).find("testcase")
+        self.assertIsNotNone(case.find("failure"))
+        CI.update_test_timings(timings, CI.load_test_timings(timings), [junit])
+        recorded = json.loads(timings.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["untouched"], 7)
+        self.assertGreater(recorded["owned-timeout"], 0)
+
+    def test_skipped_and_zero_time_results_preserve_earlier_timings(self):
+        junit = self.directory / "mixed-results.xml"
+        junit.write_text(
+            '<testsuite><testcase name="passed" time="0.7"/>'
+            '<testcase name="failed" time="0.9"><failure message="failed"/></testcase>'
+            '<testcase name="skipped" time="5"><skipped/></testcase>'
+            '<testcase name="zero" time="0"/>'
+            '<testcase name="invalid" time="NaN"/></testsuite>',
+            encoding="utf-8",
+        )
+        timings = self.directory / "timings.json"
+        CI.update_test_timings(timings, {"skipped": 3, "zero": 4, "untouched": 7}, [junit])
+        self.assertEqual(
+            CI.load_test_timings(timings), {"passed": 0.7, "failed": 0.9, "skipped": 3, "zero": 4, "untouched": 7}
+        )
 
     def test_empty_selection_is_a_failure(self):
         with self.assertRaisesRegex(SystemExit, "No CTest tests match"):
@@ -160,6 +364,25 @@ class ParallelCTest(unittest.TestCase):
         CI.test("x11", self.build, "^owned-custom$", 1, report_directory=reports)
         self.assertEqual((self.results / "2.done").read_text(encoding="utf-8"), "2")
         self.assertIn("100% tests passed", (reports / "x11-shard-1-ctest.log").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux session timing aggregation")
+    def test_linux_failed_session_retains_its_junit_timing_and_exit_failure(self):
+        reports = self.directory / "failed linux evidence"
+        timings = self.directory / "linux timings.json"
+        (self.results / "2.done").write_text("earlier attempt", encoding="utf-8")
+        execute = CI.run
+
+        def without_display(command, log, env=None, check=True):
+            # This probe has no native UI. Replace only the display startup;
+            # the selected CTest processes, logs and JUnit files remain real.
+            return execute(command[command.index("ctest") :], log, env, check)
+
+        with mock.patch.object(CI, "run", side_effect=without_display):
+            with self.assertRaisesRegex(SystemExit, "Private x11 test shards failed"):
+                CI.test("x11", self.build, "^owned-custom$", 2, report_directory=reports, timings=timings)
+        self.assertTrue((reports / "x11/shard-1/tests.xml").is_file())
+        self.assertIn("FileExistsError", (reports / "x11-shard-1-ctest.log").read_text(encoding="utf-8"))
+        self.assertGreater(CI.load_test_timings(timings)["owned-custom"], 0)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux GLib runtime provisioning")
     def test_selected_sdk_missing_helper_fails_before_starting_any_session(self):
@@ -223,17 +446,19 @@ class ParallelCTest(unittest.TestCase):
 
     def test_windows_child_failure_keeps_its_nonzero_status_and_junit(self):
         reports = self.directory / "failed windows evidence"
+        timings = self.directory / "failed timings.json"
         (self.results / "2.done").write_text("earlier attempt", encoding="utf-8")
         with (
             mock.patch.object(CI, "WINDOWS", True),
             mock.patch.object(CI, "windows_desktop_names", return_value={"thread": "Default", "input": "Default"}),
         ):
             with self.assertRaises(SystemExit) as failure:
-                CI.test("windows", self.build, "^owned-custom$", 1, report_directory=reports)
+                CI.test("windows", self.build, "^owned-custom$", 1, report_directory=reports, timings=timings)
         self.assertNotEqual(failure.exception.code, 0)
         self.assertTrue((reports / "windows-tests.xml").is_file())
         self.assertIn("FileExistsError", (reports / "windows-ctest.log").read_text(encoding="utf-8"))
         self.assertIn(b"FileExistsError", (reports / "windows-ctest/LastTest.log").read_bytes())
+        self.assertGreater(CI.load_test_timings(timings)["owned-custom"], 0)
 
     def test_child_failures_return_to_workers_and_default_commands_still_fail(self):
         previous_reports = CI.REPORTS

@@ -1,4 +1,4 @@
-"""Exercise the default analyzer through its real native diagnostics and reports."""
+"""Exercise analyzer sharding, retained reports and real native diagnostics."""
 
 import importlib.util
 import json
@@ -14,6 +14,161 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("native_checks", ROOT / ".github/scripts/checks.py")
 CHECKS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKS)
+
+
+@unittest.skipUnless(sys.platform == "linux", "The canonical analyzer workflow runs on Linux")
+class TidyShards(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="wxnotepad tidy shards ")
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name).resolve()
+        self.script = self.directory / ".github/scripts/checks.py"
+        self.script.parent.mkdir(parents=True)
+        shutil.copy2(ROOT / ".github/scripts/checks.py", self.script)
+        self.analyzer = self.directory / "stub-analyzer"
+        self.analyzer.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "source = Path(sys.argv[-1])\n"
+            "with source.with_suffix('.invocations').open('a', encoding='utf-8') as output:\n"
+            "    output.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "fixes = next(arg.split('=', 1)[1] for arg in sys.argv if arg.startswith('--export-fixes='))\n"
+            "Path(fixes).write_text('---\\nDiagnostics: []\\n', encoding='utf-8')\n"
+            "failed = 'FAIL' in source.read_text(encoding='utf-8')\n"
+            "print('stub analyzer failure' if failed else 'stub analyzer success')\n"
+            "raise SystemExit(7 if failed else 0)\n",
+            encoding="utf-8",
+        )
+        self.analyzer.chmod(0o755)
+        self.files = [
+            "tests/gamma.cpp",
+            "src/zeta.cpp",
+            "src/alpha.cpp",
+            "tests/alpha.cpp",
+            "src/nested/beta.cpp",
+            "tests/delta.cxx",
+            "src/case.c",
+            "src/eta.cc",
+            "tests/omega.cpp",
+            "src/three.cpp",
+        ]
+        self.ignored = ["external/vendor.cpp", "src/include.h"]
+        self.records = []
+        for relative in self.files + self.ignored:
+            source = self.directory / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("FAIL\n" if relative in self.ignored else "int probe();\n", encoding="utf-8")
+            self.records.append(
+                {"directory": str(self.directory), "file": str(source), "arguments": ["c++", "-c", str(source)]}
+            )
+        self.records.append(self.records[0].copy())
+        self.database = self.directory / ".ci/build/cmake/compile_commands.json"
+        self.database.parent.mkdir(parents=True)
+        self.write_database()
+        self.reports = self.directory / ".ci/reports"
+
+    def write_database(self):
+        self.database.write_text(json.dumps(self.records), encoding="utf-8")
+
+    def run_checks(self, *arguments):
+        return subprocess.run(
+            [sys.executable, str(self.script), "tidy", "--executable", str(self.analyzer), "--jobs", "2", *arguments],
+            cwd=self.directory,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    def read_reports(self):
+        return (
+            json.loads((self.reports / "tidy-summary.json").read_text(encoding="utf-8")),
+            json.loads((self.reports / "tidy-run.json").read_text(encoding="utf-8")),
+        )
+
+    def test_four_shards_cover_each_source_once_in_stable_order(self):
+        for pass_index in range(2):
+            seen = []
+            for shard in range(1, 5):
+                with self.subTest(pass_index=pass_index, shard=shard):
+                    result = self.run_checks("--shard-index", str(shard), "--shard-count", "4")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    records, run = self.read_reports()
+                    selected = [record["file"] for record in records]
+                    self.assertEqual(selected, sorted(self.files)[shard - 1 :: 4])
+                    self.assertEqual(run["shard_index"], shard)
+                    self.assertEqual(run["shard_count"], 4)
+                    self.assertEqual(run["all_count"], len(self.files))
+                    self.assertEqual(run["selected_count"], len(selected))
+                    self.assertEqual(run["workers"], 2)
+                    self.assertGreaterEqual(run["seconds"], 0)
+                    for record in records:
+                        self.assertEqual(record["exit_code"], 0)
+                        self.assertGreaterEqual(record["seconds"], 0)
+                    seen.extend(selected)
+            self.assertEqual(sorted(seen), sorted(self.files))
+            for relative in self.files:
+                invocations = (self.directory / relative).with_suffix(".invocations").read_text(encoding="utf-8")
+                self.assertEqual(len(invocations.splitlines()), pass_index + 1)
+            for relative in self.ignored:
+                self.assertFalse((self.directory / relative).with_suffix(".invocations").exists())
+            self.records.reverse()
+            self.write_database()
+
+    def test_each_shard_keeps_failure_and_success_evidence(self):
+        failing = sorted(self.files)[:4]
+        for relative in failing:
+            (self.directory / relative).write_text("FAIL\n", encoding="utf-8")
+        for shard in range(1, 5):
+            with self.subTest(shard=shard):
+                result = self.run_checks("--shard-index", str(shard), "--shard-count", "4")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("clang-tidy compiler/analyzer errors", result.stderr)
+                records, run = self.read_reports()
+                self.assertEqual([record["file"] for record in records], sorted(self.files)[shard - 1 :: 4])
+                self.assertEqual(run["selected_count"], len(records))
+                self.assertEqual(sum(record["exit_code"] == 7 for record in records), 1)
+                self.assertTrue(any(record["exit_code"] == 0 for record in records))
+                for record in records:
+                    log = self.directory / record["log"]
+                    self.assertTrue(log.with_suffix(".yaml").is_file())
+                    message = "stub analyzer failure" if record["exit_code"] else "stub analyzer success"
+                    self.assertIn(message, log.read_text(encoding="utf-8"))
+
+    def test_default_shard_still_analyzes_every_maintained_source(self):
+        result = self.run_checks()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        records, run = self.read_reports()
+        self.assertEqual([record["file"] for record in records], sorted(self.files))
+        self.assertEqual((run["shard_index"], run["shard_count"]), (1, 1))
+        self.assertEqual(run["selected_count"], run["all_count"])
+
+    def test_valid_empty_shard_reports_zero_selected_sources(self):
+        count = str(len(self.files) + 1)
+        result = self.run_checks("--shard-index", count, "--shard-count", count)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        records, run = self.read_reports()
+        self.assertEqual(records, [])
+        self.assertEqual(run["selected_count"], 0)
+        self.assertEqual(run["all_count"], len(self.files))
+
+    def test_invalid_arguments_are_rejected_before_analyzing(self):
+        for arguments, message in (
+            (("--shard-count", "0"), "--shard-count must be positive"),
+            (("--shard-count", "-1"), "--shard-count must be positive"),
+            (("--shard-index", "0"), "--shard-index must be between 1 and --shard-count"),
+            (("--shard-index", "-1"), "--shard-index must be between 1 and --shard-count"),
+            (("--shard-index", "2"), "--shard-index must be between 1 and --shard-count"),
+            (("--shard-index", "5", "--shard-count", "4"), "--shard-index must be between 1 and --shard-count"),
+            (("--jobs", "0"), "--jobs must be positive"),
+        ):
+            with self.subTest(arguments=arguments):
+                result = self.run_checks(*arguments)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+        self.assertFalse(self.reports.exists())
+        self.assertFalse(list(self.directory.rglob("*.invocations")))
 
 
 @unittest.skipUnless(sys.platform == "linux", "The canonical native analyzer runs on Linux")

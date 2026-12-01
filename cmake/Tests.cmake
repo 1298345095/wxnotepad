@@ -4,7 +4,7 @@ function(add_editor_test target test_name timeout)
     set_tests_properties(${test_name} PROPERTIES TIMEOUT ${timeout})
 endfunction()
 
-# CTest order determines private-display shard membership in the CI runner.
+# CTest order determines runner partitions and ordering within display sessions.
 # Include these groups in their existing order and append new tests at the end.
 include("${CMAKE_CURRENT_LIST_DIR}/tests/Process.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/tests/Application.cmake")

@@ -1,4 +1,4 @@
-# Append to retain the existing private-display shard membership and order.
+# Append to retain existing runner partitions and test order.
 if(UNIX AND NOT APPLE)
     add_test(NAME native_clipboard_peer_readiness COMMAND clipboard_smoke)
     set_tests_properties(native_clipboard_peer_readiness PROPERTIES TIMEOUT 30
@@ -25,7 +25,7 @@ if(UNIX AND NOT APPLE)
             TIMEOUT_SIGNAL_NAME SIGQUIT TIMEOUT_SIGNAL_GRACE_PERIOD 5)
     endif()
 endif()
-# Append native renderer checks to retain existing display shard membership.
+# Append native renderer checks to retain existing runner partitions.
 if(WIN32)
     add_gui_program(native_directwrite tests/native_directwrite.cpp app_shell)
     target_include_directories(native_directwrite PRIVATE src/editor/platform
@@ -108,7 +108,7 @@ add_test(NAME original_rendering_settings_lifecycle COMMAND "${Python3_EXECUTABL
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/rendering_settings_process.py" "$<TARGET_FILE:rendering_settings>")
 set_tests_properties(original_rendering_settings_lifecycle PROPERTIES TIMEOUT 120)
 
-# Append to preserve the existing private-display shard membership and order.
+# Append to preserve existing runner partitions and test order.
 add_editor_test(completion_allocation native_completion_allocation_failures 60)
 target_sources(completion_allocation PRIVATE tests/completion_allocation_fault.cpp)
 target_include_directories(completion_allocation PRIVATE src/editor/platform)
@@ -563,7 +563,7 @@ if(WIN32)
     set_tests_properties(original_ruby_perl_tcl_process_gdi PROPERTIES TIMEOUT 180)
 endif()
 
-# Append to preserve existing test order and private-display shard membership.
+# Append to preserve existing test order and runner partitions.
 add_editor_test(font_quality original_font_quality_menu 60)
 target_include_directories(font_quality PRIVATE src/editor/platform
     "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
@@ -1186,7 +1186,7 @@ foreach(group RANGE 0 1)
     set_tests_properties(original_ebcdic_current_process_${group} PROPERTIES TIMEOUT 90)
 endforeach()
 
-# Append to preserve every existing test's registration order and shard membership.
+# Append to preserve every existing test's registration order and runner partition.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(core_port_adapters tests/core_port_adapters.cpp)
     target_include_directories(core_port_adapters PRIVATE src)
