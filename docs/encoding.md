@@ -439,3 +439,28 @@ is therefore CR, while the parent's decoded EBCDIC text uses CRLF. A legacy
 current child also derives EOL mode from the newly decoded source. Independent
 original parent/child captures specify this distinction; the process fixtures
 assert the child's exact mode as well as its Save bytes and retained parent state.
+
+## Macintosh CJK codecs
+
+Mac Simplified Chinese 10008, Traditional Chinese 10002, Japanese 10001 and
+Korean 10003 retain their original aliases, numeric settings, identifiers,
+status names and category positions. Explicit source, current and default
+choices use the existing Open, F8/F9, Save, Save As, Save Copy, backup and
+process restoration workflows. No encoding-detection guess is added.
+
+All four Windows converters are available on the measured host. Linux iconv
+lacks the exact Macintosh CJK converters; both platforms use complete captured
+Mac mappings. They preserve distinctions from GBK/Big5/CP932/CP949, including
+Mac Japanese A0 as NBSP and Mac Korean C9 as NUL. Malformed pairs consume both
+bytes except for a following NUL, and Japanese replacement uses U+30FB. Strict
+candidate validation preserves the independently observed original rejected
+positions. Canonical Save bytes and per-UTF-16-unit loss substitution come from
+the original conversion behavior.
+
+Source and current encodings remain independent across Restart and New Window.
+An original CP10008 current-encoding child reinterpreting UTF-8 source can consume
+the CR in a malformed pair and select LF; the retained original child buffer,
+EOL mode and actual Save bytes specify that behavior. Ordinary explicit-legacy
+backups retain the original UTF-8 editor-buffer boundary. See
+[the Macintosh CJK fixtures](../tests/fixtures/encoding_320/README.md) for capture
+provenance, platform capabilities and reproducible mapping generation.
