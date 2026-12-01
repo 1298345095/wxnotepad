@@ -360,7 +360,10 @@ void EditorFrame::RestoreFromTray(bool activate) {
     trayIcon_.reset();
     trayFallback_ = false;
     wxFrame::Iconize(false);
-    if (fromTray) Show();
+    if (fromTray) {
+        Show();
+        ApplyAlwaysOnTop();
+    }
     if (activate) {
         Raise();
         editor_->SetFocus();
@@ -486,6 +489,11 @@ void EditorFrame::ApplyAlwaysOnTop() {
     const auto& preferences = settings_ ? settings_->values : defaults_;
     SetWindowStyleFlag(alwaysOnTopOverride_.value_or(preferences.alwaysOnTop) ? GetWindowStyleFlag() | wxSTAY_ON_TOP
                                                                               : GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
+#ifdef __WXGTK__
+    // Unmapping withdraws the X11 state. wxGTK only applies this hint when its
+    // cached style changes, so restore the native request after a tray remap.
+    gtk_window_set_keep_above(GTK_WINDOW(GetHandle()), alwaysOnTopOverride_.value_or(preferences.alwaysOnTop));
+#endif
 }
 
 void EditorFrame::ToggleAlwaysOnTop() {

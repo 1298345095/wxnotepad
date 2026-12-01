@@ -41,6 +41,7 @@ struct ApplicationTrayIcon::Impl final : wxTaskBarIcon {
 namespace {
 constexpr auto Watcher = "org.kde.StatusNotifierWatcher";
 constexpr auto WatcherPath = "/StatusNotifierWatcher";
+constexpr std::string_view HostNamePrefix = "org.kde.StatusNotifierHost";
 constexpr auto ItemPath = "/StatusNotifierItem";
 constexpr auto ItemInterface = "org.kde.StatusNotifierItem";
 constexpr auto MenuPath = "/MenuBar";
@@ -125,6 +126,22 @@ bool HasHost(GVariant* reply) {
     Variant properties(g_variant_get_child_value(reply, 0), g_variant_unref);
     gboolean host = FALSE;
     return g_variant_lookup(properties.get(), "IsStatusNotifierHostRegistered", "b", &host) && host;
+}
+bool HasNativeHost(GDBusConnection* connection) {
+    // KDE's watcher can report true even after its last panel has exited.
+    // The actual KDE host owns this protocol service for its lifetime.
+    Variant reply(g_dbus_connection_call_sync(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                              "org.freedesktop.DBus", "ListNames", nullptr, G_VARIANT_TYPE("(as)"),
+                                              G_DBUS_CALL_FLAGS_NONE, WatcherTimeoutMilliseconds, nullptr, nullptr),
+                  g_variant_unref);
+    if (!reply) return false;
+    Variant names(g_variant_get_child_value(reply.get(), 0), g_variant_unref);
+    GVariantIter iterator;
+    g_variant_iter_init(&iterator, names.get());
+    const char* name = nullptr;
+    while (g_variant_iter_next(&iterator, "&s", &name))
+        if (std::string_view(name).starts_with(HostNamePrefix)) return true;
+    return false;
 }
 } // namespace
 
@@ -292,7 +309,7 @@ struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
                               g_variant_unref);
                 if (auto self = weak->lock()) {
                     bool registered = false;
-                    if (HasHost(reply.get())) {
+                    if (HasHost(reply.get()) && HasNativeHost(self->connection)) {
                         Variant properties(g_variant_get_child_value(reply.get(), 0), g_variant_unref);
                         gchar** items = nullptr;
                         if (g_variant_lookup(properties.get(), "RegisteredStatusNotifierItems", "^as", &items)) {
@@ -331,7 +348,8 @@ struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
                                                  "GetAll", g_variant_new("(s)", Watcher), G_VARIANT_TYPE("(a{sv})"),
                                                  G_DBUS_CALL_FLAGS_NONE, WatcherTimeoutMilliseconds, nullptr, nullptr),
                      g_variant_unref);
-        if (!HasHost(host.get()) || !g_variant_n_children(pixmaps.get())) return Finish(false);
+        if (!HasHost(host.get()) || !HasNativeHost(connection) || !g_variant_n_children(pixmaps.get()))
+            return Finish(false);
         auto* description = g_dbus_node_info_new_for_xml(ItemXml, nullptr);
         static const GDBusInterfaceVTable table{Method, Property, nullptr, {}};
         object = g_dbus_connection_register_object(connection, ItemPath, description->interfaces[0], &table, this,
@@ -345,9 +363,16 @@ struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
         if (!menuObject) return Finish(false);
         ownerSignal = g_dbus_connection_signal_subscribe(
             connection, "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
-            Watcher, G_DBUS_SIGNAL_FLAGS_NONE,
-            [](GDBusConnection*, const char*, const char*, const char*, const char*, GVariant*, void* data) {
-                static_cast<Impl*>(data)->Finish(false);
+            nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+            [](GDBusConnection*, const char*, const char*, const char*, const char*, GVariant* parameters, void* data) {
+                const char* name = nullptr;
+                const char* previous = nullptr;
+                const char* current = nullptr;
+                g_variant_get(parameters, "(&s&s&s)", &name, &previous, &current);
+                if (std::string_view(name) == Watcher)
+                    static_cast<Impl*>(data)->Finish(false);
+                else if (std::string_view(name).starts_with(HostNamePrefix) && !*current)
+                    static_cast<Impl*>(data)->Verify();
             },
             this, nullptr);
         hostSignal = g_dbus_connection_signal_subscribe(
