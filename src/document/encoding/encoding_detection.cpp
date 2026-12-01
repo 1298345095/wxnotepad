@@ -134,6 +134,8 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
     {FileEncoding::Johab, 1361, "Johab", "CP1361"},
     {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
+    {FileEncoding::Utf7, 65000, "UTF-7", "CP65000"},
+    {FileEncoding::Hz, 52936, "HZ-GB2312", "CP52936"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {

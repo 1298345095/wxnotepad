@@ -4695,6 +4695,11 @@ msgstr ""
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (HZ-GB2312)"
+msgstr ""
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (Mac)"
