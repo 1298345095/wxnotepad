@@ -83,7 +83,10 @@ enum class FileEncoding {
     MacKorean,
     EucKr,
     Johab,
-    EucJp
+    EucJp,
+    Iso2022Jp,
+    CsIso2022Jp,
+    Iso2022JpSosi
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

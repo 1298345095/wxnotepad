@@ -2929,6 +2929,21 @@ msgstr ""
 msgid "INI Files (*.ini)|*.ini|All Files (*)|*"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_JP_SOSI, CP50222.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (allow 1 byte Kana - SO/SI)"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_CS_ISO2022_JP, CP50221.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (allow 1 byte Kana)"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_JP, CP50220.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (no halfwidth Katakana)"
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "ISO 8859-5"
 msgstr ""

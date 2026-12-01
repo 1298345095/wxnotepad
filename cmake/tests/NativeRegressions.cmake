@@ -1231,6 +1231,18 @@ target_compile_definitions(euc_jp_encoding PRIVATE
     "EUC_JP_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_318\"")
 add_dependencies(euc_jp_encoding wxnotepad_catalogs)
 
+add_executable(iso2022_jp_codec tests/iso2022_jp_codec.cpp)
+target_link_libraries(iso2022_jp_codec PRIVATE editor_features)
+target_compile_definitions(iso2022_jp_codec PRIVATE
+    ISO2022_JP_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/encoding_324")
+if(MSVC)
+    target_compile_options(iso2022_jp_codec PRIVATE /utf-8)
+endif()
+add_gui_program(iso2022_jp_encoding tests/iso2022_jp_encoding.cpp app_shell)
+target_compile_definitions(iso2022_jp_encoding PRIVATE
+    ISO2022_JP_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/encoding_324")
+add_dependencies(iso2022_jp_encoding wxnotepad_catalogs)
+
 # Register new CJK cases after the existing fuzz and core-adapter child directories.
 add_subdirectory(tests/cjk_codecs)
 

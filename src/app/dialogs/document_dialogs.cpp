@@ -124,6 +124,9 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Dos437,
                                     Windows932,
                                     EucJp,
+                                    Iso2022Jp,
+                                    CsIso2022Jp,
+                                    Iso2022JpSosi,
                                     Windows949,
                                     Johab,
                                     EucKr,
@@ -306,6 +309,12 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
     // TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
     add(japanese, _("Mac Japanese"), EncodingChoice(FileEncoding::MacJapanese));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_JP, CP50220.
+    add(japanese, _("ISO 2022 (no halfwidth Katakana)"), EncodingChoice(FileEncoding::Iso2022Jp));
+    // TRANSLATORS: Original IDS_ENCODING_CS_ISO2022_JP, CP50221.
+    add(japanese, _("ISO 2022 (allow 1 byte Kana)"), EncodingChoice(FileEncoding::CsIso2022Jp));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_JP_SOSI, CP50222.
+    add(japanese, _("ISO 2022 (allow 1 byte Kana - SO/SI)"), EncodingChoice(FileEncoding::Iso2022JpSosi));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
