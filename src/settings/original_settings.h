@@ -51,6 +51,8 @@ struct OriginalSettings {
     bool showMenu = true;
     bool showToolbar = true;
     bool alwaysOnTop = false;
+    TransparentMode transparentMode = TransparentMode::Off;
+    int opacityLevel = 75;
     int autoScaleToolbar = DisplayUnits::DefaultDpi;
     wxString toolbarButtons = DefaultToolbarButtons;
     bool showStatusbar = true;
