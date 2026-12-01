@@ -1951,6 +1951,10 @@ msgid "Convert selected Japanese katakana to hiragana."
 msgstr "將所選日語片假名轉換為平假名。"
 
 #: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Korean Hanja to Hangul."
+msgstr "將選取的韓語漢字轉換為諺文。"
+
+#: src/app/editor_frame_transliteration.cpp
 msgid "Convert selected fullwidth text to halfwidth."
 msgstr "將所選全形文字轉換為半形。"
 
@@ -2324,6 +2328,10 @@ msgstr "日期時間"
 #: src/app/editor_frame_commands.cpp
 msgid "Decode as &Hex"
 msgstr "解碼為 Hex(&H)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Decompose selected Korean Hangul using the Windows transliteration service."
+msgstr "使用 Windows 轉譯服務分解選取的韓語諺文。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Decorator"
@@ -3397,6 +3405,14 @@ msgstr "韓文"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Korean (Unified Hangul Code)"
 msgstr "韓文 (統一韓文編碼)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&gul Decomposition"
+msgstr "韓語諺文分解(&G)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&ja to Hangul"
+msgstr "韓語漢字轉諺文(&J)"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Kotlin Source"
@@ -5383,6 +5399,14 @@ msgstr "文字限定詞"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
 msgstr "泰語 (TIS-620, Windows-874, ISO 8859-11)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Korean Hanja dictionary is unavailable or failed."
+msgstr "韓語漢字字典無法使用或轉換失敗。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Windows transliteration service is unavailable or failed."
+msgstr "Windows 轉譯服務無法使用或轉換失敗。"
 
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp

@@ -49,6 +49,10 @@ public:
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
     void Character(std::string_view text);
+#ifdef __WXMSW__
+    // Original main-range Korean dictionary conversion; false reports an unavailable service.
+    bool ConvertHanja();
+#endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
     void PasteWithEncoding(bool defaultEncoding);
@@ -114,6 +118,9 @@ private:
     void UpdateNotificationState(const Scintilla::NotificationData& notification) const;
     std::unique_ptr<Scintilla::Internal::CaseFolder> CaseFolderForEncoding() const override;
     std::string CaseMapString(const std::string& value, CaseMapping mapping) const override;
+#ifdef __WXMSW__
+    bool TransliterateSelections(int command);
+#endif
     bool SCICALL DragThreshold(Scintilla::Internal::Point start,
                                Scintilla::Internal::Point now) const noexcept override;
     void StartDrag() override;
@@ -145,4 +152,7 @@ private:
     wxTimer idleTimer_;
     bool workScheduled_ = false;
     bool workFinalising_ = false;
+#ifdef __WXMSW__
+    mutable std::span<const std::string> preparedElsMappings_;
+#endif
 };
