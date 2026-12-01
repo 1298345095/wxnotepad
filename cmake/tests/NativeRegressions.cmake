@@ -1195,6 +1195,40 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(tests/core_adapters)
 endif()
 
+add_executable(mac_cjk_codec tests/mac_cjk_codec.cpp)
+target_link_libraries(mac_cjk_codec PRIVATE editor_features)
+target_compile_definitions(mac_cjk_codec PRIVATE
+    "MAC_CJK_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
+if(MSVC)
+    target_compile_options(mac_cjk_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_mac_cjk_codecs COMMAND mac_cjk_codec)
+set_tests_properties(original_mac_cjk_codecs PROPERTIES TIMEOUT 30)
+add_gui_program(mac_cjk_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(mac_cjk_encoding PRIVATE MAC_CJK_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
+add_dependencies(mac_cjk_encoding wxnotepad_catalogs)
+add_test(NAME original_mac_cjk_encoding COMMAND mac_cjk_encoding)
+set_tests_properties(original_mac_cjk_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_mac_cjk_native_keys COMMAND mac_cjk_encoding)
+set_tests_properties(original_mac_cjk_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_mac_cjk_localized_${language} COMMAND mac_cjk_encoding)
+    set_tests_properties(original_mac_cjk_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_SINGLE_BYTE_NATIVE_KEYS=1;WXNOTEPAD_SINGLE_BYTE_LANGUAGE=${language}")
+endforeach()
+add_test(NAME original_mac_cjk_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-process")
+set_tests_properties(original_mac_cjk_process PROPERTIES TIMEOUT 90)
+add_test(NAME original_mac_cjk_current_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/mac_cjk_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --current
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/mac-cjk-current-process")
+set_tests_properties(original_mac_cjk_current_process PROPERTIES TIMEOUT 90)
+
 add_executable(korean_multibyte_codec tests/korean_multibyte_codec.cpp)
 target_link_libraries(korean_multibyte_codec PRIVATE editor_features)
 target_compile_definitions(korean_multibyte_codec PRIVATE

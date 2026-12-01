@@ -77,6 +77,10 @@ enum class FileEncoding {
     Ebcdic870,
     Ebcdic875,
     Ebcdic1026,
+    MacChineseSimplified,
+    MacChineseTraditional,
+    MacJapanese,
+    MacKorean,
     EucKr,
     Johab
 };

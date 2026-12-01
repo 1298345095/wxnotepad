@@ -8,6 +8,7 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
 #include "editor/platform/native_encoding.h"
@@ -63,6 +64,7 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
         return EncodeJapaneseKorean(bytes, encoding);
+    if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
     return EncodeChinese(bytes, encoding);
 }
 
@@ -124,7 +126,8 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab;
+           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab ||
+           IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -202,6 +205,8 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
         bytes = *decoded;
     } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
+    } else if (IsMacCjkEncoding(loaded.encoding)) {
+        bytes = DecodeMacCjk(bytes, loaded.encoding).value();
     } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucKr ||
                loaded.encoding == Johab) {
         const auto decoded = DecodeJapaneseKorean(bytes, loaded.encoding);
