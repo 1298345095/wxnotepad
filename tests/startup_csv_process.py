@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from csv_process import accept, checked, select_radio
@@ -11,6 +12,23 @@ from localization_native import Dialogs
 from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
 from resource_process import native_edit, wait_state
 from startup_options_process import pending_start
+
+STYLED_SNAPSHOT_TIMEOUT_SECONDS = 15  # The existing app-observation timeout.
+
+
+def snapshot_styled_caret(app):
+    deadline = time.monotonic() + STYLED_SNAPSHOT_TIMEOUT_SECONDS
+    while True:
+        app.begin("snapshot")
+        app.state = wait_state(
+            app.folder,
+            app.process,
+            lambda state: state["sequence"] == str(app.sequence),
+            timeout=max(0, deadline - time.monotonic()),
+        )
+        assert app.state["result"] == "ok", app.state
+        if int(app.state["styled_to"]) > int(app.state["caret_position"]):
+            return
 
 
 def main():
@@ -47,7 +65,7 @@ def main():
                         executable, root / f"request-{index}", env, (prefix + "r", *arguments), root
                     )
                     assert requester.process.wait(timeout=5) == 0
-                    app.send("snapshot")
+                    snapshot_styled_caret(app)
                 else:
                     app = Process(executable, root / f"app-{index}", env, arguments=arguments, cwd=root)
                 state = dict(app.state)
