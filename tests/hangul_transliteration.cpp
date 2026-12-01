@@ -8,9 +8,7 @@
 #include <wx/wx.h>
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
-#include <array>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -35,8 +33,6 @@ constexpr size_t Undo = 17;
 constexpr size_t UndoCanRedo = 22;
 constexpr size_t Redo = 29;
 constexpr size_t FirstSelectionAnchor = 41;
-constexpr size_t FirstSelectionCaret = 42;
-constexpr size_t SelectionStride = 2;
 } // namespace StateColumn
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
@@ -49,55 +45,16 @@ void Progress(std::string_view phase) {
 using TestFiles::Unhex;
 
 #ifdef __WXMSW__
-// Fail only the real OS boundary inside this owned fixture process. No
-// application hook or alternate conversion implementation enters production.
-class UnavailableApi {
-public:
-    UnavailableApi(HMODULE module, const char* name, DWORD result)
-        : address_(reinterpret_cast<void*>(GetProcAddress(module, name))) {
-        Require(address_ != nullptr, "system API failure fixture resolves the actual export");
-        std::memcpy(saved_.data(), address_, saved_.size());
-        const std::array<unsigned char, 6> stub{0xb8,
-                                                static_cast<unsigned char>(result),
-                                                static_cast<unsigned char>(result >> 8),
-                                                static_cast<unsigned char>(result >> 16),
-                                                static_cast<unsigned char>(result >> 24),
-                                                0xc3};
-        Replace(stub.data());
-    }
-    ~UnavailableApi() { Replace(saved_.data()); }
-    UnavailableApi(const UnavailableApi&) = delete;
-    UnavailableApi& operator=(const UnavailableApi&) = delete;
-
-private:
-    void Replace(const unsigned char* bytes) const { TestWindows::ReplaceExportBytes(address_, bytes, saved_.size()); }
-    void* address_;
-    std::array<unsigned char, 6> saved_{};
-};
+using TestWindows::UnavailableApi;
 #endif
-
-void CompareState(EditorControl* editor, const std::vector<std::string>& fields, size_t offset,
-                  std::string_view description) {
-    TestTransliteration::StateValues values;
-    for (size_t index = 0; index < values.size(); ++index)
-        values[index] = std::stoll(fields.at(offset + 1 + index));
-    TestTransliteration::RequireState(editor, Unhex(fields.at(offset)), values, description);
-}
+using TestTransliteration::CompareFrozenState;
 
 void ReferenceFixtures(EditorFrame* frame, std::string_view capability, int onlyCommand = 0) {
     Progress(std::string(capability) + " frozen states");
     std::ifstream stream{std::filesystem::path(HANGUL_STATE_REFERENCE)};
     Require(stream.good(), "independent Korean state reference is available");
     auto* editor = frame->Editor();
-#ifdef __WXGTK__
-    // Keep the frozen rectangle's Latin/CJK column grid independent of GTK's
-    // proportional default font and separately selected CJK fallback face.
-    auto fonts = editor->Fonts();
-    fonts.codeStyle = fonts.textStyle = "font:Noto Sans Mono CJK SC; size:12";
-    editor->SetFontSettings(fonts);
-    ApplyFontSettings(*editor, SyntaxLanguage::PlainText);
-    editor->Send(StyleClearAll);
-#endif
+    TestTransliteration::PrepareReferenceFont(editor);
     int count = 0;
     for (std::string line; std::getline(stream, line);) {
         if (line.empty() || line.starts_with('#')) continue;
@@ -110,12 +67,7 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability, int only
         const int command = std::stoi(fields.at(StateColumn::Command));
         if (onlyCommand && command != onlyCommand) continue;
         const auto& shape = fields.at(StateColumn::Shape);
-        TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
-        editor->Send(AddText, before.size(), reinterpret_cast<intptr_t>(before.data()));
-        editor->Send(SetSel, shape == "reverse" ? before.size() : 0,
-                     shape == "reverse" || shape == "empty" ? 0 : static_cast<intptr_t>(before.size()));
-        editor->Send(EmptyUndoBuffer);
-        editor->Send(SetSavePoint);
+        TestTransliteration::ResetSelection(editor, before, shape);
         if (shape == "multiple") {
             // Match Python's scalar indexing in the independent capture. On
             // Windows wxString::Last() may be a lone UTF-16 low surrogate.
@@ -140,21 +92,15 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability, int only
         NativeSearch::Command(frame, id);
         const auto description =
             std::format("{} command {} sample {} {}", capability, command, fields[StateColumn::Sample], shape);
-        CompareState(editor, fields, StateColumn::After, description + " after");
-        for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
-            Require(
-                editor->Send(GetSelectionNAnchor, index) ==
-                        std::stoll(
-                            fields.at(StateColumn::FirstSelectionAnchor + index * StateColumn::SelectionStride)) &&
-                    editor->Send(GetSelectionNCaret, index) ==
-                        std::stoll(fields.at(StateColumn::FirstSelectionCaret + index * StateColumn::SelectionStride)),
-                "Korean conversion preserves every original selected range and direction");
-        }
+        CompareFrozenState(editor, fields, StateColumn::After, description + " after");
+        TestTransliteration::RequireSelectionRanges(
+            editor, fields, StateColumn::FirstSelectionAnchor,
+            "Korean conversion preserves every original selected range and direction");
         editor->Send(SetReadOnly, 0);
         if (std::stoll(fields.at(StateColumn::AfterCanUndo))) editor->Send(Undo);
-        CompareState(editor, fields, StateColumn::Undo, description + " undo");
+        CompareFrozenState(editor, fields, StateColumn::Undo, description + " undo");
         if (std::stoll(fields.at(StateColumn::UndoCanRedo))) editor->Send(Redo);
-        CompareState(editor, fields, StateColumn::Redo, description + " redo");
+        CompareFrozenState(editor, fields, StateColumn::Redo, description + " redo");
         ++count;
     }
     Require(count == (onlyCommand ? 66 : 132), "all frozen original Korean cases for this capability were exercised");

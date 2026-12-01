@@ -9,15 +9,14 @@
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
-#include <array>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <sstream>
 #include <vector>
 #ifdef __WXMSW__
+#include "windows_export_test_helpers.h"
 #include <windows.h>
 #endif
 
@@ -34,62 +33,16 @@ void Progress(std::string_view phase) {
 using TestFiles::Unhex;
 
 #ifdef __WXMSW__
-// Fail only the real OS boundary inside this owned fixture process. No
-// application hook or alternate conversion implementation enters production.
-class UnavailableApi {
-public:
-    UnavailableApi(HMODULE module, const char* name, DWORD result)
-        : address_(reinterpret_cast<void*>(GetProcAddress(module, name))) {
-        Require(address_ != nullptr, "system API failure fixture resolves the actual export");
-        std::memcpy(saved_.data(), address_, saved_.size());
-        const std::array<unsigned char, 6> stub{0xb8,
-                                                static_cast<unsigned char>(result),
-                                                static_cast<unsigned char>(result >> 8),
-                                                static_cast<unsigned char>(result >> 16),
-                                                static_cast<unsigned char>(result >> 24),
-                                                0xc3};
-        Replace(stub.data());
-    }
-    ~UnavailableApi() { Replace(saved_.data()); }
-    UnavailableApi(const UnavailableApi&) = delete;
-    UnavailableApi& operator=(const UnavailableApi&) = delete;
-
-private:
-    void Replace(const unsigned char* bytes) const {
-        DWORD protection = 0;
-        if (!VirtualProtect(address_, saved_.size(), PAGE_EXECUTE_READWRITE, &protection)) std::abort();
-        std::memcpy(address_, bytes, saved_.size());
-        FlushInstructionCache(GetCurrentProcess(), address_, saved_.size());
-        DWORD discarded = 0;
-        if (!VirtualProtect(address_, saved_.size(), protection, &discarded)) std::abort();
-    }
-    void* address_;
-    std::array<unsigned char, 6> saved_{};
-};
+using TestWindows::UnavailableApi;
 #endif
-
-void CompareState(EditorControl* editor, const std::vector<std::string>& fields, size_t offset,
-                  std::string_view description) {
-    TestTransliteration::StateValues values;
-    for (size_t index = 0; index < values.size(); ++index)
-        values[index] = std::stoll(fields.at(offset + 1 + index));
-    TestTransliteration::RequireState(editor, Unhex(fields.at(offset)), values, description);
-}
+using TestTransliteration::CompareFrozenState;
 
 void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
     Progress(std::string(capability) + " frozen states");
     std::ifstream stream{std::filesystem::path(CHINESE_STATE_REFERENCE)};
     Require(stream.good(), "independent Chinese state reference is available");
     auto* editor = frame->Editor();
-#ifdef __WXGTK__
-    // Keep the frozen rectangle's Latin/CJK column grid independent of GTK's
-    // proportional default font and separately selected CJK fallback face.
-    auto fonts = editor->Fonts();
-    fonts.codeStyle = fonts.textStyle = "font:Noto Sans Mono CJK SC; size:12";
-    editor->SetFontSettings(fonts);
-    ApplyFontSettings(*editor, SyntaxLanguage::PlainText);
-    editor->Send(StyleClearAll);
-#endif
+    TestTransliteration::PrepareReferenceFont(editor);
     int count = 0;
     for (std::string line; std::getline(stream, line);) {
         if (line.empty() || line.starts_with('#')) continue;
@@ -101,12 +54,7 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
         const auto before = Unhex(fields.at(4));
         const int command = std::stoi(fields.at(1));
         const auto& shape = fields.at(3);
-        TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
-        editor->Send(AddText, before.size(), reinterpret_cast<intptr_t>(before.data()));
-        editor->Send(SetSel, shape == "reverse" ? before.size() : 0,
-                     shape == "reverse" || shape == "empty" ? 0 : static_cast<intptr_t>(before.size()));
-        editor->Send(EmptyUndoBuffer);
-        editor->Send(SetSavePoint);
+        TestTransliteration::ResetSelection(editor, before, shape);
         TestTransliteration::PrepareSelection(frame, before, shape);
         const int id = frame->GetMenuBar()->FindMenuItem(
             "Tools", command == 40213 ? "Chinese Traditional to Simplified" : "Chinese Simplified to Traditional");
@@ -115,17 +63,16 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability) {
                 "Chinese menu enablement matches original selection rule including read-only");
         NativeSearch::Command(frame, id);
         const auto description = std::format("{} command {} sample {} {}", capability, command, fields[2], shape);
-        CompareState(editor, fields, 5, description + " after");
-        for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
-            Require(editor->Send(GetSelectionNAnchor, index) == std::stoll(fields.at(41 + index * 2)) &&
-                        editor->Send(GetSelectionNCaret, index) == std::stoll(fields.at(42 + index * 2)),
-                    "Chinese conversion preserves every original selected range and direction");
-        }
+        CompareFrozenState(editor, fields, 5, description + " after");
+        constexpr size_t FirstSelectionAnchorColumn = 41;
+        TestTransliteration::RequireSelectionRanges(
+            editor, fields, FirstSelectionAnchorColumn,
+            "Chinese conversion preserves every original selected range and direction");
         editor->Send(SetReadOnly, 0);
         if (std::stoll(fields.at(9))) editor->Send(Undo);
-        CompareState(editor, fields, 17, description + " undo");
+        CompareFrozenState(editor, fields, 17, description + " undo");
         if (std::stoll(fields.at(22))) editor->Send(Redo);
-        CompareState(editor, fields, 29, description + " redo");
+        CompareFrozenState(editor, fields, 29, description + " redo");
         ++count;
     }
     Require(count == 216, "all frozen original Chinese cases for this capability were exercised");

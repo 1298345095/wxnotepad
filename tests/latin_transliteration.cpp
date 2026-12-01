@@ -29,8 +29,6 @@ constexpr size_t Undo = 16;
 constexpr size_t UndoCanRedo = 21;
 constexpr size_t Redo = 28;
 constexpr size_t FirstSelectionAnchor = 40;
-constexpr size_t FirstSelectionCaret = 41;
-constexpr size_t SelectionStride = 2;
 } // namespace StateColumn
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
@@ -67,19 +65,9 @@ std::vector<std::vector<std::string>> Rows(const char* path) {
     return result;
 }
 void CompareState(EditorControl* editor, const std::vector<std::string>& fields, size_t offset) {
-    TestTransliteration::StateValues values;
-    for (size_t index = 0; index < values.size(); ++index)
-        values[index] = std::stoll(fields.at(offset + 1 + index));
-    TestTransliteration::RequireState(editor, TestFiles::Unhex(fields.at(offset)), values, "original Latin state");
+    TestTransliteration::CompareFrozenState(editor, fields, offset, "original Latin state");
 }
-void Reset(EditorControl* editor, std::string_view text, std::string_view shape) {
-    TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
-    editor->Send(AddText, text.size(), reinterpret_cast<intptr_t>(text.data()));
-    editor->Send(SetSel, shape == "reverse" ? text.size() : 0,
-                 shape == "reverse" || shape == "empty" ? 0 : static_cast<intptr_t>(text.size()));
-    editor->Send(EmptyUndoBuffer);
-    editor->Send(SetSavePoint);
-}
+using TestTransliteration::ResetSelection;
 void Reference(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto rows = Rows(LATIN_REFERENCE);
@@ -87,22 +75,15 @@ void Reference(EditorFrame* frame) {
     for (const auto& fields : rows) {
         const int command = std::stoi(fields[StateColumn::Command]);
         const auto before = TestFiles::Unhex(fields[StateColumn::BeforeText]);
-        Reset(editor, before, fields[StateColumn::Shape]);
+        ResetSelection(editor, before, fields[StateColumn::Shape]);
         TestTransliteration::PrepareSelection(frame, before, fields[StateColumn::Shape]);
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(frame->GetMenuBar()->IsEnabled(Menu(frame, command)) == !editor->Send(GetSelectionEmpty),
                 "original Latin selection enablement includes read-only selections");
         NativeSearch::Command(frame, Menu(frame, command));
         CompareState(editor, fields, StateColumn::After);
-        for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
-            Require(
-                editor->Send(GetSelectionNAnchor, index) ==
-                        std::stoll(
-                            fields.at(StateColumn::FirstSelectionAnchor + index * StateColumn::SelectionStride)) &&
-                    editor->Send(GetSelectionNCaret, index) ==
-                        std::stoll(fields.at(StateColumn::FirstSelectionCaret + index * StateColumn::SelectionStride)),
-                "every original selected range and direction is retained");
-        }
+        TestTransliteration::RequireSelectionRanges(editor, fields, StateColumn::FirstSelectionAnchor,
+                                                    "every original selected range and direction is retained");
         editor->Send(SetReadOnly, 0);
         if (std::stoll(fields.at(StateColumn::AfterCanUndo))) editor->Send(Undo);
         CompareState(editor, fields, StateColumn::Undo);
@@ -161,7 +142,7 @@ void Failures(EditorFrame* frame) {
         const std::string text = std::string(sample) + '|' + sample;
         const size_t first = std::strlen(sample);
         for (const bool late : {false, true}) {
-            Reset(editor, text, "reverse");
+            ResetSelection(editor, text, "reverse");
             editor->Send(SetMultipleSelection, 1);
             editor->Send(SetSelection, first, 0);
             editor->Send(AddSelection, first + 1, text.size());
@@ -227,7 +208,7 @@ void LocalizedCommands(EditorFrame* frame, int language) {
         });
         Require(found != rows.end(), "independent original scene exists for every localized command");
         const auto before = TestFiles::Unhex((*found)[StateColumn::BeforeText]);
-        Reset(frame->Editor(), before, "forward");
+        ResetSelection(frame->Editor(), before, "forward");
         TestTransliteration::PrepareSelection(frame, before, "forward");
         NativeSearch::Command(frame, item->GetId());
         CompareState(frame->Editor(), *found, StateColumn::After);
