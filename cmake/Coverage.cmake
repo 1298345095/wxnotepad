@@ -7,6 +7,11 @@ if(WXNOTEPAD_ENABLE_COVERAGE)
         if(target_type MATCHES "^(EXECUTABLE|STATIC_LIBRARY|OBJECT_LIBRARY)$")
             target_compile_options(${target} PRIVATE
                 --coverage -O0 -g1 -fprofile-abs-path -fprofile-update=atomic)
+            if(target STREQUAL "notepad4_core")
+                # Keep coverage enabled for the core and maintained headers it
+                # instantiates, without running the lexer loops at -O0.
+                target_compile_options(${target} PRIVATE -Og)
+            endif()
             if(target_type STREQUAL "EXECUTABLE")
                 target_link_options(${target} PRIVATE --coverage)
             endif()
