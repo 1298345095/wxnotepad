@@ -302,10 +302,9 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
 
 // Preparing a candidate never changes the live document. The caller can repeat
 // this read if the discard/save decision rewrites the selected source.
-std::variant<LoadedDocument, wxString> ReadDocument(const wxFileName& path,
-                                                    const DocumentLoad::SourceDecoding& decoding,
-                                                    const EncodingOptions& options,
-                                                    std::optional<EncodingChoice> weakEncoding) {
+std::variant<LoadedDocument, wxString>
+ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decoding, const EncodingOptions& options,
+             std::optional<EncodingChoice> weakEncoding, std::optional<unsigned> currentNativeCodePage) {
     if (!path.FileExists()) return wxString(_("Choose an existing file to open."));
     wxFile file(path.GetFullPath(), wxFile::read);
     if (!file.IsOpened()) return wxString(_("Could not open the file for reading."));
@@ -335,7 +334,8 @@ std::variant<LoadedDocument, wxString> ReadDocument(const wxFileName& path,
     loaded.bom = detected.bom;
     loaded.systemDefault = sourceEncoding ? sourceEncoding->systemDefault : detected.systemDefault;
     loaded.systemOem = sourceEncoding ? sourceEncoding->systemOem : detected.systemOem;
-    const auto error = DecodeLoadedDocument(loaded, options, detected.nativeAnsiCodePage);
+    const auto error = DecodeLoadedDocument(
+        loaded, options, currentNativeCodePage ? currentNativeCodePage : detected.nativeAnsiCodePage);
     if (!error.empty()) return error;
     return loaded;
 }
@@ -348,6 +348,7 @@ struct LoadPlan {
     const std::function<bool()>* beforeReplace = nullptr;
     LoadDecisionTiming decisionTiming = LoadDecisionTiming::AfterRead;
     bool largeFileMode = false;
+    std::optional<unsigned> currentNativeCodePage;
 
     bool ConfirmReplacement() const { return !beforeReplace || !*beforeReplace || (*beforeReplace)(); }
 };
@@ -371,8 +372,13 @@ struct PlanDocumentLoad {
         return {CurrentPath(), intent.encoding, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead};
     }
     LoadPlan operator()(const DocumentLoad::ReloadLargeFileMode& intent) const {
-        return {CurrentPath(),         document.CurrentEncoding(),     {},
-                &intent.beforeReplace, LoadDecisionTiming::BeforeRead, true};
+        const auto current = document.CurrentEncoding();
+        // Current native UTF-8 owns arbitrary bytes too. Supply its actual
+        // current codec only for LargeReload; the legacy ANSI source alias
+        // has separate recoding semantics and explicit UTF-8 stays strict.
+        const auto native =
+            current.systemDefault ? std::optional(FindFileEncodingInfo(current.encoding).codePage) : std::nullopt;
+        return {CurrentPath(), current, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead, true, native};
     }
 };
 
@@ -668,7 +674,8 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     const bool wasModified = IsModified();
     if (plan.decisionTiming == LoadDecisionTiming::BeforeRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
-    auto candidate = ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding);
+    auto candidate =
+        ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding, plan.currentNativeCodePage);
     if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
@@ -677,7 +684,8 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && wasModified && !IsModified()) {
         // Release the old decoded text before allocating another whole-file read.
         candidate.emplace<wxString>();
-        candidate = ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding);
+        candidate =
+            ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding, plan.currentNativeCodePage);
         if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
     }
     auto& loaded = std::get<LoadedDocument>(candidate);
