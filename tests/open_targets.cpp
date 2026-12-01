@@ -57,6 +57,13 @@ std::filesystem::path Directory() {
     Require(wxGetEnv("WXNOTEPAD_OPEN_TARGET_ROOT", &name), "owned fixture directory must be configured");
     return NativePath(name);
 }
+std::string PublishedTargetBytes(const std::filesystem::path& marker) {
+#ifdef __WXMSW__
+    return NativePublishedFile::Read(marker);
+#else
+    return TestFiles::Bytes(marker);
+#endif
+}
 void FileTarget(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto folder = Directory();
@@ -94,7 +101,7 @@ void FileTarget(EditorFrame* frame) {
         }
         Require(std::filesystem::exists(folder / "child-received"),
                 "selection action must launch an independent editor");
-        Require(TestFiles::Bytes(folder / "child-received") ==
+        Require(PublishedTargetBytes(folder / "child-received") ==
                     filename + "\n" + std::to_string(expectedPosition) + "\n",
                 "child loads the independently specified disk file and caret location");
         const auto retained = source + (hotspot ? "" : "\n!");
@@ -165,13 +172,6 @@ void Anchor(EditorFrame* frame) {
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
-std::string DesktopTargetBytes(const std::filesystem::path& marker) {
-#ifdef __WXMSW__
-    return NativePublishedFile::Read(marker);
-#else
-    return TestFiles::Bytes(marker);
-#endif
-}
 void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
     auto* editor = frame->Editor();
     const auto marker = Directory() / "desktop-received";
@@ -185,7 +185,7 @@ void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::
         wxMilliSleep(10);
     }
     Require(std::filesystem::exists(marker), "desktop association must receive the target through a real child");
-    const auto received = DesktopTargetBytes(marker);
+    const auto received = PublishedTargetBytes(marker);
     if (received != expected + "\n")
         std::println(stderr, "desktop received [{}] expected [{}]", received.c_str(), expected.c_str());
     Require(received == expected + "\n", "desktop association receives exact independently specified target");
@@ -288,8 +288,8 @@ void PublishedAcknowledgement() {
     Require(std::filesystem::exists(done), "published marker name must already be visible");
     Require(NativePublishedFile::Read(done) == "ok\n",
             "published acknowledgement must be readable before the rename handle closes");
-    Require(DesktopTargetBytes(done) == "ok\n",
-            "desktop target payload must be readable before the publication rename handle closes");
+    Require(PublishedTargetBytes(done) == "ok\n",
+            "published target payload must be readable before the publication rename handle closes");
     std::puts("PASS: exact acknowledgement bytes while its publication DELETE handle remains open");
 }
 void WaitExplorerRequests(const std::filesystem::path& root, std::initializer_list<int> requests) {

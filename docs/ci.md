@@ -91,7 +91,8 @@ its pinned-source receipt on the producer; `--run-only` verifies that receipt an
 executes the existing native measurements on each test VM. The default mode still
 builds and runs for local/manual investigations. Extra Windows regression
 repetitions, diagnostic execution and application artifact publication run on
-shard 1. Linux diagnostics run on both backends and X11 publishes the Linux package.
+shard 1. Its already-built diagnostics run before the ordinary suite so failures
+surface early. Linux diagnostics run on both backends and X11 publishes the Linux package.
 Every runner retains uniquely named evidence. The existing **Windows MSVC** check
 requires the shared build and all four test jobs to succeed; **Linux GCC 15 / X11 +
 Wayland** requires both backend jobs. Failed, cancelled or skipped dependencies

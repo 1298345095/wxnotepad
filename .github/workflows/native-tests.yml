@@ -192,6 +192,10 @@ jobs:
             Get-ItemProperty -Path $crashDumpKey | Select-Object PSChildName, DumpFolder, DumpType, DumpCount
           }
           $dumpSettings | ConvertTo-Json | Tee-Object -FilePath .ci/reports/windows-crash-dumps.json
+      - name: Test Windows diagnostics
+        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.extra-checks && steps.runtime.outcome == 'success' && steps.windows_foreground.outcome == 'success' }}
+        shell: bash
+        run: python -X utf8 .github/scripts/ci.py diagnostic-test --backend windows
       - name: Test Windows
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.windows_crash_capture.outcome == 'success' }}
         shell: bash
@@ -252,10 +256,6 @@ jobs:
         run: |
           set -euo pipefail
           sccache --show-stats | tee .ci/reports/sccache-diagnostic.txt
-      - name: Test Windows diagnostics
-        if: ${{ !cancelled() && runner.os == 'Windows' && inputs.extra-checks && steps.runtime.outcome == 'success' && steps.windows_foreground.outcome == 'success' }}
-        shell: bash
-        run: python -X utf8 .github/scripts/ci.py diagnostic-test --backend windows
       - name: Test private ${{ inputs.backend }} diagnostics
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.diagnostic_build.outcome == 'success' }}
         shell: bash
