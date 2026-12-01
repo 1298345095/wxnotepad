@@ -10,6 +10,7 @@
 #include "native_dialog_helpers.h"
 #include "multibyte_encoding_workflow_helpers.h"
 #include <wx/wx.h>
+#include <wx/windowptr.h>
 #include <wx/menu.h>
 #include <wx/treectrl.h>
 #include <wx/timer.h>
@@ -111,11 +112,12 @@ void Detection(EditorFrame* frame) {
         settings.values.warnLineEndings = false;
         settings.values.fileWatching.mode = FileWatchingMode::None;
         settings.values.encoding.defaultEncoding = codec.page;
-        auto* configured = new EditorFrame(&settings);
+        wxWindowPtr<EditorFrame> configured(new EditorFrame(&settings));
         Require(configured->Open(TestFiles::Filename(path)).status == OpenStatus::Opened &&
-                    configured->DocumentEncoding() == codec.encoding && TestEditor::Text(configured) == codec.text,
+                    configured->DocumentEncoding() == codec.encoding &&
+                    TestEditor::Text(configured.get()) == codec.text,
                 "numeric original default selects CP51949/1361");
-        configured->Destroy();
+        configured.reset();
     }
 }
 void RequireLocalizedLabel(const wxString& label, const Codec& codec) {

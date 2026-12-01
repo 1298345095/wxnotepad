@@ -65,7 +65,7 @@ LegacyEncoded EncodeKoreanMultibyte(std::string_view utf8, FileEncoding encoding
         const auto width = Scintilla::Internal::UTF8BytesOfLead(*lead);
         const auto scalar = static_cast<unsigned>(Scintilla::Internal::UnicodeFromUTF8(lead));
         const auto encoded = scalar <= ScalarMask ? Lookup(mappings.reverse, scalar) : std::nullopt;
-        if (encoded) {
+        if (encoded.has_value()) {
             if (*encoded > 0xff) result.bytes += static_cast<char>(*encoded >> 8);
             result.bytes += static_cast<char>(*encoded);
         } else {
