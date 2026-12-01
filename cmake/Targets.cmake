@@ -138,6 +138,7 @@ add_library(editor_runtime STATIC
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
     src/editor/platform/chinese_conversion.cpp
+    src/editor/platform/windows_els.cpp
     src/editor/platform/width_kana.cpp
     src/editor/platform/character_hex.cpp
     src/editor/platform/escape_text.cpp
