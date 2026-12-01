@@ -145,3 +145,14 @@ if(NOT WIN32)
         --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-jp-raw-process")
     set_tests_properties(original_iso2022_jp_raw_process PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()
+
+foreach(order le be)
+    foreach(transition new-window restart)
+        set(handoff_case seven_bit_utf16_${order}_${transition}_process)
+        add_test(NAME ${handoff_case} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/seven_bit_utf16_handoff_process.py" "$<TARGET_FILE:wxnotepad>"
+            --cmake-dir "${CMAKE_BINARY_DIR}" --order ${order} --transition ${transition}
+            --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/${handoff_case}")
+        set_tests_properties(${handoff_case} PROPERTIES TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    endforeach()
+endforeach()
