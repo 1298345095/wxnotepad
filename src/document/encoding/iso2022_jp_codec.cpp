@@ -3,10 +3,6 @@
 #include "UniConversion.h"
 #include <algorithm>
 #include <array>
-#include <wx/strconv.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 #ifndef __WXMSW__
@@ -24,15 +20,7 @@ LegacyEncoded EncodeIso2022Jp(std::string_view utf8, FileEncoding encoding, cons
     if (utf8.empty()) return {{}, false};
 #ifdef __WXMSW__
     (void)raw;
-    const auto text = EncodingConversion::ToWide(wxMBConvUTF8(), utf8).value();
-    const auto page = FindFileEncodingInfo(encoding).codePage;
-    const auto count = static_cast<int>(text.size());
-    const int capacity = WideCharToMultiByte(page, 0, text.data(), count, nullptr, 0, nullptr, nullptr);
-    std::string bytes(static_cast<size_t>(capacity), '\0');
-    WideCharToMultiByte(page, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
-    // Original EditSaveFile deliberately omits the no-best-fit/loss-prompt
-    // pass for these zero-flags pages. Substitution does not report loss.
-    return {bytes, false};
+    return {EncodingConversion::EncodeWindowsZeroFlags(utf8, FindFileEncodingInfo(encoding).codePage), false};
 #else
     OutputState state = OutputState::Ascii;
     bool kanaDesignated = false;

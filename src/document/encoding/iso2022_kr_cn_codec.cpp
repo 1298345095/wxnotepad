@@ -6,10 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <span>
-#include <wx/strconv.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 #ifndef __WXMSW__
@@ -31,15 +27,7 @@ LegacyEncoded EncodeIso2022KrCn(std::string_view utf8, FileEncoding encoding, co
     if (utf8.empty()) return {{}, false};
 #ifdef __WXMSW__
     (void)raw;
-    const auto text = EncodingConversion::ToWide(wxMBConvUTF8(), utf8).value();
-    const auto page = FindFileEncodingInfo(encoding).codePage;
-    const auto count = static_cast<int>(text.size());
-    const int size = WideCharToMultiByte(page, 0, text.data(), count, nullptr, 0, nullptr, nullptr);
-    std::string bytes(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(page, 0, text.data(), count, bytes.data(), size, nullptr, nullptr);
-    // IsZeroFlagsCodePage in original EditSaveFile deliberately skips the
-    // used-default-character test and therefore does not show a loss prompt.
-    return {bytes, false};
+    return {EncodingConversion::EncodeWindowsZeroFlags(utf8, FindFileEncodingInfo(encoding).codePage), false};
 #else
     const auto mappings = Mappings(encoding);
     const char designation = encoding == FileEncoding::Iso2022Kr             ? 'C'
