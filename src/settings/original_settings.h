@@ -51,6 +51,7 @@ struct OriginalSettings {
     bool showMenu = true;
     bool showToolbar = true;
     bool alwaysOnTop = false;
+    bool minimizeToTray = false;
     TransparentMode transparentMode = TransparentMode::Off;
     int opacityLevel = 75;
     int autoScaleToolbar = DisplayUnits::DefaultDpi;

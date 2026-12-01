@@ -137,6 +137,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.showMenu = document_.ReadBool("ShowMenu", defaults.showMenu);
     values.showToolbar = document_.ReadBool("ShowToolbar", defaults.showToolbar);
     values.alwaysOnTop = document_.ReadBool("AlwaysOnTop", defaults.alwaysOnTop);
+    values.minimizeToTray = document_.ReadBool("MinimizeToTray", defaults.minimizeToTray);
     values.transparentMode = static_cast<TransparentMode>(
         document_.ReadInt("TransparentMode", std::to_underlying(defaults.transparentMode)));
     const int opacity = document_.ReadInt("OpacityLevel", defaults.opacityLevel, "Settings2");
@@ -496,6 +497,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteBool("ShowMenu", values.showMenu, defaults.showMenu);
     document_.WriteBool("ShowToolbar", values.showToolbar, defaults.showToolbar);
     document_.WriteBool("AlwaysOnTop", values.alwaysOnTop, defaults.alwaysOnTop);
+    document_.WriteBool("MinimizeToTray", values.minimizeToTray, defaults.minimizeToTray);
     document_.WriteInt("TransparentMode", std::to_underlying(values.transparentMode),
                        std::to_underlying(defaults.transparentMode));
     // Original OpacityLevel is a Settings2 load-only setting. Preserve its

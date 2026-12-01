@@ -530,7 +530,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     file->AppendSeparator();
     // TRANSLATORS: IDR_MAINWND IDM_FILE_EXIT; close through the existing unsaved-document workflow.
     file->Append(wxID_EXIT, _("E&xit\tAlt+F4"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ExitApplication(); }, wxID_EXIT);
     return file;
 }
 
