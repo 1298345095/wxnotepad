@@ -6,7 +6,6 @@ from pathlib import Path
 from iso2022_jp_process import ALIASES, OBSERVATIONS
 from iso2022_raw_process_helpers import RawIsoCase, run_raw_handoffs
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
