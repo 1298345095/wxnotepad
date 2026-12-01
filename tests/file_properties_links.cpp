@@ -81,9 +81,7 @@ void NativeActions(EditorFrame& frame, const std::filesystem::path& root, const 
     Require(!frame.CreateDesktopLink(error) && !error.empty(), "unnamed desktop link reports an error");
     unnamed.Check(frame);
     const auto source = root / TestFiles::Utf8Path("wxnotepad331 current 中文 space.txt");
-    TestFiles::WriteBytes(source, "disk source bytes
-
-");
+    TestFiles::WriteBytes(source, "disk source bytes\r\n");
     Require(frame.Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "open named shell-action document");
     frame.Editor()->Send(Message::BeginUndoAction);
     TestEditor::Append(&frame, "unsaved!");
@@ -150,9 +148,7 @@ void NativeActions(EditorFrame& frame, const std::filesystem::path& root, const 
     Require(!frame.CreateDesktopLink(error) && !error.empty(), "deleted file link reports failure");
     deleted.Check(frame);
     // Keep disk source available to the independent link/open observer after app exit.
-    TestFiles::WriteBytes(source, "disk source bytes
-
-");
+    TestFiles::WriteBytes(source, "disk source bytes\r\n");
     std::puts("PASS: native file properties, desktop link and retained document state");
 }
 class FileActionsApp final : public wxApp {
