@@ -114,25 +114,17 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
+    // Keep existing picker positions while adding the newly delivered codecs.
     constexpr std::array choices = {Utf8,
-                                    Utf7,
-                                    Hz,
                                     Utf16Le,
                                     Gbk,
                                     Utf16Be,
                                     Gb18030,
                                     Big5,
-                                    ChineseCns,
                                     Windows1252,
                                     Dos437,
                                     Windows932,
                                     EucJp,
-                                    Iso2022Jp,
-                                    CsIso2022Jp,
-                                    Iso2022JpSosi,
-                                    Iso2022Kr,
-                                    Iso2022CnSimplified,
-                                    Iso2022CnTraditional,
                                     Windows949,
                                     Johab,
                                     EucKr,
@@ -200,7 +192,16 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     MacChineseSimplified,
                                     MacChineseTraditional,
                                     MacJapanese,
-                                    MacKorean};
+                                    MacKorean,
+                                    ChineseCns,
+                                    Utf7,
+                                    Hz,
+                                    Iso2022Jp,
+                                    CsIso2022Jp,
+                                    Iso2022JpSosi,
+                                    Iso2022Kr,
+                                    Iso2022CnSimplified,
+                                    Iso2022CnTraditional};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);

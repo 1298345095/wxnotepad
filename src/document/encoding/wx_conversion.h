@@ -1,5 +1,6 @@
 #pragma once
 
+#include <wx/defs.h>
 #include <optional>
 #include <string>
 #include <string_view>
