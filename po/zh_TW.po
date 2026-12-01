@@ -2457,6 +2457,16 @@ msgstr "離開 wxnotepad(&X)"
 msgid "E&xport..."
 msgstr "匯出(&X)..."
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr "EUC 日語"
+
+#. TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Korean"
+msgstr "EUC 韓語"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr "Elixir 原始碼"
@@ -3331,6 +3341,11 @@ msgstr "Java&Script JSX"
 msgid "JavaScript"
 msgstr "JavaScript"
 
+#. TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Johab"
+msgstr "Johab"
+
 # Original Notepad4 zh-Hant: IDM_EDIT_JOINLINESEX; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Join &Paragraphs\tCtrl+Shift+J"
@@ -3616,6 +3631,16 @@ msgstr "Mac 希伯來文"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Mac Icelandic"
 msgstr "Mac 冰島文"
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Japanese"
+msgstr "Mac 日語"
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Korean"
+msgstr "Mac 韓語"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Mac Latin-2"
@@ -4965,6 +4990,11 @@ msgstr "簡體中文 (GB18030)"
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr "簡體中文 (GBK, GB2312)"
 
+#. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (Mac)"
+msgstr "簡體中文 (Mac)"
+
 #. TRANSLATORS: Original IDM_VIEW_SINGLEFILEINSTANCE menu caption under Settings.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Single &File Instance"
@@ -5510,6 +5540,11 @@ msgstr "上："
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
 msgstr "繁體中文 (Big5, Big5-HKSCS)"
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (Mac)"
+msgstr "繁體中文 (Mac)"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Trait"

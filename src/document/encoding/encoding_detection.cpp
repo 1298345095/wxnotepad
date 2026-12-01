@@ -6,6 +6,8 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include <wx/filename.h>
 #include <wx/intl.h>
@@ -124,6 +126,14 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
     {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
     {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
+    {FileEncoding::MacChineseSimplified, 10008, "Mac GB-2312", "CP10008"},
+    {FileEncoding::MacChineseTraditional, 10002, "Mac Big5", "CP10002"},
+    {FileEncoding::MacJapanese, 10001, "Mac Japanese", "CP10001"},
+    {FileEncoding::MacKorean, 10003, "Mac Korean", "CP10003"},
+
+    {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
+    {FileEncoding::Johab, 1361, "Johab", "CP1361"},
+    {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -224,32 +234,41 @@ int PersistedEncodingSetting(int index) {
     return index < static_cast<int>(std::size(mapping)) ? mapping[index] : static_cast<int>(catalog[index].codePage);
 }
 
+bool ValidMacSingleByte(unsigned page, std::string_view bytes) {
+    constexpr char32_t PrivateUseStart = 0xe000;
+    constexpr char32_t PrivateUseEnd = 0xf8ff;
+    return std::none_of(bytes.begin(), bytes.end(), [page](unsigned char value) {
+        const auto mapped = *OriginalMacByte(page, value);
+        return mapped >= PrivateUseStart && mapped <= PrivateUseEnd;
+    });
+}
+bool AcceptsEveryLegacyByte(unsigned page) {
+    constexpr std::array pages = {874U, 437U, 20866U, 21866U, 850U, 858U, 852U, 720U, 864U,  775U, 855U, 866U, 863U,
+                                  737U, 869U, 862U,   861U,   865U, 860U, 857U, 37U,  1140U, 500U, 870U, 875U, 1026U};
+    return (page >= 1250 && page <= 1258) || std::ranges::find(pages, page) != pages.end();
+}
 bool ValidLegacy(unsigned page, std::string_view bytes) {
     // Original strict weak/default/declaration validation rejects Macintosh
     // private-use slots, while explicit Open retains the captured mappings.
-    if (OriginalMacByte(page, 0)) {
-        constexpr char32_t PrivateUseStart = 0xe000;
-        constexpr char32_t PrivateUseEnd = 0xf8ff;
-        return std::none_of(bytes.begin(), bytes.end(), [page](unsigned char value) {
-            const auto mapped = *OriginalMacByte(page, value);
-            return mapped >= PrivateUseStart && mapped <= PrivateUseEnd;
-        });
-    }
+    if (OriginalMacByte(page, 0).has_value()) return ValidMacSingleByte(page, bytes);
     // Explicit ISO decoding retains undefined positions, but original strict
     // weak/default/declaration validation rejects those positions.
     if ((page >= 28591 && page <= 28606) || page == 38596 || page == 38598) {
         return std::none_of(bytes.begin(), bytes.end(),
                             [page](unsigned char value) { return OriginalIsoUndefinedByte(page, value).has_value(); });
     }
-    if ((page >= 1250 && page <= 1258) || page == 874 || page == 437 || page == 20866 || page == 21866 || page == 850 ||
-        page == 858 || page == 852 || page == 720 || page == 864 || page == 775 || page == 855 || page == 866 ||
-        page == 863 || page == 737 || page == 869 || page == 862 || page == 861 || page == 865 || page == 860 ||
-        page == 857 || page == 37 || page == 1140 || page == 500 || page == 870 || page == 875 || page == 1026)
-        return true;
+    if (AcceptsEveryLegacyByte(page)) return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
+    if (page == 20932) return DecodeEucJp(bytes, true).has_value();
+    for (const auto encoding : {FileEncoding::MacChineseSimplified, FileEncoding::MacChineseTraditional,
+                                FileEncoding::MacJapanese, FileEncoding::MacKorean}) {
+        if (FindFileEncodingInfo(encoding).codePage == page) return DecodeMacCjk(bytes, encoding, true).has_value();
+    }
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
             .has_value();
+    if (page == 51949 || page == 1361)
+        return DecodeJapaneseKorean(bytes, page == 51949 ? FileEncoding::EucKr : FileEncoding::Johab, true).has_value();
     if (page == 54936 || page == 950)
         return DecodeChinese(bytes, page == 54936 ? FileEncoding::Gb18030 : FileEncoding::Big5, true).has_value();
     if (page == 65001) return IsUtf8(bytes);

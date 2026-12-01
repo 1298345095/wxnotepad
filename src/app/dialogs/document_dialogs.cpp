@@ -114,16 +114,84 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
-    constexpr std::array choices = {
-        Utf8,         Utf16Le,     Gbk,         Utf16Be,     Gb18030,      Big5,       Windows1252, Dos437,
-        Windows932,   Windows949,  Windows1250, Windows1251, Iso8859_1,    Iso8859_15, Windows1253, Windows1254,
-        Windows1255,  Windows1256, Windows1257, Windows1258, Windows874,   Dos850,     Dos858,      Dos852,
-        Dos720,       Dos864,      Dos775,      Dos855,      Dos866,       Dos863,     Dos737,      Dos869,
-        Dos862,       Dos861,      Dos865,      Dos860,      Dos857,       Iso8859_2,  Iso8859_3,   Iso8859_4,
-        Iso8859_5,    Iso8859_6,   Iso8859_7,   Iso8859_8,   Iso8859_9,    Iso8859_10, Iso8859_13,  Iso8859_14,
-        Iso8859_16,   Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U,        MacRoman,   MacLatin2,   MacArabic,
-        MacCroatian,  MacCyrillic, MacGreek,    MacHebrew,   MacIcelandic, MacThai,    MacTurkish,  MacRomanian,
-        MacUkrainian, Ebcdic37,    Ebcdic1140,  Ebcdic500,   Ebcdic870,    Ebcdic875,  Ebcdic1026};
+    constexpr std::array choices = {Utf8,
+                                    Utf16Le,
+                                    Gbk,
+                                    Utf16Be,
+                                    Gb18030,
+                                    Big5,
+                                    Windows1252,
+                                    Dos437,
+                                    Windows932,
+                                    EucJp,
+                                    Windows949,
+                                    Johab,
+                                    EucKr,
+                                    Windows1250,
+                                    Windows1251,
+                                    Iso8859_1,
+                                    Iso8859_15,
+                                    Windows1253,
+                                    Windows1254,
+                                    Windows1255,
+                                    Windows1256,
+                                    Windows1257,
+                                    Windows1258,
+                                    Windows874,
+                                    Dos850,
+                                    Dos858,
+                                    Dos852,
+                                    Dos720,
+                                    Dos864,
+                                    Dos775,
+                                    Dos855,
+                                    Dos866,
+                                    Dos863,
+                                    Dos737,
+                                    Dos869,
+                                    Dos862,
+                                    Dos861,
+                                    Dos865,
+                                    Dos860,
+                                    Dos857,
+                                    Iso8859_2,
+                                    Iso8859_3,
+                                    Iso8859_4,
+                                    Iso8859_5,
+                                    Iso8859_6,
+                                    Iso8859_7,
+                                    Iso8859_8,
+                                    Iso8859_9,
+                                    Iso8859_10,
+                                    Iso8859_13,
+                                    Iso8859_14,
+                                    Iso8859_16,
+                                    Iso8859_6I,
+                                    Iso8859_8I,
+                                    Koi8R,
+                                    Koi8U,
+                                    MacRoman,
+                                    MacLatin2,
+                                    MacArabic,
+                                    MacCroatian,
+                                    MacCyrillic,
+                                    MacGreek,
+                                    MacHebrew,
+                                    MacIcelandic,
+                                    MacThai,
+                                    MacTurkish,
+                                    MacRomanian,
+                                    MacUkrainian,
+                                    Ebcdic37,
+                                    Ebcdic1140,
+                                    Ebcdic500,
+                                    Ebcdic870,
+                                    Ebcdic875,
+                                    Ebcdic1026,
+                                    MacChineseSimplified,
+                                    MacChineseTraditional,
+                                    MacJapanese,
+                                    MacKorean};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -225,15 +293,29 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto chinese = addGroup(_("Chinese"));
     add(chinese, _("Simplified Chinese (GBK, GB2312)"), EncodingChoice(FileEncoding::Gbk));
     add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
+    // TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
+    add(chinese, _("Simplified Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseSimplified));
     add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
+    // TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
+    add(chinese, _("Traditional Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseTraditional));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
     add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+    add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
+    // TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
+    add(japanese, _("Mac Japanese"), EncodingChoice(FileEncoding::MacJapanese));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
     add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
+    // TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+    add(korean, _("Johab"), EncodingChoice(FileEncoding::Johab));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+    add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
+    // TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
+    add(korean, _("Mac Korean"), EncodingChoice(FileEncoding::MacKorean));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
     const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));

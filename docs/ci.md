@@ -427,6 +427,14 @@ utility cannot read that private directory; its system policy remains unchanged.
   installation selects this overlay; its files participate in the existing cache
   key, and vcpkg's package ABI validates restored binaries. Local dependency builds
   can select the same overlay with `--overlay-ports=<repository>/.github/ports`.
+- The Cairo overlay retains 1.18.6 and its original source archive, features and
+  build flags, correcting the FreeType face-cache race exposed by parallel Mac
+  CJK file layout. It carries upstream MR 81's font-map lock correction plus the
+  `lock_count` synchronization required by that MR's discussion. Cache eviction,
+  parallel workers and font measurements remain intact. The isolated candidate
+  relinks the original failing application/test objects with only Cairo changed;
+  full Mac file workflows and existing measurement/font assertions run on X11
+  and Wayland. See `.github/ports/cairo/README.md` for provenance and lock order.
 - Host-only GNU gettext 0.23.2 tools are pinned by the repository overlay, matching Ubuntu 26.04. CI
   verifies their versions and extraction/format/release coverage before application
   builds; generated app and locked wxWidgets catalogs accompany every artifact.

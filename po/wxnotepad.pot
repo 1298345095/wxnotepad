@@ -2248,6 +2248,16 @@ msgstr ""
 msgid "E&xport..."
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Korean"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr ""
@@ -3072,6 +3082,11 @@ msgstr ""
 msgid "JavaScript"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Johab"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Join &Paragraphs\tCtrl+Shift+J"
 msgstr ""
@@ -3344,6 +3359,16 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Mac Icelandic"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Japanese"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Mac Korean"
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
@@ -4613,6 +4638,11 @@ msgstr ""
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (Mac)"
+msgstr ""
+
 #. TRANSLATORS: Original IDM_VIEW_SINGLEFILEINSTANCE menu caption under Settings.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Single &File Instance"
@@ -5124,6 +5154,11 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (Mac)"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
