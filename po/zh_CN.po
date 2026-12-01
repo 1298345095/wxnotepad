@@ -894,6 +894,10 @@ msgstr "切换折叠(&T)"
 msgid "&Tools"
 msgstr "工具(&T)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
+msgstr "透明模式(&T)\tCtrl+0"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&TypeScript"
 msgstr "&TypeScript"
@@ -5530,6 +5534,10 @@ msgstr "将选中的马拉雅拉姆文转写为拉丁字母。"
 msgid "Transparent ASMO (DOS-720)"
 msgstr "透明 ASMO (DOS-720)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr "离开后透明(&I)"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5894,6 +5902,10 @@ msgstr "窗口标题显示(&Y)"
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上无法获取窗口坐标或恢复默认位置。"
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
+msgstr "此桌面不支持整窗透明。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows (CR+LF)"

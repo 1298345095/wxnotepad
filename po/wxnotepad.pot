@@ -825,6 +825,10 @@ msgstr ""
 msgid "&Tools"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&TypeScript"
 msgstr ""
@@ -5314,6 +5318,10 @@ msgstr ""
 msgid "Transparent ASMO (DOS-720)"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr ""
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5654,6 +5662,10 @@ msgstr ""
 #. TRANSLATORS: Wayland limitation: no compositor global-position protocol is available.
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp

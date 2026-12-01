@@ -33,6 +33,9 @@ enum MarkOccurrenceOption {
 
 enum class EscapeFunction { None, Minimize, Exit };
 
+// Notepad4 89b8b36: [Settings] TransparentMode.
+enum class TransparentMode { Off, AlwaysOn, Inactive };
+
 enum FullScreenMode {
     FullScreenMode_OnStartup = 1,
     FullScreenMode_HideTitle = 2,

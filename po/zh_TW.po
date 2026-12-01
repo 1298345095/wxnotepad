@@ -958,6 +958,10 @@ msgstr "切換摺疊(&T)"
 msgid "&Tools"
 msgstr "工具(&T)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
+msgstr "透明模式(&T)\tCtrl+0"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&TypeScript"
 msgstr "&TypeScript"
@@ -5700,6 +5704,10 @@ msgstr "將選取的馬拉雅拉姆文轉寫為拉丁字母。"
 msgid "Transparent ASMO (DOS-720)"
 msgstr "透明 ASMO (DOS-720)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr "離開後透明(&I)"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -6073,6 +6081,10 @@ msgstr "視窗標題顯示(&Y)"
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上無法取得視窗座標或還原預設位置。"
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
+msgstr "此桌面不支援整窗透明。"
 
 # Original Notepad4 zh-Hant: IDS_EOLMODENAME_CRLF; adapted where needed.
 #: src/app/dialogs/document_dialogs.cpp
