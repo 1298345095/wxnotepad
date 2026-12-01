@@ -69,11 +69,12 @@ bool IsElsTransliteration(int command) {
 }
 
 std::optional<std::string> MapElsTransliteration(std::string_view text, int command) {
-    // Pinned Notepad4 EditMapTextCase selects these four Windows services.
+    // Pinned Notepad4 EditMapTextCase selects these Windows services.
     static constexpr GUID Malayalam{0xd8b983b1, 0xf8bf, 0x4a2b, {0xbc, 0xd5, 0x5b, 0x5e, 0xa2, 0x06, 0x13, 0xe1}};
     static constexpr GUID Devanagari{0xc4a4dcfe, 0x2661, 0x4d02, {0x98, 0x35, 0xf4, 0x81, 0x87, 0x10, 0x98, 0x03}};
     static constexpr GUID Cyrillic{0x3dd12a98, 0x5afd, 0x4903, {0xa1, 0x3f, 0xe1, 0x7e, 0x6c, 0x0b, 0xfe, 0x01}};
     static constexpr GUID Bengali{0xf4dfd825, 0x91a4, 0x489f, {0x85, 0x5e, 0x9a, 0xd9, 0xbe, 0xe5, 0x57, 0x27}};
+    static constexpr GUID Hangul{0x4ba2a721, 0xe43d, 0x41b7, {0xb3, 0x30, 0x53, 0x6a, 0xe1, 0xe4, 0x88, 0x63}};
     const GUID* service = nullptr;
     switch (command) {
     case CustomCaseCommand::MalayalamLatin:
@@ -87,6 +88,9 @@ std::optional<std::string> MapElsTransliteration(std::string_view text, int comm
         break;
     case CustomCaseCommand::BengaliLatin:
         service = &Bengali;
+        break;
+    case CustomCaseCommand::HangulDecomposition:
+        service = &Hangul;
         break;
     default:
         return std::nullopt;

@@ -49,6 +49,10 @@ public:
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
     void Character(std::string_view text);
+#ifdef __WXMSW__
+    // Original main-range Korean dictionary conversion; false reports an unavailable service.
+    bool ConvertHanja();
+#endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
     void PasteWithEncoding(bool defaultEncoding);

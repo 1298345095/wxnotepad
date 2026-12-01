@@ -1759,6 +1759,10 @@ msgid "Convert selected Japanese katakana to hiragana."
 msgstr ""
 
 #: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Korean Hanja to Hangul."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
 msgid "Convert selected fullwidth text to halfwidth."
 msgstr ""
 
@@ -2106,6 +2110,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "Decode as &Hex"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Decompose selected Korean Hangul using the Windows transliteration service."
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -3115,6 +3123,14 @@ msgstr ""
 #. TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Korean (Unified Hangul Code)"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&gul Decomposition"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&ja to Hangul"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -4985,6 +5001,14 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Korean Hanja dictionary is unavailable or failed."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Windows transliteration service is unavailable or failed."
 msgstr ""
 
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
