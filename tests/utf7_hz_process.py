@@ -94,7 +94,12 @@ def defaults_and_source(args):
 def current(args):
     cases = [
         CurrentEncodingCase(
-            page=page, source=source, parent_saved=parent_saved, child_utf8=TEXT, child_saved=source, child_eol_mode="0"
+            page=page,
+            source=source,
+            parent_saved=parent_saved,
+            child_utf8=source,
+            child_saved=parent_saved,
+            child_eol_mode="0",
         )
         for page, _, _, source, parent_saved in CODECS
     ]
@@ -106,6 +111,67 @@ def current(args):
         cleanup_message="Owned UTF7/HZ current cleanup",
         success_message="PASS: CP{page} {transition} distinct source/current and real Save bytes",
     )
+    inverse_current(args)
+
+
+def inverse_current(args):
+    """Actual seven-bit disk source stays distinct from the selected UTF8 Save format."""
+    with tempfile.TemporaryDirectory(prefix="utf7-hz-utf8-current-") as name:
+        root = Path(name)
+        executable = bundle_application(
+            args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
+        )
+        config = executable.parent / "Notepad4.ini"
+        records = []
+        for page, _, alias, source, _ in CODECS:
+            for transition, caption in (("new-window", "Open in New Window"), ("restart", "Restart")):
+                children = root / f"children-{page}-{transition}"
+                children.mkdir()
+                previous_pids = package_pids(executable)
+                settings(config, 1033, "DefaultEncoding=1252\nLoadASCIIasUTF8=1\nFileWatchingMode=0\n", save=True)
+                path = root / f"source-{page}-{transition}.txt"
+                path.write_bytes(source)
+                app = Process(
+                    executable,
+                    root / f"app-{page}-{transition}",
+                    environment(executable, children, "en"),
+                    arguments=("-e", alias, "--startup-encoding", "3", "-ro", str(path)),
+                )
+                child = None
+                failure = None
+                try:
+                    before = dict(app.state)
+                    assert before["encoding"] == "UTF-8" and before["length"] == str(len(TEXT)), before
+                    assert before["read_only"] == "1" and before["title"].startswith("*"), before
+                    previous = {folder.name for folder in children.iterdir()}
+                    if transition == "restart":
+                        app.begin("menu", str(menu_id(app.state, caption)))
+                        assert app.process.wait(timeout=10) == 0
+                    else:
+                        app.send("menu", str(menu_id(app.state, caption)))
+                        unchanged(before, app.state)
+                    child = wait_child(children, previous)
+                    assert child.state["encoding"] == "UTF-8" and child.state["length"] == str(len(TEXT)), child.state
+                    assert child.state["read_only"] == "1" and child.state["bom"] == "0", child.state
+                    assert child.state["dirty"] == "0" and child.state["can_undo"] == "0", child.state
+                    assert child.state["can_redo"] == "0" and path.read_bytes() == source, child.state
+                    destination = root / f"saved-{page}-{transition}.txt"
+                    child.send("save", str(destination))
+                    assert destination.read_bytes() == TEXT and path.read_bytes() == source
+                    records.append({"page": page, "transition": transition, "parent": before, "child": child.state})
+                    child.close()
+                    if transition == "new-window":
+                        destination = root / f"parent-{page}.txt"
+                        app.send("save", str(destination))
+                        assert destination.read_bytes() == TEXT and path.read_bytes() == source
+                        app.close()
+                except BaseException as error:
+                    failure = error
+                    raise
+                finally:
+                    stop_scene(executable, previous_pids, (app, child), failure, "Owned UTF7/HZ UTF8-current cleanup")
+                print(f"PASS: CP{page} source / UTF8 current {transition} and real Save bytes", flush=True)
+        (args.evidence / root.name / "processes.json").write_text(json.dumps(records, indent=2), encoding="utf8")
 
 
 if __name__ == "__main__":
