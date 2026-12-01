@@ -62,6 +62,17 @@ SWAP_PREFIX_TARGETS = PREFIX_TARGETS + (
     "special_insert",
     "url_conversion",
 )
+FILE_DROP_PREFIX_TARGETS = SWAP_PREFIX_TARGETS + (
+    "chinese_encoding",
+    "editor_smoke",
+    "encoding_auto",
+    "eol_open",
+    "gbk_native",
+    "gbk_smoke",
+    "stream_drag",
+    "utf16_smoke",
+    "western_encoding",
+)
 
 
 def plan(cmake_dir, scenario):
@@ -76,7 +87,7 @@ def plan(cmake_dir, scenario):
         required = FOCUS_CASE
     elif scenario == "search":
         required = SEARCH_CASE
-    elif scenario == "file-drop":
+    elif scenario in ("file-drop", "file-drop-prefix"):
         required = FILE_DROP_CASE
     elif scenario in ("swap", "swap-prefix", "ci-swap-prefix"):
         required = SWAP_CASE
@@ -90,6 +101,9 @@ def plan(cmake_dir, scenario):
     elif scenario in ("swap-prefix", "ci-swap-prefix"):
         selected = cases[: names.index(SWAP_CASE) + 1]
         targets = SWAP_PREFIX_TARGETS
+    elif scenario == "file-drop-prefix":
+        selected = cases[: names.index(FILE_DROP_CASE) + 1]
+        targets = FILE_DROP_PREFIX_TARGETS
     elif scenario == "clipboard":
         selected = [cases[names.index(CONTEXT_CASE)]]
         targets = ("context_menu",)  # Includes its existing clipboard_peer dependency.
@@ -237,6 +251,7 @@ def parse_arguments():
             "focus-transfer",
             "search",
             "file-drop",
+            "file-drop-prefix",
         ),
         default="prefix",
     )

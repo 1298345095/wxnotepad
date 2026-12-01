@@ -6,7 +6,7 @@ on:
       scenario:
         description: Registered native cases
         type: choice
-        options: [prefix, clipboard, swap, swap-prefix, ci-swap-prefix, focus-transfer, search, file-drop, settings-wayland]
+        options: [prefix, clipboard, swap, swap-prefix, ci-swap-prefix, focus-transfer, search, file-drop, file-drop-prefix, settings-wayland]
         default: prefix
       runs:
         description: Attempts per session; stop after the first failure
@@ -107,8 +107,12 @@ jobs:
           New-ItemProperty -Path $dumpKey -Name DumpCount -Value 3 -PropertyType DWord -Force | Out-Null
           Get-ItemProperty -Path $dumpKey | Select-Object PSChildName, DumpFolder, DumpType, DumpCount |
             ConvertTo-Json | Set-Content .ci/reports/search-crash-capture.json
+      - name: Prepare foreground activation before the exact file-drop prelude
+        if: env.INVESTIGATION_SCENARIO == 'file-drop-prefix' && env.ZERO_FOREGROUND_TIMEOUT == 'true'
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py prepare --state-file .ci/reports/file-drop-foreground.json
       - name: Preserve the original reference-control predecessors
-        if: env.INVESTIGATION_SCENARIO == 'prefix' || env.INVESTIGATION_SCENARIO == 'swap-prefix' || env.INVESTIGATION_SCENARIO == 'ci-swap-prefix'
+        if: env.INVESTIGATION_SCENARIO == 'prefix' || env.INVESTIGATION_SCENARIO == 'swap-prefix' || env.INVESTIGATION_SCENARIO == 'ci-swap-prefix' || env.INVESTIGATION_SCENARIO == 'file-drop-prefix'
         shell: bash
         run: |
           set -euo pipefail
@@ -126,10 +130,14 @@ jobs:
           set -euo pipefail
           investigation_options=()
           if [[ "$HIDE_RUNNER_TERMINAL" == true ]]; then investigation_options+=(--hide-terminal); fi
-          if [[ "$ZERO_FOREGROUND_TIMEOUT" == true ]]; then investigation_options+=(--zero-foreground-timeout); fi
+          if [[ "$ZERO_FOREGROUND_TIMEOUT" == true && "$INVESTIGATION_SCENARIO" != file-drop-prefix ]]; then investigation_options+=(--zero-foreground-timeout); fi
           python -X utf8 .github/scripts/windows_context_investigation.py run \
             --scenario "$INVESTIGATION_SCENARIO" --runs "${INVESTIGATION_RUNS:-3}" \
             --report-dir .ci/reports/investigation-runs "${investigation_options[@]}"
+      - name: Restore foreground activation after the file-drop prelude
+        if: always() && env.INVESTIGATION_SCENARIO == 'file-drop-prefix' && env.ZERO_FOREGROUND_TIMEOUT == 'true'
+        shell: bash
+        run: python -X utf8 .github/scripts/windows_foreground.py restore --state-file .ci/reports/file-drop-foreground.json
       - name: Preserve investigation evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

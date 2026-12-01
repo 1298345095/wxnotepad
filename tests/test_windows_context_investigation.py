@@ -25,7 +25,7 @@ class WindowsInvestigation(unittest.TestCase):
         self.build = self.directory / "build"
         self.events = self.directory / "events.txt"
 
-    def configure(self, *, unbuilt=False, context=True, swap=True, search=True, fail=False):
+    def configure(self, *, unbuilt=False, context=True, swap=True, search=True, file_drop=True, fail=False):
         script = self.directory / "event.py"
         script.write_text(
             "import os,sys; from pathlib import Path\n"
@@ -44,6 +44,8 @@ class WindowsInvestigation(unittest.TestCase):
         cases += [investigation.FOCUS_CASE]
         if search:
             cases.append(investigation.SEARCH_CASE)
+        if file_drop:
+            cases += ["native_file_drop", investigation.FILE_DROP_CASE, "native_stream_drag"]
         source = "cmake_minimum_required(VERSION 3.25)\nproject(Investigation NONE)\nenable_testing()\n"
         for name in cases:
             if unbuilt and name == investigation.CONTEXT_CASE:
@@ -61,6 +63,8 @@ class WindowsInvestigation(unittest.TestCase):
             )
         if search:
             source += "set_tests_properties(original_search_continuation PROPERTIES TIMEOUT 60)\n"
+        if file_drop:
+            source += "set_tests_properties(native_file_drop_delayed_source PROPERTIES TIMEOUT 90)\n"
         if swap:
             source += "set_tests_properties(original_clipboard_swap PROPERTIES TIMEOUT 180)\n"
             for target, event, dependency in (
@@ -218,6 +222,36 @@ class WindowsInvestigation(unittest.TestCase):
         )
         self.assertIn("clipboard_smoke", selected["targets"])
         self.assertIn("context_menu", selected["targets"])
+
+    def test_file_drop_prefix_preserves_registration_and_original_timeout(self):
+        self.configure(unbuilt=True)
+        registration = self.build / "CTestTestfile.cmake"
+        before = registration.read_bytes()
+        selected = investigation.plan(self.build, "file-drop-prefix")
+        listing = json.loads(subprocess.check_output(["ctest", "--test-dir", str(self.build), "--show-only=json-v1"]))
+        names = [case["name"] for case in listing["tests"]]
+        self.assertEqual(selected["tests"], names[: names.index(investigation.FILE_DROP_CASE) + 1])
+        self.assertEqual(selected["tests"][-2:], ["native_file_drop", investigation.FILE_DROP_CASE])
+        self.assertNotIn("native_stream_drag", selected["tests"])
+        self.assertEqual(selected["targets"], list(investigation.FILE_DROP_PREFIX_TARGETS))
+        self.assertEqual(len(selected["targets"]), 48)
+        self.assertIn("stream_drag", selected["targets"])
+        self.assertIn("context_menu", selected["targets"])
+        case = next(case for case in listing["tests"] if case["name"] == investigation.FILE_DROP_CASE)
+        self.assertIn({"name": "TIMEOUT", "value": 90.0}, case["properties"])
+        self.assertEqual(registration.read_bytes(), before)
+
+    def test_file_drop_selects_only_the_original_delayed_case(self):
+        self.configure()
+        selected = investigation.plan(self.build, "file-drop")
+        self.assertEqual(selected["tests"], [investigation.FILE_DROP_CASE])
+        self.assertEqual(selected["targets"], ["stream_drag"])
+
+    def test_missing_file_drop_cannot_silently_shrink_investigation(self):
+        self.configure(file_drop=False)
+        for scenario in ("file-drop", "file-drop-prefix"):
+            with self.subTest(scenario=scenario), self.assertRaisesRegex(SystemExit, investigation.FILE_DROP_CASE):
+                investigation.plan(self.build, scenario)
 
     def test_ci_swap_prefix_keeps_the_same_registered_predecessors_and_targets(self):
         self.configure()
