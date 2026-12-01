@@ -1,6 +1,7 @@
 // Original Notepad4 89b8b36 EditLoadFile/EditSaveFile conversion boundaries.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/korean_multibyte_codec.h"
 #include "document/encoding/wx_conversion.h"
 #include "UniConversion.h"
 #include <wx/strconv.h>
@@ -48,6 +49,8 @@ std::optional<std::string> CompatibilityEncode(unsigned scalar, bool japanese) {
 } // namespace
 
 std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEncoding encoding, bool strict) {
+    if (encoding == FileEncoding::EucKr || encoding == FileEncoding::Johab)
+        return DecodeKoreanMultibyte(bytes, encoding, strict);
     using namespace EncodingConversion;
     if (bytes.empty()) return std::string{};
     const bool japanese = encoding == FileEncoding::Windows932;
@@ -84,6 +87,8 @@ std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEnco
 }
 
 LegacyEncoded EncodeJapaneseKorean(std::string_view utf8, FileEncoding encoding) {
+    if (encoding == FileEncoding::EucKr || encoding == FileEncoding::Johab)
+        return EncodeKoreanMultibyte(utf8, encoding);
     using namespace EncodingConversion;
     // DocumentSession validates UTF-8 before reaching legacy encoders.
     const auto text = ToWide(wxMBConvUTF8(), utf8).value();

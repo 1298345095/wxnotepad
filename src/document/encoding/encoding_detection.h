@@ -76,7 +76,9 @@ enum class FileEncoding {
     Ebcdic500,
     Ebcdic870,
     Ebcdic875,
-    Ebcdic1026
+    Ebcdic1026,
+    EucKr,
+    Johab
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

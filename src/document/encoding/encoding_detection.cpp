@@ -124,6 +124,8 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
     {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
     {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
+    {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
+    {FileEncoding::Johab, 1361, "Johab", "CP1361"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -250,6 +252,8 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
             .has_value();
+    if (page == 51949 || page == 1361)
+        return DecodeJapaneseKorean(bytes, page == 51949 ? FileEncoding::EucKr : FileEncoding::Johab, true).has_value();
     if (page == 54936 || page == 950)
         return DecodeChinese(bytes, page == 54936 ? FileEncoding::Gb18030 : FileEncoding::Big5, true).has_value();
     if (page == 65001) return IsUtf8(bytes);

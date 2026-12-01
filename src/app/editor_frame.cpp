@@ -55,6 +55,8 @@ wxString DocumentEncodingLabel(const DocumentSession& document) {
         case Big5:
         case Windows932:
         case Windows949:
+        case EucKr:
+        case Johab:
             return wxString::Format("ANSI (CP%u)", info.codePage);
         default:
             return "ANSI (" + name + ")";

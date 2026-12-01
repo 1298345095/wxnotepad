@@ -1194,3 +1194,38 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(core_port_adapters PRIVATE -Wl,--wrap=_ZNSt6chrono3_V212steady_clock3nowEv)
     add_subdirectory(tests/core_adapters)
 endif()
+
+add_executable(korean_multibyte_codec tests/korean_multibyte_codec.cpp)
+target_link_libraries(korean_multibyte_codec PRIVATE editor_features)
+target_compile_definitions(korean_multibyte_codec PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+if(MSVC)
+    target_compile_options(korean_multibyte_codec PRIVATE /utf-8)
+endif()
+add_test(NAME original_korean_multibyte_codecs COMMAND korean_multibyte_codec)
+set_tests_properties(original_korean_multibyte_codecs PROPERTIES TIMEOUT 30)
+
+add_editor_test(korean_multibyte_encoding original_korean_multibyte_encoding 90)
+target_compile_definitions(korean_multibyte_encoding PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+add_test(NAME original_korean_multibyte_native_keys COMMAND korean_multibyte_encoding)
+set_tests_properties(original_korean_multibyte_native_keys PROPERTIES TIMEOUT 90
+    ENVIRONMENT "WXNOTEPAD_KOREAN_MULTIBYTE_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_korean_multibyte_localized_${language} COMMAND korean_multibyte_encoding)
+    set_tests_properties(original_korean_multibyte_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_KOREAN_MULTIBYTE_NATIVE_KEYS=1;WXNOTEPAD_KOREAN_MULTIBYTE_LANGUAGE=${language}")
+endforeach()
+add_dependencies(korean_multibyte_encoding wxnotepad_catalogs)
+
+add_test(NAME original_korean_multibyte_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_encoding_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-process")
+set_tests_properties(original_korean_multibyte_process PROPERTIES TIMEOUT 90)
+
+add_test(NAME original_korean_multibyte_current_process COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/korean_multibyte_current_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}"
+    --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/korean-multibyte-current_process")
+set_tests_properties(original_korean_multibyte_current_process PROPERTIES TIMEOUT 90)

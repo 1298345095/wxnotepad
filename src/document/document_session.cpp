@@ -61,7 +61,8 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     using enum FileEncoding;
     if (encoding == Gbk) return EncodeGbk(bytes);
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
-    if (encoding == Windows932 || encoding == Windows949) return EncodeJapaneseKorean(bytes, encoding);
+    if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
+        return EncodeJapaneseKorean(bytes, encoding);
     return EncodeChinese(bytes, encoding);
 }
 
@@ -123,7 +124,7 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949;
+           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab;
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -201,7 +202,8 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
         bytes = *decoded;
     } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
-    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949) {
+    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucKr ||
+               loaded.encoding == Johab) {
         const auto decoded = DecodeJapaneseKorean(bytes, loaded.encoding);
         if (!decoded)
             // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.

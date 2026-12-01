@@ -115,15 +115,16 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
     constexpr std::array choices = {
-        Utf8,         Utf16Le,     Gbk,         Utf16Be,     Gb18030,      Big5,       Windows1252, Dos437,
-        Windows932,   Windows949,  Windows1250, Windows1251, Iso8859_1,    Iso8859_15, Windows1253, Windows1254,
-        Windows1255,  Windows1256, Windows1257, Windows1258, Windows874,   Dos850,     Dos858,      Dos852,
-        Dos720,       Dos864,      Dos775,      Dos855,      Dos866,       Dos863,     Dos737,      Dos869,
-        Dos862,       Dos861,      Dos865,      Dos860,      Dos857,       Iso8859_2,  Iso8859_3,   Iso8859_4,
-        Iso8859_5,    Iso8859_6,   Iso8859_7,   Iso8859_8,   Iso8859_9,    Iso8859_10, Iso8859_13,  Iso8859_14,
-        Iso8859_16,   Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U,        MacRoman,   MacLatin2,   MacArabic,
-        MacCroatian,  MacCyrillic, MacGreek,    MacHebrew,   MacIcelandic, MacThai,    MacTurkish,  MacRomanian,
-        MacUkrainian, Ebcdic37,    Ebcdic1140,  Ebcdic500,   Ebcdic870,    Ebcdic875,  Ebcdic1026};
+        Utf8,        Utf16Le,     Gbk,          Utf16Be,     Gb18030,     Big5,        Windows1252,  Dos437,
+        Windows932,  Windows949,  EucKr,        Johab,       Windows1250, Windows1251, Iso8859_1,    Iso8859_15,
+        Windows1253, Windows1254, Windows1255,  Windows1256, Windows1257, Windows1258, Windows874,   Dos850,
+        Dos858,      Dos852,      Dos720,       Dos864,      Dos775,      Dos855,      Dos866,       Dos863,
+        Dos737,      Dos869,      Dos862,       Dos861,      Dos865,      Dos860,      Dos857,       Iso8859_2,
+        Iso8859_3,   Iso8859_4,   Iso8859_5,    Iso8859_6,   Iso8859_7,   Iso8859_8,   Iso8859_9,    Iso8859_10,
+        Iso8859_13,  Iso8859_14,  Iso8859_16,   Iso8859_6I,  Iso8859_8I,  Koi8R,       Koi8U,        MacRoman,
+        MacLatin2,   MacArabic,   MacCroatian,  MacCyrillic, MacGreek,    MacHebrew,   MacIcelandic, MacThai,
+        MacTurkish,  MacRomanian, MacUkrainian, Ebcdic37,    Ebcdic1140,  Ebcdic500,   Ebcdic870,    Ebcdic875,
+        Ebcdic1026};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -234,6 +235,10 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
     add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
+    // TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+    add(korean, _("Johab"), EncodingChoice(FileEncoding::Johab));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+    add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
     const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));
