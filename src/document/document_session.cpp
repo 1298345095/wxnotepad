@@ -147,7 +147,8 @@ bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
            encoding == ChineseCns || encoding == Windows932 || encoding == Windows949 || encoding == EucKr ||
-           encoding == Johab || encoding == EucJp || encoding == Utf7 || encoding == Hz || IsIso2022JpEncoding(encoding) || IsMacCjkEncoding(encoding);
+           encoding == Johab || encoding == EucJp || encoding == Utf7 || encoding == Hz ||
+           IsIso2022JpEncoding(encoding) || IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
