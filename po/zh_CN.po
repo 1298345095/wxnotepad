@@ -167,6 +167,10 @@ msgstr "背景(&B)..."
 msgid "&Base64"
 msgstr "&Base64"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Bengali to Latin"
+msgstr "孟加拉文转拉丁字母(&B)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_MARGIN.
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
@@ -316,6 +320,10 @@ msgstr "默认(&D)..."
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_edit_commands.cpp
 msgid "&Delete"
 msgstr "删除(&D)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Devanagari to Latin"
+msgstr "天城文转拉丁字母(&D)"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Direct2D"
@@ -520,6 +528,10 @@ msgstr "M4 宏(&M)"
 #: src/syntax/syntax_catalog.cpp
 msgid "&MATLAB"
 msgstr "&MATLAB"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Malayalam to Latin"
+msgstr "马拉雅拉姆文转拉丁字母(&M)"
 
 #: src/app/editor_frame_favorites.cpp
 msgid "&Manage...\tAlt+F9"
@@ -1447,6 +1459,10 @@ msgstr "光标样式(&A)"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "C&haracter to Hex\tCtrl+Alt+X"
 msgstr "字符转十六进制(&H)\tCtrl+Alt+X"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "C&yrillic to Latin"
+msgstr "西里尔文转拉丁字母(&Y)"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "C/C++"
@@ -5235,7 +5251,7 @@ msgstr "韩语汉字词典不可用或转换失败。"
 
 #: src/app/editor_frame_transliteration.cpp
 msgid "The Windows transliteration service is unavailable or failed."
-msgstr "Windows 转译服务不可用或转换失败。"
+msgstr "Windows 转写服务不可用或执行失败。"
 
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
@@ -5453,6 +5469,22 @@ msgstr "特征"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
 msgstr "转义反斜线(&T)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Bengali text to Latin."
+msgstr "将选中的孟加拉文转写为拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Cyrillic text to Latin."
+msgstr "将选中的西里尔文转写为拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Devanagari text to Latin."
+msgstr "将选中的天城文转写为拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Malayalam text to Latin."
+msgstr "将选中的马拉雅拉姆文转写为拉丁字母。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Transparent ASMO (DOS-720)"

@@ -1239,6 +1239,12 @@ if(WIN32)
     target_compile_definitions(hangul_transliteration PRIVATE
         "HANGUL_STATE_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/hangul_reference.tsv\"")
     add_subdirectory(tests/hangul_transliteration)
+    add_gui_program(latin_transliteration tests/latin_transliteration.cpp app_shell)
+    target_compile_definitions(latin_transliteration PRIVATE
+        "LATIN_REFERENCE=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_reference.tsv\""
+        "LATIN_FILES=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/latin_files_reference.tsv\"")
+    add_dependencies(latin_transliteration wxnotepad_catalogs)
+    add_subdirectory(tests/latin_transliteration)
 endif()
 
 add_gui_program(file_properties_links tests/file_properties_links.cpp app_shell)
