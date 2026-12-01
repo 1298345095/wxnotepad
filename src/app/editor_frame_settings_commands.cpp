@@ -509,6 +509,29 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
         if (member == &OriginalSettings::showToolbar) AppendToolbarCommands(appearance.get());
     }
     appearance->AppendSeparator();
+    for (const auto& [label, mode] :
+         {std::pair{wxTRANSLATE("&Transparent Mode\tCtrl+0"), TransparentMode::AlwaysOn},
+          std::pair{wxTRANSLATE("Transparent on Los&ing Focus"), TransparentMode::Inactive}}) {
+        const int id = wxWindow::NewControlId();
+        // TRANSLATORS: Original IDM_VIEW_TRANSPARENT / IDM_VIEW_TRANSPARENT_INACTIVE,
+        // after Show Statusbar and before Full Screen Mode in Appearance.
+        auto* item = appearance->AppendCheckItem(id, wxGetTranslation(label));
+        if (!SupportsWindowTransparency()) {
+            item->SetHelp(_("Window transparency is unavailable on this desktop."));
+            item->Enable(false);
+        }
+        Bind(wxEVT_MENU, [this, mode](wxCommandEvent&) { ToggleWindowTransparency(mode); }, id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this, mode](wxUpdateUIEvent& event) {
+                const bool supported = SupportsWindowTransparency();
+                event.Enable(supported);
+                event.Check(supported && (settings_ ? settings_->values : defaults_).transparentMode == mode);
+            },
+            id);
+    }
+    if (!SupportsWindowTransparency())
+        appearance->Append(wxID_ANY, _("Window transparency is unavailable on this desktop."))->Enable(false);
     auto fullScreen = std::make_unique<wxMenu>();
     const auto fullScreenOptions = {
         // TRANSLATORS: Enter full screen when starting the editor (IDM_VIEW_FULLSCREEN_ON_START).

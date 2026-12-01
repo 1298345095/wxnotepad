@@ -202,6 +202,33 @@ void EditorFrame::AppendReloadEncodingCommands(wxMenu* reload) {
     append(_("&Default Encoding\tCtrl+Alt+F"), [this] { return ReloadQuickEncoding(QuickReloadEncoding::Default); });
     // TRANSLATORS: Open the source encoding chooser for this file (IDM_RECODE_SELECT).
     append(_("With &Encoding...\tF8"), [this] { return ReloadWithEncoding(); });
+    reload->AppendSeparator();
+    AppendLargeFileModeCommand(reload, true);
+}
+
+void EditorFrame::AppendLargeFileModeCommand(wxMenu* menu, bool reload) {
+    const int id = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_FILE_LARGE_FILE_MODE / IDM_FILE_LARGE_FILE_MODE_RELOAD.
+    menu->Append(id, _("&Large File Mode"));
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.IsLargeFileMode()); }, id);
+    Bind(
+        wxEVT_MENU,
+        [this, reload](wxCommandEvent&) {
+            OpenResult result{OpenStatus::Cancelled, {}};
+            if (reload && !document_.Path().empty())
+                result = LoadFile(DocumentLoad::ReloadLargeFileMode{
+                    [this] { return ConfirmDiscardChanges(_("Save changes to %s before reloading?")); }});
+            // Original reload falls back to converting the live document for
+            // a pathless document, cancellation, or a failed read.
+            if (!document_.ConvertToLargeFileMode())
+                wxMessageBox(_("Could not create large-file storage."), _("Large File Mode"), wxOK | wxICON_ERROR,
+                             this);
+            else if (result.status == OpenStatus::Failed)
+                wxMessageBox(result.error, _("Could not reload file"), wxOK | wxICON_ERROR, this);
+            UpdateDocumentState();
+            UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        },
+        id);
 }
 
 void EditorFrame::AppendEncodingCommands(wxMenu* file) {
@@ -294,6 +321,7 @@ int EditorFrame::AppendFileModeCommands(wxMenu* file) {
         readOnlyFile);
     const int readOnly = wxWindow::NewControlId();
     mode->AppendCheckItem(readOnly, _("&Read Only Mode\tF10"));
+    AppendLargeFileModeCommand(mode.get());
     file->AppendSubMenu(mode.get(), _("File &Mode"));
     mode.release();
     return readOnly;

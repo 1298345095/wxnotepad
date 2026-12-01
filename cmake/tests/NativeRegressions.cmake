@@ -783,7 +783,20 @@ if(UNIX)
 endif()
 
 add_gui_program(always_on_top tests/always_on_top.cpp app_shell)
+add_gui_program(window_transparency tests/window_transparency.cpp app_shell)
+add_dependencies(window_transparency wxnotepad_catalogs)
+foreach(language 1033 2052 1028)
+    add_test(NAME original_window_transparency_${language} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:window_transparency>" ${language} full)
+    set_tests_properties(original_window_transparency_${language} PROPERTIES TIMEOUT 60)
+endforeach()
 add_dependencies(always_on_top wxnotepad_catalogs)
+if(UNIX)
+    add_test(NAME original_window_transparency_unavailable COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_transparency>" 1033 unavailable)
+    set_tests_properties(original_window_transparency_unavailable PROPERTIES TIMEOUT 60)
+endif()
 foreach(language 1033 2052 1028)
     add_test(NAME original_always_on_top_${language} COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:always_on_top>" ${language})

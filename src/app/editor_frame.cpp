@@ -133,6 +133,8 @@ void EditorFrame::BindInitialWindowEvents() {
     });
     Bind(wxEVT_SHOW, [this, firstShow = true](wxShowEvent& event) mutable {
         if (event.IsShown()) {
+            if ((settings_ ? settings_->values : defaults_).transparentMode != TransparentMode::Off)
+                ApplyWindowTransparency(IsActive());
 #ifdef __WXMSW__
             // Recalculate native bar metrics on the shown window before laying out
             // the editor; Layout alone retains the pre-show non-client geometry.
@@ -239,6 +241,11 @@ void EditorFrame::RestoreEditorPreferences(const OriginalSettings& preferences) 
 }
 
 void EditorFrame::BindDocumentEvents() {
+    Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
+        if ((settings_ ? settings_->values : defaults_).transparentMode == TransparentMode::Inactive)
+            ApplyWindowTransparency(event.GetActive());
+        event.Skip();
+    });
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         UpdatePositionStatus();
         CallAfter([this] { RebuildToolbar(); });

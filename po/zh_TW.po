@@ -525,6 +525,11 @@ msgstr "重新載入後保持在檔案結尾(&K)。"
 msgid "&Language"
 msgstr "語言(&L)"
 
+#. TRANSLATORS: Original IDM_FILE_LARGE_FILE_MODE / IDM_FILE_LARGE_FILE_MODE_RELOAD.
+#: src/app/editor_frame_commands.cpp
+msgid "&Large File Mode"
+msgstr "大檔案模式(&L)"
+
 # Original Notepad4 zh-Hant: IDD_ALIGN/IDC_ALIGN_LEFT; adapted where needed.
 #: src/app/dialogs/align_lines_dialog.cpp
 msgid "&Left."
@@ -962,6 +967,10 @@ msgstr "切換摺疊(&T)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Tools"
 msgstr "工具(&T)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
+msgstr "透明模式(&T)\tCtrl+0"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "&TypeScript"
@@ -2065,6 +2074,10 @@ msgstr "無法在目的檔案旁建立暫存檔案。請檢查資料夾及存取
 #: src/app/editor_frame_commands.cpp
 msgid "Could not create desktop link"
 msgstr "無法建立桌面連結"
+
+#: src/app/editor_frame_commands.cpp src/document/document_session.cpp
+msgid "Could not create large-file storage."
+msgstr "無法建立大檔案儲存空間。"
 
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
@@ -3498,6 +3511,10 @@ msgstr "LaTeX 檔案"
 msgid "Label"
 msgstr "標籤"
 
+#: src/app/editor_frame_commands.cpp
+msgid "Large File Mode"
+msgstr "大檔案模式"
+
 #. TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (ISO 8859-1)"
@@ -4772,7 +4789,7 @@ msgid "Save changes to %s before opening recent files?"
 msgstr "開啟最近檔案前是否儲存對 %s 的變更？"
 
 # Original Notepad4 zh-Hant: IDS_ASK_SAVE (reload context); adapted where needed.
-#: src/app/editor_frame.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
 #, c-format
 msgid "Save changes to %s before reloading?"
 msgstr "重新載入前是否儲存對 %s 的變更？"
@@ -5710,6 +5727,10 @@ msgstr "將選取的馬拉雅拉姆文轉寫為拉丁字母。"
 msgid "Transparent ASMO (DOS-720)"
 msgstr "透明 ASMO (DOS-720)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr "離開後透明(&I)"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -6083,6 +6104,10 @@ msgstr "視窗標題顯示(&Y)"
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上無法取得視窗座標或還原預設位置。"
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
+msgstr "此桌面不支援整窗透明。"
 
 # Original Notepad4 zh-Hant: IDS_EOLMODENAME_CRLF; adapted where needed.
 #: src/app/dialogs/document_dialogs.cpp

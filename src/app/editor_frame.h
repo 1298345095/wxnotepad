@@ -128,6 +128,10 @@ private:
     bool AlwaysOnTopActive() const;
     void ApplyAlwaysOnTop();
     void ToggleAlwaysOnTop();
+    bool SupportsWindowTransparency() const;
+    void ApplyWindowTransparency(bool active);
+    void ToggleWindowTransparency(TransparentMode mode);
+    bool transparencyFailed_ = false;
     bool HandleEscapeKey(int modifiers);
     void MinimizeToTray();
     void ExitApplication();
@@ -200,6 +204,7 @@ private:
     void OpenFileFavorites();
     void ManageFileFavorites();
     void AppendReloadEncodingCommands(wxMenu* reload);
+    void AppendLargeFileModeCommand(wxMenu* menu, bool reload = false);
     void AppendEncodingCommands(wxMenu* file);
     std::unique_ptr<wxMenu> CreateEditMenu();
     std::unique_ptr<wxMenu> CreateLanguageMenu();

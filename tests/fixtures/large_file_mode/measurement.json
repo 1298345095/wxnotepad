@@ -1,0 +1,31 @@
+{
+  "revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+  "rows": [
+    {
+      "mib": 10,
+      "bytes": 10485775,
+      "options": 257,
+      "reloadLargeMs": 82.04749994911253,
+      "searchEditMs": 33.86810002848506,
+      "saveMs": 12.695000041276217,
+      "savedSha256": "475d5bfdc1c895b56ee390825a848baa538623b22641850c7ce68d46031bcf01",
+      "savedMemory": {
+        "working_set_bytes": 128651264,
+        "private_bytes": 103292928
+      }
+    },
+    {
+      "mib": 100,
+      "bytes": 104857615,
+      "options": 257,
+      "reloadLargeMs": 259.19689994771034,
+      "searchEditMs": 291.63340001832694,
+      "saveMs": 134.17490001302212,
+      "savedSha256": "a378bfedcde1c6c00a78b38b4c6706494f99eaf32b2a1c3c5ce490806688ef53",
+      "savedMemory": {
+        "working_set_bytes": 360153088,
+        "private_bytes": 361058304
+      }
+    }
+  ]
+}
