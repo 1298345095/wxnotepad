@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <print>
 #include <atomic>
+#include <exception>
 #include <stdexcept>
 #include <thread>
 #include <functional>
@@ -343,6 +344,7 @@ public:
         SetBackgroundColour(*wxLIGHT_GREY);
         SetDropTarget(new Target(*this));
         Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent& event) {
+            ++sourcePresses_;
             start_ = event.GetPosition();
             armed_ = true;
             if (delayFirstPress) {
@@ -352,6 +354,9 @@ public:
             }
         });
         Bind(wxEVT_MOTION, [this](wxMouseEvent& event) {
+            ++sourceMotions_;
+            lastSourceMotion_ = event.GetPosition();
+            lastSourceMotionLeftDown_ = event.LeftIsDown();
             if (!armed_ || !event.LeftIsDown() ||
                 (std::abs(event.GetX() - start_.x) <= 4 && std::abs(event.GetY() - start_.y) <= 4))
                 return;
@@ -392,6 +397,9 @@ public:
                    sourceStart_, sourceEnd_);
 #else
         std::fprintf(output, " native-result=%d", static_cast<int>(result));
+        std::fprintf(output, " armed=%d presses=%u motions=%u press=%d,%d motion=%d,%d motion-left=%d files=%zu",
+                     armed_, sourcePresses_, sourceMotions_, start_.x, start_.y, lastSourceMotion_.x,
+                     lastSourceMotion_.y, lastSourceMotionLeftDown_, files_.size());
 #endif
         const auto bounds = GetScreenRect();
         std::println(output, " screen-bounds={:d},{:d},{:d},{:d}", bounds.x, bounds.y, bounds.width, bounds.height);
@@ -429,6 +437,12 @@ private:
     bool dragging_ = false;
     unsigned int sourceAttempts_ = 0;
     const char* sourceStage_ = "idle";
+#ifdef __WXMSW__
+    unsigned int sourcePresses_ = 0;
+    unsigned int sourceMotions_ = 0;
+    wxPoint lastSourceMotion_;
+    bool lastSourceMotionLeftDown_ = false;
+#endif
 #ifdef __WXGTK__
     bool failed_ = false;
     GtkDragResult failedResult_ = GTK_DRAG_RESULT_SUCCESS;
@@ -506,6 +520,7 @@ void Drag([[maybe_unused]] wxFrame* frame, wxPoint from, wxPoint to, const wxStr
         // Native input continues while the UI thread runs the OLE modal loop.
         std::atomic<bool> released = false;
         bool sourceStarted = !sourceProcess;
+        GUITHREADINFO sourceState{sizeof(GUITHREADINFO)};
         std::jthread driver([&] {
             Sleep(150);
             native(from + wxPoint(10, 0));
@@ -514,7 +529,6 @@ void Drag([[maybe_unused]] wxFrame* frame, wxPoint from, wxPoint to, const wxStr
                 constexpr int sourceReadyTimeoutMilliseconds = 3000;
                 constexpr DWORD sourcePollMilliseconds = 10;
                 TestClock::StopWatch wait;
-                GUITHREADINFO sourceState{sizeof(GUITHREADINFO)};
                 // The peer panel does not capture on press. Wait for OLE's
                 // capture before raising another fullscreen window over it.
                 while (!(sourceStarted = GetGUIThreadInfo(sourceThread, &sourceState) && sourceState.hwndCapture) &&
@@ -557,6 +571,16 @@ void Drag([[maybe_unused]] wxFrame* frame, wxPoint from, wxPoint to, const wxStr
         if (cancel) {
             key(VK_ESCAPE, true);
             wxYield();
+        }
+        if (!sourceStarted) {
+            POINT cursor{};
+            GetCursorPos(&cursor);
+            std::fprintf(stderr,
+                         "[DEBUG-343drop] source=%ld thread=%lu foreground=%p active=%p focus=%p capture=%p "
+                         "flags=%lu from=%d,%d to=%d,%d cursor=%ld,%ld left=%d\n",
+                         sourceProcess, sourceThread, GetForegroundWindow(), sourceState.hwndActive,
+                         sourceState.hwndFocus, sourceState.hwndCapture, sourceState.flags, from.x, from.y, to.x, to.y,
+                         cursor.x, cursor.y, (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0);
         }
         Require(sourceStarted, "native peer must enter OLE drag before switching to the drop target");
     }
@@ -616,6 +640,17 @@ public:
         while (!wxFileExists(directory + "/done") && wait.Time() < 3000)
             Wait(20);
         if (!wxFileExists(directory + "/done")) wxKill(process, wxSIGTERM);
+#ifdef __WXMSW__
+        if (std::uncaught_exceptions()) {
+            std::fprintf(stderr, "[DEBUG-343drop] peer shutdown-complete=%d final source state: ",
+                         wxFileExists(directory + "/done"));
+            try {
+                PrintSourceState();
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "unavailable: %s\n", error.what());
+            }
+        }
+#endif
         wxFileName::Rmdir(directory, wxPATH_RMDIR_RECURSIVE);
     }
     wxString Value() const {
@@ -1204,6 +1239,12 @@ private:
 #endif
         if (wxFileExists(directory + "/quit")) {
             timer_.Stop();
+#ifdef __WXMSW__
+            {
+                wxFFile state(directory + "/source-state", "wb");
+                if (state.IsOpened()) peer->PrintSourceState(state.fp());
+            }
+#endif
             wxFFile done(directory + "/done", "wb");
             frame->Destroy();
             ExitMainLoop();

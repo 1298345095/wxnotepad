@@ -513,9 +513,10 @@ public:
         if (argc == 2 && wxString(argv[1]) == "--run-self-record") {
             wxString record;
             if (!wxGetEnv("WXNOTEPAD_RUN_RECORD", &record)) return false;
-            wxFFile output(record, "wb");
-            output.Write("own wxnotepad executable");
-            output.Close();
+            wxFFile output(record + ".pending", "wb");
+            if (!output.IsOpened() || !output.Write("own wxnotepad executable") || !output.Close() ||
+                !wxRenameFile(record + ".pending", record, true))
+                return false;
             CallAfter([this] { ExitMainLoop(); });
             return true;
         }
