@@ -106,3 +106,11 @@ foreach(direction source current)
     set_tests_properties(original_iso2022_kr_cn_${direction}_process PROPERTIES TIMEOUT 90
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endforeach()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME original_iso2022_kr_cn_raw_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/iso2022_kr_cn_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --raw
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/iso2022-kr-cn-raw-process")
+    set_tests_properties(original_iso2022_kr_cn_raw_process PROPERTIES TIMEOUT 90
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+endif()

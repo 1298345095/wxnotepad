@@ -5,6 +5,7 @@ from pathlib import Path
 
 import single_byte_encoding_process as lifecycle
 from cjk_current_process_helpers import CurrentEncodingCase, run_current_handoffs
+from iso2022_raw_process_helpers import RawIsoCase, run_raw_handoffs
 
 # Captured original parent bytes; internal source/current uses approved separate
 # source decoding, instead of replaying an unrelated current encoding on disk.
@@ -49,8 +50,16 @@ if __name__ == "__main__":
     parser.add_argument("--cmake-dir", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--current", action="store_true")
+    parser.add_argument("--raw", action="store_true")
     args = parser.parse_args()
-    if args.current:
+    if args.raw:
+        raw = bytes.fromhex("80c2a3ff")
+        cases = (
+            RawIsoCase(page, alias, source + raw, text.encode() + raw, source + raw)
+            for page, alias, source, text, _ in CODECS
+        )
+        run_raw_handoffs(args, cases)
+    elif args.current:
         run_current(args)
     else:
         lifecycle.CODECS = CODECS
