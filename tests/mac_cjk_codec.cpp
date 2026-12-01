@@ -37,11 +37,12 @@ int main() {
                     throw std::runtime_error("Original strict two-byte validity matches CP" + std::to_string(page));
             }
         }
+        const auto iso2022CnChoice = DefaultEncodingChoice(50229);
         if (MatchSourceEncoding("x-mac-japanese").encoding != DefaultEncodingChoice(10001)->encoding ||
-            MatchSourceEncoding("ISO-2022-CN").unsupportedCodePage != 50229)
-            throw std::runtime_error("Mac Japanese is supported; ISO-2022-CN retains unsupported CP50229");
+            !iso2022CnChoice.has_value() || MatchSourceEncoding("ISO-2022-CN").encoding != iso2022CnChoice->encoding)
+            throw std::runtime_error("Mac Japanese and ISO-2022-CN retain their distinct supported identities");
         std::puts("PASS: four original Mac CJK mappings, canonical Save/loss, exhaustive strict validity, "
-                  "supported x-mac-japanese CP10001 and unsupported ISO-2022-CN CP50229");
+                  "supported x-mac-japanese CP10001 and ISO-2022-CN CP50229");
     } catch (const std::exception& error) {
         DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
         return 1;
