@@ -53,3 +53,30 @@ set_tests_properties(original_korean_multibyte_codecs original_korean_multibyte_
     original_korean_multibyte_localized_2052 original_korean_multibyte_localized_1028
     original_korean_multibyte_process original_korean_multibyte_current_process
     PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+add_test(NAME original_euc_jp_codec COMMAND euc_jp_codec)
+set_tests_properties(original_euc_jp_codec PROPERTIES TIMEOUT 30)
+add_test(NAME original_euc_jp_encoding COMMAND euc_jp_encoding)
+set_tests_properties(original_euc_jp_encoding PROPERTIES TIMEOUT 90)
+add_test(NAME original_euc_jp_native_keys COMMAND euc_jp_encoding)
+set_tests_properties(original_euc_jp_native_keys PROPERTIES TIMEOUT 90 ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1")
+foreach(language 2052 1028)
+    add_test(NAME original_euc_jp_localized_${language} COMMAND euc_jp_encoding)
+    set_tests_properties(original_euc_jp_localized_${language} PROPERTIES TIMEOUT 90
+        ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1;WXNOTEPAD_EUC_JP_LANGUAGE=${language}")
+endforeach()
+foreach(direction source current)
+    set(euc_jp_direction)
+    if(direction STREQUAL "current")
+        set(euc_jp_direction --current)
+    endif()
+    add_test(NAME original_euc_jp_${direction}_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/euc_jp_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" ${euc_jp_direction}
+        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/euc-jp-${direction}-process")
+    set_tests_properties(original_euc_jp_${direction}_process PROPERTIES TIMEOUT 90)
+endforeach()
+set_tests_properties(original_euc_jp_codec original_euc_jp_encoding original_euc_jp_native_keys
+    original_euc_jp_localized_2052 original_euc_jp_localized_1028
+    original_euc_jp_source_process original_euc_jp_current_process
+    PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")

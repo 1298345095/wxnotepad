@@ -7,6 +7,7 @@ add_library(fuzz_subjects STATIC
     ../../src/document/encoding/single_byte_codec.cpp
     ../../src/document/encoding/chinese_codec.cpp
     ../../src/document/encoding/japanese_korean_codec.cpp
+    ../../src/document/encoding/euc_jp_codec.cpp
     ../../src/document/encoding/korean_multibyte_codec.cpp
     ../../src/document/encoding/mac_cjk_codec.cpp
     ../../src/document/encoding/wx_conversion.cpp

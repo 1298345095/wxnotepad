@@ -6,6 +6,7 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include <wx/filename.h>
@@ -132,6 +133,7 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
 
     {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
     {FileEncoding::Johab, 1361, "Johab", "CP1361"},
+    {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
 });
 static_assert([] {
     for (size_t index = 0; index < fileEncodings.size(); ++index) {
@@ -255,6 +257,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
         page == 857 || page == 37 || page == 1140 || page == 500 || page == 870 || page == 875 || page == 1026)
         return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
+    if (page == 20932) return DecodeEucJp(bytes, true).has_value();
     for (const auto encoding : {FileEncoding::MacChineseSimplified, FileEncoding::MacChineseTraditional,
                                 FileEncoding::MacJapanese, FileEncoding::MacKorean}) {
         if (FindFileEncodingInfo(encoding).codePage == page) return DecodeMacCjk(bytes, encoding, true).has_value();

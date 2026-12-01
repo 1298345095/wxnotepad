@@ -502,3 +502,45 @@ current encoding, the original consumes CR as part of a malformed pair and the
 child uses LF. Tests retain the independently captured child Unicode, LF mode
 and canonical Save bytes (`EA B0 80 E6 BC 3F 0A`) for Restart and New Window,
 while preserving the parent's current/source distinction and read-only state.
+
+
+## Original EUC-JP (CP20932)
+
+EUC Japanese retains the original numeric identity 20932, `euc-jp`, `eucjp`
+and `ujis` aliases, Japanese picker position after Shift-JIS, identifier and
+separate source/current choices. Explicit Open, F8, F9, numeric defaults,
+Save variants, backups and process restoration share the existing lifecycle.
+No additional automatic-detection heuristic is used.
+
+Windows uses the original numeric NLS converter. Linux iconv does not provide
+CP20932 or CP51932; generic EUC-JP and EUC-JP-MS have different byte framing.
+The Linux codec reuses the common JIS repertoires with the independently
+measured Windows extensions, private-use positions, canonical bytes and
+undefined slots. The complete original single-byte, pair and SS3 input file,
+its actual Open/Save output and every BMP scalar's actual Save bytes are
+retained in [the CP20932 fixtures](../tests/fixtures/encoding_318/README.md).
+
+CP20932 supports SS2 halfwidth characters at 8E A1–DF, but treats 8F as a
+standalone U+008F control, not an SS3 introducer. 8F A1 A1 therefore decodes
+as U+008F U+3000. 8F A2 AF becomes U+008F U+30FB and fails strict validation.
+Its JIS X 0212 representation uses a lead A1–FE and a seven-bit trail 21–7E:
+U+02D8 uses A2 2F and U+4E02 uses B0 21 in both directions. GNU EUC-JP uses
+8F-prefixed triples instead. CP20932 also leaves A2 37 and A2 71 undefined,
+where GNU EUC-JP assigns fullwidth tilde and numero sign. No similarly named
+codec substitutes for these original semantics.
+
+Malformed pairs consume their non-NUL trail together and decode as U+30FB;
+a NUL trail remains a separate character. Explicit decoding preserves original
+C1/private-use positions even when they cannot be saved without replacement.
+Loss confirmation retains the existing immediate Cancel behavior and one
+question mark per unsupported UTF-16 code unit. JIS X 0212 output itself does
+not trigger loss confirmation. Rich editor text, selection, Undo/Redo and save
+points retain the existing behavior. Explicit-legacy backups store the original
+UTF-8 editor buffer.
+
+Original New Window captures distinguish source and current codecs. An EUC-JP
+source with UTF-8 current is re-detected with the child's defaults before that
+current choice is restored. A UTF-8 source with EUC-JP current is reinterpreted
+as CP20932 in the child. Its malformed/control characters can require loss
+confirmation and canonicalize on Save; tests assert the original child's real
+bytes instead of assuming a round trip.

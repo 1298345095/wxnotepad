@@ -123,6 +123,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Windows1252,
                                     Dos437,
                                     Windows932,
+                                    EucJp,
                                     Windows949,
                                     Johab,
                                     EucKr,
@@ -301,6 +302,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
     add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+    add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
     // TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
     add(japanese, _("Mac Japanese"), EncodingChoice(FileEncoding::MacJapanese));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
