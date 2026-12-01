@@ -2,7 +2,6 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/iso2022_decode.h"
 #include "document/encoding/euc_jp_codec.h"
-#include "document/encoding/gbk_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/wx_conversion.h"
 #include <array>
@@ -62,7 +61,8 @@ std::string DecodePlane(std::string_view bytes, Plane plane) {
 #endif
 } // namespace
 
-std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page) {
+std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, NativeByteRanges* raw) {
+    if (raw) raw->clear();
     if (bytes.empty()) return std::string{};
 #ifdef __WXMSW__
     const auto count = static_cast<int>(bytes.size());
@@ -76,6 +76,18 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page) 
 #else
     (void)page;
     std::string result;
+    const auto appendRaw = [&](std::string_view part) {
+        for (const unsigned char ch : part) {
+            const auto position = static_cast<intptr_t>(result.size());
+            if (raw && ch >= 0x80) {
+                if (!raw->empty() && raw->back().end == position)
+                    raw->back().end = position + 1;
+                else
+                    raw->push_back({position, position + 1});
+            }
+            result += static_cast<char>(ch);
+        }
+    };
     Plane active = Plane::Ascii;
     Plane shifted = Plane::Ascii;
     bool initialShifts = true;
@@ -113,8 +125,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page) 
         if (active == Plane::Ascii) {
             auto end = offset + 1;
             while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut) ++end;
-            // Raw high-bit fallback policy is documented with its captured ACP.
-            result += DecodeGbk(bytes.substr(offset, end - offset)).value();
+            // Linux retains undesignated high-bit fragments as marked raw bytes.
+            appendRaw(bytes.substr(offset, end - offset));
             offset = end;
         } else if (active == Plane::Kana) {
             if (!ch) {
@@ -141,7 +153,7 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page) 
                 // NLS stops the entire remaining conversion at a NUL trail,
                 // except the final incomplete pair which remains raw text.
                 if (offset + 2 < bytes.size() && bytes[offset + 1] == '\0') return result;
-                if (bytes[offset] != ShiftOut) result += DecodeGbk(bytes.substr(offset, 1)).value();
+                if (bytes[offset] != ShiftOut) appendRaw(bytes.substr(offset, 1));
                 ++offset;
             }
         }
