@@ -9,6 +9,9 @@ from pathlib import Path
 from encoding_capture import prepare_capture
 from original_host import Original, user
 
+MB_ERR_INVALID_CHARS = 0x00000008
+WC_NO_BEST_FIT_CHARS = 0x00000400
+
 
 def nls_inventory(output):
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -33,7 +36,7 @@ def nls_inventory(output):
     for data in decoded:
         count = kernel.MultiByteToWideChar(20932, 0, data, len(data), target, len(target))
         text = target[:count]
-        strict = kernel.MultiByteToWideChar(20932, 8, data, len(data), target, len(target))
+        strict = kernel.MultiByteToWideChar(20932, MB_ERR_INVALID_CHARS, data, len(data), target, len(target))
         rows.append([data.hex(), text, bool(strict)])
     (output / "nls-decode.json").write_text(json.dumps(rows, ensure_ascii=True), encoding="utf8")
     rows = []
@@ -43,7 +46,9 @@ def nls_inventory(output):
             continue
         loss = c.c_int()
         text = chr(scalar)
-        count = kernel.WideCharToMultiByte(20932, 0x400, text, 1, target_bytes, len(target_bytes), None, c.byref(loss))
+        count = kernel.WideCharToMultiByte(
+            20932, WC_NO_BEST_FIT_CHARS, text, 1, target_bytes, len(target_bytes), None, c.byref(loss)
+        )
         if not loss.value:
             count = kernel.WideCharToMultiByte(20932, 0, text, 1, target_bytes, len(target_bytes), None, None)
         rows.append([scalar, target_bytes.raw[:count].hex(), bool(loss.value)])

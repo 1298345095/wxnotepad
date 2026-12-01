@@ -5,6 +5,9 @@ import ctypes as c
 import json
 from pathlib import Path
 
+MB_ERR_INVALID_CHARS = 0x00000008
+WC_NO_BEST_FIT_CHARS = 0x00000400
+
 
 def capture(output):
     output.mkdir(parents=True, exist_ok=False)
@@ -28,7 +31,7 @@ def capture(output):
             size = kernel.MultiByteToWideChar(page, flags, data, len(data), destination, 16)
             return destination[:size]
 
-        def encode(text, flags=0x400):
+        def encode(text, flags=WC_NO_BEST_FIT_CHARS):
             destination = c.create_string_buffer(32)
             loss = c.c_int()
             size = kernel.WideCharToMultiByte(
@@ -54,7 +57,7 @@ def capture(output):
         )
         rows[page] = {
             "valid": bool(kernel.IsValidCodePage(page)),
-            "samples": {data.hex(): [decode(data), decode(data, 8)] for data in samples},
+            "samples": {data.hex(): [decode(data), decode(data, MB_ERR_INVALID_CHARS)] for data in samples},
             "encode": {text: [encode(text)[0].hex(), encode(text)[1]] for text in ("가갂漢", "A€∞Ā中😀\ue000\r\n")},
             "leads": [value for value in range(256) if kernel.IsDBCSLeadByteEx(page, value)],
         }
@@ -65,7 +68,7 @@ def capture(output):
         for value in range(65536):
             data = value.to_bytes(2, "big")
             pairs.append(decode(data))
-            strict.append(bool(decode(data, 8)))
+            strict.append(bool(decode(data, MB_ERR_INVALID_CHARS)))
             if 0xD800 <= value <= 0xDFFF:
                 reverse.append(None)
             else:
@@ -74,7 +77,7 @@ def capture(output):
                 reverse.append([encoded.hex(), loss, normal.hex()])
         data = {
             "single": [decode(bytes([value])) for value in range(256)],
-            "single_strict": [bool(decode(bytes([value]), 8)) for value in range(256)],
+            "single_strict": [bool(decode(bytes([value]), MB_ERR_INVALID_CHARS)) for value in range(256)],
             "pairs": pairs,
             "strict": strict,
             "encode": reverse,

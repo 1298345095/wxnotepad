@@ -1,89 +1,34 @@
 """Korean current encoding handoffs reinterpret an independently UTF-8 source."""
 
 import argparse
-import json
-import tempfile
 from pathlib import Path
 
+from cjk_current_process_helpers import CurrentEncodingCase, run_current_handoffs
 from korean_multibyte_encoding_process import CODECS
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
-from single_byte_encoding_process import unchanged
-from startup_multifile_process import package_pids, stop_scene
 
 
 def run(args, *, codecs=CODECS, fixtures=None, child_eol_mode=None):
-    args.evidence.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="korean-multibyte-current-") as name:
-        root = Path(name)
-        executable = bundle_application(
-            args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
-        )
-        config = executable.parent / "Notepad4.ini"
-        fixtures = fixtures or Path(__file__).parent / "fixtures/encoding_319"
-        records = []
+    fixtures = fixtures or Path(__file__).parent / "fixtures/encoding_319"
+
+    def cases():
         for page, _, original_bytes, text, _ in codecs:
-            source = text.encode()
-            child_text = (fixtures / f"cp{page}.current.utf8").read_bytes().decode()
-            expected_saved = (fixtures / f"cp{page}.current.saved.bin").read_bytes()
-            for transition, caption in (("new-window", "Open in New Window"), ("restart", "Restart")):
-                children = root / f"children-{page}-{transition}"
-                children.mkdir()
-                previous_pids = package_pids(executable)
-                settings(config, 1033, "DefaultEncoding=1252\nFileWatchingMode=0\n", save=True)
-                path = root / f"source-{page}-{transition}.txt"
-                path.write_bytes(source)
-                app = Process(
-                    executable,
-                    root / f"app-{page}-{transition}",
-                    environment(executable, children, "en"),
-                    arguments=("-e", "utf-8", "--startup-encoding", str(page), "-ro", str(path)),
-                )
-                child = None
-                failure = None
-                try:
-                    before = dict(app.state)
-                    assert before["encoding"] == f"CP{page}" and before["length"] == str(len(source)), before
-                    assert before["title"].startswith("*") and before["read_only"] == "1", before
-                    previous = {folder.name for folder in children.iterdir()}
-                    if transition == "restart":
-                        app.begin("menu", str(menu_id(app.state, caption)))
-                        assert app.process.wait(timeout=10) == 0
-                    else:
-                        app.send("menu", str(menu_id(app.state, caption)))
-                        unchanged(before, app.state)
-                    child = wait_child(children, previous)
-                    assert child.state["encoding"] == f"CP{page}" and child.state["read_only"] == "1", child.state
-                    assert child.state["length"] == str(len(child_text.encode())), child.state
-                    assert child.state["dirty"] == "0" and child.state["bom"] == "0", child.state
-                    if child_eol_mode is not None:
-                        assert child.state["eol_mode"] == child_eol_mode, child.state
-                    assert child.state["can_undo"] == "0" and child.state["can_redo"] == "0", child.state
-                    assert path.read_bytes() == source
-                    destination = root / f"saved-{page}-{transition}.txt"
-                    child.send("save", str(destination))
-                    assert destination.read_bytes() == expected_saved and path.read_bytes() == source
-                    records.append({"page": page, "transition": transition, "parent": before, "child": child.state})
-                    child.close()
-                    if transition == "new-window":
-                        destination = root / f"parent-{page}.txt"
-                        app.send("save", str(destination))
-                        assert destination.read_bytes() == original_bytes
-                        assert path.read_bytes() == source
-                        app.close()
-                except BaseException as error:
-                    failure = error
-                    raise
-                finally:
-                    stop_scene(
-                        executable, previous_pids, (app, child), failure, "Owned Korean multibyte current cleanup"
-                    )
-                print(
-                    f"PASS: CP{page} {transition} original legacy-current source decoding, read-only and real bytes",
-                    flush=True,
-                )
-        (args.evidence / root.name / "processes.json").write_text(
-            json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+            yield CurrentEncodingCase(
+                page=page,
+                source=text.encode(),
+                parent_saved=original_bytes,
+                child_utf8=(fixtures / f"cp{page}.current.utf8").read_bytes().decode().encode(),
+                child_saved=(fixtures / f"cp{page}.current.saved.bin").read_bytes(),
+                child_eol_mode=child_eol_mode,
+            )
+
+    run_current_handoffs(
+        args,
+        cases(),
+        temporary_prefix="korean-multibyte-current-",
+        configuration="DefaultEncoding=1252\nFileWatchingMode=0\n",
+        cleanup_message="Owned Korean multibyte current cleanup",
+        success_message="PASS: CP{page} {transition} original legacy-current source decoding, read-only and real bytes",
+    )
 
 
 if __name__ == "__main__":
