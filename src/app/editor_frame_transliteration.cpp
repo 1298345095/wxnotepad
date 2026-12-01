@@ -2,6 +2,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/custom_case.h"
 #include <wx/menu.h>
+#include <wx/msgdlg.h>
 #include <memory>
 #include <wx/translation.h>
 #include <array>
@@ -27,15 +28,38 @@ void EditorFrame::AppendTransliterationCommands(wxMenu* tools) {
         Conversion{wxTRANSLATE("Japanese Katakana to &Hiragana"),
                    wxTRANSLATE("Convert selected Japanese katakana to hiragana."), CustomCaseCommand::Hiragana},
         Conversion{wxTRANSLATE("Japanese Hiragana to &Katakana"),
-                   wxTRANSLATE("Convert selected Japanese hiragana to katakana."), CustomCaseCommand::Katakana}};
+                   wxTRANSLATE("Convert selected Japanese hiragana to katakana."), CustomCaseCommand::Katakana},
+#ifdef __WXMSW__
+        Conversion{wxTRANSLATE("Korean Han&ja to Hangul"), wxTRANSLATE("Convert selected Korean Hanja to Hangul."),
+                   CustomCaseCommand::HanjaToHangul},
+        Conversion{wxTRANSLATE("Korean Han&gul Decomposition"),
+                   wxTRANSLATE("Decompose selected Korean Hangul using the Windows transliteration service."),
+                   CustomCaseCommand::HangulDecomposition},
+#endif
+    };
     for (const auto& command : commands) {
-        if (command.mapping == CustomCaseCommand::SimplifiedChinese || command.mapping == CustomCaseCommand::Hiragana)
+        if (command.mapping == CustomCaseCommand::SimplifiedChinese || command.mapping == CustomCaseCommand::Hiragana ||
+            command.mapping == CustomCaseCommand::HanjaToHangul)
             transliteration->AppendSeparator();
         const int id = wxWindow::NewControlId();
         transliteration->Append(id, wxGetTranslation(command.label), wxGetTranslation(command.help));
         Bind(
             wxEVT_MENU,
             [this, mapping = command.mapping](wxCommandEvent&) {
+#ifdef __WXMSW__
+                if (mapping == CustomCaseCommand::HanjaToHangul) {
+                    if (!editor_->ConvertHanja())
+                        wxMessageBox(_("The Korean Hanja dictionary is unavailable or failed."), "wxnotepad",
+                                     wxOK | wxICON_WARNING, this);
+                    return;
+                }
+                if (mapping == CustomCaseCommand::HangulDecomposition) {
+                    if (!editor_->Send(Scintilla::Message::CustomCaseMapping, mapping))
+                        wxMessageBox(_("The Windows transliteration service is unavailable or failed."), "wxnotepad",
+                                     wxOK | wxICON_WARNING, this);
+                    return;
+                }
+#endif
                 editor_->Send(Scintilla::Message::CustomCaseMapping, mapping);
             },
             id);
