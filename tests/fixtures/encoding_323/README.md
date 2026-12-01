@@ -42,6 +42,13 @@ reviewing 323/HZ-POLICY.md in external evidence:
   port retain their true numeric identity and use actual converter semantics,
   including malformed high-bit data. No automatic detection rule was added.
 
+The user separately approved preserving actual disk source and selected current
+Save format across internal Restart/New Window. Thus UTF-8 literal shift text
+stays literal when current encoding is UTF-7 or HZ; a seven-bit source with
+current UTF-8 still decodes as its actual source. This corrects the original
+current-as-source handoff; it does not transfer unsaved text. The new process
+case checks both directions, read-only state, Undo/save points and disk bytes.
+
 HZ's native output may leave a final Chinese shift open, consumes unusual
 high-bit pairs, and has CP20936 private/control mappings. The implementation
 retains these measured numeric semantics. It does not substitute GBK, EUC-CN or
