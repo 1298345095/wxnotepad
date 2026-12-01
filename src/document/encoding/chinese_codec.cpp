@@ -1,6 +1,7 @@
 // Conversion boundaries adapted from Notepad4 89b8b36 EditLoadFile/EditSaveFile.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/chinese_codec.h"
+#include "document/encoding/chinese_cns_codec.h"
 #include "document/encoding/wx_conversion.h"
 #include "UniConversion.h"
 #include <algorithm>
@@ -131,6 +132,7 @@ std::optional<std::string> CompatibilityEncode(unsigned scalar, FileEncoding enc
 } // namespace
 
 std::optional<std::string> DecodeChinese(std::string_view bytes, FileEncoding encoding, bool strict) {
+    if (encoding == FileEncoding::ChineseCns) return DecodeChineseCns(bytes, strict);
     using namespace EncodingConversion;
     if (bytes.empty()) return std::string{};
 #ifdef __WXMSW__
@@ -164,6 +166,7 @@ std::optional<std::string> DecodeChinese(std::string_view bytes, FileEncoding en
 }
 
 LegacyEncoded EncodeChinese(std::string_view utf8, FileEncoding encoding) {
+    if (encoding == FileEncoding::ChineseCns) return EncodeChineseCns(utf8);
     using namespace EncodingConversion;
     const auto text = ToWide(wxMBConvUTF8(), utf8);
     if (text->empty()) return {{}, false};
