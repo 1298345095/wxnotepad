@@ -1195,6 +1195,30 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(tests/core_adapters)
 endif()
 
+add_executable(mac_cjk_codec tests/mac_cjk_codec.cpp)
+target_link_libraries(mac_cjk_codec PRIVATE editor_features)
+target_compile_definitions(mac_cjk_codec PRIVATE
+    "MAC_CJK_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
+if(MSVC)
+    target_compile_options(mac_cjk_codec PRIVATE /utf-8)
+endif()
+add_gui_program(mac_cjk_encoding tests/single_byte_encoding.cpp app_shell)
+target_compile_definitions(mac_cjk_encoding PRIVATE MAC_CJK_CODECS
+    "SINGLE_BYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_320\"")
+add_dependencies(mac_cjk_encoding wxnotepad_catalogs)
+
+add_executable(korean_multibyte_codec tests/korean_multibyte_codec.cpp)
+target_link_libraries(korean_multibyte_codec PRIVATE editor_features)
+target_compile_definitions(korean_multibyte_codec PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+if(MSVC)
+    target_compile_options(korean_multibyte_codec PRIVATE /utf-8)
+endif()
+add_gui_program(korean_multibyte_encoding tests/korean_multibyte_encoding.cpp app_shell)
+target_compile_definitions(korean_multibyte_encoding PRIVATE
+    "KOREAN_MULTIBYTE_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_319\"")
+add_dependencies(korean_multibyte_encoding wxnotepad_catalogs)
+
 add_executable(euc_jp_codec tests/euc_jp_codec.cpp)
 target_link_libraries(euc_jp_codec PRIVATE editor_features)
 target_compile_definitions(euc_jp_codec PRIVATE
@@ -1202,29 +1226,10 @@ target_compile_definitions(euc_jp_codec PRIVATE
 if(MSVC)
     target_compile_options(euc_jp_codec PRIVATE /utf-8)
 endif()
-add_test(NAME original_euc_jp_codec COMMAND euc_jp_codec)
-set_tests_properties(original_euc_jp_codec PROPERTIES TIMEOUT 30)
-
-add_editor_test(euc_jp_encoding original_euc_jp_encoding 90)
+add_gui_program(euc_jp_encoding tests/euc_jp_encoding.cpp app_shell)
 target_compile_definitions(euc_jp_encoding PRIVATE
     "EUC_JP_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_318\"")
-add_test(NAME original_euc_jp_native_keys COMMAND euc_jp_encoding)
-set_tests_properties(original_euc_jp_native_keys PROPERTIES TIMEOUT 90 ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1")
-foreach(language 2052 1028)
-    add_test(NAME original_euc_jp_localized_${language} COMMAND euc_jp_encoding)
-    set_tests_properties(original_euc_jp_localized_${language} PROPERTIES TIMEOUT 90
-        ENVIRONMENT "WXNOTEPAD_EUC_JP_NATIVE_KEYS=1;WXNOTEPAD_EUC_JP_LANGUAGE=${language}")
-endforeach()
 add_dependencies(euc_jp_encoding wxnotepad_catalogs)
 
-foreach(direction source current)
-    set(euc_jp_direction)
-    if(direction STREQUAL "current")
-        set(euc_jp_direction --current)
-    endif()
-    add_test(NAME original_euc_jp_${direction}_process COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/euc_jp_process.py" "$<TARGET_FILE:wxnotepad>"
-        --cmake-dir "${CMAKE_BINARY_DIR}" ${euc_jp_direction}
-        --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/euc-jp-${direction}-process")
-    set_tests_properties(original_euc_jp_${direction}_process PROPERTIES TIMEOUT 90)
-endforeach()
+# Register new CJK cases after the existing fuzz and core-adapter child directories.
+add_subdirectory(tests/cjk_codecs)

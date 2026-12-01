@@ -4,7 +4,7 @@ File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
 BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
-DOS-437 and the explicit OEM/DOS pages listed below, CP932, CP949, ISO-8859-1–10, -13–16,
+DOS-437 and the explicit OEM/DOS pages listed below, CP932, CP949, EUC-KR, Johab, ISO-8859-1–10, -13–16,
 ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
@@ -240,7 +240,7 @@ choices are reported rather than relabeled. The remaining original codecs are:
 | Group | Unmigrated encodings / code pages |
 | --- | --- |
 | Unicode | UTF-7 (65000) |
-| Asian | EUC-JP 20932, Johab 1361, EUC-KR 51949, Chinese CNS 20000 |
+| Asian | EUC-JP 20932, Chinese CNS 20000 |
 | Macintosh | 10008, 10002, 10001, 10003 |
 | Stateful | HZ 52936; ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 |
 
@@ -439,6 +439,69 @@ is therefore CR, while the parent's decoded EBCDIC text uses CRLF. A legacy
 current child also derives EOL mode from the newly decoded source. Independent
 original parent/child captures specify this distinction; the process fixtures
 assert the child's exact mode as well as its Save bytes and retained parent state.
+
+## Macintosh CJK codecs
+
+Mac Simplified Chinese 10008, Traditional Chinese 10002, Japanese 10001 and
+Korean 10003 retain their original aliases, numeric settings, identifiers,
+status names and category positions. Explicit source, current and default
+choices use the existing Open, F8/F9, Save, Save As, Save Copy, backup and
+process restoration workflows. No encoding-detection guess is added.
+
+All four Windows converters are available on the measured host. Linux iconv
+lacks the exact Macintosh CJK converters; both platforms use complete captured
+Mac mappings. They preserve distinctions from GBK/Big5/CP932/CP949, including
+Mac Japanese A0 as NBSP and Mac Korean C9 as NUL. Malformed pairs consume both
+bytes except for a following NUL, and Japanese replacement uses U+30FB. Strict
+candidate validation preserves the independently observed original rejected
+positions. Canonical Save bytes and per-UTF-16-unit loss substitution come from
+the original conversion behavior.
+
+Source and current encodings remain independent across Restart and New Window.
+An original CP10008 current-encoding child reinterpreting UTF-8 source can consume
+the CR in a malformed pair and select LF; the retained original child buffer,
+EOL mode and actual Save bytes specify that behavior. Ordinary explicit-legacy
+backups retain the original UTF-8 editor-buffer boundary. See
+[the Macintosh CJK fixtures](../tests/fixtures/encoding_320/README.md) for capture
+provenance, platform capabilities and reproducible mapping generation.
+
+## EUC-KR and Johab
+
+EUC-KR (51949) and Johab (1361) retain separate original numeric settings,
+identifiers, aliases and Korean picker entries. The original Korean order is
+Unified Hangul Code, Johab, EUC Korean; the Simplified/Traditional Chinese
+EUC labels are `EUC 韩语` and `EUC 韓語`. The existing source, current and default
+encoding workflows supply explicit Open, command-line aliases, F8/F9, status,
+Encoding Identifier, every Save variant, backup and process restoration.
+No additional detection guess is introduced. Original CP949 aliases, including
+`korean`, `ksx1001` and `ksc56011987`, keep selecting CP949; explicit `euc-kr`,
+`euckr`, `cseuckr`, `Johab`, `johab`, `cp1361` and `ms1361` retain their own identities.
+
+The pinned original's Windows converters provide both numeric pages. Linux
+iconv supplies EUC-KR and CP1361/JOHAB, but no CP51949 name; measured undefined
+and malformed inputs differ. Both platforms therefore use independently captured
+original single-byte, valid-pair and canonical reverse mappings. For example,
+EUC-KR `81 41` is U+0081 followed by A, while CP949 reads 갂. Johab represents
+가 as `88 61`, versus EUC-KR/CP949 `B0 A1`. EUC-KR `C9 A1` produces NUL followed
+by `?`, and `FE FE` produces U+F8EA twice. Strict weak/default/declaration
+validation preserves the original validity rules; explicit Open retains the
+original replacement and private-use behavior. A malformed lead consumes a
+non-NUL trail; a following NUL remains a separate code unit.
+
+The independent [original fixtures](../tests/fixtures/encoding_319/README.md)
+retain all single-byte/two-byte Open and actual Save outputs, loss substitutions,
+and real original source/current New Window observations. The generator uses
+separate native API observations of all BMP encodes and all single/pair decodes,
+checked against those original application captures. Save uses original canonical
+bytes and one question mark per unrepresentable UTF-16 unit; cancellation remains
+immediate and preserves disk, rich text, selection and history. Explicit-legacy
+backups retain the existing UTF-8 buffer boundary.
+
+When a UTF-8 source containing 가漢 plus CRLF is reopened using either Korean
+current encoding, the original consumes CR as part of a malformed pair and the
+child uses LF. Tests retain the independently captured child Unicode, LF mode
+and canonical Save bytes (`EA B0 80 E6 BC 3F 0A`) for Restart and New Window,
+while preserving the parent's current/source distinction and read-only state.
 
 
 ## Original EUC-JP (CP20932)

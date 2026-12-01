@@ -7,6 +7,7 @@
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include <wx/filename.h>
 #include <wx/intl.h>
@@ -125,6 +126,13 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Ebcdic870, 870, "EBCDIC (Latin-2)", "CP870"},
     {FileEncoding::Ebcdic875, 875, "EBCDIC (Greek)", "CP875"},
     {FileEncoding::Ebcdic1026, 1026, "EBCDIC (Latin-5)", "CP1026"},
+    {FileEncoding::MacChineseSimplified, 10008, "Mac GB-2312", "CP10008"},
+    {FileEncoding::MacChineseTraditional, 10002, "Mac Big5", "CP10002"},
+    {FileEncoding::MacJapanese, 10001, "Mac Japanese", "CP10001"},
+    {FileEncoding::MacKorean, 10003, "Mac Korean", "CP10003"},
+
+    {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
+    {FileEncoding::Johab, 1361, "Johab", "CP1361"},
     {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
 });
 static_assert([] {
@@ -250,9 +258,15 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
         return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 20932) return DecodeEucJp(bytes, true).has_value();
+    for (const auto encoding : {FileEncoding::MacChineseSimplified, FileEncoding::MacChineseTraditional,
+                                FileEncoding::MacJapanese, FileEncoding::MacKorean}) {
+        if (FindFileEncodingInfo(encoding).codePage == page) return DecodeMacCjk(bytes, encoding, true).has_value();
+    }
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
             .has_value();
+    if (page == 51949 || page == 1361)
+        return DecodeJapaneseKorean(bytes, page == 51949 ? FileEncoding::EucKr : FileEncoding::Johab, true).has_value();
     if (page == 54936 || page == 950)
         return DecodeChinese(bytes, page == 54936 ? FileEncoding::Gb18030 : FileEncoding::Big5, true).has_value();
     if (page == 65001) return IsUtf8(bytes);
