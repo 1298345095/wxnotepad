@@ -59,6 +59,23 @@ independent NLS inventory; `tools/generate_mac_cjk_mappings.py CAPTURE OUTPUT`
 reconstructs the committed mapping header from that inventory. The header records
 each source capture's SHA-256. Regeneration was compared byte-for-byte.
 
+Both utility outputs must resolve inside the invocation's current working
+directory, including symlink destinations. The API capture requires a fresh
+output directory. For an external evidence location, select its parent with the
+native probe's `--cwd` option and pass a new relative output directory to
+`capture_mac_cjk_api.py`. This check happens before creating that directory or
+loading Windows NLS.
+
+Run the generator from the repository root when updating the checked-in header:
+
+```text
+python tools/generate_mac_cjk_mappings.py F:/wxnotepad-evidence/cjk-multibyte-codecs-2026-12-01/320/api-03 src/document/encoding/mac_cjk_mappings.h
+```
+
+The explicit capture input may be outside the invocation directory. Each fixed
+`cp10008.json`, `cp10002.json`, `cp10001.json` and `cp10003.json` input must
+resolve inside that capture directory; a leaf symlink cannot escape it.
+
 External evidence:
 `F:/wxnotepad-evidence/cjk-multibyte-codecs-2026-12-01/320/`
 contains `reference-01`, `api-02`, `loss-01`, `controls-01`, `current-01`, their
