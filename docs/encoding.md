@@ -242,10 +242,10 @@ original names, aliases and numeric settings. Current integration status:
 
 | Group | Encodings / code pages | Status |
 | --- | --- | --- |
-| Unicode | UTF-7 (65000; persisted setting 8) | Integrated; Linux workflow validation pending |
+| Unicode | UTF-7 (65000; persisted setting 8) | Delivered |
 | Asian | EUC-JP 20932, Chinese CNS 20000 | Delivered |
 | Macintosh | 10008, 10002, 10001, 10003 | Delivered |
-| Stateful | HZ 52936 | Integrated; Linux workflow validation pending |
+| Stateful | HZ 52936 | Delivered |
 | Stateful | ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 | Pending integration |
 
 ANSI and OEM catalog entries resolve through the native inputs. They are usable
