@@ -123,7 +123,10 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     Windows1252,
                                     Dos437,
                                     Windows932,
+                                    EucJp,
                                     Windows949,
+                                    Johab,
+                                    EucKr,
                                     Windows1250,
                                     Windows1251,
                                     Iso8859_1,
@@ -299,12 +302,18 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
     add(japanese, _("Japanese (Shift-JIS)"), EncodingChoice(FileEncoding::Windows932));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+    add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
     // TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
     add(japanese, _("Mac Japanese"), EncodingChoice(FileEncoding::MacJapanese));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
     add(korean, _("Korean (Unified Hangul Code)"), EncodingChoice(FileEncoding::Windows949));
+    // TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+    add(korean, _("Johab"), EncodingChoice(FileEncoding::Johab));
+    // TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+    add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
     // TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
     add(korean, _("Mac Korean"), EncodingChoice(FileEncoding::MacKorean));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.

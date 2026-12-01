@@ -38,6 +38,13 @@ licenses/*.txt text eol=lf -whitespace
 
 /tests/fixtures/encoding_320/*.bin binary
 /tests/fixtures/encoding_320/*.utf8 binary
+
+/tests/fixtures/encoding_318/*.bin binary
+/tests/fixtures/encoding_318/*.utf8 binary
 src/document/encoding/mac_cjk_mappings.h text eol=lf
 # Retain the pinned upstream Cairo port patch byte for byte.
 .github/ports/cairo/msvc-convenience.diff text eol=lf -whitespace
+
+/tests/fixtures/encoding_319/*.bin binary
+/tests/fixtures/encoding_319/*.utf8 binary
+src/document/encoding/korean_multibyte_mappings.h text eol=lf

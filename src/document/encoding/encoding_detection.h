@@ -80,7 +80,10 @@ enum class FileEncoding {
     MacChineseSimplified,
     MacChineseTraditional,
     MacJapanese,
-    MacKorean
+    MacKorean,
+    EucKr,
+    Johab,
+    EucJp
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

@@ -2457,6 +2457,16 @@ msgstr "離開 wxnotepad(&X)"
 msgid "E&xport..."
 msgstr "匯出(&X)..."
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr "EUC 日語"
+
+#. TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Korean"
+msgstr "EUC 韓語"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr "Elixir 原始碼"
@@ -3330,6 +3340,11 @@ msgstr "Java&Script JSX"
 #: src/syntax/syntax_catalog.cpp
 msgid "JavaScript"
 msgstr "JavaScript"
+
+#. TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Johab"
+msgstr "Johab"
 
 # Original Notepad4 zh-Hant: IDM_EDIT_JOINLINESEX; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp

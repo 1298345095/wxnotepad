@@ -2248,6 +2248,16 @@ msgstr ""
 msgid "E&xport..."
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_EUC_JP, Windows code page 20932.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Japanese"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_EUC_KR.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "EUC Korean"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr ""
@@ -3070,6 +3080,11 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "JavaScript"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_JOHAB; retain the original encoding name.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Johab"
 msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp

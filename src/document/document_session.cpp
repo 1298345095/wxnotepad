@@ -8,6 +8,7 @@
 #include "document/encoding/gbk_codec.h"
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/euc_jp_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
@@ -62,7 +63,9 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     using enum FileEncoding;
     if (encoding == Gbk) return EncodeGbk(bytes);
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
-    if (encoding == Windows932 || encoding == Windows949) return EncodeJapaneseKorean(bytes, encoding);
+    if (encoding == EucJp) return EncodeEucJp(bytes);
+    if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
+        return EncodeJapaneseKorean(bytes, encoding);
     if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
     return EncodeChinese(bytes, encoding);
 }
@@ -125,7 +128,8 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949 || IsMacCjkEncoding(encoding);
+           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab ||
+           encoding == EucJp || IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -205,8 +209,10 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
     } else if (IsMacCjkEncoding(loaded.encoding)) {
         bytes = DecodeMacCjk(bytes, loaded.encoding).value();
-    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949) {
-        const auto decoded = DecodeJapaneseKorean(bytes, loaded.encoding);
+    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucKr ||
+               loaded.encoding == Johab || loaded.encoding == EucJp) {
+        const auto decoded =
+            loaded.encoding == EucJp ? DecodeEucJp(bytes) : DecodeJapaneseKorean(bytes, loaded.encoding);
         if (!decoded)
             // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
             return wxString(_("The file could not be decoded with the selected Japanese or Korean encoding."));

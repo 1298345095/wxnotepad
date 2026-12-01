@@ -1,0 +1,138 @@
+[
+  {
+    "page": 51949,
+    "kind": "unicode-current",
+    "source": "b0a1f9d30d0a",
+    "parent": {
+      "hex": "eab080e6bca20d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "child": {
+      "hex": "c2b0c2a1c3b9c3930d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "saved": "c2b0c2a1c3b9c3930d0a"
+  },
+  {
+    "page": 51949,
+    "kind": "legacy-current",
+    "source": "eab080e6bca20d0a",
+    "parent": {
+      "hex": "eab080e6bca20d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "child": {
+      "hex": "e5aa9bc280efa68d3f0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 2,
+      "readonly": 0
+    },
+    "saved": "eab080e6bc3f0a"
+  },
+  {
+    "page": 1361,
+    "kind": "unicode-current",
+    "source": "8861f7d30d0a",
+    "parent": {
+      "hex": "eab080e6bca20d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "child": {
+      "hex": "cb8661c3b7c3930d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "saved": "cb8661c3b7c3930d0a"
+  },
+  {
+    "page": 1361,
+    "kind": "legacy-current",
+    "source": "eab080e6bca20d0a",
+    "parent": {
+      "hex": "eab080e6bca20d0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 0,
+      "readonly": 0
+    },
+    "child": {
+      "hex": "e7859ec280e7a1ab3f0a",
+      "anchor": 0,
+      "caret": 0,
+      "modified": 0,
+      "undo": 0,
+      "redo": 0,
+      "selections": 1,
+      "main": 0,
+      "selectionMode": 0,
+      "codepage": 65001,
+      "eol": 2,
+      "readonly": 0
+    },
+    "saved": "eab080e6bc3f0a"
+  }
+]
