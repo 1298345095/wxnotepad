@@ -458,12 +458,15 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     const int properties = wxWindow::NewControlId();
     // TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
     file->Append(properties, _("Propert&ies..."));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        wxString error;
-        if (!ShowFileProperties(error))
-            // TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
-            wxMessageBox(error, _("Could not show file properties"), wxOK | wxICON_ERROR, this);
-    }, properties);
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            wxString error;
+            if (!ShowFileProperties(error))
+                // TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+                wxMessageBox(error, _("Could not show file properties"), wxOK | wxICON_ERROR, this);
+        },
+        properties);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, properties);
     const int containingFolder = wxWindow::NewControlId();
     // TRANSLATORS: Open the current document's containing directory in the native file manager.
@@ -482,12 +485,15 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     const int desktopLink = wxWindow::NewControlId();
     // TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
     file->Append(desktopLink, _("Create Desktop Lin&k"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) {
-        wxString error;
-        if (!CreateDesktopLink(error))
-            // TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
-            wxMessageBox(error, _("Could not create desktop link"), wxOK | wxICON_ERROR, this);
-    }, desktopLink);
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            wxString error;
+            if (!CreateDesktopLink(error))
+                // TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+                wxMessageBox(error, _("Could not create desktop link"), wxOK | wxICON_ERROR, this);
+        },
+        desktopLink);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, desktopLink);
     file->Append(updateTime, _("Update File Time"));
     file->AppendSeparator();

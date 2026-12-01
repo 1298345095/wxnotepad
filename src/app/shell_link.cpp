@@ -26,7 +26,14 @@ std::optional<wxString> ShellLinks::ReadTarget(const wxString& path, unsigned fl
 }
 
 bool ShellLinks::Save(const wxString& path, const wxString& target) {
+    return Save(path, target, {}, {});
+}
+
+bool ShellLinks::Save(const wxString& path, const wxString& target, const wxString& arguments,
+                      const wxString& description) {
     const ShellLinkFile shell;
     return shell.file && SUCCEEDED(shell.link->SetPath(target.wc_str())) &&
+           (arguments.empty() || SUCCEEDED(shell.link->SetArguments(arguments.wc_str()))) &&
+           (description.empty() || SUCCEEDED(shell.link->SetDescription(description.wc_str()))) &&
            SUCCEEDED(shell.file->Save(path.wc_str(), TRUE));
 }

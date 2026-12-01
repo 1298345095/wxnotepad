@@ -5,6 +5,10 @@
 #ifdef __WXMSW__
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <wx/stdpaths.h>
+#include "app/shell_link.h"
 #else
 #include <gio/gio.h>
 #endif
@@ -63,7 +67,35 @@ bool EditorFrame::ShowFileProperties(wxString& error) {
 #endif
 }
 
-#ifndef __WXMSW__
+#ifdef __WXMSW__
+bool EditorFrame::CreateDesktopLink(wxString& error) {
+    if (!CurrentFileExists(document_.Path(), error)) return false;
+    PWSTR desktop = nullptr;
+    const auto result = SHGetKnownFolderPath(FOLDERID_Desktop, KF_FLAG_DEFAULT, nullptr, &desktop);
+    if (FAILED(result)) {
+        error = wxSysErrorMsg(static_cast<unsigned long>(HRESULT_CODE(result)));
+        return false;
+    }
+    wchar_t destination[MAX_PATH]{};
+    BOOL mustCopy = FALSE;
+    const bool named =
+        SHGetNewLinkInfoW(document_.Path().wc_str(), desktop, destination, &mustCopy, SHGNLI_PREFIXNAME) != FALSE;
+    CoTaskMemFree(desktop);
+    if (!named) {
+        error = wxSysErrorMsg();
+        return false;
+    }
+    // Windows file names cannot contain quotes or end in a directory separator.
+    // Original PathCreateDeskLnk opens a new editor process, independent of the file association.
+    const wxString arguments = "-n \"" + document_.Path() + "\"";
+    // TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+    if (ShellLinks::Save(destination, wxStandardPaths::Get().GetExecutablePath(), arguments, _("Edit with wxnotepad")))
+        return true;
+    // TRANSLATORS: Saving the native Shell shortcut failed.
+    error = _("The desktop link could not be created.");
+    return false;
+}
+#else
 bool EditorFrame::CreateDesktopLink(wxString& error) {
     if (!CurrentFileExists(document_.Path(), error)) return false;
     const auto* directory = g_get_user_special_dir(G_USER_DIRECTORY_DESKTOP);

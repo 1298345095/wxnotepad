@@ -2482,6 +2482,11 @@ msgstr "EUC 日語"
 msgid "EUC Korean"
 msgstr "EUC 韓語"
 
+#. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#: src/app/file_properties_links.cpp
+msgid "Edit with wxnotepad"
+msgstr "使用 wxnotepad 編輯"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
 msgstr "Elixir 原始碼"
@@ -5417,6 +5422,11 @@ msgstr "桌面目錄無法使用。"
 #: src/app/file_properties_links.cpp
 msgid "The desktop file manager could not show file properties."
 msgstr "桌面檔案管理員無法顯示檔案內容。"
+
+#. TRANSLATORS: Saving the native Shell shortcut failed.
+#: src/app/file_properties_links.cpp
+msgid "The desktop link could not be created."
+msgstr "無法建立桌面連結。"
 
 #: src/document/document_session.cpp
 msgid "The document contains invalid UTF-8."
