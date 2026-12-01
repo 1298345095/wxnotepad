@@ -17,11 +17,27 @@
 #include <sstream>
 #include <vector>
 #ifdef __WXMSW__
+#include "windows_export_test_helpers.h"
 #include <windows.h>
 #endif
 
 namespace {
 using enum Scintilla::Message;
+namespace StateColumn {
+constexpr size_t Capability = 0;
+constexpr size_t Command = 1;
+constexpr size_t Sample = 2;
+constexpr size_t Shape = 3;
+constexpr size_t BeforeText = 4;
+constexpr size_t After = 5;
+constexpr size_t AfterCanUndo = 9;
+constexpr size_t Undo = 17;
+constexpr size_t UndoCanRedo = 22;
+constexpr size_t Redo = 29;
+constexpr size_t FirstSelectionAnchor = 41;
+constexpr size_t FirstSelectionCaret = 42;
+constexpr size_t SelectionStride = 2;
+} // namespace StateColumn
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
 }
@@ -54,14 +70,7 @@ public:
     UnavailableApi& operator=(const UnavailableApi&) = delete;
 
 private:
-    void Replace(const unsigned char* bytes) const {
-        DWORD protection = 0;
-        if (!VirtualProtect(address_, saved_.size(), PAGE_EXECUTE_READWRITE, &protection)) std::abort();
-        std::memcpy(address_, bytes, saved_.size());
-        FlushInstructionCache(GetCurrentProcess(), address_, saved_.size());
-        DWORD discarded = 0;
-        if (!VirtualProtect(address_, saved_.size(), protection, &discarded)) std::abort();
-    }
+    void Replace(const unsigned char* bytes) const { TestWindows::ReplaceExportBytes(address_, bytes, saved_.size()); }
     void* address_;
     std::array<unsigned char, 6> saved_{};
 };
@@ -96,11 +105,11 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability, int only
         std::vector<std::string> fields;
         for (std::string field; std::getline(row, field, '\t');)
             fields.push_back(field);
-        if (fields[0] != capability) continue;
-        const auto before = Unhex(fields.at(4));
-        const int command = std::stoi(fields.at(1));
+        if (fields[StateColumn::Capability] != capability) continue;
+        const auto before = Unhex(fields.at(StateColumn::BeforeText));
+        const int command = std::stoi(fields.at(StateColumn::Command));
         if (onlyCommand && command != onlyCommand) continue;
-        const auto& shape = fields.at(3);
+        const auto& shape = fields.at(StateColumn::Shape);
         TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
         editor->Send(AddText, before.size(), reinterpret_cast<intptr_t>(before.data()));
         editor->Send(SetSel, shape == "reverse" ? before.size() : 0,
@@ -129,18 +138,23 @@ void ReferenceFixtures(EditorFrame* frame, std::string_view capability, int only
         Require(frame->GetMenuBar()->IsEnabled(id) == !editor->Send(GetSelectionEmpty),
                 "Korean menu enablement matches original selection rule including read-only");
         NativeSearch::Command(frame, id);
-        const auto description = std::format("{} command {} sample {} {}", capability, command, fields[2], shape);
-        CompareState(editor, fields, 5, description + " after");
+        const auto description =
+            std::format("{} command {} sample {} {}", capability, command, fields[StateColumn::Sample], shape);
+        CompareState(editor, fields, StateColumn::After, description + " after");
         for (intptr_t index = 0; index < editor->Send(GetSelections); ++index) {
-            Require(editor->Send(GetSelectionNAnchor, index) == std::stoll(fields.at(41 + index * 2)) &&
-                        editor->Send(GetSelectionNCaret, index) == std::stoll(fields.at(42 + index * 2)),
-                    "Korean conversion preserves every original selected range and direction");
+            Require(
+                editor->Send(GetSelectionNAnchor, index) ==
+                        std::stoll(
+                            fields.at(StateColumn::FirstSelectionAnchor + index * StateColumn::SelectionStride)) &&
+                    editor->Send(GetSelectionNCaret, index) ==
+                        std::stoll(fields.at(StateColumn::FirstSelectionCaret + index * StateColumn::SelectionStride)),
+                "Korean conversion preserves every original selected range and direction");
         }
         editor->Send(SetReadOnly, 0);
-        if (std::stoll(fields.at(9))) editor->Send(Undo);
-        CompareState(editor, fields, 17, description + " undo");
-        if (std::stoll(fields.at(22))) editor->Send(Redo);
-        CompareState(editor, fields, 29, description + " redo");
+        if (std::stoll(fields.at(StateColumn::AfterCanUndo))) editor->Send(Undo);
+        CompareState(editor, fields, StateColumn::Undo, description + " undo");
+        if (std::stoll(fields.at(StateColumn::UndoCanRedo))) editor->Send(Redo);
+        CompareState(editor, fields, StateColumn::Redo, description + " redo");
         ++count;
     }
     Require(count == (onlyCommand ? 66 : 132), "all frozen original Korean cases for this capability were exercised");
