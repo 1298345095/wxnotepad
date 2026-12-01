@@ -2929,6 +2929,11 @@ msgstr ""
 msgid "INI Files (*.ini)|*.ini|All Files (*)|*"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_KR, code page 50225.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 Korean"
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "ISO 8859-5"
 msgstr ""
@@ -4695,6 +4700,11 @@ msgstr ""
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr ""
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (ISO 2022)"
+msgstr ""
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (Mac)"
@@ -5239,6 +5249,11 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
+msgstr ""
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (ISO 2022)"
 msgstr ""
 
 #. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.

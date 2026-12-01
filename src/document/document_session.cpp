@@ -9,6 +9,8 @@
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/iso2022_decode.h"
+#include "document/encoding/iso2022_kr_cn_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
@@ -64,6 +66,7 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     if (encoding == Gbk) return EncodeGbk(bytes);
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == EucJp) return EncodeEucJp(bytes);
+    if (IsIso2022KrCnEncoding(encoding)) return EncodeIso2022KrCn(bytes, encoding);
     if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
         return EncodeJapaneseKorean(bytes, encoding);
     if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
@@ -116,6 +119,17 @@ LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, 
 std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& bytes, FileEncoding encoding,
                                                           bool nativeDefault, const NativeByteRanges& raw,
                                                           const EncodingLossDecision& decideLoss) {
+    if (IsIso2022KrCnEncoding(encoding) && !raw.empty()) {
+        size_t start = 0;
+        for (const auto& range : raw) {
+            if (!IsUtf8(std::string_view(bytes).substr(start, static_cast<size_t>(range.start) - start)))
+                return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
+            start = static_cast<size_t>(range.end);
+        }
+        if (!IsUtf8(std::string_view(bytes).substr(start)))
+            return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
+        return EncodeIso2022KrCn(bytes, encoding, raw).bytes;
+    }
     const bool validUtf8 = IsUtf8(bytes);
     if (!validUtf8 && !nativeDefault) return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
     const auto encoded = nativeDefault && (!validUtf8 || !raw.empty()) ? EncodeNativeBuffer(bytes, encoding, raw)
@@ -129,7 +143,7 @@ bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
            encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab ||
-           encoding == EucJp || IsMacCjkEncoding(encoding);
+           encoding == EucJp || IsIso2022KrCnEncoding(encoding) || IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -205,6 +219,8 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
         const auto decoded = DecodeGbk(bytes);
         if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
         bytes = *decoded;
+    } else if (IsIso2022KrCnEncoding(loaded.encoding)) {
+        bytes = DecodeIso2022(bytes, FindFileEncodingInfo(loaded.encoding).codePage, &loaded.raw).value();
     } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
     } else if (IsMacCjkEncoding(loaded.encoding)) {

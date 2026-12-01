@@ -20,18 +20,12 @@ struct Designation {
     Plane shifted;
 };
 constexpr std::array designations = {
-    Designation{"&@$B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
-    Designation{"\x1b(J", Plane::Ascii, Plane::Kana},
-    Designation{"\x1b(I", Plane::Kana, Plane::Kana},
-    Designation{"\x1b$@", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(@", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(B", Plane::Jis, Plane::Jis},
-    Designation{"\x1b$(D", Plane::Jis212, Plane::Jis212},
-    Designation{"\x1b$)A", Plane::Gb, Plane::Gb},
-    Designation{"\x1b$)C", Plane::Korean, Plane::Korean},
-    Designation{"\x1b$)G", Plane::Cns1, Plane::Cns1},
+    Designation{"&@$B", Plane::Jis, Plane::Jis},        Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
+    Designation{"\x1b(J", Plane::Ascii, Plane::Kana},     Designation{"\x1b(I", Plane::Kana, Plane::Kana},
+    Designation{"\x1b$@", Plane::Jis, Plane::Jis},        Designation{"\x1b$B", Plane::Jis, Plane::Jis},
+    Designation{"\x1b$(@", Plane::Jis, Plane::Jis},       Designation{"\x1b$(B", Plane::Jis, Plane::Jis},
+    Designation{"\x1b$(D", Plane::Jis212, Plane::Jis212}, Designation{"\x1b$)A", Plane::Gb, Plane::Gb},
+    Designation{"\x1b$)C", Plane::Korean, Plane::Korean}, Designation{"\x1b$)G", Plane::Cns1, Plane::Cns1},
     Designation{"\x1b$*H", Plane::Cns2, Plane::Cns2},
 };
 constexpr unsigned char Escape = 0x1b;
@@ -124,7 +118,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
         }
         if (active == Plane::Ascii) {
             auto end = offset + 1;
-            while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut) ++end;
+            while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut)
+                ++end;
             // Linux retains undesignated high-bit fragments as marked raw bytes.
             appendRaw(bytes.substr(offset, end - offset));
             offset = end;
@@ -134,7 +129,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
                 continue;
             }
             const auto kana = ch & 0x7f;
-            const wchar_t scalar = kana >= 0x21 && kana <= 0x5f ? static_cast<wchar_t>(0xff61 + kana - 0x21) : L'\u30fb';
+            const wchar_t scalar =
+                kana >= 0x21 && kana <= 0x5f ? static_cast<wchar_t>(0xff61 + kana - 0x21) : L'\u30fb';
             result += EncodingConversion::FromWide(wxMBConvUTF8(), std::wstring_view(&scalar, 1)).value();
             ++offset;
         } else {
