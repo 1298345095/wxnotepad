@@ -2,6 +2,10 @@
 #include "editor/editor_control.h"
 #include "editor/platform/custom_case.h"
 #include <wx/menu.h>
+#include <wx/msgdlg.h>
+#ifdef __WXMSW__
+#include "editor/platform/windows_els.h"
+#endif
 #include <memory>
 #include <wx/translation.h>
 #include <array>
@@ -27,16 +31,35 @@ void EditorFrame::AppendTransliterationCommands(wxMenu* tools) {
         Conversion{wxTRANSLATE("Japanese Katakana to &Hiragana"),
                    wxTRANSLATE("Convert selected Japanese katakana to hiragana."), CustomCaseCommand::Hiragana},
         Conversion{wxTRANSLATE("Japanese Hiragana to &Katakana"),
-                   wxTRANSLATE("Convert selected Japanese hiragana to katakana."), CustomCaseCommand::Katakana}};
+                   wxTRANSLATE("Convert selected Japanese hiragana to katakana."), CustomCaseCommand::Katakana},
+#ifdef __WXMSW__
+        Conversion{wxTRANSLATE("&Bengali to Latin"), wxTRANSLATE("Transliterate selected Bengali text to Latin."),
+                   CustomCaseCommand::BengaliLatin},
+        Conversion{wxTRANSLATE("C&yrillic to Latin"), wxTRANSLATE("Transliterate selected Cyrillic text to Latin."),
+                   CustomCaseCommand::CyrillicLatin},
+        Conversion{wxTRANSLATE("&Devanagari to Latin"), wxTRANSLATE("Transliterate selected Devanagari text to Latin."),
+                   CustomCaseCommand::DevanagariLatin},
+        Conversion{wxTRANSLATE("&Malayalam to Latin"), wxTRANSLATE("Transliterate selected Malayalam text to Latin."),
+                   CustomCaseCommand::MalayalamLatin},
+#endif
+    };
     for (const auto& command : commands) {
-        if (command.mapping == CustomCaseCommand::SimplifiedChinese || command.mapping == CustomCaseCommand::Hiragana)
+        if (command.mapping == CustomCaseCommand::SimplifiedChinese || command.mapping == CustomCaseCommand::Hiragana ||
+            command.mapping == CustomCaseCommand::BengaliLatin)
             transliteration->AppendSeparator();
         const int id = wxWindow::NewControlId();
         transliteration->Append(id, wxGetTranslation(command.label), wxGetTranslation(command.help));
         Bind(
             wxEVT_MENU,
             [this, mapping = command.mapping](wxCommandEvent&) {
-                editor_->Send(Scintilla::Message::CustomCaseMapping, mapping);
+                const auto success = editor_->Send(Scintilla::Message::CustomCaseMapping, mapping);
+#ifdef __WXMSW__
+                if (IsElsTransliteration(mapping) && !success)
+                    wxMessageBox(_("The Windows transliteration service is unavailable or failed."), "wxnotepad",
+                                 wxOK | wxICON_WARNING, this);
+#else
+                (void)success;
+#endif
             },
             id);
         Bind(

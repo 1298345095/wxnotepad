@@ -1,5 +1,7 @@
 #include "diagnostics/print.h"
+#include "app/localization.h"
 #include "editor_test_helpers.h"
+#include "els_failure_test_helpers.h"
 #include "encoded_file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
@@ -22,18 +24,19 @@ void Require(bool condition, const char* message) {
 const char* Label(int command) {
     switch (command) {
     case 40217:
-        return "Malayalam to Latin";
+        return "&Malayalam to Latin";
     case 40218:
-        return "Devanagari to Latin";
+        return "&Devanagari to Latin";
     case 40219:
-        return "Cyrillic to Latin";
+        return "C&yrillic to Latin";
     case 40220:
-        return "Bengali to Latin";
+        return "&Bengali to Latin";
     }
     throw TestEditor::Failure("known original Latin command");
 }
 int Menu(EditorFrame* frame, int command) {
-    return frame->GetMenuBar()->FindMenuItem("Tools", Label(command));
+    return frame->GetMenuBar()->FindMenuItem(wxMenuItem::GetLabelText(wxGetTranslation("&Tools")),
+                                             wxMenuItem::GetLabelText(wxGetTranslation(Label(command))));
 }
 std::vector<std::vector<std::string>> Rows(const char* path) {
     std::ifstream stream{std::filesystem::path(path)};
@@ -133,18 +136,121 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: 128 exact Latin saved-byte workflows");
 }
+void Failures(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    for (const auto& [command, sample] :
+         {std::pair{40220, "বাংলা"}, std::pair{40219, "Москва"}, std::pair{40218, "भारत"}, std::pair{40217, "കേരളം"}}) {
+        const std::string text = std::string(sample) + '|' + sample;
+        const size_t first = std::strlen(sample);
+        for (const bool late : {false, true}) {
+            Reset(editor, text, "reverse");
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetSelection, first, 0);
+            editor->Send(AddSelection, first + 1, text.size());
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            std::array<intptr_t, 4> selections{
+                editor->Send(GetSelectionNAnchor, 0), editor->Send(GetSelectionNCaret, 0),
+                editor->Send(GetSelectionNAnchor, 1), editor->Send(GetSelectionNCaret, 1)};
+            const auto main = editor->Send(GetMainSelection);
+            TestEls::FailureFeedback feedback;
+            if (late) {
+                TestEls::LaterRecognitionFailure failSecond;
+                NativeSearch::Command(frame, Menu(frame, command));
+                Require(failSecond.calls == 2 && failSecond.firstChanges,
+                        "first selection reaches real Windows ELS and would change, second recognition really fails");
+            } else {
+                TestEls::ApiPatch absent("MappingGetServices");
+                absent.Fail();
+                NativeSearch::Command(frame, Menu(frame, command));
+            }
+            Require(TestEditor::Text(editor) == text && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(CanRedo),
+                    "failed ELS retains bytes, save point, Undo and pending Redo");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == main,
+                    "failed ELS retains multiple and main selections");
+            for (intptr_t n = 0; n < 2; ++n)
+                Require(editor->Send(GetSelectionNAnchor, n) == selections[n * 2] &&
+                            editor->Send(GetSelectionNCaret, n) == selections[n * 2 + 1],
+                        "failed ELS retains every selected endpoint and direction");
+            Require(feedback.count == 1 &&
+                        feedback.text ==
+                            wxGetTranslation("The Windows transliteration service is unavailable or failed."),
+                    "missing or failed service reports exactly one explicit warning");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == text + '!',
+                    "original pending Redo remains executable after service failure");
+        }
+    }
+    std::puts("PASS: real unavailable and later-selection ELS failures preserve document and history");
+}
+
+void LocalizedCommands(EditorFrame* frame, int language) {
+    const std::array<const char*, 4> simplified{"孟加拉文转拉丁字母(&B)", "西里尔文转拉丁字母(&Y)",
+                                                "天城文转拉丁字母(&D)", "马拉雅拉姆文转拉丁字母(&M)"};
+    const std::array<const char*, 4> traditional{"孟加拉文轉拉丁字母(&B)", "西里爾文轉拉丁字母(&Y)",
+                                                 "天城文轉拉丁字母(&D)", "馬拉雅拉姆文轉拉丁字母(&M)"};
+    const auto& labels = language == 2052 ? simplified : traditional;
+    const auto rows = Rows(LATIN_REFERENCE);
+    size_t index = 0;
+    wxMenu* parent = nullptr;
+    for (const int command : {40220, 40219, 40218, 40217}) {
+        auto* item = frame->GetMenuBar()->FindItem(Menu(frame, command));
+        Require(item && item->GetItemLabel() == wxString::FromUTF8(labels[index]),
+                "actual release catalog supplies original Latin command label");
+        Require(!item->GetHelp().empty() &&
+                    item->GetHelp() != wxString::FromUTF8("Transliterate selected Bengali text to Latin."),
+                "release catalog translates command help");
+        if (!parent) parent = item->GetMenu();
+        Require(item->GetMenu() == parent, "all four Latin commands retain one original menu group");
+        const auto found = std::find_if(rows.begin(), rows.end(), [command](const auto& row) {
+            return std::stoi(row[0]) == command && row[1] == "0" && row[2] == "forward";
+        });
+        Require(found != rows.end(), "independent original scene exists for every localized command");
+        const auto before = TestFiles::Unhex((*found)[3]);
+        Reset(frame->Editor(), before, "forward");
+        TestTransliteration::PrepareSelection(frame, before, "forward");
+        NativeSearch::Command(frame, item->GetId());
+        CompareState(frame->Editor(), *found, 4);
+        frame->Editor()->Send(Undo);
+        CompareState(frame->Editor(), *found, 16);
+        frame->Editor()->Send(Redo);
+        CompareState(frame->Editor(), *found, 28);
+        ++index;
+    }
+    Require(parent && parent->GetMenuItemCount() >= 5, "original Latin group is present");
+    const auto count = parent->GetMenuItemCount();
+    Require(parent->FindItemByPosition(count - 5)->IsSeparator(), "Latin group retains its original separator");
+    for (size_t n = 0; n < labels.size(); ++n)
+        Require(parent->FindItemByPosition(count - 4 + n)->GetItemLabel() == wxString::FromUTF8(labels[n]),
+                "original Bengali, Cyrillic, Devanagari, Malayalam order");
+    Failures(frame);
+    std::puts("PASS: localized Latin menu grouping, conversions, Undo/Redo and feedback");
+}
+
 class LatinApp final : public wxApp {
 public:
     bool OnInit() override {
-        auto* frame = new EditorFrame;
+        wxString preference;
+        const bool localized = wxGetEnv("WXNOTEPAD_LATIN_LANGUAGE", &preference);
+        const auto language = static_cast<uint16_t>(wxAtoi(preference));
+        if (localized) AppLocalization::Initialize(language);
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory() / "latin.ini"));
+        settings_->values.warnLineEndings = false;
+        auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
+        NativeKeys::AfterPresentation(frame, [this, frame, localized, language](bool presented) {
             try {
                 Require(presented, "owned Latin editor is presented");
                 for (const int command : {40220, 40219, 40218, 40217})
                     Require(Menu(frame, command) != wxNOT_FOUND, "Tools exposes all four original Latin commands");
-                Reference(frame);
-                SavedBytes(frame);
+                if (localized)
+                    LocalizedCommands(frame, language);
+                else {
+                    Reference(frame);
+                    SavedBytes(frame);
+                    Failures(frame);
+                }
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
@@ -161,6 +267,7 @@ public:
     }
 
 private:
+    std::unique_ptr<SettingsStore> settings_;
     int result_ = 1;
 };
 } // namespace

@@ -159,6 +159,10 @@ msgstr ""
 msgid "&Base64"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Bengali to Latin"
+msgstr ""
+
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
 msgstr ""
@@ -297,6 +301,10 @@ msgstr ""
 #. TRANSLATORS: IDR_POPUPMENU delete selection or the character at the caret.
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_edit_commands.cpp
 msgid "&Delete"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Devanagari to Latin"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -479,6 +487,10 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "&MATLAB"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Malayalam to Latin"
 msgstr ""
 
 #: src/app/editor_frame_favorites.cpp
@@ -1353,6 +1365,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "C&haracter to Hex\tCtrl+Alt+X"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "C&yrillic to Latin"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -4987,6 +5003,10 @@ msgstr ""
 msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Windows transliteration service is unavailable or failed."
+msgstr ""
+
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
 msgid "The command contains an unfinished quote."
@@ -5167,6 +5187,22 @@ msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Bengali text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Cyrillic text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Devanagari text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Malayalam text to Latin."
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
