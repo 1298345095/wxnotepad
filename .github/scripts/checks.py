@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,7 +31,7 @@ def format_sources(executable):
     print(f"Canonical format passed: {len(files)} tracked files")
 
 
-def tidy_sources(executable, build, jobs):
+def tidy_sources(executable, build, jobs, shard_index=1, shard_count=1):
     REPORTS.mkdir(parents=True, exist_ok=True)
     records = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
     files = sorted(
@@ -42,14 +43,20 @@ def tidy_sources(executable, build, jobs):
                 Path(item["file"]).resolve().is_relative_to(ROOT / "src")
                 or Path(item["file"]).resolve().is_relative_to(ROOT / "tests")
             )
-        }
+        },
+        key=lambda path: path.relative_to(ROOT).as_posix(),
     )
     if not files:
         raise SystemExit("No maintained translation units were selected")
+    selected = files[shard_index - 1 :: shard_count]
     directory = REPORTS / "tidy"
     directory.mkdir(exist_ok=True)
     header_filter = re.escape(str(ROOT / "src")) + "|" + re.escape(str(ROOT / "tests"))
     print(f"Native clang-tidy workers: {jobs}", flush=True)
+    print(
+        f"Native clang-tidy shard {shard_index}/{shard_count}: {len(selected)}/{len(files)} translation units",
+        flush=True,
+    )
 
     def analyze(path):
         relative = path.relative_to(ROOT).as_posix()
@@ -65,15 +72,35 @@ def tidy_sources(executable, build, jobs):
             f"--export-fixes={fixes}",
             str(path),
         ]
+        started = time.monotonic()
         with log.open("w", encoding="utf-8") as output:
             result = subprocess.run(command, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
-        print(f"{relative}: exit {result.returncode}", flush=True)
-        return {"file": relative, "exit_code": result.returncode, "log": log.relative_to(ROOT).as_posix()}
+        seconds = round(time.monotonic() - started, 3)
+        print(f"{relative}: exit {result.returncode}, elapsed {seconds:.3f}s", flush=True)
+        return {
+            "file": relative,
+            "exit_code": result.returncode,
+            "log": log.relative_to(ROOT).as_posix(),
+            "seconds": seconds,
+        }
 
+    started = time.monotonic()
     with ThreadPoolExecutor(max_workers=jobs) as workers:
-        results = list(workers.map(analyze, files))
+        results = list(workers.map(analyze, selected))
     (REPORTS / "tidy-summary.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-    print(f"Analyzed {len(results)} maintained translation units; full diagnostics and fix records retained.")
+    summary = {
+        "shard_index": shard_index,
+        "shard_count": shard_count,
+        "all_count": len(files),
+        "selected_count": len(selected),
+        "workers": jobs,
+        "seconds": round(time.monotonic() - started, 3),
+    }
+    (REPORTS / "tidy-run.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"Analyzed {len(results)}/{len(files)} maintained translation units in shard {shard_index}/{shard_count}; "
+        "full diagnostics and fix records retained."
+    )
     if any(item["exit_code"] for item in results):
         raise SystemExit("clang-tidy compiler/analyzer errors; inspect the retained logs")
 
@@ -86,13 +113,25 @@ def main():
     tidy.add_argument("--executable", default="clang-tidy-21")
     tidy.add_argument("--build-dir", type=Path, default=ROOT / ".ci/build/cmake")
     tidy.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    tidy.add_argument("--shard-index", type=int, default=1, help="One-based index of the translation-unit shard")
+    tidy.add_argument("--shard-count", type=int, default=1, help="Total number of translation-unit shards")
     arguments = parser.parse_args()
     if arguments.command == "format":
         format_sources(arguments.executable)
     else:
         if arguments.jobs < 1:
             parser.error("--jobs must be positive")
-        tidy_sources(arguments.executable, arguments.build_dir.resolve(), arguments.jobs)
+        if arguments.shard_count < 1:
+            parser.error("--shard-count must be positive")
+        if not 1 <= arguments.shard_index <= arguments.shard_count:
+            parser.error("--shard-index must be between 1 and --shard-count")
+        tidy_sources(
+            arguments.executable,
+            arguments.build_dir.resolve(),
+            arguments.jobs,
+            arguments.shard_index,
+            arguments.shard_count,
+        )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,27 @@
+name: Scheme importer checks
+description: Verify pinned-source scheme importer CLIs and retain their logs
+runs:
+  using: composite
+  steps:
+    - name: Verify all scheme importer CLIs
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -X utf8 tests/scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-rust-go-lua.log
+        python -X utf8 tests/java_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-java-csharp-kotlin.log
+        python -X utf8 tests/script_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-batch-powershell-autohotkey.log
+        python -X utf8 tests/dynamic_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-ruby-perl-tcl.log
+        python -X utf8 tests/swift_zig_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-swift-zig.log
+        python -X utf8 tests/build_patch_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-ini-make-diff.log
+        python -X utf8 tests/config_scheme_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-config.log
+        python -X utf8 tests/markdown_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-markdown.log
+        python -X utf8 tests/all_schemes_import_cli.py --source .ci/build/upstream \
+          2>&1 | tee .ci/reports/scheme-import-all-schemes.log

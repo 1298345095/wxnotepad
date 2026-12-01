@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
 #include <wx/dialog.h>
@@ -384,8 +385,13 @@ public:
     bool OnInit() override {
         auto* frame = new EditorFrame;
         frame->Show();
-        CallAfter([this, frame] {
+        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
+                Require(presented, "the private native frame must be presented before dialog interaction");
+#ifdef __WXGTK__
+                wxString focusFile;
+                NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
+#endif
                 LogicalLineNavigation(frame);
                 ColumnAndPositionNavigation(frame);
                 FoldedNavigationHistory(frame);

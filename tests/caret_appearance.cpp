@@ -170,8 +170,13 @@ void Rendering(EditorFrame* frame, PaintRows& paint) {
     editor->Send(Message::EmptyUndoBuffer);
     editor->Send(Message::SetSavePoint);
     editor->SetCurrentLineHighlightMode(LineHighlightMode::None);
+#ifdef __WXGTK__
+    wxString focusFile;
+    NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
+#else
     editor->SetFocus();
     wxYield();
+#endif
     Require(editor->Send(Message::GetFocus) != 0, "native focus activates the original caret");
     Menu(frame, "Block (INS Mode)");
     const auto xAt = [editor](intptr_t position) {

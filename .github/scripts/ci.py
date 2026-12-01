@@ -7,9 +7,12 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
+import tempfile
 import time
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -247,13 +250,134 @@ def build(app_only, jobs, *, coverage=False):
     run(cmake_command(command), ("coverage-" if coverage else "") + "build.log")
 
 
-def test_shards(cmake_dir, expression, jobs, directory):
+def checked_timing_path(path):
+    resolved = path.resolve()
+    root = ROOT.resolve()
+    if resolved == root or not resolved.is_relative_to(root):
+        raise SystemExit(f"Test timings must be a file inside the checkout: {path}")
+    return resolved
+
+
+def load_test_timings(path):
+    if path is None:
+        return {}
+    path = checked_timing_path(path)
+    if not path.exists():
+        return {}
+    try:
+        timings = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(timings, dict):
+            raise ValueError("expected an object mapping test names to seconds")
+        for name, seconds in timings.items():
+            if not name or type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+                raise ValueError(f"{name!r} must have a finite positive duration in seconds")
+        return timings
+    except (OSError, UnicodeError, ValueError, OverflowError) as error:
+        raise SystemExit(f"Invalid test timings {path}: {error}") from error
+
+
+def update_test_timings(path, timings, junit_files):
+    if path is None:
+        return
+    path = checked_timing_path(path)
+    updated = dict(timings)
+    observations = 0
+    for junit in junit_files:
+        if not junit.exists():
+            continue
+        try:
+            suite = ET.parse(junit)
+        except (OSError, ET.ParseError) as error:
+            print(f"Cannot read test timings from {junit}: {error}", file=sys.stderr, flush=True)
+            continue
+        for case in suite.iter("testcase"):
+            if case.find("skipped") is not None:
+                continue
+            try:
+                seconds = float(case.get("time", "0"))
+            except ValueError:
+                continue
+            name = case.get("name")
+            if name and math.isfinite(seconds) and seconds > 0:
+                updated[name] = seconds
+                observations += 1
+    if observations:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pending = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False
+            ) as output:
+                pending = Path(output.name)
+                output.write(json.dumps(updated, indent=2, sort_keys=True, allow_nan=False) + "\n")
+            pending.replace(path)
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
+        print(f"Updated {observations} test durations in {path}", flush=True)
+
+
+def validate_test_partition(jobs, shard_index, shard_count):
+    if jobs < 1:
+        raise SystemExit("--jobs must be positive")
+    if shard_count < 1 or not 1 <= shard_index <= shard_count:
+        raise SystemExit("--shard-count must be positive; --shard-index must be between 1 and --shard-count")
+
+
+def test_partitions(cmake_dir, expression, jobs, *, shard_index=1, shard_count=1, timings=None):
+    validate_test_partition(jobs, shard_index, shard_count)
     listing = ["ctest", "--test-dir", str(cmake_dir), "-C", "Release", "--show-only=json-v1"]
     if expression:
         listing += ["-R", expression]
     tests = json.loads(subprocess.check_output(listing, text=True, encoding="utf-8"))["tests"]
     if not tests:
         raise SystemExit("No CTest tests match the requested selection")
+    if shard_count > len(tests):
+        raise SystemExit(f"--shard-count {shard_count} exceeds the {len(tests)} selected CTest tests")
+
+    # Runner membership depends only on registration order. Independently restored
+    # timing caches must never make a Windows matrix omit or repeat a test.
+    selected = tests[shard_index - 1 :: shard_count]
+    sessions = min(jobs, len(selected))
+    timings = timings or {}
+    known = [timings[item["name"]] for item in selected if item["name"] in timings]
+    default_seconds = statistics.median(known) if known else 1.0
+    partitions = [[] for _ in range(sessions)]
+    estimated = [0.0] * sessions
+    if known:
+        ordered = sorted(
+            range(len(selected)), key=lambda index: (-timings.get(selected[index]["name"], default_seconds), index)
+        )
+        for index in ordered:
+            session = min(range(sessions), key=lambda value: (estimated[value], value))
+            partitions[session].append(index)
+            estimated[session] += timings.get(selected[index]["name"], default_seconds)
+        partitions = [[selected[index] for index in sorted(partition)] for partition in partitions]
+    else:
+        partitions = [selected[index::sessions] for index in range(sessions)]
+        estimated = [len(partition) * default_seconds for partition in partitions]
+    plan = {
+        "test_filter": expression,
+        "runner_shard": {"index": shard_index, "count": shard_count, "strategy": "registration-round-robin"},
+        "selected_tests": [item["name"] for item in tests],
+        "runner_tests": [item["name"] for item in selected],
+        "session_strategy": "historical-duration" if known else "registration-round-robin",
+        "known_durations": len(known),
+        "default_seconds": default_seconds,
+        "sessions": [
+            {"shard": index + 1, "estimated_seconds": estimated[index], "tests": [item["name"] for item in partition]}
+            for index, partition in enumerate(partitions)
+        ],
+    }
+    return partitions, plan
+
+
+def test_shards(cmake_dir, expression, jobs, directory, *, shard_index=1, shard_count=1, timings=None, plan_path=None):
+    partitions, plan = test_partitions(
+        cmake_dir, expression, jobs, shard_index=shard_index, shard_count=shard_count, timings=timings
+    )
+    if plan_path is not None:
+        plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
     def literal(value):
         value = str(value)
@@ -267,8 +391,7 @@ def test_shards(cmake_dir, expression, jobs, directory):
     # CTest resolves subdirs() against its current workspace, not the included file.
     child_files = [path for path in cmake_dir.rglob("CTestTestfile.cmake") if path.parent != cmake_dir]
     shards = []
-    for index in range(min(jobs, len(tests))):
-        selected = tests[index :: min(jobs, len(tests))]
+    for index, selected in enumerate(partitions):
         workspace = directory / f"shard-{index + 1}"
         workspace.mkdir(parents=True, exist_ok=True)
         for source in child_files:
@@ -341,9 +464,22 @@ def require_windows_test_desktop(jobs, reports):
         )
 
 
-def test(backend, cmake_dir, expression, jobs, report_prefix="", report_directory=None):
+def test(
+    backend,
+    cmake_dir,
+    expression,
+    jobs,
+    report_prefix="",
+    report_directory=None,
+    *,
+    shard_index=1,
+    shard_count=1,
+    timings=None,
+):
+    validate_test_partition(jobs, shard_index, shard_count)
     if (backend == "windows") != WINDOWS:
         raise SystemExit("The requested test backend does not match this host")
+    history = load_test_timings(timings)
     reports = report_directory.resolve() if report_directory is not None else REPORTS
     try:
         reports.mkdir(parents=True, exist_ok=report_directory is None)
@@ -365,15 +501,24 @@ def test(backend, cmake_dir, expression, jobs, report_prefix="", report_director
         "--output-junit",
         reports / f"{report}-tests.xml",
     ]
-    if expression:
-        command += ["-R", expression]
     if WINDOWS:
+        partitions, plan = test_partitions(
+            cmake_dir, expression, jobs, shard_index=shard_index, shard_count=shard_count, timings=history
+        )
+        (reports / f"{report}-test-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        if shard_count > 1:
+            selection = "^(" + "|".join(re.escape(item["name"]) for item in partitions[0]) + ")$"
+            command += ["-R", selection]
+        elif expression:
+            command += ["-R", expression]
+        print(f"Windows runner shard {shard_index}/{shard_count}: {len(partitions[0])} serial tests", flush=True)
         try:
             run(command, reports / f"{report}-ctest.log")
         finally:
             temporary = cmake_dir / "Testing/Temporary"
             if report_directory is not None and temporary.exists():
                 shutil.copytree(temporary, reports / f"{report}-ctest", dirs_exist_ok=True)
+            update_test_timings(timings, history, [reports / f"{report}-tests.xml"])
         return
 
     environment = dict(os.environ)
@@ -388,13 +533,21 @@ def test(backend, cmake_dir, expression, jobs, report_prefix="", report_director
         ):
             environment["GIO_LAUNCH_DESKTOP"] = str(linux_gio_helper(cache))
 
-    shards = test_shards(cmake_dir.resolve(), expression, jobs, reports / report)
+    shards = test_shards(
+        cmake_dir.resolve(),
+        expression,
+        jobs,
+        reports / report,
+        shard_index=shard_index,
+        shard_count=shard_count,
+        timings=history,
+        plan_path=reports / f"{report}-test-plan.json",
+    )
     print(
-        f"Private {backend}: {sum(len(names) for _, names in shards)} tests across {len(shards)} concurrent sessions",
+        f"Private {backend}, runner shard {shard_index}/{shard_count}: "
+        f"{sum(len(names) for _, names in shards)} tests across {len(shards)} concurrent sessions",
         flush=True,
     )
-    plan = [{"shard": index, "tests": names} for index, (_, names) in enumerate(shards, 1)]
-    (reports / f"{report}-test-plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
     def run_shard(item):
         index, (workspace, names) = item
@@ -427,8 +580,11 @@ def test(backend, cmake_dir, expression, jobs, report_prefix="", report_director
         ]
         return run(isolated, reports / f"{report}-shard-{index}-ctest.log", child_environment, check=False)
 
-    with ThreadPoolExecutor(max_workers=len(shards)) as workers:
-        results = list(workers.map(run_shard, enumerate(shards, 1)))
+    try:
+        with ThreadPoolExecutor(max_workers=len(shards)) as workers:
+            results = list(workers.map(run_shard, enumerate(shards, 1)))
+    finally:
+        update_test_timings(timings, history, [workspace / "tests.xml" for workspace, _ in shards])
     if any(results):
         raise SystemExit(f"Private {backend} test shards failed; inspect the retained per-shard logs")
 
@@ -638,6 +794,13 @@ def argument_parser():
     tests.add_argument("--cmake-dir", type=Path, default=BUILD / "cmake")
     tests.add_argument("--tests", help="Optional CTest regex for local verification; CI runs the complete suite")
     tests.add_argument("--report-dir", type=Path, help="Fresh report directory for a local run; never overwrites it")
+    tests.add_argument("--shard-index", type=int, default=1, help="One-based index of this independent runner")
+    tests.add_argument("--shard-count", type=int, default=1, help="Partition registered tests across this many runners")
+    tests.add_argument(
+        "--timings",
+        type=Path,
+        help="Read and update test-name-to-seconds JSON inside the checkout for balancing private Linux sessions",
+    )
     tests.add_argument(
         "--jobs",
         type=int,
@@ -671,6 +834,10 @@ def main():
     arguments = parser.parse_args()
     if getattr(arguments, "jobs", 1) < 1:
         parser.error("--jobs must be positive")
+    if arguments.command == "test" and (
+        arguments.shard_count < 1 or not 1 <= arguments.shard_index <= arguments.shard_count
+    ):
+        parser.error("--shard-count must be positive; --shard-index must be between 1 and --shard-count")
     if arguments.command == "probe":
         program = arguments.program[1:] if arguments.program[:1] == ["--"] else arguments.program
         if not program or arguments.runs < 1 or not math.isfinite(arguments.timeout) or arguments.timeout <= 0:
@@ -687,6 +854,9 @@ def main():
             arguments.tests,
             arguments.jobs,
             report_directory=arguments.report_dir,
+            shard_index=arguments.shard_index,
+            shard_count=arguments.shard_count,
+            timings=arguments.timings,
         )
     elif arguments.command == "bundle":
         _bundle_command(arguments)

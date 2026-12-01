@@ -44,6 +44,9 @@ void HoldGui(const std::shared_ptr<BusyObservation>& observed, const wxString& p
 void QueuedFocusAcknowledgement(EditorFrame* frame) {
     if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle())))) return;
     auto* editor = frame->Editor();
+    // Activate the presented editor before observing the already-active focus request.
+    wxString focus;
+    NativeKeys::FocusEditor(frame, frame->GetTitle(), focus);
     int focusLosses = 0;
     wxEvtHandler focusEvents;
     focusEvents.Bind(wxEVT_KILL_FOCUS, [&focusLosses](wxFocusEvent& event) {
@@ -60,7 +63,6 @@ void QueuedFocusAcknowledgement(EditorFrame* frame) {
         RemoveHandler& operator=(RemoveHandler&&) = delete;
         ~RemoveHandler() { editor->PopEventHandler(false); }
     } removeHandler{editor};
-    wxString focus;
     NativeKeys::FocusEditor(frame, frame->GetTitle(), focus, [&focus](const wxString& request) {
         Require(request.StartsWith("focus-until:"), "the presented editor begins with native focus");
         const auto expiry = std::stoll(request.AfterFirst(':').ToStdString());
