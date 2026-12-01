@@ -292,14 +292,15 @@ class ParallelCTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.results / "nested.done").read_text(encoding="utf-8"), "nested")
         self.assertEqual([path.name for path in self.results.glob("*.done")], ["nested.done"])
-        registration = json.loads(
+        registrations = json.loads(
             subprocess.check_output(
-                ["ctest", "--test-dir", shards[0][0], "--show-only=json-v1", "-R", "^owned-child$"],
+                ["ctest", "--test-dir", shards[0][0], "-C", "Release", "--show-only=json-v1", "-R", "^owned-child$"],
                 text=True,
                 encoding="utf-8",
             )
-        )["tests"][0]
-        self.assertIn({"name": "TIMEOUT", "value": 3.0}, registration["properties"])
+        )["tests"]
+        self.assertEqual([item["name"] for item in registrations], ["owned-child"])
+        self.assertIn({"name": "TIMEOUT", "value": 3.0}, registrations[0]["properties"])
 
     def test_registered_timeout_fails_and_still_updates_timing_history(self):
         probe = self.source / "timeout.py"
