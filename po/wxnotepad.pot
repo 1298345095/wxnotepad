@@ -1839,6 +1839,11 @@ msgstr ""
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
 msgstr ""
 
+#. TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not create desktop link"
+msgstr ""
+
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr ""
@@ -1987,6 +1992,11 @@ msgstr ""
 msgid "Could not save settings"
 msgstr ""
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not show file properties"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr ""
@@ -2000,6 +2010,11 @@ msgstr ""
 
 #: src/document/document_file.cpp
 msgid "Could not write the complete file. Check free space and access permissions."
+msgstr ""
+
+#. TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
+#: src/app/editor_frame_commands.cpp
+msgid "Create Desktop Lin&k"
 msgstr ""
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
@@ -4017,6 +4032,11 @@ msgstr ""
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
 msgstr ""
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
+#: src/app/editor_frame_commands.cpp
+msgid "Propert&ies..."
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Property"
 msgstr ""
@@ -5001,12 +5021,27 @@ msgstr ""
 msgid "The current desktop appearance prevents changing the color mode."
 msgstr ""
 
+#. TRANSLATORS: File Properties/Create Desktop Link require a named, existing disk file.
+#: src/app/file_properties_links.cpp
+msgid "The current file does not exist on disk."
+msgstr ""
+
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been deleted. Save now?"
 msgstr ""
 
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been modified by an external program. Reload?"
+msgstr ""
+
+#. TRANSLATORS: A disabled, missing or nonexistent XDG user desktop cannot receive a link.
+#: src/app/file_properties_links.cpp
+msgid "The desktop directory is not available."
+msgstr ""
+
+#. TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
+#: src/app/file_properties_links.cpp
+msgid "The desktop file manager could not show file properties."
 msgstr ""
 
 #: src/document/document_session.cpp

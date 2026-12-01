@@ -2036,6 +2036,11 @@ msgstr "無法關閉已寫入完成的暫存檔案。"
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
 msgstr "無法在目的檔案旁建立暫存檔案。請檢查資料夾及存取權限。"
 
+#. TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not create desktop link"
+msgstr "無法建立桌面連結"
+
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr "無法建立我的最愛項目。請檢查名稱與目錄權限。"
@@ -2184,6 +2189,11 @@ msgstr "無法儲存檔案"
 msgid "Could not save settings"
 msgstr "無法儲存設定"
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not show file properties"
+msgstr "無法顯示檔案內容"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr "無法啟動另一個 wxnotepad 處理程序。"
@@ -2198,6 +2208,11 @@ msgstr "無法寫入 %s"
 #: src/document/document_file.cpp
 msgid "Could not write the complete file. Check free space and access permissions."
 msgstr "無法寫入完整檔案。請檢查可用空間及存取權限。"
+
+#. TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
+#: src/app/editor_frame_commands.cpp
+msgid "Create Desktop Lin&k"
+msgstr "建立桌面連結(&K)"
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
 #: src/app/dialogs/document_dialogs.cpp
@@ -4310,6 +4325,11 @@ msgstr "列印縮放（%d%% 至 %d%%）："
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
 msgstr "程式 (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|所有檔案 (*.*)|*.*"
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
+#: src/app/editor_frame_commands.cpp
+msgid "Propert&ies..."
+msgstr "內容(&I)..."
+
 #: src/syntax/generated/style_profiles.h
 msgid "Property"
 msgstr "屬性"
@@ -5373,6 +5393,11 @@ msgstr "命令以未完成的跳脫字元結尾。"
 msgid "The current desktop appearance prevents changing the color mode."
 msgstr "目前桌面外觀阻止切換色彩模式。"
 
+#. TRANSLATORS: File Properties/Create Desktop Link require a named, existing disk file.
+#: src/app/file_properties_links.cpp
+msgid "The current file does not exist on disk."
+msgstr "目前檔案不存在於磁碟上。"
+
 # Original Notepad4 zh-Hant: IDS_FILECHANGENOTIFY2; adapted where needed.
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been deleted. Save now?"
@@ -5382,6 +5407,16 @@ msgstr "目前檔案已被刪除。是否立即儲存？"
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been modified by an external program. Reload?"
 msgstr "目前檔案已被其他程式修改。是否重新載入？"
+
+#. TRANSLATORS: A disabled, missing or nonexistent XDG user desktop cannot receive a link.
+#: src/app/file_properties_links.cpp
+msgid "The desktop directory is not available."
+msgstr "桌面目錄無法使用。"
+
+#. TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
+#: src/app/file_properties_links.cpp
+msgid "The desktop file manager could not show file properties."
+msgstr "桌面檔案管理員無法顯示檔案內容。"
 
 #: src/document/document_session.cpp
 msgid "The document contains invalid UTF-8."
