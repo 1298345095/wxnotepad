@@ -11,6 +11,20 @@ from pathlib import Path
 
 from original_host import Original, kernel, user
 
+GWL_EXSTYLE = -20
+WS_EX_LAYERED = 0x80000
+WM_INITMENU = 0x116
+SW_RESTORE = 9
+SW_MINIMIZE = 6
+HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -49,16 +63,16 @@ def main():
         return Original(None, executable, desktop, "WinSta0\\Default")
 
     def focus(app):
-        user.ShowWindow(app.hwnd, 9)
+        user.ShowWindow(app.hwnd, SW_RESTORE)
         user.SetForegroundWindow(app.hwnd)
         if user.GetForegroundWindow() != app.hwnd:
-            user.SetWindowPos(app.hwnd, w.HWND(-1), 0, 0, 0, 0, 0x13)
+            user.SetWindowPos(app.hwnd, w.HWND(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
             rect = w.RECT()
             assert user.GetWindowRect(app.hwnd, c.byref(rect))
             assert user.SetCursorPos(rect.left + 80, rect.top + 12)
-            user.mouse_event(2, 0, 0, 0, 0)
-            user.mouse_event(4, 0, 0, 0, 0)
-            user.SetWindowPos(app.hwnd, w.HWND(-2), 0, 0, 0, 0, 0x13)
+            user.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            user.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            user.SetWindowPos(app.hwnd, w.HWND(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE)
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline and user.GetForegroundWindow() != app.hwnd:
             time.sleep(0.01)
@@ -68,9 +82,9 @@ def main():
     def record(app, name, before):
         alpha = c.c_ubyte()
         color, flags = w.DWORD(), w.DWORD()
-        layered = bool(user.GetWindowLongW(app.hwnd, -20) & 0x80000)
+        layered = bool(user.GetWindowLongW(app.hwnd, GWL_EXSTYLE) & WS_EX_LAYERED)
         got = bool(user.GetLayeredWindowAttributes(app.hwnd, c.byref(color), c.byref(alpha), c.byref(flags)))
-        user.SendMessageW(app.hwnd, 0x116, user.GetMenu(app.hwnd), 0)
+        user.SendMessageW(app.hwnd, WM_INITMENU, user.GetMenu(app.hwnd), 0)
         row = {
             "name": name,
             "layered": layered,
@@ -84,11 +98,11 @@ def main():
         (args.output / "observations.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
     peer = launch("peer", 0, 75)
-    user.SetWindowPos(peer.hwnd, None, 680, 40, 500, 500, 0x14)
+    user.SetWindowPos(peer.hwnd, None, 680, 40, 500, 500, SWP_NOZORDER | SWP_NOACTIVATE)
     try:
         for opacity in (0, 1, 50, 75, 100, -1, 101):
             app = launch(f"opacity-{opacity}", 1, opacity)
-            user.SetWindowPos(app.hwnd, None, 20, 40, 500, 500, 0x14)
+            user.SetWindowPos(app.hwnd, None, 20, 40, 500, 500, SWP_NOZORDER | SWP_NOACTIVATE)
             try:
                 app.reset(b"opaque alpha beta\n", 12, 2)
                 state = app.state()
@@ -111,7 +125,7 @@ def main():
                     app.command(40427)
                     app.command(40428)
                     record(app, "switch-always-to-inactive", state)
-                    user.ShowWindow(app.hwnd, 6)
+                    user.ShowWindow(app.hwnd, SW_MINIMIZE)
                     time.sleep(0.1)
                     record(app, "inactive-minimized", state)
                     focus(app)
