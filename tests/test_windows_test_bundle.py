@@ -125,6 +125,17 @@ class WindowsTestBundle(unittest.TestCase):
                 member.size = len(contents)
                 target.addfile(member, io.BytesIO(contents))
 
+    def assert_rejected_archive_source(self, source):
+        with (
+            mock.patch.object(BUNDLE.tarfile, "open", wraps=tarfile.open) as open_archive,
+            mock.patch("sys.stdout", new=io.StringIO()),
+        ):
+            with self.assertRaises(ValueError):
+                BUNDLE.restore(self.root, source)
+        open_archive.assert_not_called()
+        for name in ("build", "vcpkg", "original-reference", "reports"):
+            self.assertFalse((self.root / ".ci" / name).exists())
+
     def test_roundtrip_executes_nested_registered_tests_and_restores_gettext(self):
         self.package()
         with tarfile.open(self.archive) as archive:
@@ -158,6 +169,49 @@ class WindowsTestBundle(unittest.TestCase):
         manifest = json.loads((self.root / summary["manifest"]).read_text())
         self.assertEqual(manifest["files"], BUNDLE.runtime_files(self.root))
         self.assertEqual(manifest["tests"], BUNDLE.selections(self.root))
+
+    def test_restore_rejects_archives_outside_ci_before_reading_or_writing(self):
+        self.package()
+        with tempfile.TemporaryDirectory(prefix="wxnotepad external runtime ") as folder:
+            outside = Path(folder).resolve() / self.archive.name
+            checkout_archive = self.root / self.archive.name
+            contents = self.archive.read_bytes()
+            outside.write_bytes(contents)
+            checkout_archive.write_bytes(contents)
+            self.clear_runtime()
+            shutil.rmtree(self.root / ".ci/reports")
+            for source in (
+                outside,
+                checkout_archive,
+                self.root / ".ci" / ".." / checkout_archive.name,
+                self.archive.parent / os.path.relpath(outside, self.archive.parent),
+            ):
+                with self.subTest(source=source):
+                    self.assert_rejected_archive_source(source)
+            self.assertEqual(outside.read_bytes(), contents)
+            self.assertEqual(checkout_archive.read_bytes(), contents)
+
+    def test_restore_rejects_symlink_escape_before_reading_or_writing(self):
+        self.package()
+        with tempfile.TemporaryDirectory(prefix="wxnotepad linked runtime ") as folder:
+            outside = Path(folder).resolve() / self.archive.name
+            contents = self.archive.read_bytes()
+            outside.write_bytes(contents)
+            linked_file = self.archive.with_name("linked-runtime.tar.gz")
+            linked_directory = self.archive.parent / "linked-runtime"
+            try:
+                linked_file.symlink_to(outside)
+                linked_directory.symlink_to(outside.parent, target_is_directory=True)
+            except OSError as error:
+                if getattr(error, "winerror", None) == 1314:
+                    self.skipTest("Creating symlinks requires Windows privileges")
+                raise
+            self.clear_runtime()
+            shutil.rmtree(self.root / ".ci/reports")
+            for source in (linked_file, linked_directory / outside.name):
+                with self.subTest(source=source):
+                    self.assert_rejected_archive_source(source)
+            self.assertEqual(outside.read_bytes(), contents)
 
     def test_missing_gettext_or_nested_executable_prevents_pack(self):
         paths = (f"{BUNDLE.TRIPLET}/tools/gettext/bin/msgfmt.exe", f"{BUNDLE.TREES[0]}/nested tests/probe.exe")

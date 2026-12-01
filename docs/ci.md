@@ -55,7 +55,10 @@ each session. `<backend>-test-plan.json` records both the complete selection and
 runner/session assignment.
 
 Linux accepts `--timings PATH`, a JSON object mapping test names to positive
-durations in seconds. When timing history exists, longest tests are assigned to
+durations in seconds. The resolved path must remain inside the repository checkout;
+both reading and writing reject paths or symlinks that escape it. Updates use an
+exclusive temporary file in the same directory before atomically replacing the
+history. When timing history exists, longest tests are assigned to
 the session with the smallest accumulated estimated duration; new tests use the
 median recorded duration. Without history, sessions retain round-robin scheduling.
 JUnit results update successful and failed test durations after execution; skipped
@@ -72,6 +75,7 @@ SDK verification and artwork/package checks. It uploads one compressed test
 runtime, and its four dependent jobs in `native-tests.yml` download that immutable
 artifact by ID. Failed-job reruns reuse the producer's artifact ID even when the
 workflow attempt number changes. The transport artifact is retained for seven days.
+Restore accepts only archive paths that resolve inside the checkout's `.ci` directory.
 
 The test runtime contains recursive test executables and matching symbols,
 ordinary and diagnostic CTest registrations, CMake caches, locale catalogs,

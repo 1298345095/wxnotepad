@@ -189,6 +189,7 @@ def pack(root, output):
 def restore(root, source):
     root = root.resolve()
     started = time.monotonic()
+    source = checked_path(root, source.resolve().relative_to(root).as_posix())
     checked_path(root, ".ci/reports/windows-test-bundle.json").parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(source, "r:gz") as archive:
         members = archive.getmembers()

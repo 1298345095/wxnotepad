@@ -10,6 +10,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -249,8 +250,19 @@ def build(app_only, jobs, *, coverage=False):
     run(cmake_command(command), ("coverage-" if coverage else "") + "build.log")
 
 
+def checked_timing_path(path):
+    resolved = path.resolve()
+    root = ROOT.resolve()
+    if resolved == root or not resolved.is_relative_to(root):
+        raise SystemExit(f"Test timings must be a file inside the checkout: {path}")
+    return resolved
+
+
 def load_test_timings(path):
-    if path is None or not path.exists():
+    if path is None:
+        return {}
+    path = checked_timing_path(path)
+    if not path.exists():
         return {}
     try:
         timings = json.loads(path.read_text(encoding="utf-8"))
@@ -267,6 +279,7 @@ def load_test_timings(path):
 def update_test_timings(path, timings, junit_files):
     if path is None:
         return
+    path = checked_timing_path(path)
     updated = dict(timings)
     observations = 0
     for junit in junit_files:
@@ -290,9 +303,17 @@ def update_test_timings(path, timings, junit_files):
                 observations += 1
     if observations:
         path.parent.mkdir(parents=True, exist_ok=True)
-        pending = path.with_name(path.name + ".tmp")
-        pending.write_text(json.dumps(updated, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
-        pending.replace(path)
+        pending = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False
+            ) as output:
+                pending = Path(output.name)
+                output.write(json.dumps(updated, indent=2, sort_keys=True, allow_nan=False) + "\n")
+            pending.replace(path)
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
         print(f"Updated {observations} test durations in {path}", flush=True)
 
 
@@ -776,7 +797,9 @@ def argument_parser():
     tests.add_argument("--shard-index", type=int, default=1, help="One-based index of this independent runner")
     tests.add_argument("--shard-count", type=int, default=1, help="Partition registered tests across this many runners")
     tests.add_argument(
-        "--timings", type=Path, help="Read and update test-name-to-seconds JSON for balancing private Linux sessions"
+        "--timings",
+        type=Path,
+        help="Read and update test-name-to-seconds JSON inside the checkout for balancing private Linux sessions",
     )
     tests.add_argument(
         "--jobs",

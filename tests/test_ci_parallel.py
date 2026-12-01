@@ -1,7 +1,9 @@
 """Exercise parallel CI partitions with real CTest processes and working directories."""
 
+import contextlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,6 +25,7 @@ class ParallelCTest(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory(prefix="wxnotepad parallel ]=] 测试 ")
         self.addCleanup(self.folder.cleanup)
         self.directory = Path(self.folder.name)
+        self.timings_directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix=".ci-timings-", dir=ROOT)))
         self.source = self.directory / "source"
         self.build = self.directory / "build"
         self.results = self.directory / "results"
@@ -185,7 +188,7 @@ class ParallelCTest(unittest.TestCase):
 
     def test_windows_runner_executes_only_its_partition_and_records_first_timings(self):
         reports = self.directory / "windows runner three"
-        timings = self.directory / "new history" / "times.json"
+        timings = self.timings_directory / "new history" / "times.json"
         with (
             mock.patch.object(CI, "WINDOWS", True),
             mock.patch.object(CI, "windows_desktop_names", return_value={"thread": "Default", "input": "Default"}),
@@ -229,7 +232,7 @@ class ParallelCTest(unittest.TestCase):
         self.assertEqual(list(self.results.glob("*.started")), [])
 
     def test_invalid_timing_history_fails_clearly_before_starting_tests(self):
-        timings = self.directory / "times.json"
+        timings = self.timings_directory / "times.json"
         self.assertEqual(CI.load_test_timings(timings), {})
         for contents in (
             "{",
@@ -324,7 +327,7 @@ class ParallelCTest(unittest.TestCase):
             ["cmake", "-S", self.source, "-B", self.build], check=True, capture_output=True, text=True, encoding="utf-8"
         )
         reports = self.directory / "timeout evidence"
-        timings = self.directory / "timings.json"
+        timings = self.timings_directory / "timings.json"
         timings.write_text('{"untouched": 7}', encoding="utf-8")
         shards = CI.test_shards(self.build, "^owned-timeout$", 1, reports)
         result = self.execute(shards[0])
@@ -349,7 +352,7 @@ class ParallelCTest(unittest.TestCase):
             '<testcase name="invalid" time="NaN"/></testsuite>',
             encoding="utf-8",
         )
-        timings = self.directory / "timings.json"
+        timings = self.timings_directory / "timings.json"
         CI.update_test_timings(timings, {"skipped": 3, "zero": 4, "untouched": 7}, [junit])
         self.assertEqual(
             CI.load_test_timings(timings), {"passed": 0.7, "failed": 0.9, "skipped": 3, "zero": 4, "untouched": 7}
@@ -369,7 +372,7 @@ class ParallelCTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Linux session timing aggregation")
     def test_linux_failed_session_retains_its_junit_timing_and_exit_failure(self):
         reports = self.directory / "failed linux evidence"
-        timings = self.directory / "linux timings.json"
+        timings = self.timings_directory / "linux timings.json"
         (self.results / "2.done").write_text("earlier attempt", encoding="utf-8")
         execute = CI.run
 
@@ -447,7 +450,7 @@ class ParallelCTest(unittest.TestCase):
 
     def test_windows_child_failure_keeps_its_nonzero_status_and_junit(self):
         reports = self.directory / "failed windows evidence"
-        timings = self.directory / "failed timings.json"
+        timings = self.timings_directory / "failed timings.json"
         (self.results / "2.done").write_text("earlier attempt", encoding="utf-8")
         with (
             mock.patch.object(CI, "WINDOWS", True),
@@ -480,6 +483,123 @@ class ParallelCTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as failure:
             CI.run([sys.executable, "-c", "import sys; sys.exit(9)"], "default-failure.log")
         self.assertEqual(failure.exception.code, 9)
+
+
+class TestTimingPaths(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory(prefix=".ci-timings-", dir=ROOT)))
+        self.outside = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix=ROOT.name + "-outside-", dir=ROOT.parent))
+        )
+        self.junit = self.directory / "tests.xml"
+        self.junit.write_text('<testsuite><testcase name="passed" time="0.7"/></testsuite>', encoding="utf-8")
+
+    def symlink(self, link, target, *, directory=False):
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Creating symlinks requires Windows privileges")
+            raise
+
+    def assert_rejected(self, path):
+        for operation in (lambda: CI.load_test_timings(path), lambda: CI.update_test_timings(path, {}, [self.junit])):
+            with self.subTest(path=path, operation=operation):
+                with self.assertRaisesRegex(SystemExit, "Test timings must be a file inside the checkout"):
+                    operation()
+
+    def test_relative_and_absolute_checkout_paths_read_and_update(self):
+        timings = self.directory / "new history" / "times.json"
+        with contextlib.chdir(ROOT):
+            for path in (timings.relative_to(ROOT), timings):
+                with self.subTest(path=path):
+                    CI.update_test_timings(path, {"earlier": 7}, [self.junit])
+                    self.assertEqual(CI.load_test_timings(path), {"earlier": 7, "passed": 0.7})
+
+    def test_outside_absolute_parent_and_missing_paths_are_rejected(self):
+        timings = self.outside / "times.json"
+        original = '{"outside": 8}\n'
+        timings.write_text(original, encoding="utf-8")
+        missing = self.outside / "new history" / "times.json"
+        for path in (timings, self.directory / os.path.relpath(timings, self.directory), missing):
+            self.assert_rejected(path)
+        self.assertEqual(timings.read_text(encoding="utf-8"), original)
+        self.assertFalse(missing.parent.exists())
+
+    def test_file_directory_and_dangling_symlinks_cannot_escape_checkout(self):
+        timings = self.outside / "times.json"
+        original = '{"outside": 8}\n'
+        timings.write_text(original, encoding="utf-8")
+        linked_file = self.directory / "linked.json"
+        linked_directory = self.directory / "linked directory"
+        dangling = self.directory / "missing.json"
+        self.symlink(linked_file, timings)
+        self.symlink(linked_directory, self.outside, directory=True)
+        self.symlink(dangling, self.outside / "missing.json")
+        for path in (linked_file, linked_directory / timings.name, dangling):
+            self.assert_rejected(path)
+        self.assertEqual(timings.read_text(encoding="utf-8"), original)
+        self.assertFalse((self.outside / "missing.json").exists())
+
+    def test_write_revalidates_a_parent_changed_since_loading(self):
+        parent = self.directory / "history"
+        parent.mkdir()
+        timings = parent / "times.json"
+        timings.write_text('{"earlier": 7}', encoding="utf-8")
+        history = CI.load_test_timings(timings)
+        parent.rename(self.directory / "previous")
+        self.symlink(parent, self.outside, directory=True)
+        with self.assertRaisesRegex(SystemExit, "Test timings must be a file inside the checkout"):
+            CI.update_test_timings(timings, history, [self.junit])
+        self.assertFalse((self.outside / timings.name).exists())
+        self.assertEqual((self.directory / "previous/times.json").read_text(encoding="utf-8"), '{"earlier": 7}')
+
+    def test_update_ignores_a_preexisting_temporary_symlink(self):
+        timings = self.directory / "times.json"
+        sentinel = self.outside / "sentinel.json"
+        sentinel.write_text("outside sentinel", encoding="utf-8")
+        planted = timings.with_name(timings.name + ".tmp")
+        self.symlink(planted, sentinel)
+        CI.update_test_timings(timings, {"earlier": 7}, [self.junit])
+        self.assertEqual(CI.load_test_timings(timings), {"earlier": 7, "passed": 0.7})
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "outside sentinel")
+        self.assertTrue(planted.is_symlink())
+        self.assertFalse(timings.is_symlink())
+
+    def test_failed_publication_preserves_history_and_removes_temporary_file(self):
+        timings = self.directory / "times.json"
+        original = '{"earlier": 7}\n'
+        timings.write_text(original, encoding="utf-8")
+        before = set(self.directory.iterdir())
+        with mock.patch.object(Path, "replace", side_effect=OSError("publication failed")):
+            with self.assertRaisesRegex(OSError, "publication failed"):
+                CI.update_test_timings(timings, {"earlier": 7}, [self.junit])
+        self.assertEqual(timings.read_text(encoding="utf-8"), original)
+        self.assertEqual(set(self.directory.iterdir()), before)
+
+    def test_cli_rejects_external_history_before_creating_reports(self):
+        reports = self.directory / "unused reports"
+        result = subprocess.run(
+            [
+                sys.executable,
+                ROOT / ".github/scripts/ci.py",
+                "test",
+                "--backend",
+                "windows" if CI.WINDOWS else "x11",
+                "--cmake-dir",
+                self.outside / "unused build",
+                "--report-dir",
+                reports,
+                "--timings",
+                self.outside / "missing.json",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Test timings must be a file inside the checkout", result.stderr)
+        self.assertFalse(reports.exists())
 
 
 if __name__ == "__main__":
