@@ -11,3 +11,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/tests/Application.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/tests/Editor.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/tests/SyntaxAndSearch.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/tests/NativeRegressions.cmake")
+add_editor_test(large_file_mode original_large_file_mode 90)
+add_test(NAME original_large_file_mode_measurement COMMAND large_file_mode)
+set_tests_properties(original_large_file_mode_measurement PROPERTIES TIMEOUT 120
+    ENVIRONMENT "WXNOTEPAD_LARGE_MODE_MEASURE=1")
