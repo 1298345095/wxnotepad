@@ -84,7 +84,9 @@ enum class FileEncoding {
     EucKr,
     Johab,
     EucJp,
-    ChineseCns
+    ChineseCns,
+    Utf7,
+    Hz
 };
 struct FileEncodingInfo {
     FileEncoding encoding;

@@ -1288,3 +1288,15 @@ foreach(direction source current)
     set_tests_properties(original_chinese_cns_${direction}_process PROPERTIES TIMEOUT 90
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endforeach()
+add_executable(utf7_hz_codec tests/utf7_hz_codec.cpp)
+target_link_libraries(utf7_hz_codec PRIVATE editor_features)
+target_compile_definitions(utf7_hz_codec PRIVATE
+    "UTF7_HZ_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_323\"")
+if(MSVC)
+    target_compile_options(utf7_hz_codec PRIVATE /utf-8)
+endif()
+add_gui_program(utf7_hz_encoding tests/utf7_hz_encoding.cpp app_shell)
+target_compile_definitions(utf7_hz_encoding PRIVATE
+    "UTF7_HZ_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_323\"")
+add_dependencies(utf7_hz_encoding wxnotepad_catalogs)
+add_subdirectory(tests/utf7_hz)
