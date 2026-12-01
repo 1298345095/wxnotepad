@@ -1,12 +1,16 @@
 """Run tray acceptance against KDE's real system-tray applet on the private display."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from weston_scene import input_ready_toplevel  # noqa: E402 -- Reuse the native scene observer from tools.
 
 
 def main():
@@ -26,6 +30,7 @@ def main():
             folder = root / name
             folder.mkdir()
             env[key] = str(folder)
+        app_env = dict(env)
         if prefix:
             library = prefix / "usr/lib/x86_64-linux-gnu"
             env.update(
@@ -98,25 +103,27 @@ def main():
                     timeout=2,
                 )
                 if ready.returncode == 0 and "true" in ready.stdout:
-                    print("Actual KDE system-tray host:", ready.stdout.strip(), flush=True)
-                    env["WXNOTEPAD_KDE_HOST_PID"] = str(children[1].pid)
-                    if sys.argv[-1] in ("native", "nativemenu"):
-                        monitor_log = (root / "native-dbus.log").open("w+", encoding="utf-8")
-                        logs.append(monitor_log)
-                        children.append(
-                            subprocess.Popen(
-                                [
-                                    "dbus-monitor",
-                                    "--session",
-                                    "type='method_call',interface='com.canonical.dbusmenu'",
-                                    "type='method_call',interface='org.kde.StatusNotifierItem'",
-                                ],
-                                env=env,
-                                stdout=monitor_log,
-                                stderr=subprocess.STDOUT,
-                            )
+                    if backend == "wayland":
+                        scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
+                        surfaces = re.findall(rf"role xdg_toplevel, PID {children[1].pid}, surface ID (\d+),", scene)
+                        panel_visible = any(
+                            input_ready_toplevel(scene, children[1].pid, int(surface)) for surface in surfaces
                         )
-                        env["WXNOTEPAD_KDE_NATIVE_READY"] = str(root / "native-ready")
+                    else:
+                        panel = subprocess.run(
+                            ["xdotool", "search", "--onlyvisible", "--pid", str(children[1].pid)],
+                            capture_output=True,
+                            text=True,
+                            timeout=2,
+                        )
+                        panel_visible = panel.returncode == 0 and panel.stdout.strip()
+                    if not panel_visible:
+                        time.sleep(0.05)
+                        continue
+                    print("Actual KDE system-tray host:", ready.stdout.strip(), flush=True)
+                    app_env["WXNOTEPAD_KDE_HOST_PID"] = str(children[1].pid)
+                    if sys.argv[-1] in ("native", "nativemenu"):
+                        app_env["WXNOTEPAD_KDE_NATIVE_READY"] = str(root / "native-ready")
                         native = subprocess.Popen(
                             [
                                 sys.executable,
@@ -124,13 +131,13 @@ def main():
                                 str(children[1].pid),
                                 sys.argv[-1],
                             ],
-                            env=env,
+                            env=app_env,
                         )
                         children.append(native)
-                        result = subprocess.call(sys.argv[1:], env=env)
+                        result = subprocess.call(sys.argv[1:], env=app_env)
                         native_result = native.wait(timeout=12)
                         return result or native_result
-                    return subprocess.call(sys.argv[1:], env=env)
+                    return subprocess.call(sys.argv[1:], env=app_env)
                 if any(child.poll() is not None for child in children):
                     break
                 time.sleep(0.05)

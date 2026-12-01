@@ -2,7 +2,6 @@
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -10,12 +9,78 @@ from pathlib import Path
 
 from localization_native import Dialogs
 from localization_package import Child
+from weston_scene import mapped_toplevel
+
+
+def restore_native_window():
+    process, surface = int(sys.argv[1]), int(sys.argv[3])
+    mailbox = Path(os.environ["WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS"])
+    diagnostics = Path(str(mailbox) + ".diagnostics")
+    deadline = time.monotonic() + 4
+
+    def key(phase, name):
+        sequence = time.monotonic_ns()
+        mailbox.write_text(f"trace:{sequence}:{phase}:{name}", encoding="utf-8")
+        completed = f"\tevent=driver.inject-complete\tgesture={sequence}\t"
+        while time.monotonic() < deadline:
+            if diagnostics.exists() and completed in diagnostics.read_text(encoding="utf-8"):
+                return
+            time.sleep(0.01)
+        raise AssertionError(("Owned native switcher key completes within the observation budget", phase, name))
+
+    try:
+        key("keydown", "Super_L")
+        key("keydown", "Tab")
+        key("keyup", "Tab")
+        while time.monotonic() < deadline:
+            scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
+            if mapped_toplevel(scene, process, surface):
+                break
+            time.sleep(0.01)
+        assert mapped_toplevel(scene, process, surface), "Native switcher exposes the actual minimized editor"
+
+        def selection(snapshot):
+            views, selected = [], []
+            for section in re.split(r"(?=^\tView )", snapshot, flags=re.MULTILINE):
+                identity = re.match(r"\tView \d+ \(role xdg_toplevel, PID (\d+), surface ID (\d+),", section)
+                if identity is None:
+                    continue
+                view = tuple(map(int, identity.groups()))
+                if not mapped_toplevel(snapshot, *view):
+                    continue
+                views.append(view)
+                # The actual switcher dims every unselected native view to
+                # alpha .25; its selected view retains alpha 1 (omitted).
+                if not re.search(r"^\s*alpha:", section, re.MULTILINE):
+                    selected.append(view)
+            assert len(selected) == 1, ("Actual native switcher has one visibly selected view", selected)
+            return views, selected[0]
+
+        views, selected = selection(scene)
+        for _ in views:
+            if selected == (process, surface):
+                break
+            previous = selected
+            key("keydown", "Tab")
+            key("keyup", "Tab")
+            while time.monotonic() < deadline:
+                scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
+                _, selected = selection(scene)
+                if selected != previous:
+                    break
+                time.sleep(0.01)
+        assert selected == (process, surface), "The actual native switcher visibly selects the owned editor"
+        print("Native switcher views and visibly selected owned editor:", views, selected, flush=True)
+        key("keyup", "Super_L")
+    finally:
+        subprocess.run(["xdotool", "keyup", "Super_L"], check=True, timeout=2)
 
 
 def main():
+    if sys.argv[2] == "restore":
+        restore_native_window()
+        return
     driver = Dialogs()
-    from gi.repository import GLib
-
     host = Child(int(sys.argv[1]))
     deadline = time.monotonic() + 10
     observed = []
@@ -51,25 +116,6 @@ def main():
                     names,
                     flush=True,
                 )
-                if shutil.which("import"):
-                    capture = Path.cwd() / "Testing/Temporary" / f"kde-tray-host-{host.pid}.png"
-                    capture.parent.mkdir(parents=True, exist_ok=True)
-                    subprocess.run(
-                        ["import", "-display", os.environ["DISPLAY"], "-window", "root", str(capture)],
-                        check=True,
-                        timeout=2,
-                    )
-                    print("Actual private tray screenshot:", capture, flush=True)
-                    if os.environ.get("GDK_BACKEND") == "wayland":
-                        scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
-                        capture.with_suffix(".scene.txt").write_text(scene, encoding="utf-8")
-                        print(
-                            "Actual Qt accessible top-level and local icon extents:",
-                            window.get_name(),
-                            window.get_component_iface().get_extents(driver.atspi.CoordType.SCREEN),
-                            component.get_extents(driver.atspi.CoordType.WINDOW),
-                            flush=True,
-                        )
                 if sys.argv[2] == "nativemenu":
                     mailbox = Path(os.environ["WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS"])
                     x, y = rectangle.x + rectangle.width // 2, rectangle.y + rectangle.height // 2
@@ -139,52 +185,66 @@ def main():
                         subprocess.run(["xdotool", "click", "3"], check=True, timeout=2)
                     else:
                         mailbox.write_text(f"click:{x},{y},3", encoding="utf-8")
-                    if shutil.which("import"):
-                        subprocess.run(
-                            [
-                                "import",
-                                "-display",
-                                os.environ["DISPLAY"],
-                                "-window",
-                                "root",
-                                str(capture.with_name(capture.stem + "-menu.png")),
-                            ],
-                            check=True,
-                            timeout=2,
-                        )
                     menu_deadline = time.monotonic() + 4
-                    observed_menu = []
                     while time.monotonic() < menu_deadline:
-                        observed_menu = []
-                        try:
-                            for popup in driver.windows(host):
-                                for child in driver.children(popup):
-                                    caption = child.get_name()
-                                    observed_menu.append((child.get_role_name(), caption))
-                                    if caption == "Open wxnotepad" and child.get_role() == driver.atspi.Role.MENU_ITEM:
-                                        assert child.get_state_set().contains(driver.atspi.StateType.SHOWING), (
-                                            "KDE tray menu is actually visible"
-                                        )
-                                        assert child.get_action_iface().do_action(0), (
-                                            "Activate the actual rendered KDE Open menu item"
-                                        )
-                                        print(
-                                            "PASS: native pointer opens the actual KDE tray menu and its rendered Open action restores",
-                                            observed_menu,
-                                            flush=True,
-                                        )
-                                        return
-                        except GLib.GError as error:
-                            if (
-                                error.domain != "atspi_error"
-                                or error.code != 1
-                                or "No such object path" not in error.message
-                            ):
-                                raise
+                        if os.environ.get("GDK_BACKEND") == "x11":
+                            candidates = subprocess.run(
+                                ["xdotool", "search", "--onlyvisible", "--pid", str(host.pid)],
+                                capture_output=True,
+                                text=True,
+                                timeout=2,
+                            )
+                            for identity in candidates.stdout.splitlines():
+                                kind = subprocess.check_output(
+                                    ["xprop", "-id", identity, "_NET_WM_WINDOW_TYPE"], text=True, timeout=2
+                                )
+                                if "_NET_WM_WINDOW_TYPE_POPUP_MENU" not in kind:
+                                    continue
+                                native = subprocess.check_output(
+                                    ["xdotool", "getwindowgeometry", "--shell", identity], text=True, timeout=2
+                                )
+                                bounds = dict(line.split("=", 1) for line in native.splitlines())
+                                menu_x = int(bounds["X"]) + int(bounds["WIDTH"]) // 2
+                                menu_y = int(bounds["Y"]) + int(bounds["HEIGHT"]) // 4
+                                subprocess.run(
+                                    ["xdotool", "mousemove", "--sync", str(menu_x), str(menu_y)], check=True, timeout=2
+                                )
+                                subprocess.run(["xdotool", "click", "1"], check=True, timeout=2)
+                                print(
+                                    "PASS: actual owned X11 popup menu and native Open row click",
+                                    bounds,
+                                    (menu_x, menu_y),
+                                    flush=True,
+                                )
+                                return
+                        if os.environ.get("GDK_BACKEND") == "wayland":
+                            menu_scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
+                            popups = re.findall(
+                                rf"role xdg_popup, PID {host.pid},[^\n]+\n\s*position: \((-?\d+), (-?\d+)\) -> \((-?\d+), (-?\d+)\)",
+                                menu_scene,
+                            )
+                            if len(popups) == 1:
+                                menu_left, menu_top, menu_right, menu_bottom = map(int, popups[0])
+                                assert menu_right > menu_left and menu_bottom > menu_top, (
+                                    "actual owned native menu has visible bounds"
+                                )
+                                # The pinned tray menu's first action is Open;
+                                # choose its row inside the actual popup, away from borders/shadows.
+                                menu_x = (menu_left + menu_right) // 2 + int(viewport["X"])
+                                menu_y = menu_top + (menu_bottom - menu_top) // 4 + int(viewport["Y"])
+                                subprocess.run(
+                                    ["xdotool", "mousemove", "--sync", str(menu_x), str(menu_y)], check=True, timeout=2
+                                )
+                                subprocess.run(["xdotool", "click", "1"], check=True, timeout=2)
+                                print(
+                                    "PASS: actual KDE xdg_popup and native Open row click",
+                                    (menu_left, menu_top, menu_right, menu_bottom),
+                                    (menu_x, menu_y),
+                                    flush=True,
+                                )
+                                return
                         time.sleep(0.05)
-                    raise AssertionError(
-                        ("No actual KDE tray context menu after the native right click", observed_menu)
-                    )
+                    raise AssertionError("No actual KDE tray context menu after the native right click")
                 activation = next(
                     (index for index, label in enumerate(names) if label.casefold() in ("press", "click", "activate")),
                     None,

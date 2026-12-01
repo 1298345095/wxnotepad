@@ -4,6 +4,7 @@
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "app/localization.h"
+#include "native_key_helpers.h"
 #include <wx/ffile.h>
 #include <wx/log.h>
 #include <wx/menu.h>
@@ -16,6 +17,8 @@
 #include <gio/gio.h>
 #include <gdk/gdkwayland.h>
 #include <wayland-client-core.h>
+#include <X11/Xatom.h>
+#include <signal.h>
 #else
 #include <shellapi.h>
 #include <objbase.h>
@@ -43,6 +46,84 @@ template <class Predicate> void Await(Predicate ready, const char* message) {
         wxMilliSleep(10);
     } while (std::chrono::steady_clock::now() < deadline);
     Require(false, message);
+}
+void WindowKey(EditorFrame* frame, int key) {
+#ifdef __WXGTK__
+    wxString focus;
+    NativeKeys::FocusEditor(frame, "wxnotepad", focus);
+    {
+        wxFFile request(focus, "wb");
+        Require(request.IsOpened() && request.Write(key == WXK_F11 ? "key:F11" : "key:Escape") && request.Close(),
+                "send actual Escape through the owned native input driver");
+    }
+    Await(
+        [&] {
+            wxFFile request(focus, "rb");
+            wxString pending;
+            return request.IsOpened() && request.ReadAll(&pending) && pending.empty();
+        },
+        "native input driver acknowledges Escape minimize");
+#else
+    NativeKeys::Shortcut(frame, key, false);
+#endif
+}
+void AwaitPresentation(EditorFrame* frame) {
+    bool presented = false;
+    NativeKeys::AfterPresentation(frame, [&presented](bool ready) {
+        Require(ready, "native tray lifecycle frame finishes presentation before keyboard input");
+        presented = true;
+    });
+    Await([&] { return presented; }, "owned tray lifecycle frame is actually presented");
+}
+void CheckRetainedTopmost(EditorFrame* frame);
+void CheckEscapeAndFullScreen(EditorFrame* frame) {
+    AwaitPresentation(frame);
+    const int action = frame->GetMenuBar()->FindMenuItem("Settings", "Minimize wxnotepad");
+    Require(action != wxNOT_FOUND, "original Extra Esc Minimize command remains available");
+    Command(frame, action);
+    const auto normal = frame->GetSize();
+    WindowKey(frame, WXK_F11);
+    Await([&] { return frame->GetSize() != normal; }, "tray-enabled native F11 enters fullscreen");
+    WindowKey(frame, WXK_ESCAPE);
+    Await([&] { return frame->GetSize() == normal; }, "one Escape leaves fullscreen before minimizing to tray");
+    Require(frame->IsShown() && !frame->IsIconized(), "fullscreen Escape does not also hide the tray-enabled editor");
+    const int top = frame->GetMenuBar()->FindMenuItem("Settings", "Always On &Top\tAlt+Shift+T");
+    Require(top != wxNOT_FOUND, "tray lifecycle uses the actual Always On Top menu command");
+    wxUpdateUIEvent supported(top);
+    frame->GetEventHandler()->ProcessEvent(supported);
+    if (supported.GetEnabled()) {
+        Command(frame, top);
+        CheckRetainedTopmost(frame);
+    }
+}
+void CheckRetainedTopmost(EditorFrame* frame) {
+#ifdef __WXMSW__
+    Require((GetWindowLongPtrW(static_cast<HWND>(frame->GetHandle()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0,
+            "tray restoration preserves the actual native always-on-top style");
+#else
+    auto* widget = GTK_WIDGET(frame->GetHandle());
+    if (!GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+        const auto above = [&] {
+            auto* window = gtk_widget_get_window(widget);
+            auto* display = GDK_WINDOW_XDISPLAY(window);
+            Atom type = 0;
+            int format = 0;
+            unsigned long count = 0, remaining = 0;
+            unsigned char* bytes = nullptr;
+            const auto state = XInternAtom(display, "_NET_WM_STATE", False);
+            const auto top = XInternAtom(display, "_NET_WM_STATE_ABOVE", False);
+            constexpr long MaximumStateAtoms = 64;
+            const auto status = XGetWindowProperty(display, GDK_WINDOW_XID(window), state, 0, MaximumStateAtoms, False,
+                                                   XA_ATOM, &type, &format, &count, &remaining, &bytes);
+            const auto* atoms = reinterpret_cast<const Atom*>(bytes);
+            const bool active = status == Success && type == XA_ATOM && format == 32 && bytes &&
+                                std::find(atoms, atoms + count, top) != atoms + count;
+            if (bytes) XFree(bytes);
+            return active;
+        };
+        Await(above, "tray restoration preserves actual native X11 always-on-top state");
+    }
+#endif
 }
 #ifdef __WXGTK__
 using Variant = std::unique_ptr<GVariant, decltype(&g_variant_unref)>;
@@ -197,6 +278,18 @@ void CheckCloseAndExit() {
     frame->Show();
     wxYield();
     Command(frame, TraySetting(frame));
+    CheckEscapeAndFullScreen(frame);
+    WindowKey(frame, WXK_ESCAPE);
+    Await([&] { return !frame->IsShown(); }, "native Extra Esc Minimize publishes and hides the tray-enabled editor");
+    auto escaped = TrayItems();
+    for (const auto& item : before)
+        escaped.erase(item);
+    Require(escaped.size() == 1, "native Escape publishes exactly one real tray item");
+    const auto split = escaped.begin()->find('/');
+    Call(escaped.begin()->substr(0, split).c_str(), escaped.begin()->substr(split).c_str(),
+         "org.kde.StatusNotifierItem", "Activate", g_variant_new("(ii)", 0, 0));
+    Await([&] { return frame->IsShown() && !frame->IsIconized(); }, "restore after native Extra Esc Minimize");
+    CheckRetainedTopmost(frame);
     TestEditor::ResetStream(frame->Editor(), "tray state\n");
     TestEditor::Append(frame, "dirty");
     frame->Editor()->Send(Scintilla::Message::SetSel, 8, 2);
@@ -229,11 +322,44 @@ void CheckCloseAndExit() {
     Await([&] { return TrayItems() == before; }, "exiting removes every application tray publication");
     std::puts("PASS: Close/tray Exit/File Exit, native Cancel/Discard and retained text, selection and history");
 }
+void CheckHostLoss() {
+    const auto before = TrayItems();
+    auto* frame = new EditorFrame;
+    frame->Show();
+    wxYield();
+    Command(frame, TraySetting(frame));
+    TestEditor::ResetStream(frame->Editor(), "host loss");
+    TestEditor::Append(frame, "!");
+    frame->Editor()->Send(Scintilla::Message::SetSel, 7, 2);
+    const auto undo = frame->Editor()->Send(Scintilla::Message::GetUndoActions);
+    frame->Iconize();
+    Await([&] { return !frame->IsShown() && TrayItems().size() == before.size() + 1; },
+          "owned real KDE host publishes before the editor hides");
+    wxString owned;
+    long process = 0;
+    Require(wxGetEnv("WXNOTEPAD_KDE_HOST_PID", &owned) && owned.ToLong(&process) && process > 0,
+            "fixture identifies only its owned KDE tray host");
+    Require(kill(static_cast<pid_t>(process), SIGTERM) == 0, "terminate only the fixture-owned native tray host");
+    Await([&] { return frame->IsShown() && !frame->IsIconized(); },
+          "loss of the actual native tray host restores the hidden editor");
+    Await([&] { return TrayItems() == before; }, "host loss withdraws the unreachable native publication");
+    Require(TestEditor::Text(frame) == "host loss!" && frame->DocumentIsModified() &&
+                frame->Editor()->Send(Scintilla::Message::GetCurrentPos) == 2 &&
+                frame->Editor()->Send(Scintilla::Message::GetAnchor) == 7 &&
+                frame->Editor()->Send(Scintilla::Message::GetUndoActions) == undo,
+            "native host loss retains text, reversed selection and undo history");
+    frame->Destroy();
+    wxYield();
+    std::puts("PASS: actual KDE host loss restores the editor and preserves document state");
+}
 void CheckNoHost(bool rejected) {
     const auto before = rejected ? TrayItems() : std::set<std::string>{};
     auto* frame = new EditorFrame;
     frame->Show();
     wxYield();
+    AwaitPresentation(frame);
+    wxString focus;
+    NativeKeys::FocusEditor(frame, "wxnotepad", focus);
     Await([&] { return NativeWindowVisible(frame); }, "fallback begins from a genuinely mapped native editor");
     Command(frame, TraySetting(frame));
     TestEditor::ResetStream(frame->Editor(), "reachable tray fallback");
@@ -249,9 +375,14 @@ void CheckNoHost(bool rejected) {
             "a failed publication preserves the native window and its taskbar entry");
     frame->Iconize(false);
     frame->Raise();
-    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
-        Require(wxExecute("xdotool key --clearmodifiers super+Tab", wxEXEC_SYNC | wxEXEC_NODISABLE) == 0,
-                "ordinary taskbar fallback remains reachable through the real private compositor switcher");
+    if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle())))) {
+        auto* widget = GTK_WIDGET(frame->GetHandle());
+        auto* surface = gdk_wayland_window_get_wl_surface(gtk_widget_get_window(widget));
+        const auto command = wxString::Format("\"%s\" \"%s\" %lu restore %u", TRAY_PYTHON, TRAY_NATIVE_DRIVER,
+                                              wxGetProcessId(), wl_proxy_get_id(reinterpret_cast<wl_proxy*>(surface)));
+        Require(wxExecute(command, wxEXEC_SYNC | wxEXEC_NODISABLE) == 0,
+                "select the actual owned editor in the real private compositor switcher");
+    }
     Await([&] { return NativeWindowVisible(frame); }, "ordinary restoration remains available after tray failure");
     Require(TestEditor::Text(frame) == "reachable tray fallback!" && frame->DocumentIsModified() &&
                 frame->Editor()->Send(Scintilla::Message::GetCurrentPos) == 3 &&
@@ -267,34 +398,6 @@ void CheckNoHost(bool rejected) {
 struct NativeTrayEntry {
     HWND window = nullptr;
     RECT rectangle{};
-};
-class ShellMessages final {
-public:
-    ShellMessages() { hook_ = SetWindowsHookExW(WH_CALLWNDPROC, Observe, nullptr, GetCurrentThreadId()); }
-    ~ShellMessages() {
-        if (hook_) UnhookWindowsHookEx(hook_);
-    }
-
-private:
-    HHOOK hook_ = nullptr;
-    static LRESULT CALLBACK Observe(int code, WPARAM removed, LPARAM data) {
-        if (code >= 0) {
-            const auto* message = reinterpret_cast<CWPSTRUCT*>(data);
-            if (message->message == RegisterWindowMessageW(L"wxTaskBarIconMessage")) {
-                std::printf("Native Shell callback hwnd=%p notification=%lld\n", static_cast<void*>(message->hwnd),
-                            static_cast<long long>(message->lParam));
-                std::fflush(stdout);
-            }
-            if (message->message == WM_MENUSELECT || message->message == WM_COMMAND ||
-                message->message == WM_ENTERMENULOOP || message->message == WM_EXITMENULOOP) {
-                std::printf("Native menu message hwnd=%p message=%u command=%llu detail=%lld\n",
-                            static_cast<void*>(message->hwnd), message->message,
-                            static_cast<unsigned long long>(message->wParam), static_cast<long long>(message->lParam));
-                std::fflush(stdout);
-            }
-        }
-        return CallNextHookEx(nullptr, code, removed, data);
-    }
 };
 std::optional<NativeTrayEntry> NativeTray() {
     std::optional<NativeTrayEntry> found;
@@ -320,19 +423,55 @@ std::optional<NativeTrayEntry> NativeTray() {
         reinterpret_cast<LPARAM>(&found));
     return found;
 }
-void ClickTray(const NativeTrayEntry& entry, bool right = false) {
-    const auto& rectangle = entry.rectangle;
-    std::printf("Native Shell icon hwnd=%p rect=%ld,%ld,%ld,%ld\n", static_cast<void*>(entry.window), rectangle.left,
-                rectangle.top, rectangle.right, rectangle.bottom);
+std::optional<RECT> VisibleTrayBounds(const wxString& title) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))))
+        return std::nullopt;
+    IUIAutomationElement* root = nullptr;
+    IUIAutomationCondition* condition = nullptr;
+    IUIAutomationElementArray* elements = nullptr;
+    VARIANT name{};
+    name.vt = VT_BSTR;
+    name.bstrVal = SysAllocString(title.wc_str());
+    automation->CreatePropertyCondition(UIA_NamePropertyId, name, &condition);
+    VariantClear(&name);
+    automation->GetRootElement(&root);
+    if (root && condition) root->FindAll(TreeScope_Subtree, condition, &elements);
+    DWORD shellProcess = 0;
+    GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &shellProcess);
+    std::optional<RECT> bounds;
+    int count = 0;
+    if (elements) elements->get_Length(&count);
+    for (int index = 0; index < count; ++index) {
+        IUIAutomationElement* element = nullptr;
+        if (FAILED(elements->GetElement(index, &element))) continue;
+        int process = 0;
+        BOOL offscreen = TRUE;
+        RECT rectangle{};
+        element->get_CurrentProcessId(&process);
+        element->get_CurrentIsOffscreen(&offscreen);
+        element->get_CurrentBoundingRectangle(&rectangle);
+        if (static_cast<DWORD>(process) == shellProcess && !offscreen && rectangle.right > rectangle.left &&
+            rectangle.bottom > rectangle.top)
+            bounds = rectangle;
+        element->Release();
+        if (bounds) break;
+    }
+    if (elements) elements->Release();
+    if (root) root->Release();
+    if (condition) condition->Release();
+    automation->Release();
+    return bounds;
+}
+void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right = false, bool prepareOnly = false) {
+    const auto visible = VisibleTrayBounds(title);
+    const auto rectangle = visible.value_or(entry.rectangle);
     Require(SetCursorPos((rectangle.left + rectangle.right) / 2, (rectangle.top + rectangle.bottom) / 2),
             "move the actual pointer onto the owned native Shell icon");
     POINT cursor{};
     GetCursorPos(&cursor);
-    const auto target = WindowFromPoint(cursor);
-    wchar_t targetClass[128]{};
-    GetClassNameW(target, targetClass, 128);
-    DWORD targetProcess = 0;
-    GetWindowThreadProcessId(target, &targetProcess);
+    DWORD shellProcess = 0;
+    GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &shellProcess);
     IUIAutomation* automation = nullptr;
     bool overflowProxy = false;
     const HRESULT created =
@@ -340,31 +479,22 @@ void ClickTray(const NativeTrayEntry& entry, bool right = false) {
     if (SUCCEEDED(created)) {
         IUIAutomationElement* element = nullptr;
         if (SUCCEEDED(automation->ElementFromPoint(cursor, &element))) {
-            BSTR name = nullptr, identity = nullptr;
-            BOOL offscreen = FALSE;
+            BSTR name = nullptr;
+            int process = 0;
             element->get_CurrentName(&name);
-            element->get_CurrentAutomationId(&identity);
-            element->get_CurrentIsOffscreen(&offscreen);
+            element->get_CurrentProcessId(&process);
             const wxString caption(name ? name : L"");
-            overflowProxy = wxString(targetClass) == "TrayNotifyWnd" &&
+            overflowProxy = static_cast<DWORD>(process) == shellProcess &&
                             (caption == "Show hidden icons" || caption == wxString::FromUTF8("显示隐藏的图标") ||
                              caption == wxString::FromUTF8("顯示隱藏的圖示"));
-            std::printf("Native UIA pointer name=%s automationId=%s offscreen=%d\n",
-                        wxString(name ? name : L"").utf8_str().data(),
-                        wxString(identity ? identity : L"").utf8_str().data(), offscreen);
+            if (!visible)
+                std::printf("Native Shell publication proxy name=%s owned=%d\n", caption.utf8_str().data(),
+                            static_cast<DWORD>(process) == shellProcess);
             SysFreeString(name);
-            SysFreeString(identity);
             element->Release();
         }
         automation->Release();
-    } else
-        std::printf("Native UIA creation HRESULT=%ld\n", created);
-    std::printf(
-        "Pointer before click=%ld,%ld target=%p class=%s pid=%lu foreground=%p screen=%d,%d,%d,%d dpiContext=%p\n",
-        cursor.x, cursor.y, static_cast<void*>(target), wxString(targetClass).utf8_str().data(), targetProcess,
-        static_cast<void*>(GetForegroundWindow()), GetSystemMetrics(SM_XVIRTUALSCREEN),
-        GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN),
-        static_cast<void*>(GetThreadDpiAwarenessContext()));
+    }
     if (overflowProxy) {
         INPUT open[2]{};
         for (auto& event : open)
@@ -373,33 +503,28 @@ void ClickTray(const NativeTrayEntry& entry, bool right = false) {
         open[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
         Require(SendInput(2, open, sizeof(INPUT)) == 2,
                 "open the actual Shell overflow button before clicking its owned icon");
-        Await(
-            [] {
-                const auto icon = NativeTray();
-                if (!icon) return false;
-                POINT point{(icon->rectangle.left + icon->rectangle.right) / 2,
-                            (icon->rectangle.top + icon->rectangle.bottom) / 2};
-                wchar_t name[128]{};
-                GetClassNameW(WindowFromPoint(point), name, 128);
-                return wxString(name) == "TopLevelWindowForOverflowXamlIsland";
-            },
-            "the owned icon becomes accessible in the real Shell overflow panel");
-        ClickTray(*NativeTray(), right);
+        Await([&] { return VisibleTrayBounds(title).has_value(); },
+              "the owned icon becomes accessible in the real Shell overflow panel");
+        ClickTray(*NativeTray(), title, right, prepareOnly);
         return;
     }
+    if (!visible) {
+        Await([&] { return VisibleTrayBounds(title).has_value(); },
+              "the actual owned Shell icon finishes its native placement");
+        ClickTray(*NativeTray(), title, right, prepareOnly);
+        return;
+    }
+    if (prepareOnly) return;
     INPUT input[2]{};
     for (auto& event : input)
         event.type = INPUT_MOUSE;
     input[0].mi.dwFlags = right ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
     input[1].mi.dwFlags = right ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
     Require(SendInput(2, input, sizeof(INPUT)) == 2, "click the actual native Shell icon");
-    GetCursorPos(&cursor);
-    std::printf("Pointer after SendInput=%ld,%ld\n", cursor.x, cursor.y);
 }
 class TrayMenuDriver final : public wxTimer {
 public:
     explicit TrayMenuDriver(bool exit) : exit_(exit) { Start(50); }
-    ~TrayMenuDriver() { std::printf("Actual menu driver seen=%d attempts=%d\n", seen, attempts_); }
     bool seen = false;
     void Notify() override {
         if (std::chrono::steady_clock::now() >= deadline_) {
@@ -409,7 +534,6 @@ public:
         }
         GUITHREADINFO info{};
         info.cbSize = sizeof(info);
-        ++attempts_;
         if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) || !(info.flags & GUI_INMENUMODE)) return;
         HMENU menu = nullptr;
         EnumThreadWindows(
@@ -425,7 +549,7 @@ public:
             },
             reinterpret_cast<LPARAM>(&menu));
         if (!menu) return;
-        bool selected = false;
+        int desired = -1;
         for (int index = 0; index < GetMenuItemCount(menu); ++index) {
             wchar_t label[128]{};
             MENUITEMINFOW item{};
@@ -434,59 +558,70 @@ public:
             item.dwTypeData = label;
             item.cch = 128;
             Require(GetMenuItemInfoW(menu, index, TRUE, &item), "observe the actual native tray popup item state");
-            std::printf("Actual menu item index=%d id=%u state=%u text=%s stage=%d\n", index, item.wID, item.fState,
-                        wxString(label).utf8_str().data(), stage_);
-            selected |= item.wID == static_cast<UINT>(exit_ ? wxID_EXIT : wxID_OPEN) && (item.fState & MFS_HILITE);
+            if (item.wID == static_cast<UINT>(exit_ ? wxID_EXIT : wxID_OPEN)) desired = index;
         }
-        if (stage_ && !selected) return;
+        if (desired < 0) return;
+        RECT row{};
+        Require(GetMenuItemRect(nullptr, menu, desired, &row),
+                "actual native tray menu exposes the desired row rectangle");
+        std::printf("Native tray popup action=%s row=%ld,%ld,%ld,%ld\n", exit_ ? "Exit" : "Open", row.left, row.top,
+                    row.right, row.bottom);
         seen = true;
+        Stop();
+        Require(SetCursorPos((row.left + row.right) / 2, (row.top + row.bottom) / 2),
+                "target the actual owned native popup row");
         INPUT input[2]{};
         for (auto& event : input)
-            event.type = INPUT_KEYBOARD;
-        input[0].ki.wVk = input[1].ki.wVk = stage_ ? VK_RETURN : exit_ ? VK_END : VK_HOME;
-        input[1].ki.dwFlags = KEYEVENTF_KEYUP;
+            event.type = INPUT_MOUSE;
+        input[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        input[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
         Require(SendInput(2, input, sizeof(INPUT)) == 2, "choose the observed native tray popup menu item");
-        if (stage_++) Stop();
     }
 
 private:
     bool exit_;
-    int attempts_ = 0;
-    int stage_ = 0;
     const std::chrono::steady_clock::time_point deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(4);
 };
 void CheckWindowsTray() {
-    ShellMessages messages;
     auto* frame = new EditorFrame;
     const wxWeakRef<EditorFrame> reachable(frame);
     frame->Show();
     wxYield();
+    std::printf("Native Windows tray validation DPI=%u\n", GetDpiForWindow(static_cast<HWND>(frame->GetHandle())));
     Command(frame, TraySetting(frame));
     TestEditor::ResetStream(frame->Editor(), "Windows tray state");
     TestEditor::Append(frame, "!");
     frame->Editor()->Send(Scintilla::Message::SetSel, 12, 3);
     wxYield();
     const auto undo = frame->Editor()->Send(Scintilla::Message::GetUndoActions);
-    frame->Iconize();
+    CheckEscapeAndFullScreen(frame);
+    WindowKey(frame, WXK_ESCAPE);
     Await([&] { return !frame->IsShown() && NativeTray().has_value(); },
           "actual Windows Shell publication precedes hiding the editor");
-    ClickTray(*NativeTray());
+    ClickTray(*NativeTray(), frame->GetTitle());
     Await([&] { return frame->IsShown() && !frame->IsIconized(); }, "actual Shell icon click restores the editor");
     Require(!NativeTray(), "restoring removes the real Shell icon");
+    Await([&] { return !VisibleTrayBounds(frame->GetTitle()); },
+          "the actual Shell icon completes withdrawal before the next publication");
+    CheckRetainedTopmost(frame);
     frame->Iconize();
     Await([&] { return !frame->IsShown() && NativeTray().has_value(); }, "minimize publishes the second actual icon");
     {
+        ClickTray(*NativeTray(), frame->GetTitle(), false, true);
         TrayMenuDriver restore(false);
-        ClickTray(*NativeTray(), true);
+        ClickTray(*NativeTray(), frame->GetTitle(), true);
         Await([&] { return restore.seen && frame->IsShown(); }, "actual native tray popup Open restores the editor");
     }
+    Await([&] { return !VisibleTrayBounds(frame->GetTitle()); },
+          "the rendered Shell icon withdraws after actual popup Open");
     frame->Close();
     Await([&] { return !frame->IsShown() && NativeTray().has_value(); },
           "original title-bar Close publishes the tray icon");
     {
+        ClickTray(*NativeTray(), frame->GetTitle(), false, true);
         NativeDialogs::FileCommandDriver cancel(NativeDialogs::FileDialogProfile::Save, wxID_CANCEL);
         TrayMenuDriver exit(true);
-        ClickTray(*NativeTray(), true);
+        ClickTray(*NativeTray(), frame->GetTitle(), true);
         Await([&] { return exit.seen && cancel.prompts == 1 && frame->IsShown(); },
               "actual tray Exit reaches the native Cancel save path");
     }
@@ -568,6 +703,8 @@ public:
                         CheckNoHost(wxString(argv[1]) == "rejected");
                     else if (wxString(argv[1]) == "lifecycle")
                         CheckCloseAndExit();
+                    else if (wxString(argv[1]) == "hostloss")
+                        CheckHostLoss();
                     else
                         CheckHost(wxString(argv[1]) == "menu",
                                   wxString(argv[1]) == "native" || wxString(argv[1]) == "nativemenu");
