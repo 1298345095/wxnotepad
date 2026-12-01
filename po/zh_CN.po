@@ -1963,6 +1963,11 @@ msgstr "无法关闭已写入完毕的临时文件。"
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
 msgstr "无法在目标文件旁创建临时文件。请检查文件夹和访问权限。"
 
+#. TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not create desktop link"
+msgstr "无法创建桌面链接"
+
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr "无法创建收藏。请检查名称和目录权限。"
@@ -2111,6 +2116,11 @@ msgstr "无法保存文件"
 msgid "Could not save settings"
 msgstr "无法保存设置"
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not show file properties"
+msgstr "无法显示文件属性"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr "无法启动另一个 wxnotepad 进程。"
@@ -2125,6 +2135,11 @@ msgstr "无法写入 %s"
 #: src/document/document_file.cpp
 msgid "Could not write the complete file. Check free space and access permissions."
 msgstr "无法完整写入文件。请检查可用空间和访问权限。"
+
+#. TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
+#: src/app/editor_frame_commands.cpp
+msgid "Create Desktop Lin&k"
+msgstr "创建桌面链接(&K)"
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
 #: src/app/dialogs/document_dialogs.cpp
@@ -2392,6 +2407,11 @@ msgstr "EUC 日语"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "EUC Korean"
 msgstr "EUC 韩语"
+
+#. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#: src/app/file_properties_links.cpp
+msgid "Edit with wxnotepad"
+msgstr "使用 wxnotepad 编辑"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
@@ -4206,6 +4226,11 @@ msgstr "打印缩放（%d%% 至 %d%%）："
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
 msgstr "程序 (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|所有文件 (*.*)|*.*"
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
+#: src/app/editor_frame_commands.cpp
+msgid "Propert&ies..."
+msgstr "属性(&I)..."
+
 #: src/syntax/generated/style_profiles.h
 msgid "Property"
 msgstr "属性"
@@ -5242,6 +5267,11 @@ msgstr "命令以未完成的转义字符结尾。"
 msgid "The current desktop appearance prevents changing the color mode."
 msgstr "当前桌面外观阻止切换颜色模式。"
 
+#. TRANSLATORS: File Properties/Create Desktop Link require a named, existing disk file.
+#: src/app/file_properties_links.cpp
+msgid "The current file does not exist on disk."
+msgstr "当前文件在磁盘上不存在。"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDS_FILECHANGENOTIFY2.
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been deleted. Save now?"
@@ -5251,6 +5281,21 @@ msgstr "当前文件已被删除。是否立即保存？"
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been modified by an external program. Reload?"
 msgstr "当前文件已被外部程序修改。是否重新载入？"
+
+#. TRANSLATORS: A disabled, missing or nonexistent XDG user desktop cannot receive a link.
+#: src/app/file_properties_links.cpp
+msgid "The desktop directory is not available."
+msgstr "桌面目录不可用。"
+
+#. TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
+#: src/app/file_properties_links.cpp
+msgid "The desktop file manager could not show file properties."
+msgstr "桌面文件管理器无法显示文件属性。"
+
+#. TRANSLATORS: Saving the native Shell shortcut failed.
+#: src/app/file_properties_links.cpp
+msgid "The desktop link could not be created."
+msgstr "无法创建桌面链接。"
 
 #: src/document/document_session.cpp
 msgid "The document contains invalid UTF-8."

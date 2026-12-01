@@ -67,6 +67,9 @@ public:
     bool OpenInNewWindow();
     bool OpenSelection(bool containingFolder = false);
     bool OpenContainingFolder();
+    bool ShowFileProperties(wxString& error);
+    bool CreateDesktopLink(wxString& error);
+
     bool Restart();
     void RememberInitialWindowPosition(bool maximized);
     bool InitialWindowPositionPending() const;

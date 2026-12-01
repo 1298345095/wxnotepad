@@ -1234,7 +1234,6 @@ add_dependencies(euc_jp_encoding wxnotepad_catalogs)
 # Register new CJK cases after the existing fuzz and core-adapter child directories.
 add_subdirectory(tests/cjk_codecs)
 
-
 if(WIN32)
     add_gui_program(hangul_transliteration tests/hangul_transliteration.cpp app_shell)
     target_compile_definitions(hangul_transliteration PRIVATE
@@ -1247,3 +1246,7 @@ if(WIN32)
     add_dependencies(latin_transliteration wxnotepad_catalogs)
     add_subdirectory(tests/latin_transliteration)
 endif()
+
+add_gui_program(file_properties_links tests/file_properties_links.cpp app_shell)
+add_dependencies(file_properties_links wxnotepad_catalogs)
+add_subdirectory(tests/file_properties_links)
