@@ -36,6 +36,71 @@ class MissingCoverage(unittest.TestCase):
 
 
 @unittest.skipUnless(
+    sys.platform == "linux" and all(shutil.which(tool) for tool in ("g++-15", "gcov-15", "cmake")),
+    "Coverage scope requires Linux GCC 15 and CMake",
+)
+class InstrumentationScope(unittest.TestCase):
+    def test_imported_core_retains_maintained_inline_header_coverage(self):
+        with tempfile.TemporaryDirectory(prefix="wxnotepad-coverage-scope-") as temporary:
+            root = Path(temporary)
+            source = root / "src"
+            vendor = root / "thirdparty/scintilla"
+            source.mkdir()
+            vendor.mkdir(parents=True)
+            header = source / "adapter.h"
+            header.write_text(
+                "#pragma once\nstatic inline int Adapter(bool value) {\n    if (value) return 1;\n    return 2;\n}\n",
+                encoding="utf-8",
+            )
+            (vendor / "vendor.cpp").write_text(
+                '#include "../../src/adapter.h"\nint Imported(bool value) { return Adapter(value); }\n',
+                encoding="utf-8",
+            )
+            (source / "application.cpp").write_text(
+                '#include "adapter.h"\nint Imported(bool);\n'
+                "int main() { return Imported(true) + Adapter(false) != 3; }\n",
+                encoding="utf-8",
+            )
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.25)\nproject(CoverageScope LANGUAGES CXX)\n"
+                "set(WXNOTEPAD_ENABLE_COVERAGE ON)\n"
+                "add_library(notepad4_core OBJECT thirdparty/scintilla/vendor.cpp)\n"
+                "add_executable(coverage_scope src/application.cpp)\n"
+                "target_link_libraries(coverage_scope PRIVATE notepad4_core)\n"
+                f'include("{(ROOT / "cmake/Coverage.cmake").as_posix()}")\n',
+                encoding="utf-8",
+            )
+            build = root / "build"
+            subprocess.run(
+                ["cmake", "-S", root, "-B", build, "-DCMAKE_CXX_COMPILER=g++-15", "-DCMAKE_BUILD_TYPE=Release"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(["cmake", "--build", build], check=True, capture_output=True)
+            subprocess.run([build / "coverage_scope"], check=True)
+            reports = root / "raw"
+            reports.mkdir()
+            note = next((build / "CMakeFiles/notepad4_core.dir").rglob("*.gcno"))
+            subprocess.run(
+                ["gcov-15", "-b", "-c", "-p", "--hash-filenames", note], cwd=reports, check=True, capture_output=True
+            )
+            actual = {}
+            for report in reports.glob("*.gcov"):
+                text = report.read_text(encoding="utf-8")
+                path = Path(text.splitlines()[0].split("Source:", 1)[1].strip()).resolve()
+                actual[path] = text
+            self.assertIn(header, actual)
+            self.assertRegex(actual[header], r"(?m)^\s*1:\s*3:")
+            self.assertIn("taken 1", actual[header])
+            self.assertIn("taken 0", actual[header])
+            self.assertIn(vendor / "vendor.cpp", actual)
+            self.assertIn("called 1", actual[vendor / "vendor.cpp"])
+            output = root / "collected"
+            COLLECTOR.collect(build, output, root)
+            self.assertEqual(len(list((output / "gcov").glob("*adapter.h*"))), 2)
+
+
+@unittest.skipUnless(
     sys.platform == "linux" and shutil.which("g++-15") and shutil.which("gcov-15"),
     "The coverage toolchain is Linux GCC 15",
 )

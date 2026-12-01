@@ -471,6 +471,14 @@ gate. Instrumentation is supported on Linux/GCC and is OFF by default. It applie
 target-local `--coverage -O0 -g1 -fprofile-abs-path -fprofile-update=atomic` options
 to project targets and links the coverage runtime into executables, including
 console fixtures. Imported SDK targets keep their normal Release configuration.
+The frozen `notepad4_core` target uses `-Og` instead of `-O0` in coverage builds.
+It retains `--coverage`, atomic updates and debug information, including counters
+for maintained platform headers instantiated from upstream translation units.
+All other project targets retain `-O0`; report filters, quality gates, native
+assertions, case deadlines and display-session concurrency are unchanged. This
+avoids the measured Swift/Zig lexer/folding overhead on two 33 MiB documents.
+The real GCC/CMake coverage-scope fixture checks both upstream function counters
+and the taken/untaken branches of a maintained header called by that target.
 
 The complete X11 and Wayland suites each collect into their own fresh coverage tree. GCC writes
 counters on orderly process exit; a forcibly terminated process is not evidence
