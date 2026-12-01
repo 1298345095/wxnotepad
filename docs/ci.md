@@ -907,6 +907,16 @@ process resources and X11 window/work-area/monitor queries under
 the assertion fails; query errors become notes on the original failure. The
 files survive temporary-app cleanup and enter the existing evidence artifact.
 
+The file Properties/desktop-link fixtures use the Ubuntu `thunar` test package
+on Linux. They run Thunar on the private backend session with an owned
+HOME/XDG desktop and association, observe the actual Properties window, and
+open the created symbolic link through its native association. Thunar is a
+test dependency only. Local extracted packages can be selected with
+`WXNOTEPAD_THUNAR` (executable) and `WXNOTEPAD_THUNAR_PREFIX` (package prefix).
+The failure and localized cases use an absent session bus and disabled desktop;
+the Windows Shell/link acceptance runs in an isolated user or VM, preserving
+host associations and unrelated desktop files.
+
 The Escape minimize/restore fixture requires the Ubuntu `openbox` test package
 on X11. Its test wrapper starts an owned Openbox with a private configuration
 inside the existing authenticated Xvfb session and checks native WM readiness
