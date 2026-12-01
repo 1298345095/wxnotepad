@@ -35,7 +35,8 @@ reviewing 323/HZ-POLICY.md in external evidence:
   flags-zero call. The latter only measures the required length, leaving the
   earlier zeroed buffer unchanged. This port writes actual CP52936 flags-zero
   bytes and uses the existing loss confirmation/cancel flow for
-  unrepresentable text. Cancel preserves disk/editor state.
+  unrepresentable text. Cancel preserves original source bytes and editor state;
+  the existing Save Copy flow can leave a newly created empty destination.
 * Original /e utf7 and /e hz fall back to native ANSI when high-bit bytes
   occur, losing the requested source identity. Explicit source choices in this
   port retain their true numeric identity and use actual converter semantics,

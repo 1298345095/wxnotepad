@@ -37,7 +37,7 @@ def main():
                 else 0
             )
             rows.append(data.hex() + "\t" + text.encode().hex() + "\t" + c.string_at(encoded, size).hex())
-        (output / f"cp{numeric}.files.tsv").write_text("\n".join(rows) + "\n", encoding="utf8")
+        (output / f"cp{numeric}.files.tsv").write_text("\n".join(rows) + "\n", encoding="utf8", newline="\n")
     print("Captured exact numeric native file Open/Save counterparts for approved differences", flush=True)
 
 

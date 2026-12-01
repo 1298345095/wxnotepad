@@ -37,7 +37,7 @@ def main():
     for start in range(0, len(entries), 6):
         lines.append("    " + ", ".join(f"{{0x{a:04x}, 0x{b:04x}}}" for a, b in entries[start : start + 6]) + ",")
     lines += ["};", "// clang-format on"]
-    destination.write_text("\n".join(lines) + "\n", encoding="utf8")
+    destination.write_text("\n".join(lines) + "\n", encoding="utf8", newline="\n")
 
 
 if __name__ == "__main__":

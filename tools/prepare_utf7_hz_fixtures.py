@@ -14,7 +14,9 @@ def main():
     original, native, destination = map(Path, sys.argv[1:4])
     destination.mkdir(parents=True, exist_ok=True)
     report = json.loads((original / "original.json").read_text(encoding="utf8"))
-    shutil.copy2(original / "original.json", destination / "original.json")
+    (destination / "original.json").write_text(
+        (original / "original.json").read_text(encoding="utf8"), encoding="utf8", newline="\n"
+    )
     for page in (65000, 52936):
         rows = []
         for value, text in json.loads((native / f"cp{page}.singles.json").read_text(encoding="utf8")):
@@ -30,14 +32,16 @@ def main():
             if data["before"]["codepage"] == 65001:
                 rows.append((data["input"], data["before"]["hex"]))
         (destination / f"cp{page}.decode.tsv").write_text(
-            "\n".join(data + "\t" + text for data, text in rows) + "\n", encoding="utf8"
+            "\n".join(data + "\t" + text for data, text in rows) + "\n", encoding="utf8", newline="\n"
         )
         shutil.copy2(original / f"cp{page}.bmp.utf8", destination / f"cp{page}.bmp.utf8")
         shutil.copy2((original if page == 65000 else native) / f"cp{page}.bmp.bin", destination / f"cp{page}.bmp.bin")
-    shutil.copy2(native / "hz.encode-cases.json", destination / "hz.encode-cases.json")
+    (destination / "hz.encode-cases.json").write_text(
+        (native / "hz.encode-cases.json").read_text(encoding="utf8"), encoding="utf8", newline="\n"
+    )
     rows = json.loads((native / "hz.encode-cases.json").read_text(encoding="utf8"))
     (destination / "hz.encode.tsv").write_text(
-        "\n".join(text.encode().hex() + "\t" + data for text, data in rows) + "\n", encoding="utf8"
+        "\n".join(text.encode().hex() + "\t" + data for text, data in rows) + "\n", encoding="utf8", newline="\n"
     )
 
 
