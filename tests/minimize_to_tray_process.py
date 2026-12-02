@@ -11,7 +11,7 @@ from pathlib import Path
 from localization_package import menu_id, menus, read_settings
 from localization_process import Acceptance
 from resource_process import wait_state
-from window_routing_process import incoming
+from window_routing_process import incoming, wait_for_x11_window
 
 
 def exit_app(app):
@@ -110,6 +110,8 @@ def main():
         app = fixture.start(extra="MinimizeToTray=1\nEscFunction=1\n", startup=target)
         requester = None
         try:
+            if app.state["backend"] == "GdkX11Display":
+                wait_for_x11_window(app.process)
             fixture.dirty(app)
             before = dict(app.state)
             app.send("close")
