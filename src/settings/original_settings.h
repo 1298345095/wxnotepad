@@ -105,6 +105,7 @@ struct OriginalSettings {
     bool portableMyDocs = true;
     std::vector<wxString> recentFiles;
     int findReplaceOption = FindReplaceOption_Default;
+    int findReplaceOpacityLevel = 75;
     int findReplaceFlag = 0;
     std::vector<wxString> recentFind;
     std::vector<wxString> recentReplace;

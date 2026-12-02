@@ -2,6 +2,7 @@
 
 #include "settings/original_settings_constants.h"
 #include "search/search_session.h"
+#include "settings/window_position.h"
 #include <wx/dialog.h>
 #include <functional>
 #include <cstdint>
@@ -13,6 +14,9 @@ class wxButton;
 class wxCheckBox;
 class EditorControl;
 class wxHyperlinkCtrl;
+class wxSizer;
+class SettingsStore;
+struct OriginalSettings;
 class wxChoice;
 class wxBoxSizer;
 
@@ -24,6 +28,8 @@ public:
     void Present(bool replace, int selectionOptions = SelectOption_Default, bool toggle = false);
     ~FindReplaceDialog() override;
     void Find(SearchDirection direction, bool extendSelection = false);
+    void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
+    void CaptureAppearancePosition();
 
 private:
     EditorControl& editor_;
@@ -55,6 +61,23 @@ private:
     wxButton* replaceSelectionButton_;
     wxStaticText* replacementResult_;
     wxHyperlinkCtrl* modeLink_;
+    wxCheckBox* transparentOnBlur_;
+    wxCheckBox* monospacedFont_;
+    wxStaticText* appearanceCapability_;
+    wxButton* saveDialogPosition_;
+    wxButton* resetDialogPosition_;
+    FindReplacePosition localAppearancePosition_;
+    OriginalSettings* appearanceSettings_ = nullptr;
+    SettingsStore* appearanceStore_ = nullptr;
+    bool appearanceUseCodeStyle_ = true;
+    bool appearanceTransparencyFailed_ = false;
+    void InitializeAppearance(wxSizer& fields);
+    void ApplyAppearanceFont(bool force = false);
+    void ApplyAppearanceTransparency(bool active);
+    FindReplacePosition AppearancePosition() const;
+    void RecordAppearancePosition(std::optional<wxPoint> offset = std::nullopt);
+    void RestoreAppearancePosition();
+    void ConstrainAppearancePosition(wxPoint position);
     bool replace_ = false;
     int selectionOptions_;
     std::optional<uint64_t> findAllErrorRevision_;

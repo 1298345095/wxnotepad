@@ -102,6 +102,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     options->Add(leftOptions.release(), 0, wxRIGHT, margin);
     options->Add(rightOptions.release());
     fields->Add(options.release(), 0, wxTOP, gap);
+    InitializeAppearance(*fields);
     auto buttons = std::make_unique<wxBoxSizer>(wxVERTICAL);
     auto* next = new wxButton(this, wxID_FORWARD, _("Find &Next"));
     next->SetDefault();
@@ -176,6 +177,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     query_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     replacement_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     const auto close = [this, &editor] {
+        CaptureAppearancePosition();
         Hide();
         editor.SetFocus();
     };
@@ -297,6 +299,7 @@ FindReplaceDialog::~FindReplaceDialog() {
 }
 
 void FindReplaceDialog::OnEditorState(wxCommandEvent& event) {
+    ApplyAppearanceFont();
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {
@@ -329,6 +332,7 @@ void FindReplaceDialog::UpdateFindAllCount(size_t count) {
 }
 
 void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle) {
+    const bool opening = !IsShown();
     selectionOptions_ = selectionOptions;
     const bool firstTime = !IsShown() || replace_ != replace;
     if (IsShown() && replace_ != replace) {
@@ -379,6 +383,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    if (opening) RestoreAppearancePosition();
     Show();
     auto* focus = selected && replace ? replacement_ : query_;
     focus->SetFocus();
@@ -508,6 +513,7 @@ void FindReplaceDialog::CloseAfterAction(bool forwardFind) {
     if (!(replace_ ? request.closeAfterReplace : request.closeAfterFind) || (replace_ && forwardFind)) return;
     // Pinned EditFindReplaceDlgProc destroys the window before the operation,
     // including its not-found, invalid-pattern and replacement feedback.
+    CaptureAppearancePosition();
     Hide();
     editor_.SetFocus();
 }

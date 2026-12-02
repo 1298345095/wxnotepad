@@ -1,0 +1,213 @@
+#include "app/dialogs/find_replace_dialog.h"
+#include "app/dialogs/dialog_layout.h"
+#include "editor/editor_control.h"
+#include "settings/original_settings.h"
+#include "app/window_transparency.h"
+#include "app/new_window.h"
+#include "settings/settings_store.h"
+#include <wx/checkbox.h>
+#include <wx/sizer.h>
+#include <wx/textctrl.h>
+#include <wx/translation.h>
+#include <wx/stattext.h>
+#include <wx/button.h>
+#include <wx/display.h>
+#include <wx/choice.h>
+#include <algorithm>
+#include <limits>
+
+namespace {
+// Notepad4 89b8b36 Edit.h, low FindReplaceOption bits.
+constexpr int TransparentOnBlurOption = 2;
+constexpr int MonospacedFontOption = 4;
+} // namespace
+
+void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
+    transparentOnBlur_ = new wxCheckBox(this, wxID_ANY, _("Transparent on losing focus"));
+    transparentOnBlur_->SetName("Transparent on losing focus");
+    monospacedFont_ = new wxCheckBox(this, wxID_ANY, _("Use monospaced font"));
+    monospacedFont_->SetName("Use monospaced font");
+    for (auto* option : {transparentOnBlur_, monospacedFont_})
+        fields.Add(option, 0, wxTOP, FromDIP(DialogLayout::GapDip));
+    appearanceCapability_ = new wxStaticText(this, wxID_ANY, "");
+    appearanceCapability_->SetName("Dialog appearance availability");
+    fields.Add(appearanceCapability_, 0, wxTOP, FromDIP(DialogLayout::GapDip));
+    auto* positionButtons = new wxBoxSizer(wxHORIZONTAL);
+    saveDialogPosition_ = new wxButton(this, wxID_ANY, _("Save Position"));
+    saveDialogPosition_->SetName("Save dialog position");
+    resetDialogPosition_ = new wxButton(this, wxID_ANY, _("Reset Position"));
+    resetDialogPosition_->SetName("Reset dialog position");
+    positionButtons->Add(saveDialogPosition_, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
+    positionButtons->Add(resetDialogPosition_);
+    fields.Add(positionButtons, 0, wxTOP, FromDIP(DialogLayout::GapDip));
+    saveDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        if (HasGlobalWindowCoordinates()) RecordAppearancePosition(GetPosition() - GetParent()->GetScreenPosition());
+    });
+    resetDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        if (!HasGlobalWindowCoordinates()) return;
+        RecordAppearancePosition(wxPoint(0, 0));
+        CentreOnParent();
+        ConstrainAppearancePosition(GetPosition());
+    });
+    transparentOnBlur_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        if (!appearanceSettings_) return;
+        auto& options = appearanceSettings_->findReplaceOption;
+        options = (options & ~TransparentOnBlurOption) | (transparentOnBlur_->GetValue() ? TransparentOnBlurOption : 0);
+        ApplyAppearanceTransparency(IsActive());
+    });
+    monospacedFont_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        if (!appearanceSettings_) return;
+        auto& options = appearanceSettings_->findReplaceOption;
+        options = (options & ~MonospacedFontOption) | (monospacedFont_->GetValue() ? MonospacedFontOption : 0);
+        ApplyAppearanceFont();
+    });
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        CallAfter([this] {
+            ApplyAppearanceFont(true);
+            ConstrainAppearancePosition(GetPosition());
+        });
+    });
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this] { ApplyAppearanceFont(true); });
+    });
+    Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
+        ApplyAppearanceTransparency(event.GetActive());
+        if (event.GetActive()) ApplyAppearanceFont();
+        event.Skip();
+    });
+    Bind(wxEVT_SHOW, [this](wxShowEvent& event) {
+        if (event.IsShown()) ApplyAppearanceTransparency(true);
+        event.Skip();
+    });
+}
+
+void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle) {
+    appearanceStore_ = store;
+    appearanceSettings_ = &settings;
+    appearanceUseCodeStyle_ = useCodeStyle;
+    transparentOnBlur_->SetValue((settings.findReplaceOption & TransparentOnBlurOption) != 0);
+    monospacedFont_->SetValue((settings.findReplaceOption & MonospacedFontOption) != 0);
+    const bool available = !appearanceTransparencyFailed_ && SupportsNativeWindowTransparency(*this);
+    transparentOnBlur_->Enable(available);
+    const auto opacityUnavailable = available ? wxString{} : _("Window transparency is unavailable on this desktop.");
+    transparentOnBlur_->SetToolTip(opacityUnavailable);
+    const bool coordinates = HasGlobalWindowCoordinates();
+    const auto positionUnavailable =
+        coordinates ? wxString{} : _("Positioning is managed by this desktop. Saved positions are retained.");
+    saveDialogPosition_->Enable(coordinates);
+    resetDialogPosition_->Enable(coordinates);
+    saveDialogPosition_->SetToolTip(positionUnavailable);
+    resetDialogPosition_->SetToolTip(positionUnavailable);
+    auto unavailable = opacityUnavailable;
+    if (!positionUnavailable.empty()) unavailable += (unavailable.empty() ? "" : "\n") + positionUnavailable;
+    const bool capabilityChanged = appearanceCapability_->GetLabel() != unavailable;
+    appearanceCapability_->SetLabel(unavailable);
+    appearanceCapability_->Show(!unavailable.empty());
+    ApplyAppearanceFont();
+    if (capabilityChanged) DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+}
+
+void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
+    if (!appearanceSettings_ || appearanceTransparencyFailed_ || !SupportsNativeWindowTransparency(*this)) return;
+    const bool transparent = !active && (appearanceSettings_->findReplaceOption & TransparentOnBlurOption) != 0;
+    if (!ApplyNativeWindowTransparency(*this, transparent, appearanceSettings_->findReplaceOpacityLevel)) {
+        appearanceTransparencyFailed_ = true;
+        ConfigureAppearance(appearanceStore_, *appearanceSettings_, appearanceUseCodeStyle_);
+        DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    }
+}
+
+void FindReplaceDialog::ApplyAppearanceFont(bool force) {
+    if (!appearanceSettings_) return;
+    auto font = GetFont();
+    if (monospacedFont_->GetValue()) {
+        // Original Style_CreateCodeFont: global code face, active global Code/Text
+        // base size, normal attributes. Lexer overrides and editor zoom don't apply.
+        const auto& fonts = editor_.Fonts();
+        font = DefaultStyleFont(fonts, true);
+        font.SetFractionalPointSize(DefaultStyleFont(fonts, appearanceUseCodeStyle_).GetFractionalPointSize());
+        font.SetWeight(wxFONTWEIGHT_NORMAL);
+        font.SetStyle(wxFONTSTYLE_NORMAL);
+        font.SetUnderlined(false);
+        font.SetStrikethrough(false);
+    }
+    if (!force && query_->GetFont() == font && replacement_->GetFont() == font && findHistory_->GetFont() == font &&
+        replaceHistory_->GetFont() == font)
+        return;
+    for (auto* control : {query_, replacement_}) {
+        control->SetFont(font);
+        control->SetMinSize(wxSize(FromDIP(320), control->GetCharHeight() + FromDIP(12)));
+        control->InvalidateBestSize();
+    }
+    // The original combo box also applies its edit font to the history list.
+    for (auto* history : {findHistory_, replaceHistory_}) {
+        history->SetFont(font);
+        history->InvalidateBestSize();
+    }
+    DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+}
+
+FindReplacePosition FindReplaceDialog::AppearancePosition() const {
+    return appearanceStore_ ? appearanceStore_->LoadFindReplacePosition(wxDisplay(GetParent()).GetGeometry().GetSize())
+                            : localAppearancePosition_;
+}
+
+void FindReplaceDialog::RecordAppearancePosition(std::optional<wxPoint> offset) {
+    auto position = AppearancePosition();
+    if (offset) position.offset = *offset;
+    // Original Save/Reset Position change offsets only. ResizeDlg captures the
+    // width when closing, independently of those explicit position actions.
+    if (!offset) {
+        const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
+        const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
+        position.clientWidthDialogUnits = width > minimum ? width : 0;
+    }
+    if (appearanceStore_)
+        appearanceStore_->CaptureFindReplacePosition(wxDisplay(GetParent()).GetGeometry().GetSize(), position,
+                                                     HasGlobalWindowCoordinates());
+    else
+        localAppearancePosition_ = position;
+}
+
+void FindReplaceDialog::CaptureAppearancePosition() {
+    if (IsShown()) RecordAppearancePosition();
+}
+
+void FindReplaceDialog::ConstrainAppearancePosition(wxPoint position) {
+    if (!HasGlobalWindowCoordinates()) return;
+    // Original SetDlgPos uses the parent's nearest surviving monitor work area.
+    const auto work = wxDisplay(GetParent()).GetClientArea();
+    const auto size = GetSize();
+    const auto x = std::clamp<int64_t>(position.x, work.x, std::max(work.x, work.GetRight() + 1 - size.x));
+    const auto y = std::clamp<int64_t>(position.y, work.y, std::max(work.y, work.GetBottom() + 1 - size.y));
+    Move(static_cast<int>(x), static_cast<int>(y));
+}
+
+void FindReplaceDialog::RestoreAppearancePosition() {
+    const auto saved = AppearancePosition();
+    const auto work = wxDisplay(GetParent()).GetClientArea();
+    if (saved.clientWidthDialogUnits > 0) {
+        // Clamp before conversion so malformed imported widths cannot overflow
+        // wx's native dialog-unit arithmetic or escape the current work area.
+        const int maximumUnits = std::max(1, ConvertPixelsToDialog(wxSize(work.width, 0)).x);
+        const int units = std::min(saved.clientWidthDialogUnits, maximumUnits);
+        const int clientWidth = ConvertDialogToPixels(wxSize(units, 0)).x;
+        const int decoration = GetSize().x - GetClientSize().x;
+        SetSize(wxSize(std::max(GetMinSize().x, std::min(work.width, clientWidth + decoration)), GetSize().y));
+    }
+    if (!HasGlobalWindowCoordinates()) return;
+    if (saved.offset.x == 0 || saved.offset.y == 0) {
+        CentreOnParent();
+        ConstrainAppearancePosition(GetPosition());
+    } else {
+        // Add in wide arithmetic before clamping hostile/outdated INI offsets.
+        const auto parent = GetParent()->GetScreenPosition();
+        const auto add = [](int left, int right) {
+            return static_cast<int>(std::clamp<int64_t>(int64_t{left} + right, std::numeric_limits<int>::min(),
+                                                        std::numeric_limits<int>::max()));
+        };
+        ConstrainAppearancePosition({add(parent.x, saved.offset.x), add(parent.y, saved.offset.y)});
+    }
+}

@@ -261,6 +261,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.markOccurrences = document_.ReadInt("MarkOccurrences", defaults.markOccurrences);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
+    const int findOpacity = document_.ReadInt("FindReplaceOpacityLevel", defaults.findReplaceOpacityLevel, "Settings2");
+    values.findReplaceOpacityLevel =
+        findOpacity >= 0 && findOpacity <= 100 ? findOpacity : defaults.findReplaceOpacityLevel;
     if (values.saveFindReplace) {
         values.findReplaceFlag = document_.ReadInt("FindReplaceFlag", defaults.findReplaceFlag);
         values.recentFind = document_.ReadHistory("Recent Find", SearchLimits::HistoryEntries);
@@ -464,6 +467,7 @@ void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<
 bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
+        WriteFindReplacePositions();
     } else if (windowPosition_ && windowPosition_->coordinates) {
         // Original SaveSettings rebuilds Settings without the generic monitor
         // hint while sticky is active; the resolution record stays fixed.
@@ -597,6 +601,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
     document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
     document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
+    // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
     document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
                        defaults.findReplaceFlag);
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
@@ -728,6 +733,30 @@ bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     return true;
 }
 
+FindReplacePosition SettingsStore::LoadFindReplacePosition(wxSize screen) const {
+    const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
+    if (const auto found = findReplacePositions_.find(section); found != findReplacePositions_.end())
+        return found->second;
+    return {{document_.ReadInt("FindReplaceDlgPosX", 0, section), document_.ReadInt("FindReplaceDlgPosY", 0, section)},
+            std::max(0, document_.ReadInt("FindReplaceDlgSizeX", 0, section))};
+}
+
+void SettingsStore::CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates) {
+    auto saved = position;
+    // Wayland can remember size, but must not overwrite portable absolute
+    // offsets with compositor-chosen coordinates.
+    if (!coordinates) saved.offset = LoadFindReplacePosition(screen).offset;
+    findReplacePositions_[wxString::Format("Window Position %dx%d", screen.x, screen.y)] = saved;
+}
+
+void SettingsStore::WriteFindReplacePositions() {
+    for (const auto& [section, position] : findReplacePositions_) {
+        document_.WriteInt("FindReplaceDlgPosX", position.offset.x, 0, section);
+        document_.WriteInt("FindReplaceDlgPosY", position.offset.y, 0, section);
+        document_.WriteInt("FindReplaceDlgSizeX", position.clientWidthDialogUnits, 0, section);
+    }
+}
+
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
@@ -735,11 +764,12 @@ bool SettingsStore::ClearWindowPositionHistory() {
     for (const auto& section : document_.SectionNames())
         if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
             document_.ReplaceHistorySection(section, {});
-    // Run is the currently shared dialog-size record, in device-independent units.
+    // Run's port-specific DIP width is outside the shared original resolution records.
     document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!document_.Save()) return false;
     values.runCommandWidthDIP = 0;
     windowPosition_.reset();
+    findReplacePositions_.clear();
     return true;
 }
 
