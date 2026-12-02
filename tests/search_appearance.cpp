@@ -204,6 +204,12 @@ public:
                         "dialog transparency never changes the main-window preference");
                 Require(restored.values.opacityLevel == 41,
                         "dialog appearance retains the independent main-window opacity percentage");
+                IniDocument saved(path);
+                saved.Load();
+                if (argc <= 2 || wxString(argv[2]) != "default")
+                    Require(saved.ReadInt("FindReplaceOpacityLevel", -999, "Settings2") ==
+                                (argc > 2 ? wxAtoi(wxString(argv[2])) : 101),
+                            "Save Settings Now preserves original load-only opacity configuration bytes");
                 Require(NativeSearch::Text(editor) == "alp!ha beta\nsecond\n" &&
                             editor->Send(Scintilla::Message::GetAnchor) == 9 &&
                             editor->Send(Scintilla::Message::GetCurrentPos) == 2 &&

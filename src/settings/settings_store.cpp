@@ -261,8 +261,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.markOccurrences = document_.ReadInt("MarkOccurrences", defaults.markOccurrences);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
-    const int findOpacity = document_.ReadInt("FindReplaceOpacityLevel", 75, "Settings2");
-    values.findReplaceOpacityLevel = findOpacity >= 0 && findOpacity <= 100 ? findOpacity : 75;
+    const int findOpacity = document_.ReadInt("FindReplaceOpacityLevel", defaults.findReplaceOpacityLevel, "Settings2");
+    values.findReplaceOpacityLevel =
+        findOpacity >= 0 && findOpacity <= 100 ? findOpacity : defaults.findReplaceOpacityLevel;
     if (values.saveFindReplace) {
         values.findReplaceFlag = document_.ReadInt("FindReplaceFlag", defaults.findReplaceFlag);
         values.recentFind = document_.ReadHistory("Recent Find", SearchLimits::HistoryEntries);
@@ -600,7 +601,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
     document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
     document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
-    document_.WriteInt("FindReplaceOpacityLevel", values.findReplaceOpacityLevel, 75, "Settings2");
+    // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
     document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
                        defaults.findReplaceFlag);
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
@@ -763,7 +764,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     for (const auto& section : document_.SectionNames())
         if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
             document_.ReplaceHistorySection(section, {});
-    // Run is the currently shared dialog-size record, in device-independent units.
+    // Run's port-specific DIP width is outside the shared original resolution records.
     document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!document_.Save()) return false;
     values.runCommandWidthDIP = 0;

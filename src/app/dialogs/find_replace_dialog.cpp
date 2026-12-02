@@ -499,6 +499,7 @@ void FindReplaceDialog::CloseAfterAction(bool forwardFind) {
     if (!(replace_ ? request.closeAfterReplace : request.closeAfterFind) || (replace_ && forwardFind)) return;
     // Pinned EditFindReplaceDlgProc destroys the window before the operation,
     // including its not-found, invalid-pattern and replacement feedback.
+    CaptureAppearancePosition();
     Hide();
     editor_.SetFocus();
 }

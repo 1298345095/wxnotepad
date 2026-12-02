@@ -12,6 +12,7 @@
 #include <wx/stattext.h>
 #include <wx/button.h>
 #include <wx/display.h>
+#include <wx/choice.h>
 #include <algorithm>
 #include <limits>
 
@@ -132,11 +133,18 @@ void FindReplaceDialog::ApplyAppearanceFont(bool force) {
         font.SetUnderlined(false);
         font.SetStrikethrough(false);
     }
-    if (!force && query_->GetFont() == font && replacement_->GetFont() == font) return;
+    if (!force && query_->GetFont() == font && replacement_->GetFont() == font && findHistory_->GetFont() == font &&
+        replaceHistory_->GetFont() == font)
+        return;
     for (auto* control : {query_, replacement_}) {
         control->SetFont(font);
         control->SetMinSize(wxSize(FromDIP(320), control->GetCharHeight() + FromDIP(12)));
         control->InvalidateBestSize();
+    }
+    // The original combo box also applies its edit font to the history list.
+    for (auto* history : {findHistory_, replaceHistory_}) {
+        history->SetFont(font);
+        history->InvalidateBestSize();
     }
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
 }
