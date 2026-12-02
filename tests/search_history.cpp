@@ -4,6 +4,7 @@
 #include "app/dialogs/find_replace_dialog.h"
 #include <wx/choice.h>
 #include <wx/textctrl.h>
+#include <wx/ffile.h>
 #include <array>
 #include <memory>
 #include <print>
@@ -11,6 +12,61 @@
 namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+void SetNativeShift(bool down) {
+#ifdef __WXMSW__
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = VK_LSHIFT;
+    input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+    Require(SendInput(1, &input, sizeof(input)) == 1, "send the native Shift transition");
+#else
+    wxString focusFile;
+    Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &focusFile), "Shift uses the private native display");
+    {
+        wxFFile request(focusFile, "wb");
+        Require(request.IsOpened() && request.Write(down ? "keydown:Shift_L" : "keyup:Shift_L"),
+                "publish the native Shift transition");
+    }
+#endif
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (wxGetKeyState(WXK_SHIFT) != down && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    Require(wxGetKeyState(WXK_SHIFT) == down, "native Shift state reaches the dialog before continuing");
+}
+void ShiftClick(wxDialog* dialog, int id) {
+    SetNativeShift(true);
+    try {
+        NativeSearch::Click(dialog, id);
+    } catch (...) {
+        SetNativeShift(false);
+        throw;
+    }
+    SetNativeShift(false);
+}
+void ExtendNext(wxDialog* dialog) {
+#ifdef __WXMSW__
+    Require(NativeSearch::WindowsShortcut(dialog, VK_F2, {{VK_CONTROL, 0x80}, {VK_MENU, 0x80}, {VK_SHIFT, 0}}),
+            "native dialog accelerator handles the dedicated extend-next command");
+#else
+    // Like NativeF3, target the owned GTK widget so desktop Ctrl+Alt+F2
+    // bindings cannot consume the application's dedicated search command.
+    auto* widget = dialog->GetConnectWidget();
+    auto* event = gdk_event_new(GDK_KEY_PRESS);
+    event->key.window = static_cast<GdkWindow*>(g_object_ref(gtk_widget_get_window(widget)));
+    event->key.send_event = TRUE;
+    event->key.keyval = GDK_KEY_F2;
+    event->key.state = static_cast<GdkModifierType>(GDK_CONTROL_MASK | GDK_MOD1_MASK);
+    gtk_widget_event(widget, event);
+    gdk_event_free(event);
+#endif
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (dialog->IsShown() && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
 }
 class HistoryApp final : public wxApp {
 public:
@@ -85,6 +141,20 @@ public:
                 NativeSearch::Click(dialog.get(), wxID_FORWARD);
                 Require(dialog->IsShown() && !hiddenAtFindResult,
                         "Replace forward Find Next commits close preference while keeping dialog open");
+                // Pinned Edit.cpp:5018 exempts IDOK even when Shift at 5039
+                // extends the selection; IDACC_SELTONEXT remains a closing action.
+                editor->Send(Scintilla::Message::SetSel, 0, 0);
+                ShiftClick(dialog.get(), wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 12, "Shift+Find Next extends the actual editor selection");
+                Require(dialog->IsShown() && !hiddenAtFindResult && search.Request().closeAfterReplace,
+                        "Shift+Find Next retains Replace close preference and stays open before feedback");
+                editor->Send(Scintilla::Message::SetSel, 0, 0);
+                ExtendNext(dialog.get());
+                NativeSearch::Selection(editor, 0, 12, "dedicated extend-next command extends the editor selection");
+                Require(!dialog->IsShown() && hiddenAtFindResult,
+                        "dedicated extend-next closes Replace before feedback despite sharing forward extension");
+                dialog->Present(true, 0);
+                NativePaint::Complete(editor);
                 NativeSearch::Click(dialog.get(), wxID_BACKWARD);
                 Require(!dialog->IsShown() && hiddenAtFindResult,
                         "Replace Find Previous honors close preference before reporting result");

@@ -54,15 +54,18 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     wholeWord_->SetName("Whole word");
     wholeWord_->SetValue(request.options.wholeWord);
     wholeWord_->SetToolTip(_("Applies to literal searches. Use word boundaries in a regular expression."));
+    // TRANSLATORS: Find/Replace word-start search option; original IDD_FIND/IDD_REPLACE IDC_FINDSTART.
     wordStart_ = new wxCheckBox(this, wxID_ANY, _("Match beginning of word only"));
     wordStart_->SetName("Match beginning of word only");
     wordStart_->SetValue(request.options.wordStart);
     regularExpression_ = new wxCheckBox(this, wxID_ANY, _("Regular &expression"));
     regularExpression_->SetName("Regular expression");
     regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
+    // TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
     boostRegex_ = new wxCheckBox(this, wxID_ANY, _("Use Boost Regex"));
     boostRegex_->SetName("Use Boost Regex");
     boostRegex_->SetValue(request.preferBoostRegex);
+    // TRANSLATORS: Let regex dot match a newline; original IDC_FIND_DOTALL. Keep regex punctuation literal.
     dotAll_ = new wxCheckBox(this, wxID_ANY, _("Regex dot (.) match newline"));
     dotAll_->SetName("Regex dot (.) match newline");
     dotAll_->SetValue(request.options.dotAll);
@@ -90,6 +93,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     bookmarkMatchedLines_ = new wxCheckBox(this, wxID_ANY, _("Boo&kmark matched line"));
     bookmarkMatchedLines_->SetName("Bookmark matched line");
     bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
+    // TRANSLATORS: Find-mode close-after-action checkbox; original IDD_FIND IDC_FINDCLOSE.
     closeAfterAction_ = new wxCheckBox(this, wxID_ANY, _("Close after find"));
     closeAfterAction_->SetName("Close after action");
     auto options = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
@@ -111,6 +115,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     findAllButton_ = new wxButton(this, wxID_ANY, _("&Find All"));
     findAllButton_->SetName("Find All");
     buttons->Add(findAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
+    // TRANSLATORS: Select every search match, not all document text; original IDD_FIND IDC_REPLACEALL.
     selectAllButton_ = new wxButton(this, wxID_ANY, _("&Select All"));
     selectAllButton_->SetName("Select All matches");
     buttons->Add(selectAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
@@ -188,6 +193,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
 
 wxBoxSizer* FindReplaceDialog::AddHistory(wxTextCtrl& input, bool replacement) {
     auto* row = new wxBoxSizer(wxHORIZONTAL);
+    // TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
     const auto label = replacement ? _("Replace history") : _("Find history");
     row->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
              FromDIP(DialogLayout::GapDip));
@@ -196,8 +202,10 @@ wxBoxSizer* FindReplaceDialog::AddHistory(wxTextCtrl& input, bool replacement) {
     AppLocalization::SetAccessibleName(*history, label);
     history->SetMinSize(FromDIP(wxSize(160, -1)));
     row->Add(history, 1, wxEXPAND);
+    // TRANSLATORS: Clear only the adjacent search or replacement MRU; original IDC_CLEAR_FIND/IDC_CLEAR_REPLACE.
     auto* clear = new wxButton(this, wxID_ANY, _("Clear History"));
     clear->SetName(replacement ? "Clear replace history" : "Clear find history");
+    // TRANSLATORS: Distinct accessible names for the two Clear History actions; IDC_CLEAR_REPLACE/IDC_CLEAR_FIND.
     AppLocalization::SetAccessibleName(*clear, replacement ? _("Clear replace history") : _("Clear find history"));
     row->Add(clear, 0, wxLEFT, FromDIP(DialogLayout::GapDip));
     clear->Bind(wxEVT_BUTTON, [this, replacement](wxCommandEvent&) {
@@ -246,8 +254,12 @@ void FindReplaceDialog::BindSearchKeys(std::function<void(wxKeyEvent&)> onKey) {
     SetAcceleratorTable(wxAcceleratorTable(static_cast<int>(searchKeys.size()), searchKeys.data()));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Forward); }, wxID_FORWARD);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Backward); }, wxID_BACKWARD);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Forward, true); }, selectNext);
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Backward, true); }, selectPrevious);
+    Bind(
+        wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Forward, true, FindOrigin::ExtendCommand); },
+        selectNext);
+    Bind(
+        wxEVT_MENU, [this](wxCommandEvent&) { Find(SearchDirection::Backward, true, FindOrigin::ExtendCommand); },
+        selectPrevious);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { SaveFindText(); }, saveFind);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { FindSelection(SearchDirection::Forward); }, nextSelection);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { FindSelection(SearchDirection::Backward); }, previousSelection);
@@ -287,7 +299,7 @@ bool FindReplaceDialog::HandleSearchKey(const wxKeyEvent& event) {
     } else if (event.GetKeyCode() == WXK_F4 && !event.AltDown()) {
         if (replace_ && !event.HasAnyModifiers()) ReplaceOne();
     } else if (event.GetKeyCode() == WXK_F2 && event.ControlDown() && event.AltDown() && !event.MetaDown()) {
-        Find(event.ShiftDown() ? Backward : Forward, true);
+        Find(event.ShiftDown() ? Backward : Forward, true, FindOrigin::ExtendCommand);
     } else {
         return false;
     }
@@ -371,6 +383,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     const bool selected = !toggle && SeedQuery(firstTime);
     UpdateButtons();
     replace_ = replace;
+    // TRANSLATORS: Mode-specific close-after-action checkbox; original IDD_REPLACE/IDD_FIND IDC_FINDCLOSE.
     closeAfterAction_->SetLabel(replace ? _("Close after replace") : _("Close after find"));
     SetTitle(replace ? _("Replace") : _("Find"));
     modeLink_->SetLabel(replace ? _("Switch to Find") : _("Switch to Replace"));
@@ -473,10 +486,12 @@ void FindReplaceDialog::FindSelection(SearchDirection direction) {
     if (const auto result = search_.FindSelection(direction)) reportFind_(*result);
 }
 
-void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection) {
+void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection, FindOrigin origin) {
     if (query_->IsEmpty()) return;
     ConfigureSearch();
-    CloseAfterAction(direction == SearchDirection::Forward && !extendSelection);
+    // Original IDOK remains open in Replace even with Shift held, while
+    // IDACC_SELTONEXT closes. Extension and the action's origin are independent.
+    CloseAfterAction(direction == SearchDirection::Forward && origin == FindOrigin::Standard);
     reportFind_(search_.Find(direction, extendSelection));
 }
 

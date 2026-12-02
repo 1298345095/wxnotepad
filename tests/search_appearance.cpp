@@ -11,6 +11,7 @@
 #include <memory>
 
 namespace {
+constexpr long EnglishLanguageId = 1033;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -123,7 +124,7 @@ void CheckTransparency(EditorFrame* frame, wxDialog* dialog, wxCheckBox* option,
 class AppearanceApp final : public wxApp {
 public:
     bool OnInit() override {
-        AppLocalization::Initialize(static_cast<uint16_t>(argc > 4 ? wxAtoi(wxString(argv[4])) : 1033));
+        AppLocalization::Initialize(static_cast<uint16_t>(argc > 4 ? wxAtoi(wxString(argv[4])) : EnglishLanguageId));
         CallAfter([this] {
             EditorFrame* frame = nullptr;
             try {

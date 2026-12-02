@@ -22,12 +22,13 @@ class wxBoxSizer;
 
 class FindReplaceDialog final : public wxDialog {
 public:
+    enum class FindOrigin { Standard, ExtendCommand };
     FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
                       std::function<void(const FindResult&)> reportFind, std::function<void(wxKeyEvent&)> onKey,
                       int selectionOptions = SelectOption_Default, std::function<void(bool)> clearHistory = {});
     void Present(bool replace, int selectionOptions = SelectOption_Default, bool toggle = false);
     ~FindReplaceDialog() override;
-    void Find(SearchDirection direction, bool extendSelection = false);
+    void Find(SearchDirection direction, bool extendSelection = false, FindOrigin origin = FindOrigin::Standard);
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void CaptureAppearancePosition();
 

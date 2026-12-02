@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "native_search_helpers.h"
 #include <wx/wx.h>
 #include <wx/checkbox.h>
@@ -145,8 +146,9 @@ public:
                     wxDynamicCast(wxWindow::FindWindowByName("Find All result", dialog), wxStaticText);
                 Require(findAll && findAllResult, "Find All exposes its public action and result");
                 NativeSearch::Click(dialog, findAll->GetId());
-                Require(findAllResult->GetLabel() == "2 matches" && editor->Send(IndicatorValueAt, 8, 0) &&
-                            editor->Send(IndicatorValueAt, 8, 6),
+                Require(findAllResult->GetLabel() == "2 matches" &&
+                            editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 0) &&
+                            editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 6),
                         "Find All counts and highlights both multiline DotAll matches");
                 NativeSearch::Toggle(boost, false);
                 editor->Send(SetSel, 0, 0);
