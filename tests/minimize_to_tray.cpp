@@ -10,6 +10,7 @@
 #include <wx/log.h>
 #include <wx/menu.h>
 #include <cstdio>
+#include <array>
 #include <stdexcept>
 #include <future>
 #include <set>
@@ -410,7 +411,8 @@ std::optional<NativeTrayEntry> NativeTray() {
             NOTIFYICONIDENTIFIER icon{};
             icon.cbSize = sizeof(icon);
             icon.hWnd = window;
-            // Pinned wxWidgets 3.3.4 src/msw/taskbar.cpp NotifyIconData uses uID 99.
+            // Pinned wxWidgets 3.3.4 src/msw/taskbar.cpp NotifyIconData uses
+            // uID 99.
             constexpr UINT WxTaskBarIconIdentity = 99;
             icon.uID = WxTaskBarIconIdentity;
             RECT rectangle{};
@@ -423,6 +425,56 @@ std::optional<NativeTrayEntry> NativeTray() {
         },
         reinterpret_cast<LPARAM>(&found));
     return found;
+}
+bool NativeElementShown(IUIAutomation* automation, IUIAutomationElement* element) {
+    IUIAutomationTreeWalker* walker = nullptr;
+    if (FAILED(automation->get_RawViewWalker(&walker))) return false;
+    element->AddRef();
+    bool shown = true;
+    while (element) {
+        UIA_HWND handle{};
+        element->get_CurrentNativeWindowHandle(&handle);
+        if (handle) {
+            shown = IsWindowVisible(reinterpret_cast<HWND>(handle));
+            element->Release();
+            break;
+        }
+        IUIAutomationElement* parent = nullptr;
+        walker->GetParentElement(element, &parent);
+        element->Release();
+        element = parent;
+    }
+    walker->Release();
+    return shown;
+}
+bool ShellTargetAtPointer(const wxString& title) {
+    IUIAutomation* automation = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation))))
+        return false;
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    IUIAutomationElement* element = nullptr;
+    IUIAutomationTreeWalker* walker = nullptr;
+    automation->ElementFromPoint(cursor, &element);
+    automation->get_RawViewWalker(&walker);
+    DWORD shellProcess = 0;
+    GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &shellProcess);
+    bool matches = false;
+    while (element) {
+        BSTR name = nullptr;
+        int process = 0;
+        element->get_CurrentName(&name);
+        element->get_CurrentProcessId(&process);
+        matches |= static_cast<DWORD>(process) == shellProcess && title == wxString(name ? name : L"");
+        SysFreeString(name);
+        IUIAutomationElement* parent = nullptr;
+        if (walker && !matches) walker->GetParentElement(element, &parent);
+        element->Release();
+        element = parent;
+    }
+    if (walker) walker->Release();
+    automation->Release();
+    return matches;
 }
 std::optional<RECT> VisibleTrayBounds(const wxString& title) {
     IUIAutomation* automation = nullptr;
@@ -453,7 +505,7 @@ std::optional<RECT> VisibleTrayBounds(const wxString& title) {
         element->get_CurrentIsOffscreen(&offscreen);
         element->get_CurrentBoundingRectangle(&rectangle);
         if (static_cast<DWORD>(process) == shellProcess && !offscreen && rectangle.right > rectangle.left &&
-            rectangle.bottom > rectangle.top)
+            rectangle.bottom > rectangle.top && NativeElementShown(automation, element))
             bounds = rectangle;
         element->Release();
         if (bounds) break;
@@ -466,7 +518,19 @@ std::optional<RECT> VisibleTrayBounds(const wxString& title) {
 }
 void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right = false, bool prepareOnly = false) {
     const auto visible = VisibleTrayBounds(title);
-    const auto rectangle = visible.value_or(entry.rectangle);
+    auto rectangle = visible.value_or(entry.rectangle);
+    wxString overflowCaption;
+    if (!visible) {
+        for (const auto& caption :
+             std::array<wxString, 4>{"Show Hidden Icons", "Show hidden icons", wxString::FromUTF8("显示隐藏的图标"),
+                                     wxString::FromUTF8("顯示隱藏的圖示")}) {
+            if (const auto overflow = VisibleTrayBounds(caption)) {
+                rectangle = *overflow;
+                overflowCaption = caption;
+                break;
+            }
+        }
+    }
     Require(SetCursorPos((rectangle.left + rectangle.right) / 2, (rectangle.top + rectangle.bottom) / 2),
             "move the actual pointer onto the owned native Shell icon");
     POINT cursor{};
@@ -474,7 +538,7 @@ void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right =
     DWORD shellProcess = 0;
     GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &shellProcess);
     IUIAutomation* automation = nullptr;
-    bool overflowProxy = false;
+    bool overflowProxy = !overflowCaption.empty() && ShellTargetAtPointer(overflowCaption);
     const HRESULT created =
         CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation));
     if (SUCCEEDED(created)) {
@@ -485,10 +549,10 @@ void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right =
             element->get_CurrentName(&name);
             element->get_CurrentProcessId(&process);
             const wxString caption(name ? name : L"");
-            overflowProxy =
-                static_cast<DWORD>(process) == shellProcess &&
-                (caption.CmpNoCase("Show hidden icons") == 0 || caption == wxString::FromUTF8("显示隐藏的图标") ||
-                 caption == wxString::FromUTF8("顯示隱藏的圖示"));
+            overflowProxy = overflowProxy || (static_cast<DWORD>(process) == shellProcess &&
+                                              (caption.CmpNoCase("Show hidden icons") == 0 ||
+                                               caption == wxString::FromUTF8("显示隐藏的图标") ||
+                                               caption == wxString::FromUTF8("顯示隱藏的圖示")));
             if (!visible)
                 std::printf("Native Shell publication proxy name=%s owned=%d\n", caption.utf8_str().data(),
                             static_cast<DWORD>(process) == shellProcess);
@@ -516,6 +580,36 @@ void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right =
         ClickTray(*NativeTray(), title, right, prepareOnly);
         return;
     }
+    bool reopened = false;
+    Await(
+        [&] {
+            const auto current = VisibleTrayBounds(title);
+            if (!current && !reopened) {
+                for (const auto& caption : std::array<wxString, 4>{"Show Hidden Icons", "Show hidden icons",
+                                                                   wxString::FromUTF8("显示隐藏的图标"),
+                                                                   wxString::FromUTF8("顯示隱藏的圖示")}) {
+                    const auto overflow = VisibleTrayBounds(caption);
+                    if (!overflow ||
+                        !SetCursorPos((overflow->left + overflow->right) / 2, (overflow->top + overflow->bottom) / 2) ||
+                        !ShellTargetAtPointer(caption))
+                        continue;
+                    INPUT open[2]{};
+                    for (auto& event : open)
+                        event.type = INPUT_MOUSE;
+                    open[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+                    open[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+                    Require(SendInput(2, open, sizeof(INPUT)) == 2,
+                            "reopen the actual Shell overflow panel after its prior dismissal completes");
+                    reopened = true;
+                    break;
+                }
+            }
+            return current &&
+                   SetCursorPos((current->left + current->right) / 2, (current->top + current->bottom) / 2) &&
+                   ShellTargetAtPointer(title);
+        },
+        "the actual pointer hits the owned native Shell icon before sending "
+        "input");
     if (prepareOnly) return;
     INPUT input[2]{};
     for (auto& event : input)
