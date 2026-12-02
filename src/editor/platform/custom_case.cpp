@@ -117,6 +117,9 @@ std::string MapCustomCase(std::string_view text, int command) {
         command != CustomCaseCommand::Invert)
         return std::string(text);
     auto input = wxString::FromUTF8(text.data(), text.size());
+    // A nonempty byte selection can fail UTF-8 decoding. An empty mapped
+    // result must not turn that failure into a successful deletion.
+    if (input.empty()) return std::string(text);
     const auto original = input;
     wxString output;
     if (command == CustomCaseCommand::Title) {

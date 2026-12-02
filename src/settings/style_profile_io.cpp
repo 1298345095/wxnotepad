@@ -12,8 +12,9 @@ wxString ReadStyle(const IniDocument& document, const char* key, const char* fal
 void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
     for (size_t index = 0; index < profile.customColours.size(); ++index) {
         const auto value = document.FindValue(wxString::Format("%02zu", index + 1), "Custom Colors");
+        const auto colour = value ? value->Strip(wxString::both) : wxString{};
         unsigned long rgb;
-        if (value && value->StartsWith('#') && value->Mid(1).ToULong(&rgb, 16))
+        if (colour.StartsWith('#') && colour.Mid(1).ToULong(&rgb, 16))
             profile.customColours[index] = static_cast<unsigned>(rgb) & 0xffffffU;
     }
 }

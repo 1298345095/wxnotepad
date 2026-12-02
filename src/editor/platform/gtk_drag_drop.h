@@ -5,6 +5,7 @@
 #ifdef __WXGTK__
 #include <wx/dnd.h>
 #include <functional>
+#include <memory>
 #include <string_view>
 
 class wxWindow;
@@ -26,7 +27,9 @@ public:
     wxDragResult Start(std::string_view text);
 
 private:
+    struct Transfer;
     wxWindow& window_;
     Callbacks callbacks_;
+    std::weak_ptr<Transfer> transfer_;
 };
 #endif

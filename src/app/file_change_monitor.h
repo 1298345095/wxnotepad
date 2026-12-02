@@ -4,6 +4,7 @@
 #include <wx/fswatcher.h>
 #include <wx/timer.h>
 #include <filesystem>
+#include <chrono>
 #include <functional>
 #include <memory>
 
@@ -40,5 +41,6 @@ private:
     wxString directory_;
     FileWatchingOptions options_;
     Identity baseline_;
+    std::chrono::steady_clock::time_point lastIdentityCheck_;
     bool notified_ = false;
 };

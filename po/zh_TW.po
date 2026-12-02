@@ -2188,6 +2188,11 @@ msgstr "無法開啟檔案進行讀取。"
 msgid "Could not open the selected target."
 msgstr "無法開啟選取的目標。"
 
+#. TRANSLATORS: New wxnotepad save error when retaining an existing POSIX file's access permissions fails.
+#: src/document/document_file.cpp
+msgid "Could not preserve the destination's file permissions."
+msgstr "無法保留目標檔案的權限。"
+
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
 #: src/app/editor_print_job.cpp
 #, c-format
@@ -2680,6 +2685,11 @@ msgstr "現有 wxnotepad 視窗忙碌中或開啟了對話方塊。是否開啟�
 #: src/app/dialogs/style_customization.cpp
 msgid "Export Schemes"
 msgstr "匯出語法高亮設定"
+
+#. TRANSLATORS: New wxnotepad error when the QuickJS expression exceeds its execution time limit.
+#: src/app/expression_evaluator_qjs.cpp
+msgid "Expression evaluation timed out."
+msgstr "運算式求值逾時。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Extended Instruction"

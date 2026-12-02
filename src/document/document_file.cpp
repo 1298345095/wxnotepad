@@ -1,5 +1,6 @@
 #include "document/document_file.h"
 #include <array>
+#include <filesystem>
 #include <optional>
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -8,9 +9,9 @@
 #include <wx/utils.h>
 #include <cstdio>
 #ifdef __WXMSW__
-#include <filesystem>
 #include <windows.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -75,6 +76,30 @@ struct PendingSave {
     }
 };
 
+std::optional<wxString> SaveDestination(const wxString& destination) {
+#ifdef __WXMSW__
+    return destination;
+#else
+    std::error_code error;
+    auto target = std::filesystem::absolute(std::filesystem::path(destination.utf8_string()), error);
+    if (error) return std::nullopt;
+    constexpr unsigned MaximumLinkTraversals = 40;
+    for (unsigned links = 0; links <= MaximumLinkTraversals; ++links) {
+        const auto parent = std::filesystem::weakly_canonical(target.parent_path(), error);
+        if (error) return std::nullopt;
+        target = parent / target.filename();
+        const auto status = std::filesystem::symlink_status(target, error);
+        if (error && error != std::errc::no_such_file_or_directory) return std::nullopt;
+        if (!std::filesystem::is_symlink(status)) return wxString::FromUTF8(target.string());
+        if (links == MaximumLinkTraversals) return std::nullopt;
+        const auto link = std::filesystem::read_symlink(target, error);
+        if (error) return std::nullopt;
+        target = link.is_absolute() ? link : target.parent_path() / link;
+    }
+    return std::nullopt;
+#endif
+}
+
 wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
     // Errors are returned to the application instead of opening wx log dialogs.
     wxLogNull quiet;
@@ -93,6 +118,17 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     wxLogNull quiet;
     if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
+#ifndef __WXMSW__
+    struct stat existing{};
+    if (::stat(destination.utf8_str(), &existing) == 0) {
+        constexpr mode_t AccessPermissions = S_IRWXU | S_IRWXG | S_IRWXO;
+        if (::fchmod(temporary.file.fd(), existing.st_mode & AccessPermissions) != 0)
+            // TRANSLATORS: New wxnotepad save error when retaining an existing POSIX file's access permissions fails.
+            return _("Could not preserve the destination's file permissions.");
+    } else if (errno != ENOENT) {
+        return _("Could not open the destination for writing.");
+    }
+#endif
     if (!temporary.file.Close()) return _("Could not close the completed temporary file.");
 #ifdef __WXMSW__
     const bool replaced = MoveFileExW(temporary.path.wc_str(), destination.wc_str(),
@@ -113,7 +149,8 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
 namespace DocumentFiles {
 struct SaveTransaction::State {
     bool preserveTimes;
-    PendingSave temporary;
+    wxString destination;
+    std::unique_ptr<PendingSave> temporary;
     std::optional<FileTimes> originalTimes;
 };
 
@@ -124,14 +161,21 @@ SaveTransaction::~SaveTransaction() = default;
 
 wxString SaveTransaction::Prepare(const wxString& destination) {
     auto& state = *state_;
-    if (!state.temporary.path.empty()) return {};
-    const auto error = PrepareSave(destination, state.temporary);
+    const auto target = SaveDestination(destination);
+    if (!target) return _("Could not open the destination for writing.");
+    if (state.temporary && !state.temporary->path.empty() && state.destination == *target) return {};
+    auto temporary = std::make_unique<PendingSave>();
+    const auto error = PrepareSave(*target, *temporary);
     if (!error.empty()) return error;
+    std::optional<FileTimes> originalTimes;
     if (state.preserveTimes) {
         // OPEN_ALWAYS in the original captures a new file's initial timestamps.
         // Our new file is the safe-write sibling until replacement commits it.
-        state.originalTimes = ReadFileTimes(wxFileExists(destination) ? destination : state.temporary.path);
+        originalTimes = ReadFileTimes(wxFileExists(*target) ? *target : temporary->path);
     }
+    state.originalTimes = originalTimes;
+    state.destination = *target;
+    state.temporary = std::move(temporary);
     return {};
 }
 
@@ -139,9 +183,9 @@ wxString SaveTransaction::Commit(const wxString& destination, std::string_view b
     const auto prepared = Prepare(destination);
     if (!prepared.empty()) return prepared;
     auto& state = *state_;
-    const auto error = WriteSafely(destination, bytes, state.temporary);
+    const auto error = WriteSafely(state.destination, bytes, *state.temporary);
     if (!error.empty()) return error;
-    if (state.originalTimes) SetFileTimes(destination, *state.originalTimes);
+    if (state.originalTimes) SetFileTimes(state.destination, *state.originalTimes);
     return {};
 }
 
