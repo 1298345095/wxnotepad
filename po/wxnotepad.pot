@@ -1603,6 +1603,7 @@ msgstr ""
 msgid "Clear Docu&ment"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
 msgstr ""
@@ -1612,12 +1613,28 @@ msgstr ""
 msgid "Clear Position &History"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear find history"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear replace history"
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Click here to &select default encoding."
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after find"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after replace"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -2572,6 +2589,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Find Matching &Brace\tCtrl+B"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Find history"
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -4302,6 +4323,10 @@ msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace &with:"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Replace history"
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
