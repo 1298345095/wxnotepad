@@ -256,6 +256,7 @@ add_library(app_shell STATIC
     src/app/localization.cpp
     src/app/language_commands.cpp
     src/app/dialogs/find_replace_dialog.cpp
+    src/app/dialogs/find_replace_appearance.cpp
     src/app/dialogs/toolbar_customization_dialog.cpp
     src/app/process_observer.cpp)
 target_link_libraries(app_shell PUBLIC editor_features)

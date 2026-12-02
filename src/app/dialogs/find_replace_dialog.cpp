@@ -86,6 +86,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     options->Add(leftOptions.release(), 0, wxRIGHT, margin);
     options->Add(rightOptions.release());
     fields->Add(options.release(), 0, wxTOP, gap);
+    InitializeAppearance(*fields);
     auto buttons = std::make_unique<wxBoxSizer>(wxVERTICAL);
     auto* next = new wxButton(this, wxID_FORWARD, _("Find &Next"));
     next->SetDefault();
@@ -237,6 +238,7 @@ FindReplaceDialog::~FindReplaceDialog() {
 }
 
 void FindReplaceDialog::OnEditorState(wxCommandEvent& event) {
+    ApplyAppearanceFont();
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {

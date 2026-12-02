@@ -13,6 +13,9 @@ class wxButton;
 class wxCheckBox;
 class EditorControl;
 class wxHyperlinkCtrl;
+class wxSizer;
+class SettingsStore;
+struct OriginalSettings;
 
 class FindReplaceDialog final : public wxDialog {
 public:
@@ -22,6 +25,7 @@ public:
     void Present(bool replace, int selectionOptions = SelectOption_Default, bool toggle = false);
     ~FindReplaceDialog() override;
     void Find(SearchDirection direction, bool extendSelection = false);
+    void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
 
 private:
     EditorControl& editor_;
@@ -44,6 +48,13 @@ private:
     wxButton* replaceSelectionButton_;
     wxStaticText* replacementResult_;
     wxHyperlinkCtrl* modeLink_;
+    wxCheckBox* transparentOnBlur_;
+    wxCheckBox* monospacedFont_;
+    OriginalSettings* appearanceSettings_ = nullptr;
+    SettingsStore* appearanceStore_ = nullptr;
+    bool appearanceUseCodeStyle_ = true;
+    void InitializeAppearance(wxSizer& fields);
+    void ApplyAppearanceFont();
     bool replace_ = false;
     int selectionOptions_;
     std::optional<uint64_t> findAllErrorRevision_;
