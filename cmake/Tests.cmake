@@ -15,3 +15,4 @@ add_editor_test(large_file_mode original_large_file_mode 90)
 add_test(NAME original_large_file_mode_measurement COMMAND large_file_mode)
 set_tests_properties(original_large_file_mode_measurement PROPERTIES TIMEOUT 120
     ENVIRONMENT "WXNOTEPAD_LARGE_MODE_MEASURE=1")
+add_editor_test(search_select_all original_search_select_all 30)

@@ -147,7 +147,6 @@ add_test(NAME original_search_settings COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_settings_process.py" "$<TARGET_FILE:search_settings>")
 set_tests_properties(original_search_settings PROPERTIES TIMEOUT 90)
 add_editor_test(find_all original_find_all 30)
-add_editor_test(search_select_all original_search_select_all 30)
 add_editor_test(occurrence_marking original_occurrence_marking 30)
 add_test(NAME original_occurrence_settings COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_SOURCE_DIR}/tests/occurrence_settings_process.py" "$<TARGET_FILE:wxnotepad>")
