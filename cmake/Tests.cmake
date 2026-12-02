@@ -59,3 +59,6 @@ add_test(NAME original_search_dialog_position COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_dialog_position_process.py" "$<TARGET_FILE:search_dialog_position>")
 set_tests_properties(original_search_dialog_position PROPERTIES TIMEOUT 90)
+if(WIN32)
+    add_editor_test(theme_checkbox_state native_theme_checkbox_state 30)
+endif()
