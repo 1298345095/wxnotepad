@@ -12,6 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from weston_scene import input_ready_toplevel  # noqa: E402 -- Reuse the native scene observer from tools.
 
+HOST_READY_TIMEOUT_SECONDS = 12
+HOST_QUERY_TIMEOUT_SECONDS = 2
+
 
 def main():
     env = dict(os.environ)
@@ -81,28 +84,31 @@ def main():
                 children.append(
                     subprocess.Popen([executable, *arguments], env=env, stdout=log, stderr=subprocess.STDOUT)
                 )
-            deadline = time.monotonic() + 12
-            while time.monotonic() < deadline:
-                ready = subprocess.run(
-                    [
-                        "gdbus",
-                        "call",
-                        "--session",
-                        "--dest",
-                        "org.kde.StatusNotifierWatcher",
-                        "--object-path",
-                        "/StatusNotifierWatcher",
-                        "--method",
-                        "org.freedesktop.DBus.Properties.Get",
-                        "org.kde.StatusNotifierWatcher",
-                        "IsStatusNotifierHostRegistered",
-                    ],
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=2,
-                )
-                if ready.returncode == 0 and "true" in ready.stdout:
+            deadline = time.monotonic() + HOST_READY_TIMEOUT_SECONDS
+            while (remaining := deadline - time.monotonic()) > 0:
+                try:
+                    ready = subprocess.run(
+                        [
+                            "gdbus",
+                            "call",
+                            "--session",
+                            "--dest",
+                            "org.kde.StatusNotifierWatcher",
+                            "--object-path",
+                            "/StatusNotifierWatcher",
+                            "--method",
+                            "org.freedesktop.DBus.Properties.Get",
+                            "org.kde.StatusNotifierWatcher",
+                            "IsStatusNotifierHostRegistered",
+                        ],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=min(HOST_QUERY_TIMEOUT_SECONDS, remaining),
+                    )
+                except subprocess.TimeoutExpired:
+                    ready = None
+                if ready is not None and ready.returncode == 0 and "true" in ready.stdout:
                     if backend == "wayland":
                         scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
                         surfaces = re.findall(rf"role xdg_toplevel, PID {children[1].pid}, surface ID (\d+),", scene)
