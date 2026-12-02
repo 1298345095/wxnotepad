@@ -31,6 +31,7 @@ private:
     wxTextCtrl* replacement_;
     wxCheckBox* matchCase_;
     wxCheckBox* wholeWord_;
+    wxCheckBox* wordStart_;
     wxCheckBox* regularExpression_;
     wxCheckBox* transformBackslashes_;
     wxCheckBox* wildcardSearch_;

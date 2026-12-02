@@ -17,6 +17,7 @@ struct SearchOptions {
     bool regularExpression = false;
     bool transformBackslashes = false;
     bool wildcardSearch = false;
+    bool wordStart = false;
     bool operator==(const SearchOptions&) const = default;
 };
 

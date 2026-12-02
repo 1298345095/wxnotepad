@@ -338,6 +338,7 @@ Scintilla::FindOption SearchSession::SearchFlags() const {
     auto flags = None;
     if (request_.options.matchCase) flags = flags | MatchCase;
     if (request_.options.wholeWord) flags = flags | WholeWord;
+    if (request_.options.wordStart) flags = flags | WordStart;
     if (request_.options.regularExpression)
         flags = flags | RegExp | Cxx11RegEx;
     else if (request_.options.wildcardSearch)
