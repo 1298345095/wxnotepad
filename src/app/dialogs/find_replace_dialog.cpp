@@ -94,6 +94,9 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     findAllButton_ = new wxButton(this, wxID_ANY, _("&Find All"));
     findAllButton_->SetName("Find All");
     buttons->Add(findAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
+    selectAllButton_ = new wxButton(this, wxID_ANY, _("&Select All"));
+    selectAllButton_->SetName("Select All matches");
+    buttons->Add(selectAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
     replaceButton_ = new wxButton(this, wxID_REPLACE, _("&Replace"));
     buttons->Add(replaceButton_, 0, wxEXPAND | wxBOTTOM, gap);
     replaceAllButton_ = new wxButton(this, wxID_REPLACE_ALL, _("Replace &All"));
@@ -150,6 +153,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
         wxEVT_BUTTON, [this](wxCommandEvent&) { Find(SearchDirection::Backward, wxGetKeyState(WXK_SHIFT)); },
         wxID_BACKWARD);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FindAll(); }, findAllButton_->GetId());
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FindAll(true); }, selectAllButton_->GetId());
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceOne(); }, wxID_REPLACE);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceAll(); }, wxID_REPLACE_ALL);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceAll(true); }, replaceSelectionButton_->GetId());
@@ -246,10 +250,10 @@ void FindReplaceDialog::OnEditorState(wxCommandEvent& event) {
     event.Skip();
 }
 
-void FindReplaceDialog::FindAll() {
+void FindReplaceDialog::FindAll(bool selectAll) {
     if (query_->IsEmpty()) return;
     ConfigureSearch();
-    const auto result = search_.FindAll();
+    const auto result = search_.FindAll(selectAll);
     findAllErrorRevision_ =
         result.status == FindStatus::InvalidPattern ? std::optional(editor_.DocumentRevision()) : std::nullopt;
     if (result.status == FindStatus::InvalidPattern) {
@@ -305,6 +309,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     replacement_->Show(replace);
     replaceButton_->Show(replace);
     replaceAllButton_->Show(replace);
+    selectAllButton_->Show(!replace);
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
@@ -373,6 +378,7 @@ void FindReplaceDialog::UpdateButtons() {
         FindWindow(id)->Enable(!query_->IsEmpty());
     replaceSelectionButton_->Enable(!query_->IsEmpty());
     findAllButton_->Enable(!query_->IsEmpty());
+    selectAllButton_->Enable(!query_->IsEmpty());
 }
 
 void FindReplaceDialog::SaveFindText() {
