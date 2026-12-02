@@ -40,7 +40,7 @@ private:
     bool commandPending_ = false;
     bool dispatching_ = false;
 #ifdef __WXGTK__
-    bool initialFramePresented_ = false;
+    bool initialFramePainted_ = false;
 #endif
     void Publish();
     void CommandFailure(const char* stage, unsigned long error);

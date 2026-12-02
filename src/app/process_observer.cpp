@@ -106,9 +106,18 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
     : frame_(&frame), observation_(std::move(directory)), observer_(this), modalPublisher_(this) {
     frame_->Bind(wxEVT_DESTROY, &ProcessObserver::OnFrameDestroyed, this);
 #ifdef __WXGTK__
+    // A fully covered Wayland window may never receive presentation feedback.
+    // The normal GTK draw handler still finishes its first paint; observe that
+    // without forcing an early UpdateWindowUI/Update into the drawing cycle.
+    g_signal_connect_after(GTK_WIDGET(frame_->GetHandle()), "draw",
+                           G_CALLBACK(+[](GtkWidget*, cairo_t*, gpointer data) -> gboolean {
+                               static_cast<ProcessObserver*>(data)->initialFramePainted_ = true;
+                               return FALSE;
+                           }),
+                           this);
     // The wxFrame can survive native surface recreation between observer polls.
     g_signal_connect(GTK_WIDGET(frame_->GetHandle()), "unrealize", G_CALLBACK(+[](GtkWidget*, gpointer data) {
-                         static_cast<ProcessObserver*>(data)->initialFramePresented_ = false;
+                         static_cast<ProcessObserver*>(data)->initialFramePainted_ = false;
                      }),
                      this);
 #endif
@@ -192,12 +201,13 @@ void ProcessObserver::Publish() {
     using enum Scintilla::Message;
     if (!frame_) return;
 #ifdef __WXGTK__
-    // Each native surface must first be presented. GTK discards old frame
-    // timings, so retain that proof until this surface is unrealized.
-    if (!initialFramePresented_) initialFramePresented_ = NativeFramePresented(frame_);
+    // Wait for normal GTK painting before observation can force another update.
+    // Completed presentation also proves painting if it preceded this observer.
+    // Retain either proof until the native surface is unrealized.
+    if (!initialFramePainted_) initialFramePainted_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
-    // acknowledgement pending so the normal timer retries initial presentation.
-    if (!initialFramePresented_) {
+    // acknowledgement pending so the normal timer retries initial painting.
+    if (!initialFramePainted_) {
         publishPending_ = true;
         return;
     }
