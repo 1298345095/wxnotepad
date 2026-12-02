@@ -150,6 +150,11 @@ add_test(NAME original_search_dialog_transparency COMMAND "${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:search_appearance>" transparency)
 set_tests_properties(original_search_dialog_transparency PROPERTIES TIMEOUT 60)
+add_gui_program(search_dialog_position tests/search_dialog_position.cpp app_shell)
+add_test(NAME original_search_dialog_position COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_dialog_position_process.py" "$<TARGET_FILE:search_dialog_position>")
+set_tests_properties(original_search_dialog_position PROPERTIES TIMEOUT 90)
 add_test(NAME original_search_settings COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_settings_process.py" "$<TARGET_FILE:search_settings>")
 set_tests_properties(original_search_settings PROPERTIES TIMEOUT 90)

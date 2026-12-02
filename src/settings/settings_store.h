@@ -25,6 +25,8 @@ public:
     void CaptureWindowPosition(const WindowPosition& position);
     bool SaveStickyWindowPosition(bool sticky);
     bool ClearWindowPositionHistory();
+    FindReplacePosition LoadFindReplacePosition(wxSize screen) const;
+    void CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates);
     int OriginalRunCommandWidth(int screenWidth, int screenHeight) const;
     wxString SelectionActionTemplate(SelectionAction action);
     bool SaveSchemeTabs(SyntaxLanguage language);
@@ -38,6 +40,8 @@ private:
     IniDocument document_;
     std::optional<WindowPosition> windowPosition_;
     void WriteWindowPosition();
+    std::map<wxString, FindReplacePosition> findReplacePositions_;
+    void WriteFindReplacePositions();
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();

@@ -10,3 +10,10 @@ struct WindowPosition {
     bool coordinates = true;
     wxSize screen;
 };
+
+// Original shared resolution record: physical parent-relative offsets and
+// client width in native dialog units (not outer pixels or editor zoom).
+struct FindReplacePosition {
+    wxPoint offset{0, 0};
+    int clientWidthDialogUnits = 0;
+};

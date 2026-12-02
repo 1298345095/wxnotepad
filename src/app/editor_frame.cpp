@@ -621,6 +621,7 @@ void EditorFrame::ApplyBarVisibility() {
 
 bool EditorFrame::SaveSettings(bool explicitSave) {
     if (!settings_) return true;
+    if (findDialog_) findDialog_->CaptureAppearancePosition();
     CaptureNormalWindowPosition();
     settings_->CaptureWindowPosition(normalWindowPosition_);
 #ifdef __WXMSW__

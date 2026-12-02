@@ -1,0 +1,111 @@
+#include "diagnostics/print.h"
+#include "native_search_appearance_helpers.h"
+#include "settings/settings_store.h"
+#include <wx/textctrl.h>
+#include <wx/button.h>
+#include <memory>
+
+namespace {
+using namespace SearchAppearanceTest;
+void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int expectedWidth) {
+    NativeSearch::Command(frame, wxID_FIND);
+    auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
+    auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);
+    auto* save = wxDynamicCast(wxWindow::FindWindowByName("Save dialog position", frame), wxButton);
+    auto* reset = wxDynamicCast(wxWindow::FindWindowByName("Reset dialog position", frame), wxButton);
+    Require(save && reset, "native Find has explicit Save Position and Reset Position controls");
+    const auto screen = wxDisplay(frame).GetGeometry().GetSize();
+    const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
+    const int saveSettings = frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now");
+    if (!Coordinates()) {
+        Require(!save->IsEnabled() && !reset->IsEnabled(), "Wayland does not offer unsupported absolute positioning");
+        NativeSearch::Command(frame, saveSettings);
+        IniDocument ini(path);
+        ini.Load();
+        Require(ini.ReadInt("FindReplaceDlgPosX", 0, "Window Position 1x1") == 10000 &&
+                    ini.ReadInt("FindReplaceDlgPosY", 0, "Window Position 1x1") == -10000,
+                "Wayland preserves imported migratable dialog coordinates");
+        return;
+    }
+    if (mode == "capture") {
+        const auto target = frame->GetPosition() + wxPoint(31, 53);
+        dialog->SetSize(wxSize(dialog->GetSize().x + dialog->FromDIP(80), dialog->GetSize().y));
+        dialog->Move(target);
+        Await([&] {
+            return dialog->GetPosition() == target &&
+                   dialog->GetScreenRect().Contains(dialog->ClientToScreen(wxPoint(dialog->GetClientSize().x - 2, 2)));
+        }, "actual native dialog move and horizontal resize settle");
+        query->SetValue("unsubmitted draft 中文");
+        NativeSearch::Click(dialog, save->GetId());
+        const auto position = dialog->GetPosition();
+        NativeSearch::Command(frame, wxID_REPLACE);
+        Require(dialog->GetPosition() == position && query->GetValue() == "unsubmitted draft 中文",
+                "Find/Replace switch preserves current position, width and draft");
+        NativeSearch::Click(dialog, wxID_CANCEL);
+        NativeSearch::Command(frame, saveSettings);
+        IniDocument ini(path);
+        ini.Load();
+        Require(ini.ReadInt("FindReplaceDlgPosX", 0, section) == 31 &&
+                    ini.ReadInt("FindReplaceDlgPosY", 0, section) == 53,
+                "Save Position writes original parent-relative offsets into the shared resolution group");
+        Require(ini.ReadInt("FindReplaceDlgSizeX", 0, section) > 0,
+                "closing remembers widened client size in original dialog units");
+        std::printf("CLIENT_WIDTH=%d\n", dialog->GetClientSize().x);
+        std::printf("POSITION_SECTION=%s\n", section.utf8_str().data());
+    } else if (mode == "restore" || mode == "reset") {
+        Await([&] { return dialog->GetPosition() == frame->GetPosition() + wxPoint(31, 53); },
+              "a fresh native process restores explicitly saved parent-relative dialog position");
+        Require(std::abs(dialog->GetClientSize().x - expectedWidth) <= 2,
+                "fresh process restores the observed client width from native dialog units");
+        if (mode == "reset") {
+            NativeSearch::Click(dialog, reset->GetId());
+            NativeSearch::Command(frame, saveSettings);
+            IniDocument ini(path);
+            ini.Load();
+            Require(!ini.FindValue("FindReplaceDlgPosX", section) && !ini.FindValue("FindReplaceDlgPosY", section) &&
+                        ini.ReadInt("FindReplaceDlgSizeX", 0, section) > 0,
+                    "Reset Position removes saved offsets while retaining horizontal size");
+            const int clear = frame->GetMenuBar()->FindMenuItem("Settings", "Clear Position History");
+            NativeSearch::Command(frame, clear);
+            ini.Load();
+            Require(!ini.FindValue("FindReplaceDlgSizeX", section) &&
+                        !ini.FindValue("FindReplaceDlgPosX", "Window Position 1x1"),
+                    "Clear Position History removes all shared dialog position and width records");
+        }
+    } else if (mode == "offscreen") {
+        const auto work = wxDisplay(frame).GetClientArea();
+        Await([&] { return work.Contains(dialog->GetScreenRect()); },
+              "removed-display and out-of-range saved offsets restore the real dialog inside current work area");
+    }
+    Require(NativeSearch::Text(frame->Editor()).empty() && !frame->Editor()->Send(Scintilla::Message::CanUndo),
+            "dialog geometry actions preserve document and undo state");
+}
+class PositionApp final : public wxApp {
+public:
+    bool OnInit() override {
+        settings_ = std::make_unique<SettingsStore>(wxString(argv[1]));
+        auto* frame = new EditorFrame(settings_.get());
+        frame->Show();
+        CallAfter([this, frame] {
+            try {
+                Run(frame, wxString(argv[1]), wxString(argv[2]), argc > 3 ? wxAtoi(wxString(argv[3])) : 0);
+                result_ = 0;
+                frame->Destroy();
+            } catch (const std::exception& error) {
+                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+                frame->Destroy();
+            }
+            ExitMainLoop();
+        });
+        return true;
+    }
+    int OnRun() override {
+        wxApp::OnRun();
+        return result_;
+    }
+private:
+    int result_ = 1;
+    std::unique_ptr<SettingsStore> settings_;
+};
+} // namespace
+wxIMPLEMENT_APP(PositionApp);

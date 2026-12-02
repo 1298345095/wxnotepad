@@ -456,6 +456,7 @@ void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<
 bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
+        WriteFindReplacePositions();
     } else if (windowPosition_ && windowPosition_->coordinates) {
         // Original SaveSettings rebuilds Settings without the generic monitor
         // hint while sticky is active; the resolution record stays fixed.
@@ -721,6 +722,30 @@ bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     return true;
 }
 
+FindReplacePosition SettingsStore::LoadFindReplacePosition(wxSize screen) const {
+    const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
+    if (const auto found = findReplacePositions_.find(section); found != findReplacePositions_.end())
+        return found->second;
+    return {{document_.ReadInt("FindReplaceDlgPosX", 0, section), document_.ReadInt("FindReplaceDlgPosY", 0, section)},
+            std::max(0, document_.ReadInt("FindReplaceDlgSizeX", 0, section))};
+}
+
+void SettingsStore::CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates) {
+    auto saved = position;
+    // Wayland can remember size, but must not overwrite portable absolute
+    // offsets with compositor-chosen coordinates.
+    if (!coordinates) saved.offset = LoadFindReplacePosition(screen).offset;
+    findReplacePositions_[wxString::Format("Window Position %dx%d", screen.x, screen.y)] = saved;
+}
+
+void SettingsStore::WriteFindReplacePositions() {
+    for (const auto& [section, position] : findReplacePositions_) {
+        document_.WriteInt("FindReplaceDlgPosX", position.offset.x, 0, section);
+        document_.WriteInt("FindReplaceDlgPosY", position.offset.y, 0, section);
+        document_.WriteInt("FindReplaceDlgSizeX", position.clientWidthDialogUnits, 0, section);
+    }
+}
+
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
@@ -733,6 +758,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     if (!document_.Save()) return false;
     values.runCommandWidthDIP = 0;
     windowPosition_.reset();
+    findReplacePositions_.clear();
     return true;
 }
 

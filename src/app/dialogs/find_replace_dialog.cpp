@@ -157,6 +157,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     query_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     replacement_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     const auto close = [this, &editor] {
+        CaptureAppearancePosition();
         Hide();
         editor.SetFocus();
     };
@@ -270,6 +271,7 @@ void FindReplaceDialog::UpdateFindAllCount(size_t count) {
 }
 
 void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle) {
+    const bool opening = !IsShown();
     selectionOptions_ = selectionOptions;
     const bool firstTime = !IsShown() || replace_ != replace;
     if (IsShown() && replace_ != replace) {
@@ -310,6 +312,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    if (opening) RestoreAppearancePosition();
     Show();
     auto* focus = selected && replace ? replacement_ : query_;
     focus->SetFocus();
