@@ -9,7 +9,7 @@
 
 class EditorControl;
 
-// Original EditMarkAll: automatic selections and Find All own the same marks.
+// Original EditMarkAll: automatic marking, Find All and Select All share scan state.
 class OccurrenceMarking final : public wxEvtHandler {
 public:
     explicit OccurrenceMarking(EditorControl& editor);
