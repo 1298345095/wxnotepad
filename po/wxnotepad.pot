@@ -755,6 +755,10 @@ msgstr ""
 msgid "&Search"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "&Select All"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Select All\tAlt+F6"
 msgstr ""
