@@ -3587,6 +3587,10 @@ msgstr ""
 msgid "Match &case"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Match beginning of word only"
+msgstr ""
+
 #: src/app/editor_frame.cpp
 msgid "Match found"
 msgstr ""
@@ -4072,6 +4076,10 @@ msgstr ""
 msgid "Position Setting"
 msgstr ""
 
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Positioning is managed by this desktop. Saved positions are retained."
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "PowerBuilder Source"
 msgstr ""
@@ -4264,6 +4272,10 @@ msgstr ""
 msgid "Regex"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Regex dot (.) match newline"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Register"
 msgstr ""
@@ -4339,6 +4351,10 @@ msgstr ""
 
 #: src/app/dialogs/style_customization.cpp
 msgid "Reset All"
+msgstr ""
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Reset Position"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -4456,6 +4472,10 @@ msgstr ""
 
 #: src/app/editor_frame.cpp
 msgid "Save Copy"
+msgstr ""
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Save Position"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -5374,6 +5394,10 @@ msgstr ""
 msgid "Transparent on Los&ing Focus"
 msgstr ""
 
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Transparent on losing focus"
+msgstr ""
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5568,6 +5592,10 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Use Boost Regex"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "Use Default &Code Style\tShift+F12"
 msgstr ""
@@ -5582,6 +5610,10 @@ msgstr ""
 
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Use Scheme Tab Settings"
+msgstr ""
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Use monospaced font"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -5716,6 +5748,7 @@ msgstr ""
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr ""
 
+#: src/app/dialogs/find_replace_appearance.cpp
 #: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
 msgid "Window transparency is unavailable on this desktop."
 msgstr ""

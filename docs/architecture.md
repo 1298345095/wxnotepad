@@ -264,6 +264,19 @@ frame-supplied persistence callback. Close-after-action preferences are carried 
 the request and serialized through the existing search-settings mapping; the dialog
 performs the original close/focus transition before dispatching the shared action.
 
+The submitted matcher and immediate Boost preference are separate request fields,
+matching the two original INI identities. Search flags select the pinned core's
+actual Boost/POSIX paths; the session keeps replacement formatting and progress
+with that selected engine. Forward DotAll can span lines; the original backward
+regex path remains line bounded.
+
+`find_replace_appearance.cpp` owns the dialog's font, blur opacity and geometry
+lifecycle. Main-window and search-dialog opacity share the native implementation
+in `window_transparency.*` while retaining independent preferences. The frame
+supplies the settings/history callbacks and captures pending width at exit;
+`SettingsStore` merges dialog fields into the selected resolution record without
+replacing the main-window fields.
+
 ### DocumentSession as the document transition owner
 
 Keep existing `OpenResult`/`SaveResult` meanings and the existing prompt callbacks.

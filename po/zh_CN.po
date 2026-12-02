@@ -3734,6 +3734,10 @@ msgstr "只匹配完整单词(&W)"
 msgid "Match &case"
 msgstr "匹配大小写(&C)"
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Match beginning of word only"
+msgstr "仅匹配单词开头"
+
 #: src/app/editor_frame.cpp
 msgid "Match found"
 msgstr "找到匹配"
@@ -4229,6 +4233,10 @@ msgstr "纯文本"
 msgid "Position Setting"
 msgstr "位置设置"
 
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Positioning is managed by this desktop. Saved positions are retained."
+msgstr "此桌面管理窗口位置。已保存的位置会被保留。"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "PowerBuilder Source"
 msgstr "PowerBuilder 源代码"
@@ -4426,6 +4434,10 @@ msgstr "记录"
 msgid "Regex"
 msgstr "正则表达式"
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Regex dot (.) match newline"
+msgstr "正则表达式点号 (.) 匹配换行"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Register"
 msgstr "寄存器"
@@ -4505,6 +4517,10 @@ msgstr "保留字"
 #: src/app/dialogs/style_customization.cpp
 msgid "Reset All"
 msgstr "重置所有"
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Reset Position"
+msgstr "重置位置"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Resource Script"
@@ -4627,6 +4643,10 @@ msgstr "保存副本(&Y)...\tCtrl+F6"
 #: src/app/editor_frame.cpp
 msgid "Save Copy"
 msgstr "保存副本"
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Save Position"
+msgstr "保存位置"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Save Settings &Now"
@@ -5590,6 +5610,10 @@ msgstr "透明 ASMO (DOS-720)"
 msgid "Transparent on Los&ing Focus"
 msgstr "离开后透明(&I)"
 
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Transparent on losing focus"
+msgstr "失去焦点时透明"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5805,6 +5829,10 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr "使用单独的 - 或 -- 结束选项，并将剩余内容作为单个文件路径打开。"
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Use Boost Regex"
+msgstr "使用 Boost 正则表达式"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Use Default &Code Style\tShift+F12"
 msgstr "使用默认代码样式(&C)\tShift+F12"
@@ -5820,6 +5848,10 @@ msgstr "使用大工具栏(&G)"
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Use Scheme Tab Settings"
 msgstr "使用文件类型设置"
+
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Use monospaced font"
+msgstr "使用等宽字体"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "VB&Script"
@@ -5955,6 +5987,7 @@ msgstr "窗口标题显示(&Y)"
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上无法获取窗口坐标或恢复默认位置。"
 
+#: src/app/dialogs/find_replace_appearance.cpp
 #: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
 msgid "Window transparency is unavailable on this desktop."
 msgstr "此桌面不支持整窗透明。"
