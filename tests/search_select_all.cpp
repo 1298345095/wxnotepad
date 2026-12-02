@@ -4,6 +4,7 @@
 #include "editor/editor_ids.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
+#include "file_helpers.h"
 #include <wx/filename.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -241,12 +242,9 @@ void TypingAndHistory(EditorFrame* frame, const FindControls& find) {
 }
 void DocumentIdentity(const FindControls& find) {
     auto* editor = find.editor;
-    const auto path = wxFileName::CreateTempFileName("wxnotepad-select-matches-");
-#ifdef __WXMSW__
-    const std::filesystem::path nativePath(path.ToStdWstring());
-#else
-    const std::filesystem::path nativePath(path.ToStdString(wxConvUTF8));
-#endif
+    TestFiles::TemporaryRoot cleanup;
+    const auto nativePath = cleanup.Path() / "select-matches.txt";
+    const auto path = TestFiles::Filename(nativePath);
     const std::string bytes("\x{ff}\x{fe}\x{2b}\x{73}\x{20}\0\x{2b}\x{73}", 8);
     {
         std::ofstream output(nativePath, std::ios::binary);

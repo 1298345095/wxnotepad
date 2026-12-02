@@ -291,6 +291,18 @@ UTF-8 rather than the runner's local code page. The private display helper claim
 an input request before delivering its native event so it cannot erase a newer
 request published by an event handler.
 
+For native file fixtures that compare paths, reuse `TestFiles::TemporaryRoot`
+and `TestFiles::Filename` from `tests/file_helpers.h`. The helper canonicalizes
+the temporary root before a filename is constructed. Do not compare a raw
+`wxFileName::CreateTempFileName` result with a loaded document path: Document
+Open intentionally expands long names. This mistake recurred in PR #367's
+Select All fixture, where the same file appeared to have changed identity.
+Keep the exact path-preservation and disk-byte assertions; normalize fixture
+setup instead. When diagnosing Windows path failures, run the complete affected
+case with process-local `TEMP`, `TMP` and `TMPDIR` set to a real 8.3 alias, then
+compare with the same directory's long spelling. A string containing `~1`
+without a verified native alias is not a valid reproduction.
+
 Packaged X11 window-routing activation waits for the owned process's unique
 visible native window before minimizing it. wxWidgets' `shown` publication can
 precede Openbox's map/reparent sequence. This setup check has a 15-second
