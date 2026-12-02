@@ -332,9 +332,12 @@ foreach(language 1033 2052 1028)
     set_tests_properties(original_scheme_layout_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_SCHEME_LAYOUT_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_scheme_settings_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/scheme_selection_process.py" "$<TARGET_FILE:wxnotepad>")
-set_tests_properties(original_scheme_settings_lifecycle PROPERTIES TIMEOUT 90)
+foreach(identity 32 54 5 197 196)
+    add_test(NAME original_scheme_settings_lifecycle_${identity} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scheme_selection_process.py" "$<TARGET_FILE:wxnotepad>"
+        --default-scheme ${identity})
+    set_tests_properties(original_scheme_settings_lifecycle_${identity} PROPERTIES TIMEOUT 90)
+endforeach()
 
 add_editor_test(syntax_css_sql original_css_sql_schemes 90)
 target_compile_definitions(syntax_css_sql PRIVATE

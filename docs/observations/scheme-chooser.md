@@ -42,8 +42,14 @@ F12 and Enter traverse the native keyboard paths. Three `original_scheme_layout_
 cases measure both-axis tree growth, bottom-control placement and caption fit in
 English, Simplified Chinese and Traditional Chinese. `original_scheme_file_filters`
 compares the four captured ordering cases through actual native file dialogs.
-`original_scheme_settings_lifecycle` drives the shown application across
-New/Open/Save/Reload, menu checks, explicit/exit settings saves and process restart.
+The five `original_scheme_settings_lifecycle_<identity>` cases cover original
+default scheme IDs 32, 54, 5, 197 and 196. Each drives the shown application across
+New/Open/Save/Reload, native F12 selection, menu checks, explicit/exit settings saves
+and process restart. Each case retains all eight automatic-selection, exit-save
+and initial/restart combinations: 40 actual application starts across the suite.
+Each group has its own 90-second CTest guard, replacing the former single
+90-second guard for all 40 starts. Running `scheme_selection_process.py` without
+`--default-scheme` still exercises the complete matrix.
 
 The existing native Save, Save Copy, GBK and markup scenarios explicitly favorite
 the specific alternate types they exercise. Their byte, codec/BOM/EOL, selection,
