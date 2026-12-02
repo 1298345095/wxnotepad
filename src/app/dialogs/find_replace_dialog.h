@@ -61,7 +61,7 @@ private:
     bool appearanceUseCodeStyle_ = true;
     bool appearanceTransparencyFailed_ = false;
     void InitializeAppearance(wxSizer& fields);
-    void ApplyAppearanceFont();
+    void ApplyAppearanceFont(bool force = false);
     void ApplyAppearanceTransparency(bool active);
     FindReplacePosition AppearancePosition() const;
     void RecordAppearancePosition(std::optional<wxPoint> offset = std::nullopt);

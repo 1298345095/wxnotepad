@@ -62,11 +62,14 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
     });
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         event.Skip();
-        CallAfter([this] { ApplyAppearanceFont(); });
+        CallAfter([this] {
+            ApplyAppearanceFont(true);
+            ConstrainAppearancePosition(GetPosition());
+        });
     });
     Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
         event.Skip();
-        CallAfter([this] { ApplyAppearanceFont(); });
+        CallAfter([this] { ApplyAppearanceFont(true); });
     });
     Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
         ApplyAppearanceTransparency(event.GetActive());
@@ -90,7 +93,8 @@ void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettin
     const auto opacityUnavailable = available ? wxString{} : _("Window transparency is unavailable on this desktop.");
     transparentOnBlur_->SetToolTip(opacityUnavailable);
     const bool coordinates = HasGlobalWindowCoordinates();
-    const auto positionUnavailable = coordinates ? wxString{} : _("Positioning is managed by this desktop. Saved positions are retained.");
+    const auto positionUnavailable =
+        coordinates ? wxString{} : _("Positioning is managed by this desktop. Saved positions are retained.");
     saveDialogPosition_->Enable(coordinates);
     resetDialogPosition_->Enable(coordinates);
     saveDialogPosition_->SetToolTip(positionUnavailable);
@@ -114,7 +118,7 @@ void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
     }
 }
 
-void FindReplaceDialog::ApplyAppearanceFont() {
+void FindReplaceDialog::ApplyAppearanceFont(bool force) {
     if (!appearanceSettings_) return;
     auto font = GetFont();
     if (monospacedFont_->GetValue()) {
@@ -128,7 +132,7 @@ void FindReplaceDialog::ApplyAppearanceFont() {
         font.SetUnderlined(false);
         font.SetStrikethrough(false);
     }
-    if (query_->GetFont() == font && replacement_->GetFont() == font) return;
+    if (!force && query_->GetFont() == font && replacement_->GetFont() == font) return;
     for (auto* control : {query_, replacement_}) {
         control->SetFont(font);
         control->SetMinSize(wxSize(FromDIP(320), control->GetCharHeight() + FromDIP(12)));
@@ -145,9 +149,13 @@ FindReplacePosition FindReplaceDialog::AppearancePosition() const {
 void FindReplaceDialog::RecordAppearancePosition(std::optional<wxPoint> offset) {
     auto position = AppearancePosition();
     if (offset) position.offset = *offset;
-    const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
-    const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
-    position.clientWidthDialogUnits = width > minimum ? width : 0;
+    // Original Save/Reset Position change offsets only. ResizeDlg captures the
+    // width when closing, independently of those explicit position actions.
+    if (!offset) {
+        const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
+        const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
+        position.clientWidthDialogUnits = width > minimum ? width : 0;
+    }
     if (appearanceStore_)
         appearanceStore_->CaptureFindReplacePosition(wxDisplay(GetParent()).GetGeometry().GetSize(), position,
                                                      HasGlobalWindowCoordinates());
@@ -190,7 +198,7 @@ void FindReplaceDialog::RestoreAppearancePosition() {
         const auto parent = GetParent()->GetScreenPosition();
         const auto add = [](int left, int right) {
             return static_cast<int>(std::clamp<int64_t>(int64_t{left} + right, std::numeric_limits<int>::min(),
-                                                       std::numeric_limits<int>::max()));
+                                                        std::numeric_limits<int>::max()));
         };
         ConstrainAppearancePosition({add(parent.x, saved.offset.x), add(parent.y, saved.offset.y)});
     }

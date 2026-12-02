@@ -150,6 +150,23 @@ add_test(NAME original_search_dialog_transparency COMMAND "${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:search_appearance>" transparency)
 set_tests_properties(original_search_dialog_transparency PROPERTIES TIMEOUT 60)
+foreach(opacity_alpha "0;0" "75;191" "100;255" "-1;191" "default;191")
+    list(GET opacity_alpha 0 opacity)
+    list(GET opacity_alpha 1 alpha)
+    add_test(NAME original_search_dialog_opacity_${opacity} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:search_appearance>" transparency ${opacity} ${alpha})
+    set_tests_properties(original_search_dialog_opacity_${opacity} PROPERTIES TIMEOUT 60)
+endforeach()
+add_dependencies(search_appearance wxnotepad_catalogs)
+foreach(language 2052 1028)
+    add_test(NAME original_search_appearance_${language} COMMAND search_appearance appearance 75 191 ${language})
+    set_tests_properties(original_search_appearance_${language} PROPERTIES TIMEOUT 60)
+endforeach()
+if(UNIX)
+    add_test(NAME original_search_dialog_appearance_unavailable COMMAND search_appearance unavailable)
+    set_tests_properties(original_search_dialog_appearance_unavailable PROPERTIES TIMEOUT 60)
+endif()
 add_gui_program(search_dialog_position tests/search_dialog_position.cpp app_shell)
 add_test(NAME original_search_dialog_position COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"

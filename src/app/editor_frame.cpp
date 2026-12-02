@@ -621,7 +621,7 @@ void EditorFrame::ApplyBarVisibility() {
 
 bool EditorFrame::SaveSettings(bool explicitSave) {
     if (!settings_) return true;
-    if (findDialog_) findDialog_->CaptureAppearancePosition();
+    if (!explicitSave && findDialog_) findDialog_->CaptureAppearancePosition();
     CaptureNormalWindowPosition();
     settings_->CaptureWindowPosition(normalWindowPosition_);
 #ifdef __WXMSW__
@@ -769,7 +769,8 @@ bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message
 void EditorFrame::UpdateDocumentState() {
     if (findDialog_) {
         auto& preferences = settings_ ? settings_->values : defaults_;
-        findDialog_->ConfigureAppearance(settings_, preferences, preferences.fonts.Scheme(document_.Language()).useCode);
+        findDialog_->ConfigureAppearance(settings_, preferences,
+                                         preferences.fonts.Scheme(document_.Language()).useCode);
     }
     ApplyUnicodeControlCharacter();
     const wxFileName path(document_.Path());
