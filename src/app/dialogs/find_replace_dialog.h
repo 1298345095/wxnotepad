@@ -50,11 +50,14 @@ private:
     wxHyperlinkCtrl* modeLink_;
     wxCheckBox* transparentOnBlur_;
     wxCheckBox* monospacedFont_;
+    wxStaticText* appearanceCapability_;
     OriginalSettings* appearanceSettings_ = nullptr;
     SettingsStore* appearanceStore_ = nullptr;
     bool appearanceUseCodeStyle_ = true;
+    bool appearanceTransparencyFailed_ = false;
     void InitializeAppearance(wxSizer& fields);
     void ApplyAppearanceFont();
+    void ApplyAppearanceTransparency(bool active);
     bool replace_ = false;
     int selectionOptions_;
     std::optional<uint64_t> findAllErrorRevision_;

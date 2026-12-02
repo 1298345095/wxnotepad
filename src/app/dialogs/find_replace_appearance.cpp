@@ -2,10 +2,12 @@
 #include "app/dialogs/dialog_layout.h"
 #include "editor/editor_control.h"
 #include "settings/original_settings.h"
+#include "app/window_transparency.h"
 #include <wx/checkbox.h>
 #include <wx/sizer.h>
 #include <wx/textctrl.h>
 #include <wx/translation.h>
+#include <wx/stattext.h>
 
 namespace {
 // Notepad4 89b8b36 Edit.h, low FindReplaceOption bits.
@@ -20,10 +22,14 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
     monospacedFont_->SetName("Use monospaced font");
     for (auto* option : {transparentOnBlur_, monospacedFont_})
         fields.Add(option, 0, wxTOP, FromDIP(DialogLayout::GapDip));
+    appearanceCapability_ = new wxStaticText(this, wxID_ANY, "");
+    appearanceCapability_->SetName("Dialog appearance availability");
+    fields.Add(appearanceCapability_, 0, wxTOP, FromDIP(DialogLayout::GapDip));
     transparentOnBlur_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         if (!appearanceSettings_) return;
         auto& options = appearanceSettings_->findReplaceOption;
         options = (options & ~TransparentOnBlurOption) | (transparentOnBlur_->GetValue() ? TransparentOnBlurOption : 0);
+        ApplyAppearanceTransparency(IsActive());
     });
     monospacedFont_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         if (!appearanceSettings_) return;
@@ -39,6 +45,15 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
         event.Skip();
         CallAfter([this] { ApplyAppearanceFont(); });
     });
+    Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
+        ApplyAppearanceTransparency(event.GetActive());
+        if (event.GetActive()) ApplyAppearanceFont();
+        event.Skip();
+    });
+    Bind(wxEVT_SHOW, [this](wxShowEvent& event) {
+        if (event.IsShown()) ApplyAppearanceTransparency(true);
+        event.Skip();
+    });
 }
 
 void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle) {
@@ -47,7 +62,23 @@ void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettin
     appearanceUseCodeStyle_ = useCodeStyle;
     transparentOnBlur_->SetValue((settings.findReplaceOption & TransparentOnBlurOption) != 0);
     monospacedFont_->SetValue((settings.findReplaceOption & MonospacedFontOption) != 0);
+    const bool available = !appearanceTransparencyFailed_ && SupportsNativeWindowTransparency(*this);
+    transparentOnBlur_->Enable(available);
+    const auto unavailable = available ? wxString{} : _("Window transparency is unavailable on this desktop.");
+    transparentOnBlur_->SetToolTip(unavailable);
+    appearanceCapability_->SetLabel(unavailable);
+    appearanceCapability_->Show(!unavailable.empty());
     ApplyAppearanceFont();
+}
+
+void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
+    if (!appearanceSettings_ || appearanceTransparencyFailed_ || !SupportsNativeWindowTransparency(*this)) return;
+    const bool transparent = !active && (appearanceSettings_->findReplaceOption & TransparentOnBlurOption) != 0;
+    if (!ApplyNativeWindowTransparency(*this, transparent, appearanceSettings_->findReplaceOpacityLevel)) {
+        appearanceTransparencyFailed_ = true;
+        ConfigureAppearance(appearanceStore_, *appearanceSettings_, appearanceUseCodeStyle_);
+        DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    }
 }
 
 void FindReplaceDialog::ApplyAppearanceFont() {
