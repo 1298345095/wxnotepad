@@ -1,12 +1,33 @@
 #include "diagnostics/print.h"
 #include "native_search_appearance_helpers.h"
+#include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/textctrl.h>
 #include <wx/button.h>
 #include <memory>
+#include <optional>
 
 namespace {
 using namespace SearchAppearanceTest;
+bool GeometrySettled([[maybe_unused]] wxDialog* dialog,
+                     [[maybe_unused]] std::optional<int> expectedWidth = std::nullopt) {
+#ifdef __WXGTK__
+    if (Coordinates()) {
+        auto* widget = GTK_WIDGET(dialog->GetHandle());
+        auto* window = gtk_widget_get_window(widget);
+        XWindowAttributes attributes{};
+        if (!window || !gtk_widget_get_mapped(widget) ||
+            !XGetWindowAttributes(GDK_WINDOW_XDISPLAY(window), GDK_WINDOW_XID(window), &attributes) ||
+            attributes.map_state != IsViewable)
+            return false;
+        GdkRectangle native{};
+        gdk_window_get_frame_extents(window, &native);
+        return dialog->GetScreenRect() == wxRect(native.x, native.y, native.width, native.height) &&
+               (!expectedWidth || native.width == *expectedWidth);
+    }
+#endif
+    return true;
+}
 void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int expectedWidth) {
     NativeSearch::Command(frame, wxID_FIND);
     auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
@@ -18,15 +39,21 @@ void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int exp
     const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
     const int saveSettings = frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now");
     const bool coordinates = Coordinates();
+#ifdef __WXGTK__
+    if (coordinates)
+        Await([dialog] { return GeometrySettled(dialog); }, "native query dialog is mapped with its observed geometry");
+#endif
     if (!coordinates) {
         Require(!save->IsEnabled() && !reset->IsEnabled(), "Wayland does not offer unsupported absolute positioning");
     }
     if (mode == "capture") {
         const auto target = frame->GetPosition() + wxPoint(31, 53);
-        dialog->SetSize(wxSize(dialog->GetSize().x + dialog->FromDIP(80), dialog->GetSize().y));
+        const int widenedWidth = dialog->GetSize().x + dialog->FromDIP(80);
+        dialog->SetSize(wxSize(widenedWidth, dialog->GetSize().y));
         if (coordinates) dialog->Move(target);
         Await(
             [&] {
+                if (!GeometrySettled(dialog, widenedWidth)) return false;
                 if (!coordinates) return dialog->GetSize().x > dialog->GetMinSize().x;
                 return dialog->GetPosition() == target && dialog->GetScreenRect().Contains(dialog->ClientToScreen(
                                                               wxPoint(dialog->GetClientSize().x - 2, 2)));
@@ -87,8 +114,9 @@ public:
         settings_ = std::make_unique<SettingsStore>(wxString(argv[1]));
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        CallAfter([this, frame] {
+        const auto run = [this, frame](bool presented) {
             try {
+                Require(presented, "native main window is presented before observing parent-relative dialog geometry");
                 Run(frame, wxString(argv[1]), wxString(argv[2]), argc > 3 ? wxAtoi(wxString(argv[3])) : 0);
                 result_ = 0;
                 frame->Destroy();
@@ -97,7 +125,13 @@ public:
                 frame->Destroy();
             }
             ExitMainLoop();
-        });
+        };
+#ifdef __WXGTK__
+        if (Coordinates())
+            NativeKeys::AfterPresentation(frame, run);
+        else
+#endif
+            CallAfter([run] { run(true); });
         return true;
     }
     int OnRun() override {
