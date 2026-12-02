@@ -154,6 +154,17 @@ public:
                             history->GetCount() == 32 && history->GetString(0) == "history-34",
                         "long native query/replacement text survives unchanged without entering bounded MRUs");
                 std::puts("PASS: replacement history, all close actions, original capacity and full-length fields");
+                NativeSearch::Click(dialog.get(), wxID_CANCEL);
+                editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
+                dialog->Present(false, 0);
+                query->SetValue("target");
+                NativeSearch::Toggle(close, true);
+                NativePaint::Complete(editor);
+                auto* selectAll = wxDynamicCast(wxWindow::FindWindowByName("Select All matches", frame), wxButton);
+                Require(selectAll, "integrated Find Select All action exists");
+                NativeSearch::Click(dialog.get(), selectAll->GetId());
+                Require(!dialog->IsShown() && editor->Send(Scintilla::Message::GetSelections) == 2,
+                        "Find Select All shares close-before-action and keeps its real multiple selections");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
