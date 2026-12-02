@@ -34,6 +34,7 @@ private:
     wxCheckBox* wordStart_;
     wxCheckBox* regularExpression_;
     wxCheckBox* boostRegex_;
+    wxCheckBox* dotAll_;
     wxCheckBox* transformBackslashes_;
     wxCheckBox* wildcardSearch_;
     wxCheckBox* wrapAround_;

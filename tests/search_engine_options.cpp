@@ -73,6 +73,33 @@ public:
                     NativeSearch::Selection(editor, 0, 2, "both engines select the complete original Unicode scalar");
                 }
                 std::puts("PASS: actual Boost/POSIX matching, original Unicode ranges and enabled option rules");
+                auto* dotAll = wxDynamicCast(wxWindow::FindWindowByName("Regex dot (.) match newline", frame),
+                                            wxCheckBox);
+                Require(dotAll && dotAll->IsEnabled() && !dotAll->GetValue(),
+                        "native Find exposes an enabled, initially unchecked DotAll option");
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb a\nb"));
+                editor->Send(SetSel, 0, 0);
+                query->SetValue("a.b");
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 0, "Boost dot does not cross a newline by default");
+                NativeSearch::Toggle(dotAll, true);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 3, "Boost DotAll matches the original multiline range");
+                editor->Send(SetSel, 7, 7);
+                NativeSearch::Click(dialog, wxID_BACKWARD);
+                NativeSearch::Selection(editor, 7, 7, "original backward regex remains line bounded with DotAll");
+                auto* findAll = wxWindow::FindWindowByName("Find All", dialog);
+                auto* findAllResult = wxDynamicCast(wxWindow::FindWindowByName("Find All result", dialog), wxStaticText);
+                Require(findAll && findAllResult, "Find All exposes its public action and result");
+                NativeSearch::Click(dialog, findAll->GetId());
+                Require(findAllResult->GetLabel() == "2 matches" && editor->Send(IndicatorValueAt, 8, 0) &&
+                            editor->Send(IndicatorValueAt, 8, 6),
+                        "Find All counts and highlights both multiline DotAll matches");
+                NativeSearch::Toggle(boost, false);
+                editor->Send(SetSel, 0, 0);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 0, "POSIX ignores checked DotAll and stays line bounded");
+                std::puts("PASS: DotAll Next/Previous/Find All and POSIX line boundary");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

@@ -59,6 +59,9 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     boostRegex_ = new wxCheckBox(this, wxID_ANY, _("Use Boost Regex"));
     boostRegex_->SetName("Use Boost Regex");
     boostRegex_->SetValue(request.preferBoostRegex);
+    dotAll_ = new wxCheckBox(this, wxID_ANY, _("Regex dot (.) match newline"));
+    dotAll_->SetName("Regex dot (.) match newline");
+    dotAll_->SetValue(request.options.dotAll);
     transformBackslashes_ = new wxCheckBox(this, wxID_ANY, _("Transform &backslashes"));
     transformBackslashes_->SetName("Transform backslashes");
     transformBackslashes_->SetValue(request.options.transformBackslashes);
@@ -86,7 +89,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     auto rightOptions = std::make_unique<wxBoxSizer>(wxVERTICAL);
     for (auto* option : {matchCase_, wholeWord_, wordStart_, regularExpression_, transformBackslashes_})
         leftOptions->Add(option, 0, wxBOTTOM, gap);
-    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_, boostRegex_})
+    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_, boostRegex_, dotAll_})
         rightOptions->Add(option, 0, wxBOTTOM, gap);
     options->Add(leftOptions.release(), 0, wxRIGHT, margin);
     options->Add(rightOptions.release());
@@ -297,6 +300,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         wordStart_->SetValue(request.options.wordStart);
         regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
         boostRegex_->SetValue(request.preferBoostRegex);
+        dotAll_->SetValue(request.options.dotAll);
         transformBackslashes_->SetValue(request.options.transformBackslashes);
         wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
@@ -368,6 +372,7 @@ void FindReplaceDialog::ConfigureSearch() {
                        transformBackslashes_->GetValue(), wildcardSearch_->GetValue()};
     request.options.wordStart = wordStart_->GetValue();
     request.options.boostRegex = !request.options.regularExpression || boostRegex_->GetValue();
+    request.options.dotAll = request.options.regularExpression && boostRegex_->GetValue() && dotAll_->GetValue();
     request.preferBoostRegex = boostRegex_->GetValue();
     request.wrapAround = wrapAround_->GetValue();
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
