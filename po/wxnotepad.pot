@@ -755,6 +755,11 @@ msgstr ""
 msgid "&Search"
 msgstr ""
 
+#. TRANSLATORS: Select every search match, not all document text; original IDD_FIND IDC_REPLACEALL.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "&Select All"
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Select All\tAlt+F6"
 msgstr ""
@@ -1599,6 +1604,8 @@ msgstr ""
 msgid "Clear Docu&ment"
 msgstr ""
 
+#. TRANSLATORS: Clear only the adjacent search or replacement MRU; original IDC_CLEAR_FIND/IDC_CLEAR_REPLACE.
+#: src/app/dialogs/find_replace_dialog.cpp
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
 msgstr ""
@@ -1608,12 +1615,31 @@ msgstr ""
 msgid "Clear Position &History"
 msgstr ""
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear find history"
+msgstr ""
+
+#. TRANSLATORS: Distinct accessible names for the two Clear History actions; IDC_CLEAR_REPLACE/IDC_CLEAR_FIND.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear replace history"
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Click here to &select default encoding."
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close"
+msgstr ""
+
+#. TRANSLATORS: Find-mode close-after-action checkbox; original IDD_FIND IDC_FINDCLOSE.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after find"
+msgstr ""
+
+#. TRANSLATORS: Mode-specific close-after-action checkbox; original IDD_REPLACE/IDD_FIND IDC_FINDCLOSE.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after replace"
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -2568,6 +2594,10 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Find Matching &Brace\tCtrl+B"
+msgstr ""
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Find history"
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -3562,6 +3592,11 @@ msgstr ""
 msgid "Match &case"
 msgstr ""
 
+#. TRANSLATORS: Find/Replace word-start search option; original IDD_FIND/IDD_REPLACE IDC_FINDSTART.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Match beginning of word only"
+msgstr ""
+
 #: src/app/editor_frame.cpp
 msgid "Match found"
 msgstr ""
@@ -4047,6 +4082,10 @@ msgstr ""
 msgid "Position Setting"
 msgstr ""
 
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Positioning is managed by this desktop. Saved positions are retained."
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "PowerBuilder Source"
 msgstr ""
@@ -4239,6 +4278,11 @@ msgstr ""
 msgid "Regex"
 msgstr ""
 
+#. TRANSLATORS: Let regex dot match a newline; original IDC_FIND_DOTALL. Keep regex punctuation literal.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Regex dot (.) match newline"
+msgstr ""
+
 #: src/syntax/generated/style_profiles.h
 msgid "Register"
 msgstr ""
@@ -4300,6 +4344,11 @@ msgstr ""
 msgid "Replace &with:"
 msgstr ""
 
+#. TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Replace history"
+msgstr ""
+
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace with"
 msgstr ""
@@ -4310,6 +4359,11 @@ msgstr ""
 
 #: src/app/dialogs/style_customization.cpp
 msgid "Reset All"
+msgstr ""
+
+#. TRANSLATORS: Clear saved Find/Replace offsets and centre the dialog; original IDC_RESETPOSITION.
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Reset Position"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -4427,6 +4481,11 @@ msgstr ""
 
 #: src/app/editor_frame.cpp
 msgid "Save Copy"
+msgstr ""
+
+#. TRANSLATORS: Save Find/Replace dialog position relative to its parent; original IDC_SAVEPOSITION.
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Save Position"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -5345,6 +5404,11 @@ msgstr ""
 msgid "Transparent on Los&ing Focus"
 msgstr ""
 
+#. TRANSLATORS: Find/Replace opacity checkbox; original IDD_FIND/IDD_REPLACE IDC_TRANSPARENT.
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Transparent on losing focus"
+msgstr ""
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5539,6 +5603,11 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr ""
 
+#. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Use Boost Regex"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "Use Default &Code Style\tShift+F12"
 msgstr ""
@@ -5553,6 +5622,11 @@ msgstr ""
 
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Use Scheme Tab Settings"
+msgstr ""
+
+#. TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
+#: src/app/dialogs/find_replace_appearance.cpp
+msgid "Use monospaced font"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -5687,6 +5761,8 @@ msgstr ""
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr ""
 
+#. TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
+#: src/app/dialogs/find_replace_appearance.cpp
 #: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
 msgid "Window transparency is unavailable on this desktop."
 msgstr ""

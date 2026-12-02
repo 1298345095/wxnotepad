@@ -205,6 +205,8 @@ bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
     editor_.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
     request_.query = wxString::FromUTF8(text.c_str());
     request_.options.regularExpression = false;
+    request_.options.boostRegex = true;
+    request_.options.dotAll = false;
     SeedFindOptions(false);
     hasFindText_ = true;
     return true;
@@ -247,18 +249,24 @@ void SearchSession::Remember(bool replacement) {
     }
 }
 
+void SearchSession::ClearHistory(bool replacement) {
+    (replacement ? recentReplace_ : recentFind_).clear();
+}
+
 std::optional<size_t> SearchSession::MatchCount() {
     return editor_.Occurrences().FindAllCount();
 }
 
-FindAllResult SearchSession::FindAll() {
+FindAllResult SearchSession::FindAll(bool selectAll) {
     using enum FindStatus;
     using Scintilla::Message;
     const auto query = QueryBytes();
     if (!query.length()) return {EmptyQuery};
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
-    const bool multiline = request_.options.transformBackslashes && query.find_first_of("\r\n") != std::string::npos;
-    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines);
+    const bool multiline =
+        (request_.options.regularExpression && request_.options.boostRegex && request_.options.dotAll) ||
+        (request_.options.transformBackslashes && query.find_first_of("\r\n") != std::string::npos);
+    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
     if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
         editor_.Occurrences().Clear();
         return {InvalidPattern};
@@ -338,9 +346,11 @@ Scintilla::FindOption SearchSession::SearchFlags() const {
     auto flags = None;
     if (request_.options.matchCase) flags = flags | MatchCase;
     if (request_.options.wholeWord) flags = flags | WholeWord;
-    if (request_.options.regularExpression)
-        flags = flags | RegExp | Cxx11RegEx;
-    else if (request_.options.wildcardSearch)
+    if (request_.options.wordStart) flags = flags | WordStart;
+    if (request_.options.regularExpression) {
+        flags = flags | RegExp | (request_.options.boostRegex ? Cxx11RegEx : Posix);
+        if (request_.options.boostRegex && request_.options.dotAll) flags = flags | RegexDotAll;
+    } else if (request_.options.wildcardSearch)
         flags = flags | RegExp;
     return flags;
 }

@@ -18,6 +18,29 @@
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
 #endif
+#ifdef __WXMSW__
+#include <wx/checkbox.h>
+
+namespace {
+void SynchronizeNativeCheckboxStates(wxWindow& window) {
+    if (auto* checkbox = wxDynamicCast(&window, wxCheckBox)) {
+        const auto handle = static_cast<HWND>(checkbox->GetHandle());
+        if ((::GetWindowLongPtrW(handle, GWL_STYLE) & BS_TYPEMASK) != BS_OWNERDRAW) {
+            const auto state = static_cast<WPARAM>(checkbox->Get3StateValue());
+            if (::SendMessageW(handle, BM_GETCHECK, 0, 0) != static_cast<LRESULT>(state)) {
+                // wxWidgets #27305: the 3.3.4 owner-draw reset calls the
+                // unchanged-value setter, which skips restoring native state.
+                // Follow the upstream fix using the existing live logical state.
+                ::SendMessageW(handle, BM_SETCHECK, state, 0);
+                checkbox->Refresh();
+            }
+        }
+    }
+    for (auto* child : window.GetChildren())
+        SynchronizeNativeCheckboxStates(*child);
+}
+} // namespace
+#endif
 
 void EditorFrame::AppendIndentationOptions(wxMenu* view) {
     const int spaces = wxWindow::NewControlId();
@@ -625,8 +648,13 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
                 RefreshColorMode();
                 // SetAppearance updates native controls. Propagate to every owned
                 // top-level window, including modeless Find and open modal dialogs.
-                for (auto* window : wxTopLevelWindows)
+                for (auto* window : wxTopLevelWindows) {
                     window->SendSysColourChangedEvents();
+#ifdef __WXMSW__
+                    // Child native styles have changed synchronously before restoring checks.
+                    SynchronizeNativeCheckboxStates(*window);
+#endif
+                }
                 UpdateWindowUI(wxUPDATE_UI_RECURSE);
             },
             id);
@@ -675,6 +703,11 @@ void EditorFrame::RefreshColorMode() {
     editor_->SetFontSettings(temporaryProfile ? *temporaryProfile : preferences.fonts);
     ApplySyntaxStyles(*editor_, document_.Language());
     if (GetStatusBar()) UpdatePositionStatus();
+#ifdef __WXMSW__
+    // The deferred system-colour refresh also handles desktop-driven transitions.
+    for (auto* window : wxTopLevelWindows)
+        SynchronizeNativeCheckboxStates(*window);
+#endif
     if (!saved)
         wxMessageBox(wxString::Format(_("Could not write %s"), settings_->Path()), _("Could not save settings"),
                      wxOK | wxICON_ERROR, this);

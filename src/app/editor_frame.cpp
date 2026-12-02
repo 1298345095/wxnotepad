@@ -621,6 +621,7 @@ void EditorFrame::ApplyBarVisibility() {
 
 bool EditorFrame::SaveSettings(bool explicitSave) {
     if (!settings_) return true;
+    if (!explicitSave && findDialog_) findDialog_->CaptureAppearancePosition();
     CaptureNormalWindowPosition();
     settings_->CaptureWindowPosition(normalWindowPosition_);
 #ifdef __WXMSW__
@@ -677,7 +678,12 @@ void EditorFrame::ShowFind(bool replace) {
         findDialog_ = new FindReplaceDialog(
             this, *editor_, search_, [this](const FindResult& result) { ReportFind(result); },
             [this](wxKeyEvent& event) { OnSearchKey(event); },
-            settings_ ? settings_->values.selectOption : SelectOption_Default);
+            settings_ ? settings_->values.selectOption : SelectOption_Default,
+            [this](bool replacement) {
+                if (settings_) settings_->ClearSearchHistory(replacement);
+            });
+    auto& preferences = settings_ ? settings_->values : defaults_;
+    findDialog_->ConfigureAppearance(settings_, preferences, preferences.fonts.Scheme(document_.Language()).useCode);
     findDialog_->Present(replace, settings_ ? settings_->values.selectOption : SelectOption_Default);
 }
 
@@ -764,6 +770,11 @@ bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message
 }
 
 void EditorFrame::UpdateDocumentState() {
+    if (findDialog_) {
+        auto& preferences = settings_ ? settings_->values : defaults_;
+        findDialog_->ConfigureAppearance(settings_, preferences,
+                                         preferences.fonts.Scheme(document_.Language()).useCode);
+    }
     ApplyUnicodeControlCharacter();
     const wxFileName path(document_.Path());
     const auto format = (settings_ ? settings_->values : defaults_).pathNameFormat;

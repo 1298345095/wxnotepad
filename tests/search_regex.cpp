@@ -161,8 +161,8 @@ public:
                 Selection(editor, 4, 7, "native F3 must use regex mode");
                 auto* matchCase = wxDynamicCast(wxWindow::FindWindowByName("Match case", frame), wxCheckBox);
                 auto* wholeWord = wxDynamicCast(wxWindow::FindWindowByName("Whole word", frame), wxCheckBox);
-                Require(matchCase && wholeWord && !wholeWord->IsEnabled(),
-                        "regex must disable inapplicable Whole word");
+                Require(matchCase && wholeWord && wholeWord->IsEnabled(),
+                        "original regex mode keeps Whole word enabled");
                 Toggle(matchCase, true);
                 Click(dialog, wxID_FORWARD);
                 Selection(editor, 4, 7, "Match case must reject Axb in regex mode immediately");
@@ -179,8 +179,8 @@ public:
                         "literal punctuation must reject aXb");
                 Toggle(wholeWord, true);
                 Toggle(regex, true);
-                Require(wholeWord->GetValue() && !wholeWord->IsEnabled(),
-                        "regex must retain the inactive Whole word value");
+                Require(wholeWord->GetValue() && wholeWord->IsEnabled(),
+                        "original regex mode retains the enabled Whole word value");
                 query->SetValue("cat");
                 editor->Send(GotoPos, 15);
                 Click(dialog, wxID_FORWARD);

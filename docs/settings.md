@@ -136,7 +136,7 @@ Find/Replace extends this store with the original `[Settings]` fields:
 | --- | --- | --- |
 | `SelectOption` | `15` | Bit `1` enables multiple selection; bit `2` enables selection seeding; bit `4` enables clipboard fallback; bit `8` enables selection and viewport restoration on Undo/Redo. Raw bits are retained. |
 | `SaveFindReplace` | `0` | Loads/saves submitted query and replacement histories and packed search flags. |
-| `FindReplaceOption` | `2` | Original low option bits and upper dialog-behavior bits, including No Find Wrap. |
+| `FindReplaceOption` | `3` | Original option identities; this port defaults to Boost plus transparent-on-blur. Explicit imported choices retain their engine identity. |
 | `FindReplaceFlag` | `0` | Original search flags and search-option bits; used only with SaveFindReplace enabled. |
 | `MarkOccurrences` | `1` | Bit `1` enables automatic occurrence marking, `2` matches case, `4` requires a whole-word selection and `8` bookmarks matched lines. Raw integer bits are retained. |
 
@@ -171,6 +171,75 @@ history only below 2048 UTF-16 code units. Empty replacement retains the origina
 Last Replace Empty flag and suppresses replacement-history fallback. MRUs merge
 on application exit when SaveFindReplace is enabled, independently of SaveSettings;
 Save Settings Now writes flags/options but leaves MRU saving to that exit path.
+
+The dialog's native history selectors use those same lists. Clear History affects
+only the chosen list and keeps the current query/replacement text. With
+SaveFindReplace enabled it also immediately clears that stored history section;
+with the preference disabled it leaves the stored section intact.
+
+`FindReplaceOption` bits `16` and `32` retain the independent Close after find and
+Close after replace preferences. The visible checkbox follows the current dialog
+mode and is committed when an operation is submitted. Closing happens before the
+operation's feedback. In Replace mode, forward Find Next retains the dialog even
+when Close after replace is selected; other applicable actions use that preference.
+The original mode-switch handling of committed versus edited checkbox state is
+retained.
+
+The engine checkbox preference is `FindReplaceOption` bit `1` and changes
+immediately. Submitted matching flags remain separate in `FindReplaceFlag`:
+word-start is `0x10`, DotAll is `0x100`, and regular expressions use `0x60`
+(REGEXP plus POSIX) or `0xA0` (REGEXP plus the original Boost route). Toggling
+the engine and closing without another search can therefore retain a different
+submitted engine. Saving preserves unrelated bits. The built-in default `3`
+keeps the port's existing Boost behavior; an imported explicit low-bit-off value
+selects POSIX. Save Find Text clears the active regex flags, including DotAll,
+and keeps the separate engine preference.
+
+**Upgrading older wxnotepad search settings.** Older versions always ran regex
+searches with Boost, but did not consistently encode that engine in the original
+INI fields. An ordinary default save omitted `FindReplaceOption`, so a default
+configuration with no saved POSIX search flags continues to use Boost. Other
+supported old configurations can change behavior:
+
+| Old wxnotepad choice, with actual Boost matching | Saved field | Interpretation after upgrading |
+| --- | --- | --- |
+| Bookmark matched line enabled | `FindReplaceOption=10` | POSIX preference |
+| Wrap around disabled | `FindReplaceOption=66` | POSIX preference |
+| Both options changed | `FindReplaceOption=74` | POSIX preference |
+| Remembered submitted regex with the engine bit off | Regex bits `0x60` in `FindReplaceFlag` | POSIX submitted matcher |
+
+The same fields can represent an intentional POSIX choice from Notepad4. There
+is no reliable engine-origin/version marker in these older files. The upgraded
+reader therefore follows the original field meanings for both imported and
+existing configurations. This explicitly accepted legacy difference can change
+regex matches or replacement results; it does not change the new-configuration
+Boost default. For example, the Boost query `(a|b)` matches `b`, while the original
+POSIX path does not.
+
+To keep the old wxnotepad Boost behavior, open Find, enable Regular expression
+and Use Boost Regex, submit a search once, then use Save Settings Now (F7).
+Submitting updates the active matcher as well as the separate engine preference;
+merely toggling the engine and closing can leave old submitted flags in place.
+Keep Remember Search Options enabled if submitted query/flags should survive
+restart. Existing bookmark, wrap and unrelated preferences are retained. No
+automatic origin guess or one-time migration prompt is applied.
+
+Dialog appearance uses `FindReplaceOption` bits `2` (transparent when inactive)
+and `4` (monospaced input and history controls). `[Settings2] FindReplaceOpacityLevel`
+is load-only: `0..100`, default/fallback `75`; a settings save retains the original
+raw key, including an invalid value. Main-window opacity settings are independent.
+The monospaced font uses the global code face and the active global Code/Text base
+size, with normal weight/slant and no editor zoom.
+
+The selected `Window Position WIDTHxHEIGHT` record can also contain
+`FindReplaceDlgPosX`, `FindReplaceDlgPosY` and `FindReplaceDlgSizeX`. Explicit Save
+Position captures parent-relative offsets in native screen units (Windows device
+pixels; X11 GDK logical units). Width uses native dialog units and is captured on
+dialog close, close-after-action or application exit. Reset Position clears the
+offsets and retains width. Clear Position History clears these shared records and
+pending dialog records; Sticky Window Position freezes persistence of the shared
+record. Wayland retains imported offsets while exposing only supported width
+behavior and identifying desktop-managed positioning.
 
 `LineSelection` restores the original four modes: `0` None, `1` Visual Studio
 (the built-in default), `2` Normal and `3` Old Visual Studio. It uses the original
