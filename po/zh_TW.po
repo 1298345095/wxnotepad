@@ -878,6 +878,10 @@ msgstr "&Scilab"
 msgid "&Search"
 msgstr "搜尋(&S)"
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "&Select All"
+msgstr "選取全部(&S)"
+
 # Original Notepad4 zh-Hant: BME_EDIT_BOOKMARKSELECT; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Select All\tAlt+F6"
