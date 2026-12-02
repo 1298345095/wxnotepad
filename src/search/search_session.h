@@ -17,6 +17,9 @@ struct SearchOptions {
     bool regularExpression = false;
     bool transformBackslashes = false;
     bool wildcardSearch = false;
+    bool wordStart = false;
+    bool boostRegex = true;
+    bool dotAll = false;
     bool operator==(const SearchOptions&) const = default;
 };
 
@@ -28,6 +31,9 @@ struct SearchRequest {
     bool bookmarkMatchedLines = false;
     bool closeAfterFind = false;
     bool closeAfterReplace = false;
+    // The global checkbox changes immediately; the submitted engine above
+    // changes only when a search/replace action collects the dialog options.
+    bool preferBoostRegex = true;
 };
 
 enum class SearchDirection : uint8_t { Forward, Backward };

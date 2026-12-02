@@ -153,6 +153,11 @@ add_test(NAME original_occurrence_settings COMMAND "${Python3_EXECUTABLE}"
 set_tests_properties(original_occurrence_settings PROPERTIES TIMEOUT 60)
 add_editor_test(bookmarks original_bookmark_commands 30)
 add_editor_test(search_options_smoke find_literal_options 30)
+add_editor_test(search_engine_options original_search_engine_options 30)
+add_gui_program(search_engine_settings tests/search_engine_settings.cpp app_shell)
+add_test(NAME original_search_engine_settings COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_engine_settings_process.py" "$<TARGET_FILE:search_engine_settings>")
+set_tests_properties(original_search_engine_settings PROPERTIES TIMEOUT 90)
 add_editor_test(replace_smoke replace_literal_one 30)
 add_editor_test(replace_all_smoke replace_literal_all 30)
 add_editor_test(search_navigation find_literal_navigation 30)
