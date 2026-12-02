@@ -7,6 +7,7 @@
 #include "file_helpers.h"
 #include "app/command_ids.h"
 #include <wx/log.h>
+#include <wx/apptrait.h>
 #include <wx/menu.h>
 #include <wx/dialog.h>
 #include <wx/modalhook.h>
@@ -469,10 +470,14 @@ void Check(EditorFrame* frame) {
     Require(always != wxNOT_FOUND, "original Transparent Mode command is present under Settings/Appearance");
 }
 
+class TransparencyAppTraits final : public wxGUIAppTraits {
+public:
+    wxLog* CreateLogTarget() override { return std::make_unique<wxLogStderr>().release(); }
+};
 class TransparencyApp final : public wxApp {
 public:
+    wxAppTraits* CreateTraits() override { return std::make_unique<TransparencyAppTraits>().release(); }
     bool OnInit() override {
-        delete wxLog::SetActiveTarget(new wxLogStderr);
         if (argc > 1) {
             long language = 0;
             Require(wxString(argv[1]).ToLong(&language), "language is an original LANGID");

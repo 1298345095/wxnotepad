@@ -167,7 +167,7 @@ struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
         g_variant_builder_init(&icons, G_VARIANT_TYPE("a(iiay)"));
         const auto artwork = ApplicationIcons();
         for (size_t index = 0; index < artwork.GetIconCount(); ++index) {
-            const auto image = wxBitmap(artwork.GetIconByIndex(index)).ConvertToImage();
+            const auto image = artwork.GetIconByIndex(index).ConvertToImage();
             if (!image.IsOk()) continue;
             const auto pixels = static_cast<size_t>(image.GetWidth()) * image.GetHeight();
             std::vector<guchar> argb(pixels * 4);

@@ -6,6 +6,7 @@
 #include "app/localization.h"
 #include "native_key_helpers.h"
 #include <wx/ffile.h>
+#include <wx/apptrait.h>
 #include <wx/log.h>
 #include <wx/menu.h>
 #include <cstdio>
@@ -685,11 +686,15 @@ void CheckPreference() {
 }
 } // namespace
 
+class TrayTestTraits final : public wxGUIAppTraits {
+public:
+    wxLog* CreateLogTarget() override { return std::make_unique<wxLogStderr>().release(); }
+};
 class TrayTest final : public wxApp {
 public:
+    wxAppTraits* CreateTraits() override { return std::make_unique<TrayTestTraits>().release(); }
     bool OnInit() override {
         SetExitOnFrameDelete(false);
-        wxLog::SetActiveTarget(new wxLogStderr);
         if (argc > 2) {
             long language = 0;
             Require(wxString(argv[2]).ToLong(&language), "tray UI language uses the original LANGID");
