@@ -816,6 +816,7 @@ msgstr "&Scilab"
 msgid "&Search"
 msgstr "搜索(&S)"
 
+#. TRANSLATORS: Select every search match, not all document text; original IDD_FIND IDC_REPLACEALL.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "&Select All"
 msgstr "选择全部(&S)"
@@ -1699,6 +1700,7 @@ msgid "Clear Docu&ment"
 msgstr "清空文档(&M)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_FIND / IDC_CLEAR_FIND.
+#. TRANSLATORS: Clear only the adjacent search or replacement MRU; original IDC_CLEAR_FIND/IDC_CLEAR_REPLACE.
 #: src/app/dialogs/find_replace_dialog.cpp
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
@@ -1713,6 +1715,7 @@ msgstr "清除位置记录(&H)"
 msgid "Clear find history"
 msgstr "清空查找历史"
 
+#. TRANSLATORS: Distinct accessible names for the two Clear History actions; IDC_CLEAR_REPLACE/IDC_CLEAR_FIND.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Clear replace history"
 msgstr "清空替换历史"
@@ -1725,10 +1728,12 @@ msgstr "点击此处选择默认编码(&S)。"
 msgid "Close"
 msgstr "关闭"
 
+#. TRANSLATORS: Find-mode close-after-action checkbox; original IDD_FIND IDC_FINDCLOSE.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close after find"
 msgstr "查找后关闭"
 
+#. TRANSLATORS: Mode-specific close-after-action checkbox; original IDD_REPLACE/IDD_FIND IDC_FINDCLOSE.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close after replace"
 msgstr "替换后关闭"
@@ -3734,6 +3739,7 @@ msgstr "只匹配完整单词(&W)"
 msgid "Match &case"
 msgstr "匹配大小写(&C)"
 
+#. TRANSLATORS: Find/Replace word-start search option; original IDD_FIND/IDD_REPLACE IDC_FINDSTART.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Match beginning of word only"
 msgstr "仅匹配单词开头"
@@ -4434,6 +4440,7 @@ msgstr "记录"
 msgid "Regex"
 msgstr "正则表达式"
 
+#. TRANSLATORS: Let regex dot match a newline; original IDC_FIND_DOTALL. Keep regex punctuation literal.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Regex dot (.) match newline"
 msgstr "正则表达式点号 (.) 匹配换行"
@@ -4502,6 +4509,7 @@ msgstr "全部替换(&A)"
 msgid "Replace &with:"
 msgstr "替换为(&H):"
 
+#. TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace history"
 msgstr "替换历史"
@@ -4518,6 +4526,7 @@ msgstr "保留字"
 msgid "Reset All"
 msgstr "重置所有"
 
+#. TRANSLATORS: Clear saved Find/Replace offsets and centre the dialog; original IDC_RESETPOSITION.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Reset Position"
 msgstr "重置位置"
@@ -4644,6 +4653,7 @@ msgstr "保存副本(&Y)...\tCtrl+F6"
 msgid "Save Copy"
 msgstr "保存副本"
 
+#. TRANSLATORS: Save Find/Replace dialog position relative to its parent; original IDC_SAVEPOSITION.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Save Position"
 msgstr "保存位置"
@@ -5610,6 +5620,7 @@ msgstr "透明 ASMO (DOS-720)"
 msgid "Transparent on Los&ing Focus"
 msgstr "离开后透明(&I)"
 
+#. TRANSLATORS: Find/Replace opacity checkbox; original IDD_FIND/IDD_REPLACE IDC_TRANSPARENT.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Transparent on losing focus"
 msgstr "失去焦点时透明"
@@ -5829,6 +5840,7 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr "使用单独的 - 或 -- 结束选项，并将剩余内容作为单个文件路径打开。"
 
+#. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Use Boost Regex"
 msgstr "使用 Boost 正则表达式"
@@ -5849,6 +5861,7 @@ msgstr "使用大工具栏(&G)"
 msgid "Use Scheme Tab Settings"
 msgstr "使用文件类型设置"
 
+#. TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Use monospaced font"
 msgstr "使用等宽字体"
@@ -5987,6 +6000,7 @@ msgstr "窗口标题显示(&Y)"
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上无法获取窗口坐标或恢复默认位置。"
 
+#. TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
 #: src/app/dialogs/find_replace_appearance.cpp
 #: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
 msgid "Window transparency is unavailable on this desktop."

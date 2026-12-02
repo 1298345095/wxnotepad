@@ -878,6 +878,7 @@ msgstr "&Scilab"
 msgid "&Search"
 msgstr "搜尋(&S)"
 
+#. TRANSLATORS: Select every search match, not all document text; original IDD_FIND IDC_REPLACEALL.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "&Select All"
 msgstr "選取全部(&S)"
@@ -1790,6 +1791,7 @@ msgid "Clear Docu&ment"
 msgstr "清空檔案(&M)"
 
 # Original Notepad4 zh-Hant: IDD_FILEMRU/IDC_EMPTY_MRU; adapted where needed.
+#. TRANSLATORS: Clear only the adjacent search or replacement MRU; original IDC_CLEAR_FIND/IDC_CLEAR_REPLACE.
 #: src/app/dialogs/find_replace_dialog.cpp
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
@@ -1804,6 +1806,7 @@ msgstr "清除位置記錄(&H)"
 msgid "Clear find history"
 msgstr "清除尋找歷程"
 
+#. TRANSLATORS: Distinct accessible names for the two Clear History actions; IDC_CLEAR_REPLACE/IDC_CLEAR_FIND.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Clear replace history"
 msgstr "清除取代歷程"
@@ -1817,10 +1820,12 @@ msgstr "點選此處選擇預設編碼(&S)。"
 msgid "Close"
 msgstr "關閉"
 
+#. TRANSLATORS: Find-mode close-after-action checkbox; original IDD_FIND IDC_FINDCLOSE.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close after find"
 msgstr "尋找後關閉"
 
+#. TRANSLATORS: Mode-specific close-after-action checkbox; original IDD_REPLACE/IDD_FIND IDC_FINDCLOSE.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close after replace"
 msgstr "取代後關閉"
@@ -3862,6 +3867,7 @@ msgstr "只符合完整單詞(&W)"
 msgid "Match &case"
 msgstr "區分大小寫(&C)"
 
+#. TRANSLATORS: Find/Replace word-start search option; original IDD_FIND/IDD_REPLACE IDC_FINDSTART.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Match beginning of word only"
 msgstr "僅符合單字開頭"
@@ -4572,6 +4578,7 @@ msgstr "紀錄"
 msgid "Regex"
 msgstr "規則運算式"
 
+#. TRANSLATORS: Let regex dot match a newline; original IDC_FIND_DOTALL. Keep regex punctuation literal.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Regex dot (.) match newline"
 msgstr "正規表示式點號 (.) 符合換行"
@@ -4647,6 +4654,7 @@ msgstr "全部取代(&A)"
 msgid "Replace &with:"
 msgstr "取代為(&H)："
 
+#. TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace history"
 msgstr "取代歷程"
@@ -4664,6 +4672,7 @@ msgstr "保留字"
 msgid "Reset All"
 msgstr "重設所有"
 
+#. TRANSLATORS: Clear saved Find/Replace offsets and centre the dialog; original IDC_RESETPOSITION.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Reset Position"
 msgstr "重設位置"
@@ -4793,6 +4802,7 @@ msgstr "儲存複本(&Y)...\tCtrl+F6"
 msgid "Save Copy"
 msgstr "儲存複本"
 
+#. TRANSLATORS: Save Find/Replace dialog position relative to its parent; original IDC_SAVEPOSITION.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Save Position"
 msgstr "儲存位置"
@@ -5780,6 +5790,7 @@ msgstr "透明 ASMO (DOS-720)"
 msgid "Transparent on Los&ing Focus"
 msgstr "離開後透明(&I)"
 
+#. TRANSLATORS: Find/Replace opacity checkbox; original IDD_FIND/IDD_REPLACE IDC_TRANSPARENT.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Transparent on losing focus"
 msgstr "失去焦點時透明"
@@ -6006,6 +6017,7 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr "使用單獨的 - 或 -- 結束選項，並將剩餘內容作為單一檔案路徑開啟。"
 
+#. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Use Boost Regex"
 msgstr "使用 Boost 正規表示式"
@@ -6028,6 +6040,7 @@ msgstr "使用大工具列(&G)"
 msgid "Use Scheme Tab Settings"
 msgstr "使用語法 Tab 設定"
 
+#. TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
 #: src/app/dialogs/find_replace_appearance.cpp
 msgid "Use monospaced font"
 msgstr "使用等寬字型"
@@ -6166,6 +6179,7 @@ msgstr "視窗標題顯示(&Y)"
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上無法取得視窗座標或還原預設位置。"
 
+#. TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
 #: src/app/dialogs/find_replace_appearance.cpp
 #: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
 msgid "Window transparency is unavailable on this desktop."
