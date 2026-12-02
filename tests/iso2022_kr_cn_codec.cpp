@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "iso2022_expected.h"
 #include "document/encoding/encoding_detection.h"
 #include "document/encoding/iso2022_decode.h"
 #include "document/encoding/iso2022_kr_cn_codec.h"
@@ -37,8 +38,11 @@ int main() {
                 const auto first = line.find('\t');
                 const auto second = line.find('\t', first + 1);
                 const auto bytes = TestFiles::Unhex(line.substr(0, first));
-                const auto text = TestFiles::Unhex(line.substr(first + 1, second - first - 1));
-                const auto saved = TestFiles::Unhex(line.substr(second + 1));
+                const auto expected =
+                    Iso2022Fixtures::ForHost(page, bytes, TestFiles::Unhex(line.substr(first + 1, second - first - 1)),
+                                             TestFiles::Unhex(line.substr(second + 1)));
+                const auto& text = expected.text;
+                const auto& saved = expected.saved;
                 NativeByteRanges raw;
                 const auto decoded = DecodeIso2022(bytes, page, &raw);
                 if (decoded != text)

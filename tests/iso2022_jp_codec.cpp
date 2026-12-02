@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "iso2022_expected.h"
 #include "document/encoding/encoding_detection.h"
 #include "document/encoding/iso2022_jp_codec.h"
 #include "document/encoding/iso2022_decode.h"
@@ -47,8 +48,12 @@ int main() {
                     if (std::string_view(suffix) == ".cases.txt" &&
                         std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
                         continue;
-                    const auto text = TestFiles::Unhex(row.substr(first + 1, second - first - 1));
-                    const auto saved = TestFiles::Unhex(row.substr(second + 1));
+                    const auto expected =
+                        Iso2022Fixtures::ForHost(static_cast<unsigned>(pages[index]), bytes,
+                                                 TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
+                                                 TestFiles::Unhex(row.substr(second + 1)));
+                    const auto& text = expected.text;
+                    const auto& saved = expected.saved;
                     NativeByteRanges raw;
                     const auto decoded = DecodeIso2022(bytes, static_cast<unsigned>(pages[index]), &raw);
                     if (decoded != text)
