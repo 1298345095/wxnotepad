@@ -50,13 +50,15 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     wholeWord_->SetName("Whole word");
     wholeWord_->SetValue(request.options.wholeWord);
     wholeWord_->SetToolTip(_("Applies to literal searches. Use word boundaries in a regular expression."));
-    wholeWord_->Enable(!request.options.regularExpression);
     wordStart_ = new wxCheckBox(this, wxID_ANY, _("Match beginning of word only"));
     wordStart_->SetName("Match beginning of word only");
     wordStart_->SetValue(request.options.wordStart);
     regularExpression_ = new wxCheckBox(this, wxID_ANY, _("Regular &expression"));
     regularExpression_->SetName("Regular expression");
-    regularExpression_->SetValue(request.options.regularExpression);
+    regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
+    boostRegex_ = new wxCheckBox(this, wxID_ANY, _("Use Boost Regex"));
+    boostRegex_->SetName("Use Boost Regex");
+    boostRegex_->SetValue(request.preferBoostRegex);
     transformBackslashes_ = new wxCheckBox(this, wxID_ANY, _("Transform &backslashes"));
     transformBackslashes_->SetName("Transform backslashes");
     transformBackslashes_->SetValue(request.options.transformBackslashes);
@@ -84,7 +86,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     auto rightOptions = std::make_unique<wxBoxSizer>(wxVERTICAL);
     for (auto* option : {matchCase_, wholeWord_, wordStart_, regularExpression_, transformBackslashes_})
         leftOptions->Add(option, 0, wxBOTTOM, gap);
-    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_})
+    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_, boostRegex_})
         rightOptions->Add(option, 0, wxBOTTOM, gap);
     options->Add(leftOptions.release(), 0, wxRIGHT, margin);
     options->Add(rightOptions.release());
@@ -129,15 +131,17 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
             transformBackslashes_->SetValue(false);
             wildcardSearch_->SetValue(false);
         }
-        wholeWord_->Enable(!regularExpression_->GetValue());
     });
     transformBackslashes_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         if (transformBackslashes_->GetValue()) regularExpression_->SetValue(false);
-        wholeWord_->Enable(!regularExpression_->GetValue());
     });
     wildcardSearch_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         regularExpression_->SetValue(false);
-        wholeWord_->Enable();
+    });
+    boostRegex_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        auto request = search_.Request();
+        request.preferBoostRegex = boostRegex_->GetValue();
+        search_.Configure(std::move(request));
     });
     bookmarkMatchedLines_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         auto request = search_.Request();
@@ -291,12 +295,12 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         matchCase_->SetValue(request.options.matchCase);
         wholeWord_->SetValue(request.options.wholeWord);
         wordStart_->SetValue(request.options.wordStart);
-        regularExpression_->SetValue(request.options.regularExpression);
+        regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
+        boostRegex_->SetValue(request.preferBoostRegex);
         transformBackslashes_->SetValue(request.options.transformBackslashes);
         wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
         bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
-        wholeWord_->Enable(!request.options.regularExpression);
     }
     // The explicit dialog link sets original bSwitchedFindReplace == 3,
     // suppressing both seed sources. Ctrl+F/Ctrl+H switch with value 2.
@@ -363,6 +367,8 @@ void FindReplaceDialog::ConfigureSearch() {
     request.options = {matchCase_->GetValue(), wholeWord_->GetValue(), regularExpression_->GetValue(),
                        transformBackslashes_->GetValue(), wildcardSearch_->GetValue()};
     request.options.wordStart = wordStart_->GetValue();
+    request.options.boostRegex = !request.options.regularExpression || boostRegex_->GetValue();
+    request.preferBoostRegex = boostRegex_->GetValue();
     request.wrapAround = wrapAround_->GetValue();
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
     search_.Configure(std::move(request));
@@ -385,7 +391,6 @@ void FindReplaceDialog::SaveFindText() {
     query_->ChangeValue(search_.Request().query);
     regularExpression_->SetValue(false);
     transformBackslashes_->SetValue(false);
-    wholeWord_->Enable();
     UpdateButtons();
     query_->SetFocus();
     query_->SelectAll();

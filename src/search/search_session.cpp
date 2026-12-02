@@ -340,7 +340,7 @@ Scintilla::FindOption SearchSession::SearchFlags() const {
     if (request_.options.wholeWord) flags = flags | WholeWord;
     if (request_.options.wordStart) flags = flags | WordStart;
     if (request_.options.regularExpression)
-        flags = flags | RegExp | Cxx11RegEx;
+        flags = flags | RegExp | (request_.options.boostRegex ? Cxx11RegEx : Posix);
     else if (request_.options.wildcardSearch)
         flags = flags | RegExp;
     return flags;

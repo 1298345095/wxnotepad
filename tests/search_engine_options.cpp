@@ -41,6 +41,38 @@ public:
                 NativeSearch::Click(dialog, wxID_BACKWARD);
                 NativeSearch::Selection(editor, 5, 8, "Previous shares the literal word-start boundary");
                 std::puts("PASS: native word-start option and both search directions");
+                auto* wholeWord = wxDynamicCast(wxWindow::FindWindowByName("Whole word", frame), wxCheckBox);
+                auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
+                auto* boost = wxDynamicCast(wxWindow::FindWindowByName("Use Boost Regex", frame), wxCheckBox);
+                Require(wholeWord && regex && boost && boost->IsEnabled() && boost->GetValue(),
+                        "native Find retains the port's enabled, checked Boost default");
+                NativeSearch::Toggle(regex, true);
+                Require(wholeWord->IsEnabled() && wordStart->IsEnabled(),
+                        "original word options remain enabled in regex mode");
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("b"));
+                editor->Send(SetSel, 0, 0);
+                query->SetValue("(a|b)");
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 1, "Boost finds the original alternation match");
+                NativeSearch::Toggle(boost, false);
+                editor->Send(SetSel, 0, 0);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 0, "built-in POSIX does not accept Boost alternation");
+                query->SetValue("(?=b)");
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 0, "POSIX leaves selection unchanged for unsupported lookahead");
+                NativeSearch::Toggle(boost, true);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                NativeSearch::Selection(editor, 0, 0, "Boost supports the original zero-width lookahead");
+                query->SetValue(".");
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("é中文"));
+                for (const bool useBoost : {false, true}) {
+                    NativeSearch::Toggle(boost, useBoost);
+                    editor->Send(SetSel, 0, 0);
+                    NativeSearch::Click(dialog, wxID_FORWARD);
+                    NativeSearch::Selection(editor, 0, 2, "both engines select the complete original Unicode scalar");
+                }
+                std::puts("PASS: actual Boost/POSIX matching, original Unicode ranges and enabled option rules");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
