@@ -40,6 +40,7 @@ private:
     wxCheckBox* wrapAround_;
     wxCheckBox* bookmarkMatchedLines_;
     wxButton* findAllButton_;
+    wxButton* selectAllButton_;
     wxStaticText* findAllResult_;
     wxStaticText* replacementLabel_;
     wxButton* replaceButton_;
@@ -57,7 +58,7 @@ private:
     void ConfigureSearch();
     void SaveFindText();
     void FindSelection(SearchDirection direction);
-    void FindAll();
+    void FindAll(bool selectAll = false);
     void UpdateFindAllCount(size_t count);
     void OnEditorState(wxCommandEvent& event);
     void ReplaceOne();

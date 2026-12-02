@@ -75,7 +75,7 @@ public:
     bool LastReplaceEmpty() const { return lastReplaceEmpty_; }
     bool HasFindText() const { return hasFindText_; }
     bool ReplacementInitialized() const { return hasFindText_ && replacementInitialized_; }
-    FindAllResult FindAll();
+    FindAllResult FindAll(bool selectAll = false);
     std::optional<size_t> MatchCount();
     ReplaceOneResult ReplaceOne();
     ReplaceOneResult ReplaceNext();
