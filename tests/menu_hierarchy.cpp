@@ -114,8 +114,9 @@ void CheckMenu(EditorFrame* frame) {
     // Notepad4.rc at 89b8b36: the three source-codec commands precede
     // Default Encoding and With Encoding, retaining their original separator.
     auto* reload = Submenu(bar->GetMenu(0), "Reload");
-    Order(reload, {"As UTF-8", "As ANSI", "As OEM", "Default Encoding", "With Encoding..."});
-    Require(reload->GetMenuItemCount() == 6 && reload->FindItemByPosition(3)->IsSeparator(),
+    Order(reload, {"As UTF-8", "As ANSI", "As OEM", "Default Encoding", "With Encoding...", "Large File Mode"});
+    Require(reload->GetMenuItemCount() == 8 && reload->FindItemByPosition(3)->IsSeparator() &&
+                reload->FindItemByPosition(6)->IsSeparator(),
             "Reload retains the original separator between quick reload and the encoding chooser");
     Order(bar->GetMenu(2),
           {"Find...", "Save Find Text", "Find Next", "Find Previous", "Replace...", "Replace Next",
@@ -182,18 +183,26 @@ void CheckMenu(EditorFrame* frame) {
     // Single File Instance starts the following group before File Change Notification.
     auto* windowOptions = Submenu(bar->GetMenu(5), "Window Options");
     if (windowOptions->FindItemByPosition(0)->IsEnabled())
-        Order(windowOptions, {"Always On Top", "Reuse Window", "Sticky Window Position", "Clear Position History"});
+        Order(windowOptions, {"Always On Top", "Minimize to Tray", "Reuse Window", "Sticky Window Position",
+                              "Clear Position History"});
     else
-        Order(windowOptions, {"Always On Top", "Always On Top is unavailable on this desktop.", "Reuse Window",
-                              "Sticky Window Position", "Clear Position History"});
+        Order(windowOptions, {"Always On Top", "Always On Top is unavailable on this desktop.", "Minimize to Tray",
+                              "Reuse Window", "Sticky Window Position", "Clear Position History"});
     Groups(windowOptions, {"Always On Top", "Reuse Window"});
     Order(Submenu(bar->GetMenu(5), "Window Title Display"),
           {"File Name Only", "File Name and Directory", "Full Path Name", "Text Excerpt"});
     // Pinned Notepad4.rc: customize and automatic scaling follow Show Toolbar.
-    Order(appearance, {"Color Mode", "Show Menu", "Show Toolbar", "Customize Toolbar...", "Auto Scale Toolbar",
-                       "Use Large Toolbar", "Show Statusbar", "Full Screen Mode", "Scroll Past Last Line",
-                       "Auto-Shrink Horizontal Scrollbar", "Language"});
-    Groups(appearance, {"Color Mode", "Full Screen Mode", "Language"});
+    if (bar->IsEnabled(bar->FindMenuItem("Settings", "Transparent Mode")))
+        Order(appearance,
+              {"Color Mode", "Show Menu", "Show Toolbar", "Customize Toolbar...", "Auto Scale Toolbar",
+               "Use Large Toolbar", "Show Statusbar", "Transparent Mode", "Transparent on Losing Focus",
+               "Full Screen Mode", "Scroll Past Last Line", "Auto-Shrink Horizontal Scrollbar", "Language"});
+    else
+        Order(appearance, {"Color Mode", "Show Menu", "Show Toolbar", "Customize Toolbar...", "Auto Scale Toolbar",
+                           "Use Large Toolbar", "Show Statusbar", "Transparent Mode", "Transparent on Losing Focus",
+                           "Window transparency is unavailable on this desktop.", "Full Screen Mode",
+                           "Scroll Past Last Line", "Auto-Shrink Horizontal Scrollbar", "Language"});
+    Groups(appearance, {"Color Mode", "Transparent Mode", "Language"});
     Order(Submenu(bar->GetMenu(5), "Other Settings"), {"Remember Recent Files", "Remember Search Options"});
     Order(Submenu(bar->GetMenu(5), "Extra Esc Key Function"), {"None", "Minimize wxnotepad", "Exit wxnotepad"});
     auto* advanced = Submenu(bar->GetMenu(5), "Advanced Settings");

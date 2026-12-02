@@ -332,9 +332,12 @@ foreach(language 1033 2052 1028)
     set_tests_properties(original_scheme_layout_${language} PROPERTIES TIMEOUT 90
         ENVIRONMENT "WXNOTEPAD_SCHEME_LAYOUT_LANGUAGE=${language}")
 endforeach()
-add_test(NAME original_scheme_settings_lifecycle COMMAND "${Python3_EXECUTABLE}" -X utf8
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/scheme_selection_process.py" "$<TARGET_FILE:wxnotepad>")
-set_tests_properties(original_scheme_settings_lifecycle PROPERTIES TIMEOUT 90)
+foreach(identity 32 54 5 197 196)
+    add_test(NAME original_scheme_settings_lifecycle_${identity} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scheme_selection_process.py" "$<TARGET_FILE:wxnotepad>"
+        --default-scheme ${identity})
+    set_tests_properties(original_scheme_settings_lifecycle_${identity} PROPERTIES TIMEOUT 90)
+endforeach()
 
 add_editor_test(syntax_css_sql original_css_sql_schemes 90)
 target_compile_definitions(syntax_css_sql PRIVATE
@@ -783,7 +786,20 @@ if(UNIX)
 endif()
 
 add_gui_program(always_on_top tests/always_on_top.cpp app_shell)
+add_gui_program(window_transparency tests/window_transparency.cpp app_shell)
+add_dependencies(window_transparency wxnotepad_catalogs)
+foreach(language 1033 2052 1028)
+    add_test(NAME original_window_transparency_${language} COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/composited_x11_session.py" "$<TARGET_FILE:window_transparency>" ${language} full)
+    set_tests_properties(original_window_transparency_${language} PROPERTIES TIMEOUT 60)
+endforeach()
 add_dependencies(always_on_top wxnotepad_catalogs)
+if(UNIX)
+    add_test(NAME original_window_transparency_unavailable COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:window_transparency>" 1033 unavailable)
+    set_tests_properties(original_window_transparency_unavailable PROPERTIES TIMEOUT 60)
+endif()
 foreach(language 1033 2052 1028)
     add_test(NAME original_always_on_top_${language} COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:always_on_top>" ${language})
@@ -1324,3 +1340,66 @@ target_compile_definitions(utf7_hz_encoding PRIVATE
     "UTF7_HZ_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_323\"")
 add_dependencies(utf7_hz_encoding wxnotepad_catalogs)
 add_subdirectory(tests/utf7_hz)
+
+add_editor_test(minimize_to_tray original_minimize_to_tray_preference 60)
+add_dependencies(minimize_to_tray wxnotepad_catalogs)
+foreach(language 2052 1028)
+    add_test(NAME original_minimize_to_tray_preference_${language} COMMAND minimize_to_tray preference ${language})
+    set_tests_properties(original_minimize_to_tray_preference_${language} PROPERTIES TIMEOUT 60)
+endforeach()
+if(UNIX AND NOT APPLE)
+    target_compile_definitions(minimize_to_tray PRIVATE
+        TRAY_NATIVE_DRIVER="${CMAKE_CURRENT_SOURCE_DIR}/tests/tray_native_host.py"
+        TRAY_PYTHON="${Python3_EXECUTABLE}")
+    add_test(NAME native_minimize_to_tray_kde COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" host)
+    set_tests_properties(native_minimize_to_tray_kde PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_kde_menu COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" menu)
+    set_tests_properties(native_minimize_to_tray_kde_menu PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_kde_lifecycle COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" lifecycle)
+    set_tests_properties(native_minimize_to_tray_kde_lifecycle PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_kde_host_loss COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" hostloss)
+    set_tests_properties(native_minimize_to_tray_kde_host_loss PROPERTIES TIMEOUT 60)
+    add_test(NAME packaged_minimize_to_tray_process COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/minimize_to_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/tray-process")
+    set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
+    add_test(NAME native_minimize_to_tray_no_host COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "$<TARGET_FILE:minimize_to_tray>" nohost)
+    set_tests_properties(native_minimize_to_tray_no_host PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_publication_rejected COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/tray_publication_failure.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" rejected)
+    set_tests_properties(native_minimize_to_tray_publication_rejected PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_kde_rendered_icon COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" native)
+    set_tests_properties(native_minimize_to_tray_kde_rendered_icon PROPERTIES TIMEOUT 60)
+    add_test(NAME native_minimize_to_tray_kde_rendered_menu COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" nativemenu)
+    set_tests_properties(native_minimize_to_tray_kde_rendered_menu PROPERTIES TIMEOUT 60)
+    foreach(language 2052 1028)
+        add_test(NAME native_minimize_to_tray_kde_menu_${language} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+            "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "$<TARGET_FILE:minimize_to_tray>" menu ${language})
+        set_tests_properties(native_minimize_to_tray_kde_menu_${language} PROPERTIES TIMEOUT 60)
+    endforeach()
+elseif(WIN32)
+    add_test(NAME native_minimize_to_tray_windows COMMAND minimize_to_tray native)
+    set_tests_properties(native_minimize_to_tray_windows PROPERTIES TIMEOUT 60)
+    add_test(NAME packaged_minimize_to_tray_process COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_SOURCE_DIR}/tests/minimize_to_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/tray-process")
+    set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
+endif()

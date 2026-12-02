@@ -444,6 +444,11 @@ msgstr ""
 msgid "&Language"
 msgstr ""
 
+#. TRANSLATORS: Original IDM_FILE_LARGE_FILE_MODE / IDM_FILE_LARGE_FILE_MODE_RELOAD.
+#: src/app/editor_frame_commands.cpp
+msgid "&Large File Mode"
+msgstr ""
+
 #: src/app/dialogs/align_lines_dialog.cpp
 msgid "&Left."
 msgstr ""
@@ -599,6 +604,11 @@ msgstr ""
 #. TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Open Notepad4.ini"
+msgstr ""
+
+#. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
+#: src/app/tray_icon.cpp
+msgid "&Open wxnotepad"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp
@@ -823,6 +833,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "&Tools"
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -1864,6 +1878,10 @@ msgstr ""
 msgid "Could not create desktop link"
 msgstr ""
 
+#: src/app/editor_frame_commands.cpp src/document/document_session.cpp
+msgid "Could not create large-file storage."
+msgstr ""
+
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr ""
@@ -2279,7 +2297,7 @@ msgstr ""
 msgid "E&xit\tAlt+F4"
 msgstr ""
 
-#: src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/tray_icon.cpp
 msgid "E&xit wxnotepad"
 msgstr ""
 
@@ -3232,6 +3250,10 @@ msgstr ""
 msgid "Label"
 msgstr ""
 
+#: src/app/editor_frame_commands.cpp
+msgid "Large File Mode"
+msgstr ""
+
 #. TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (ISO 8859-1)"
@@ -3594,6 +3616,11 @@ msgstr ""
 
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Micro&second (us)"
+msgstr ""
+
+#. TRANSLATORS: Original IDM_VIEW_MINTOTRAY, immediately after Always On Top.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Minimi&ze to Tray"
 msgstr ""
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
@@ -4436,7 +4463,7 @@ msgstr ""
 msgid "Save changes to %s before opening recent files?"
 msgstr ""
 
-#: src/app/editor_frame.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
 #, c-format
 msgid "Save changes to %s before reloading?"
 msgstr ""
@@ -5314,6 +5341,10 @@ msgstr ""
 msgid "Transparent ASMO (DOS-720)"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr ""
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5654,6 +5685,10 @@ msgstr ""
 #. TRANSLATORS: Wayland limitation: no compositor global-position protocol is available.
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp

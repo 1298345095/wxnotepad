@@ -10,6 +10,8 @@ from pathlib import Path
 
 from localization_package import Process, menu_id, menus
 
+SCHEMES = ((32, "Python"), (54, "JSON"), (5, "Resource Script"), (197, "2nd Text File"), (196, "ANSI Art"))
+
 
 def checkpoint(scene, stage, started, app=None):
     # Temporary #344 timeout diagnosis; remove once the hosted stall is located.
@@ -24,6 +26,7 @@ def checkpoint(scene, stage, started, app=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--default-scheme", type=int, choices=[identity for identity, _ in SCHEMES])
     args = parser.parse_args()
     started = time.monotonic()
     source = args.executable.resolve()
@@ -40,13 +43,9 @@ def main():
         unknown.write_bytes(b"data\n")
         cpp.write_bytes(b"int value;\n")
         run = 0
-        for identity, language in (
-            (32, "Python"),
-            (54, "JSON"),
-            (5, "Resource Script"),
-            (197, "2nd Text File"),
-            (196, "ANSI Art"),
-        ):
+        for identity, language in SCHEMES:
+            if args.default_scheme is not None and identity != args.default_scheme:
+                continue
             for automatic in (0, 1):
                 for save in (0, 1):
                     config.write_text(

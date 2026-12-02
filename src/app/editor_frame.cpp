@@ -1,4 +1,6 @@
 #include "app/editor_frame.h"
+#include "app/tray_icon.h"
+#include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/settings.h>
 #include "app/new_window.h"
@@ -120,8 +122,19 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 }
 
 void EditorFrame::BindInitialWindowEvents() {
+    Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
+        if (event.IsIconized() && !trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
+            MinimizeToTray();
+        else if (!event.IsIconized() && IsShown()) {
+            trayIcon_.reset();
+            trayFallback_ = false;
+        }
+        event.Skip();
+    });
     Bind(wxEVT_SHOW, [this, firstShow = true](wxShowEvent& event) mutable {
         if (event.IsShown()) {
+            if ((settings_ ? settings_->values : defaults_).transparentMode != TransparentMode::Off)
+                ApplyWindowTransparency(IsActive());
 #ifdef __WXMSW__
             // Recalculate native bar metrics on the shown window before laying out
             // the editor; Layout alone retains the pre-show non-client geometry.
@@ -228,6 +241,11 @@ void EditorFrame::RestoreEditorPreferences(const OriginalSettings& preferences) 
 }
 
 void EditorFrame::BindDocumentEvents() {
+    Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
+        if ((settings_ ? settings_->values : defaults_).transparentMode == TransparentMode::Inactive)
+            ApplyWindowTransparency(event.GetActive());
+        event.Skip();
+    });
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         UpdatePositionStatus();
         CallAfter([this] { RebuildToolbar(); });
@@ -255,6 +273,12 @@ void EditorFrame::BindDocumentEvents() {
     Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
         WXNOTE_TRACE("close.request", "\ttarget=%p\tcan_veto=%d\tdirty=%d", static_cast<void*>(this), event.CanVeto(),
                      document_.IsModified());
+        // Original WM_CLOSE minimizes; File/Tray Exit and Escape Exit bypass it.
+        if (event.CanVeto() && !explicitExit_ && (settings_ ? settings_->values : defaults_).minimizeToTray) {
+            Iconize();
+            event.Veto();
+            return;
+        }
         if (event.CanVeto() && !ConfirmDiscardChanges(_("Save changes to %s before closing?"))) {
             event.Veto();
             WXNOTE_TRACE("close.veto", "\ttarget=%p", static_cast<void*>(this));
@@ -262,6 +286,7 @@ void EditorFrame::BindDocumentEvents() {
         }
         SaveSettings(false);
         fileChangeMonitor_.Stop();
+        trayIcon_.reset();
         WXNOTE_TRACE("close.destroy-deferred", "\ttarget=%p", static_cast<void*>(this));
         Destroy();
     });
@@ -274,6 +299,7 @@ void EditorFrame::BindDocumentEvents() {
 }
 
 EditorFrame::~EditorFrame() {
+    trayIcon_.reset();
 #ifdef __WXGTK__
     FinishInitialWindowPosition();
 #endif
@@ -283,6 +309,72 @@ EditorFrame::~EditorFrame() {
     const auto window = static_cast<HWND>(GetHandle());
     if (!::GetMenu(window)) ::SetMenu(window, static_cast<HMENU>(GetMenuBar()->GetHMenu()));
 #endif
+}
+
+void EditorFrame::Iconize(bool iconize) {
+    if (!iconize) {
+        RestoreFromTray(false);
+        return;
+    }
+    if (!trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
+        MinimizeToTray();
+    else
+        wxFrame::Iconize();
+}
+
+void EditorFrame::MinimizeToTray() {
+    if (trayIcon_) return;
+    const wxWeakRef<EditorFrame> frame(this);
+    trayIcon_ = std::make_shared<ApplicationTrayIcon>(
+        [frame] {
+            if (frame)
+                frame->CallAfter([frame] {
+                    if (frame) frame->RestoreFromTray();
+                });
+        },
+        [frame] {
+            if (frame)
+                frame->CallAfter([frame] {
+                    if (!frame) return;
+                    frame->ExitApplication();
+                });
+        });
+    const std::weak_ptr<ApplicationTrayIcon> requested(trayIcon_);
+    trayIcon_->Publish(GetTitle(), [frame, requested](bool published) {
+        if (frame)
+            frame->CallAfter([frame, requested, published] {
+                if (!frame || !frame->trayIcon_ || requested.lock() != frame->trayIcon_) return;
+                if (published)
+                    frame->Hide();
+                else {
+                    frame->trayIcon_.reset();
+                    frame->trayFallback_ = true;
+                    frame->wxFrame::Iconize();
+                }
+            });
+    });
+}
+
+void EditorFrame::RestoreFromTray(bool activate) {
+    const bool fromTray = static_cast<bool>(trayIcon_);
+    trayIcon_.reset();
+    trayFallback_ = false;
+    wxFrame::Iconize(false);
+    if (fromTray) {
+        Show();
+        ApplyAlwaysOnTop();
+    }
+    if (activate) {
+        Raise();
+        editor_->SetFocus();
+    }
+}
+
+void EditorFrame::ExitApplication() {
+    if (trayIcon_) RestoreFromTray();
+    const bool previous = std::exchange(explicitExit_, true);
+    Close();
+    explicitExit_ = previous;
 }
 
 #ifdef __WXMSW__
@@ -397,6 +489,11 @@ void EditorFrame::ApplyAlwaysOnTop() {
     const auto& preferences = settings_ ? settings_->values : defaults_;
     SetWindowStyleFlag(alwaysOnTopOverride_.value_or(preferences.alwaysOnTop) ? GetWindowStyleFlag() | wxSTAY_ON_TOP
                                                                               : GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
+#ifdef __WXGTK__
+    // Unmapping withdraws the X11 state. wxGTK only applies this hint when its
+    // cached style changes, so restore the native request after a tray remap.
+    gtk_window_set_keep_above(GTK_WINDOW(GetHandle()), alwaysOnTopOverride_.value_or(preferences.alwaysOnTop));
+#endif
 }
 
 void EditorFrame::ToggleAlwaysOnTop() {
@@ -483,8 +580,8 @@ bool EditorFrame::HandleEscapeKey(int modifiers) {
     using enum Scintilla::Message;
     if (wxWindow::FindFocus() != editor_ || editor_->InputMethodComposing()) return false;
     if (modifiers == wxMOD_SHIFT) {
-        // Original CMD_SHIFTESC always uses the ordinary application close flow.
-        Close();
+        // Original CMD_SHIFTESC explicitly exits even with Minimize to Tray.
+        ExitApplication();
         return true;
     }
     if (modifiers != wxMOD_NONE) return false;
@@ -499,7 +596,7 @@ bool EditorFrame::HandleEscapeKey(int modifiers) {
              action == EscapeFunction::Minimize)
         Iconize();
     else if (action == EscapeFunction::Exit)
-        Close();
+        ExitApplication();
     return true;
 }
 
@@ -686,6 +783,7 @@ void EditorFrame::UpdateDocumentState() {
     // TRANSLATORS: Window title arguments: modified marker ("* " or empty), document name/path or untitled name,
     // and optional read-only file/mode annotation.
     SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
+    if (trayIcon_) trayIcon_->UpdateTitle(GetTitle());
     const wxString encoding = DocumentEncodingLabel(document_);
     SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
     UpdatePositionStatus();

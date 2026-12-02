@@ -480,6 +480,11 @@ msgstr "重新加载后保持在文件结尾(&K)。"
 msgid "&Language"
 msgstr "语言(&L)"
 
+#. TRANSLATORS: Original IDM_FILE_LARGE_FILE_MODE / IDM_FILE_LARGE_FILE_MODE_RELOAD.
+#: src/app/editor_frame_commands.cpp
+msgid "&Large File Mode"
+msgstr "大文件模式(&L)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_LEFT.
 #: src/app/dialogs/align_lines_dialog.cpp
 msgid "&Left."
@@ -645,6 +650,11 @@ msgstr "打开文件、文件夹、链接等(&O)"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Open Notepad4.ini"
 msgstr "打开 Notepad4.ini(&O)"
+
+#. TRANSLATORS: Original IDM_TRAY_RESTORE; the tray's first action.
+#: src/app/tray_icon.cpp
+msgid "&Open wxnotepad"
+msgstr "打开 wxnotepad(&O)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_FILE_OPEN.
 #: src/app/editor_frame_commands.cpp
@@ -893,6 +903,10 @@ msgstr "切换折叠(&T)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Tools"
 msgstr "工具(&T)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Transparent Mode\tCtrl+0"
+msgstr "透明模式(&T)\tCtrl+0"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "&TypeScript"
@@ -1968,6 +1982,10 @@ msgstr "无法在目标文件旁创建临时文件。请检查文件夹和访问
 msgid "Could not create desktop link"
 msgstr "无法创建桌面链接"
 
+#: src/app/editor_frame_commands.cpp src/document/document_session.cpp
+msgid "Could not create large-file storage."
+msgstr "无法创建大文件存储。"
+
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
 msgstr "无法创建收藏。请检查名称和目录权限。"
@@ -2390,7 +2408,7 @@ msgstr "在选区内绘制块状光标(&S)"
 msgid "E&xit\tAlt+F4"
 msgstr "退出(&X)\tAlt+F4"
 
-#: src/app/editor_frame_settings_commands.cpp
+#: src/app/editor_frame_settings_commands.cpp src/app/tray_icon.cpp
 msgid "E&xit wxnotepad"
 msgstr "退出 wxnotepad(&X)"
 
@@ -3376,6 +3394,10 @@ msgstr "LaTeX 文件"
 msgid "Label"
 msgstr "标签"
 
+#: src/app/editor_frame_commands.cpp
+msgid "Large File Mode"
+msgstr "大文件模式"
+
 #. TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Latin-1 (ISO 8859-1)"
@@ -3744,6 +3766,11 @@ msgstr "方法定义"
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Micro&second (us)"
 msgstr "微秒(&s) (us)"
+
+#. TRANSLATORS: Original IDM_VIEW_MINTOTRAY, immediately after Always On Top.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Minimi&ze to Tray"
+msgstr "最小化到托盘(&Z)"
 
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Minimum number length"
@@ -4606,7 +4633,7 @@ msgstr "打开收藏夹前保存对 %s 的更改？"
 msgid "Save changes to %s before opening recent files?"
 msgstr "打开最近的文件前保存对 %s 的修改？"
 
-#: src/app/editor_frame.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_commands.cpp
 #, c-format
 msgid "Save changes to %s before reloading?"
 msgstr "重新加载前保存对 %s 的修改？"
@@ -5530,6 +5557,10 @@ msgstr "将选中的马拉雅拉姆文转写为拉丁字母。"
 msgid "Transparent ASMO (DOS-720)"
 msgstr "透明 ASMO (DOS-720)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Transparent on Los&ing Focus"
+msgstr "离开后透明(&I)"
+
 #. TRANSLATORS: Original IDD_CSV_OPTIONS / IDC_CSV_MERGE_DELIMITER checkbox.
 #: src/app/dialogs/csv_options_dialog.cpp
 msgid "Treat consecutive delimiters as one."
@@ -5894,6 +5925,10 @@ msgstr "窗口标题显示(&Y)"
 #: src/app/window_position.cpp
 msgid "Window coordinates and default positioning are unavailable on Wayland."
 msgstr "Wayland 上无法获取窗口坐标或恢复默认位置。"
+
+#: src/app/editor_frame_settings_commands.cpp src/app/window_transparency.cpp
+msgid "Window transparency is unavailable on this desktop."
+msgstr "此桌面不支持整窗透明。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows (CR+LF)"

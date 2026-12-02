@@ -1,0 +1,69 @@
+{
+  "revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+  "rows": [
+    {
+      "name": "conversion-before",
+      "length": 20200,
+      "options": 0,
+      "lexer": 3,
+      "anchor": 12010,
+      "caret": 12003,
+      "first": 20,
+      "x": 90,
+      "scrollWidth": 2662,
+      "tabWidth": 4,
+      "indent": 4,
+      "useTabs": 1,
+      "tabIndents": 1,
+      "backspaceUnindents": 2
+    },
+    {
+      "name": "conversion-after",
+      "length": 20200,
+      "options": 256,
+      "lexer": 3,
+      "anchor": 0,
+      "caret": 0,
+      "first": 0,
+      "x": 90,
+      "scrollWidth": 2662,
+      "tabWidth": 4,
+      "indent": 4,
+      "useTabs": 1,
+      "tabIndents": 1,
+      "backspaceUnindents": 2
+    },
+    {
+      "name": "reload-before",
+      "length": 20200,
+      "options": 0,
+      "lexer": 3,
+      "anchor": 12010,
+      "caret": 12003,
+      "first": 20,
+      "x": 90,
+      "scrollWidth": 2662,
+      "tabWidth": 4,
+      "indent": 4,
+      "useTabs": 1,
+      "tabIndents": 1,
+      "backspaceUnindents": 2
+    },
+    {
+      "name": "reload-after",
+      "length": 20200,
+      "options": 257,
+      "lexer": 0,
+      "anchor": 12010,
+      "caret": 12003,
+      "first": 20,
+      "x": 90,
+      "scrollWidth": 2662,
+      "tabWidth": 4,
+      "indent": 4,
+      "useTabs": 1,
+      "tabIndents": 1,
+      "backspaceUnindents": 2
+    }
+  ]
+}
