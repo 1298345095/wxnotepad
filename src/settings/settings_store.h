@@ -32,6 +32,7 @@ public:
     bool SuppressMessage(const wxString& key);
     void AddRecentFile(const wxString& path);
     void ClearRecentFiles(const wxString& currentPath);
+    void ClearSearchHistory(bool replacement);
     void RemoveRecentFile(size_t index);
 
 private:

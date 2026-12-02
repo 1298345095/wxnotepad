@@ -14,6 +14,8 @@ constexpr int WildcardSearch = 16 << 10;
 constexpr int LastReplaceEmpty = 32 << 10;
 constexpr int NoWrap = 4 << 4;
 constexpr int BookmarkMatches = 8;
+constexpr int CloseFind = 1 << 4;
+constexpr int CloseReplace = 2 << 4;
 } // namespace
 
 void RestoreSearchSettings(SearchSession& search, const OriginalSettings& settings) {
@@ -26,6 +28,8 @@ void RestoreSearchSettings(SearchSession& search, const OriginalSettings& settin
     request.options.wildcardSearch = (flags & WildcardSearch) != 0;
     request.wrapAround = (settings.findReplaceOption & NoWrap) == 0;
     request.bookmarkMatchedLines = (settings.findReplaceOption & BookmarkMatches) != 0;
+    request.closeAfterFind = (settings.findReplaceOption & CloseFind) != 0;
+    request.closeAfterReplace = (settings.findReplaceOption & CloseReplace) != 0;
     search.Configure(std::move(request));
     search.RestoreHistory(settings.recentFind, settings.recentReplace, (flags & LastReplaceEmpty) != 0);
 }
@@ -42,9 +46,10 @@ void CaptureSearchSettings(const SearchSession& search, OriginalSettings& settin
              (request.options.regularExpression ? regexFlags : 0) |
              (request.options.transformBackslashes ? TransformBackslashes : 0) |
              (request.options.wildcardSearch ? WildcardSearch : 0) | (search.LastReplaceEmpty() ? LastReplaceEmpty : 0);
-    settings.findReplaceOption = (settings.findReplaceOption & ~(NoWrap | BookmarkMatches)) |
-                                 (request.wrapAround ? 0 : NoWrap) |
-                                 (request.bookmarkMatchedLines ? BookmarkMatches : 0);
+    settings.findReplaceOption =
+        (settings.findReplaceOption & ~(NoWrap | BookmarkMatches | CloseFind | CloseReplace)) |
+        (request.wrapAround ? 0 : NoWrap) | (request.bookmarkMatchedLines ? BookmarkMatches : 0) |
+        (request.closeAfterFind ? CloseFind : 0) | (request.closeAfterReplace ? CloseReplace : 0);
     settings.recentFind = search.RecentFind();
     settings.recentReplace = search.RecentReplace();
 }

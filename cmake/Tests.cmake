@@ -15,3 +15,8 @@ add_editor_test(large_file_mode original_large_file_mode 90)
 add_test(NAME original_large_file_mode_measurement COMMAND large_file_mode)
 set_tests_properties(original_large_file_mode_measurement PROPERTIES TIMEOUT 120
     ENVIRONMENT "WXNOTEPAD_LARGE_MODE_MEASURE=1")
+add_editor_test(search_history original_search_history 30)
+add_gui_program(search_history_settings tests/search_history_settings.cpp app_shell)
+add_test(NAME original_search_history_settings COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_history_settings_process.py" "$<TARGET_FILE:search_history_settings>")
+set_tests_properties(original_search_history_settings PROPERTIES TIMEOUT 120)
