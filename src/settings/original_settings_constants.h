@@ -1,5 +1,12 @@
 #pragma once
 
+enum FindReplaceOption {
+    FindReplaceOption_UseBoostRegex = 1,
+    FindReplaceOption_TransparentMode = 2,
+    // Preserve the port's existing Boost default when no INI key is present.
+    FindReplaceOption_Default = FindReplaceOption_UseBoostRegex | FindReplaceOption_TransparentMode,
+};
+
 // Notepad4 89b8b36, Edit.h. Keep the persisted option bits unchanged.
 enum SelectOption {
     SelectOption_None = 0,

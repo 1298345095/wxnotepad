@@ -104,7 +104,7 @@ struct OriginalSettings {
     bool relativeFileMRU = true;
     bool portableMyDocs = true;
     std::vector<wxString> recentFiles;
-    int findReplaceOption = 2;
+    int findReplaceOption = FindReplaceOption_Default;
     int findReplaceFlag = 0;
     std::vector<wxString> recentFind;
     std::vector<wxString> recentReplace;
