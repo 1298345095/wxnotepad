@@ -1790,6 +1790,7 @@ msgid "Clear Docu&ment"
 msgstr "清空檔案(&M)"
 
 # Original Notepad4 zh-Hant: IDD_FILEMRU/IDC_EMPTY_MRU; adapted where needed.
+#: src/app/dialogs/find_replace_dialog.cpp
 #: src/app/dialogs/recent_files_dialog.cpp
 msgid "Clear History"
 msgstr "清除歷史"
@@ -1799,6 +1800,14 @@ msgstr "清除歷史"
 msgid "Clear Position &History"
 msgstr "清除位置記錄(&H)"
 
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear find history"
+msgstr "清除尋找歷程"
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Clear replace history"
+msgstr "清除取代歷程"
+
 # Original Notepad4 zh-Hant: IDD_DEFENCODING/IDC_ENCODING_LINK; adapted where needed.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Click here to &select default encoding."
@@ -1807,6 +1816,14 @@ msgstr "點選此處選擇預設編碼(&S)。"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close"
 msgstr "關閉"
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after find"
+msgstr "尋找後關閉"
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Close after replace"
+msgstr "取代後關閉"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Cmdlet"
@@ -2799,6 +2816,10 @@ msgstr "搜尋字串(&G)："
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Find Matching &Brace\tCtrl+B"
 msgstr "尋找符合括號(&B)\tCtrl+B"
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Find history"
+msgstr "尋找歷程"
 
 # Original Notepad4 zh-Hant: IDD_FIND (accessible query label); adapted where needed.
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -4613,6 +4634,10 @@ msgstr "全部取代(&A)"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace &with:"
 msgstr "取代為(&H)："
+
+#: src/app/dialogs/find_replace_dialog.cpp
+msgid "Replace history"
+msgstr "取代歷程"
 
 # Original Notepad4 zh-Hant: IDD_REPLACE (accessible replacement label); adapted where needed.
 #: src/app/dialogs/find_replace_dialog.cpp
