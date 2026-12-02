@@ -138,6 +138,7 @@ add_library(editor_runtime STATIC
     src/editor/platform/clipboard.cpp
     src/editor/platform/custom_case.cpp
     src/editor/platform/chinese_conversion.cpp
+    src/editor/platform/windows_els.cpp
     src/editor/platform/width_kana.cpp
     src/editor/platform/character_hex.cpp
     src/editor/platform/escape_text.cpp
@@ -234,6 +235,7 @@ add_library(app_shell STATIC
     src/app/editor_printing.cpp
     src/app/editor_print_job.cpp
     src/app/native_launch.cpp
+    src/app/file_properties_links.cpp
     src/app/desktop_launch.cpp
     src/app/document_tools.cpp
     src/app/new_window.cpp

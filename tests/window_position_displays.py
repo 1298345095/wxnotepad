@@ -11,7 +11,14 @@ import time
 from pathlib import Path
 
 from localization_package import Process, menu_id, read_settings
-from window_position_process import gtk_clipboard, native_clipboard, native_rectangle, prepare_geometry, seed_clipboard
+from window_position_process import (
+    gtk_clipboard,
+    native_clipboard,
+    native_rectangle,
+    prepare_geometry,
+    retain_position_failure,
+    seed_clipboard,
+)
 
 
 def run(*arguments):
@@ -80,12 +87,14 @@ def main():
                 app.choose(menu_id(app.state, "Save Settings Now"))
                 stored = read_settings(config)
                 group = stored["Window Position 1050x1000"]
-                assert tuple(int(group[key]) for key in ("WindowPosX", "WindowPosY", "WindowSizeX", "WindowSizeY")) == (
-                    850,
-                    40,
-                    640,
-                    480,
-                )
+                try:
+                    assert tuple(
+                        int(group[key]) for key in ("WindowPosX", "WindowPosY", "WindowSizeX", "WindowSizeY")
+                    ) == (850, 40, 640, 480), dict(group)
+                except AssertionError as error:
+                    # Capture before cleanup removes the owned frame and settings.
+                    retain_position_failure(error, app)
+                    raise
                 run("xdotool", "windowactivate", "--sync", app.state["frame_x11_window"])
                 run("xdotool", "key", "--clearmodifiers", "ctrl+shift+p")
                 rectangle(app, (606, 16, 968, 968))

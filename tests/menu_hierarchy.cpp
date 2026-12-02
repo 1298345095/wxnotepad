@@ -67,13 +67,14 @@ void CheckMenu(EditorFrame* frame) {
                             "Line Endings",
                             "Page Setup...",
                             "Print...",
+                            "Properties...",
                             "Open Containing Folder",
+                            "Create Desktop Link",
                             "Update File Time",
                             "Favorites",
                             "Recent (History)...",
                             "Exit"});
-    Groups(bar->GetMenu(0),
-           {"New", "File Mode", "Encoding", "Page Setup...", "Open Containing Folder", "Favorites", "Exit"});
+    Groups(bar->GetMenu(0), {"New", "File Mode", "Encoding", "Page Setup...", "Properties...", "Favorites", "Exit"});
     // Notepad4.rc 89b8b36: Favorites shares the group immediately before Recent (History).
     Order(Submenu(bar->GetMenu(0), "Favorites"), {"Open Favorites...", "Add Current File...", "Manage..."});
     Order(Submenu(bar->GetMenu(0), "Open As"),
@@ -224,9 +225,18 @@ void CheckMenu(EditorFrame* frame) {
     auto* transliteration = Submenu(bar->GetMenu(6), "Text Transliteration");
     Order(transliteration,
           {"Halfwidth Form to Fullwidth", "Fullwidth Form to Halfwidth", "Chinese Traditional to Simplified",
-           "Chinese Simplified to Traditional", "Japanese Katakana to Hiragana", "Japanese Hiragana to Katakana"});
+           "Chinese Simplified to Traditional", "Japanese Katakana to Hiragana", "Japanese Hiragana to Katakana",
+#ifdef __WXMSW__
+           "Korean Hanja to Hangul", "Korean Hangul Decomposition", "Bengali to Latin", "Cyrillic to Latin",
+           "Devanagari to Latin", "Malayalam to Latin"
+#endif
+          });
     Groups(transliteration,
-           {"Halfwidth Form to Fullwidth", "Chinese Traditional to Simplified", "Japanese Katakana to Hiragana"});
+           {"Halfwidth Form to Fullwidth", "Chinese Traditional to Simplified", "Japanese Katakana to Hiragana",
+#ifdef __WXMSW__
+            "Korean Hanja to Hangul", "Bengali to Latin"
+#endif
+           });
     Order(Submenu(bar->GetMenu(6), "Web Tools"),
           {"CSS/JS/JSON Compress", "CSS/JS/JSON Pretty", "Evaluate JS Expression", "Escape HTML/XML Chars",
            "Unescape HTML/XML Chars", "URL Encode", "URL Component Encode", "URL Decode"});

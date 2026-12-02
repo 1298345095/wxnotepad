@@ -159,6 +159,10 @@ msgstr ""
 msgid "&Base64"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Bengali to Latin"
+msgstr ""
+
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
 msgstr ""
@@ -297,6 +301,10 @@ msgstr ""
 #. TRANSLATORS: IDR_POPUPMENU delete selection or the character at the caret.
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_edit_commands.cpp
 msgid "&Delete"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Devanagari to Latin"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -479,6 +487,10 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "&MATLAB"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Malayalam to Latin"
 msgstr ""
 
 #: src/app/editor_frame_favorites.cpp
@@ -1355,6 +1367,10 @@ msgstr ""
 msgid "C&haracter to Hex\tCtrl+Alt+X"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "C&yrillic to Latin"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "C/C++"
 msgstr ""
@@ -1759,6 +1775,10 @@ msgid "Convert selected Japanese katakana to hiragana."
 msgstr ""
 
 #: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Korean Hanja to Hangul."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
 msgid "Convert selected fullwidth text to halfwidth."
 msgstr ""
 
@@ -1837,6 +1857,11 @@ msgstr ""
 
 #: src/document/document_file.cpp
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
+msgstr ""
+
+#. TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not create desktop link"
 msgstr ""
 
 #: src/app/file_favorites.cpp
@@ -1987,6 +2012,11 @@ msgstr ""
 msgid "Could not save settings"
 msgstr ""
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not show file properties"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr ""
@@ -2000,6 +2030,11 @@ msgstr ""
 
 #: src/document/document_file.cpp
 msgid "Could not write the complete file. Check free space and access permissions."
+msgstr ""
+
+#. TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
+#: src/app/editor_frame_commands.cpp
+msgid "Create Desktop Lin&k"
 msgstr ""
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
@@ -2106,6 +2141,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "Decode as &Hex"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Decompose selected Korean Hangul using the Windows transliteration service."
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -2256,6 +2295,11 @@ msgstr ""
 #. TRANSLATORS: Original IDS_ENCODING_EUC_KR.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "EUC Korean"
+msgstr ""
+
+#. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#: src/app/file_properties_links.cpp
+msgid "Edit with wxnotepad"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -3115,6 +3159,14 @@ msgstr ""
 #. TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Korean (Unified Hangul Code)"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&gul Decomposition"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&ja to Hangul"
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
@@ -4015,6 +4067,11 @@ msgstr ""
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
+msgstr ""
+
+#. TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
+#: src/app/editor_frame_commands.cpp
+msgid "Propert&ies..."
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h
@@ -4987,6 +5044,14 @@ msgstr ""
 msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
 msgstr ""
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Korean Hanja dictionary is unavailable or failed."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Windows transliteration service is unavailable or failed."
+msgstr ""
+
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
 msgid "The command contains an unfinished quote."
@@ -5001,12 +5066,32 @@ msgstr ""
 msgid "The current desktop appearance prevents changing the color mode."
 msgstr ""
 
+#. TRANSLATORS: File Properties/Create Desktop Link require a named, existing disk file.
+#: src/app/file_properties_links.cpp
+msgid "The current file does not exist on disk."
+msgstr ""
+
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been deleted. Save now?"
 msgstr ""
 
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been modified by an external program. Reload?"
+msgstr ""
+
+#. TRANSLATORS: A disabled, missing or nonexistent XDG user desktop cannot receive a link.
+#: src/app/file_properties_links.cpp
+msgid "The desktop directory is not available."
+msgstr ""
+
+#. TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
+#: src/app/file_properties_links.cpp
+msgid "The desktop file manager could not show file properties."
+msgstr ""
+
+#. TRANSLATORS: Saving the native Shell shortcut failed.
+#: src/app/file_properties_links.cpp
+msgid "The desktop link could not be created."
 msgstr ""
 
 #: src/document/document_session.cpp
@@ -5167,6 +5252,22 @@ msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Bengali text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Cyrillic text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Devanagari text to Latin."
+msgstr ""
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Malayalam text to Latin."
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp

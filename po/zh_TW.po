@@ -203,6 +203,10 @@ msgstr "背景(&B)..."
 msgid "&Base64"
 msgstr "&Base64"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Bengali to Latin"
+msgstr "孟加拉文轉拉丁字母(&B)"
+
 # Original Notepad4 zh-Hant: IDM_VIEW_MARGIN (mnemonic reviewed among View siblings); adapted where needed.
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
@@ -356,6 +360,10 @@ msgstr "預設(&D)..."
 #: src/app/editor_frame_commands.cpp src/app/editor_frame_edit_commands.cpp
 msgid "&Delete"
 msgstr "刪除(&D)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Devanagari to Latin"
+msgstr "天城文轉拉丁字母(&D)"
 
 # Original Notepad4 zh-Hant: IDM_SET_RENDER_TECH_D2D; adapted where needed.
 #: src/app/editor_frame_settings_commands.cpp
@@ -568,6 +576,10 @@ msgstr "&M4 巨集"
 #: src/syntax/syntax_catalog.cpp
 msgid "&MATLAB"
 msgstr "&MATLAB"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "&Malayalam to Latin"
+msgstr "馬拉雅拉姆文轉拉丁字母(&M)"
 
 #: src/app/editor_frame_favorites.cpp
 msgid "&Manage...\tAlt+F9"
@@ -1533,6 +1545,10 @@ msgstr "文字游標樣式(&A)"
 msgid "C&haracter to Hex\tCtrl+Alt+X"
 msgstr "字元轉 Hex(&H)\tCtrl+Alt+X"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "C&yrillic to Latin"
+msgstr "西里爾文轉拉丁字母(&Y)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "C/C++"
 msgstr "C/C++"
@@ -1951,6 +1967,10 @@ msgid "Convert selected Japanese katakana to hiragana."
 msgstr "將所選日語片假名轉換為平假名。"
 
 #: src/app/editor_frame_transliteration.cpp
+msgid "Convert selected Korean Hanja to Hangul."
+msgstr "將選取的韓語漢字轉換為諺文。"
+
+#: src/app/editor_frame_transliteration.cpp
 msgid "Convert selected fullwidth text to halfwidth."
 msgstr "將所選全形文字轉換為半形。"
 
@@ -2035,6 +2055,11 @@ msgstr "無法關閉已寫入完成的暫存檔案。"
 #: src/document/document_file.cpp
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
 msgstr "無法在目的檔案旁建立暫存檔案。請檢查資料夾及存取權限。"
+
+#. TRANSLATORS: IDM_FILE_CREATELINK error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not create desktop link"
+msgstr "無法建立桌面連結"
 
 #: src/app/file_favorites.cpp
 msgid "Could not create the favorite. Check the name and directory permissions."
@@ -2184,6 +2209,11 @@ msgstr "無法儲存檔案"
 msgid "Could not save settings"
 msgstr "無法儲存設定"
 
+#. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
+#: src/app/editor_frame_commands.cpp
+msgid "Could not show file properties"
+msgstr "無法顯示檔案內容"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr "無法啟動另一個 wxnotepad 處理程序。"
@@ -2198,6 +2228,11 @@ msgstr "無法寫入 %s"
 #: src/document/document_file.cpp
 msgid "Could not write the complete file. Check free space and access permissions."
 msgstr "無法寫入完整檔案。請檢查可用空間及存取權限。"
+
+#. TRANSLATORS: IDM_FILE_CREATELINK; create a link on the current user's desktop.
+#: src/app/editor_frame_commands.cpp
+msgid "Create Desktop Lin&k"
+msgstr "建立桌面連結(&K)"
 
 #. TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
 #: src/app/dialogs/document_dialogs.cpp
@@ -2309,6 +2344,10 @@ msgstr "日期時間"
 #: src/app/editor_frame_commands.cpp
 msgid "Decode as &Hex"
 msgstr "解碼為 Hex(&H)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Decompose selected Korean Hangul using the Windows transliteration service."
+msgstr "使用 Windows 轉譯服務分解選取的韓語諺文。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Decorator"
@@ -2466,6 +2505,11 @@ msgstr "EUC 日語"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "EUC Korean"
 msgstr "EUC 韓語"
+
+#. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#: src/app/file_properties_links.cpp
+msgid "Edit with wxnotepad"
+msgstr "使用 wxnotepad 編輯"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Elixir Source"
@@ -3377,6 +3421,14 @@ msgstr "韓文"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Korean (Unified Hangul Code)"
 msgstr "韓文 (統一韓文編碼)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&gul Decomposition"
+msgstr "韓語諺文分解(&G)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Korean Han&ja to Hangul"
+msgstr "韓語漢字轉諺文(&J)"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Kotlin Source"
@@ -4309,6 +4361,11 @@ msgstr "列印縮放（%d%% 至 %d%%）："
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
 msgstr "程式 (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|所有檔案 (*.*)|*.*"
+
+#. TRANSLATORS: IDM_FILE_PROPERTIES; show the current disk file's native properties.
+#: src/app/editor_frame_commands.cpp
+msgid "Propert&ies..."
+msgstr "內容(&I)..."
 
 #: src/syntax/generated/style_profiles.h
 msgid "Property"
@@ -5359,6 +5416,14 @@ msgstr "文字限定詞"
 msgid "Thai (TIS-620, Windows-874, ISO 8859-11)"
 msgstr "泰語 (TIS-620, Windows-874, ISO 8859-11)"
 
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Korean Hanja dictionary is unavailable or failed."
+msgstr "韓語漢字字典無法使用或轉換失敗。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "The Windows transliteration service is unavailable or failed."
+msgstr "Windows 轉寫服務無法使用或執行失敗。"
+
 #. TRANSLATORS: Linux IDD_RUN parser error; a single or double quote was not closed.
 #: src/app/run_command.cpp
 msgid "The command contains an unfinished quote."
@@ -5373,6 +5438,11 @@ msgstr "命令以未完成的跳脫字元結尾。"
 msgid "The current desktop appearance prevents changing the color mode."
 msgstr "目前桌面外觀阻止切換色彩模式。"
 
+#. TRANSLATORS: File Properties/Create Desktop Link require a named, existing disk file.
+#: src/app/file_properties_links.cpp
+msgid "The current file does not exist on disk."
+msgstr "目前檔案不存在於磁碟上。"
+
 # Original Notepad4 zh-Hant: IDS_FILECHANGENOTIFY2; adapted where needed.
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been deleted. Save now?"
@@ -5382,6 +5452,21 @@ msgstr "目前檔案已被刪除。是否立即儲存？"
 #: src/app/editor_frame_file_watching.cpp
 msgid "The current file has been modified by an external program. Reload?"
 msgstr "目前檔案已被其他程式修改。是否重新載入？"
+
+#. TRANSLATORS: A disabled, missing or nonexistent XDG user desktop cannot receive a link.
+#: src/app/file_properties_links.cpp
+msgid "The desktop directory is not available."
+msgstr "桌面目錄無法使用。"
+
+#. TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
+#: src/app/file_properties_links.cpp
+msgid "The desktop file manager could not show file properties."
+msgstr "桌面檔案管理員無法顯示檔案內容。"
+
+#. TRANSLATORS: Saving the native Shell shortcut failed.
+#: src/app/file_properties_links.cpp
+msgid "The desktop link could not be created."
+msgstr "無法建立桌面連結。"
 
 #: src/document/document_session.cpp
 msgid "The document contains invalid UTF-8."
@@ -5554,6 +5639,22 @@ msgstr "特徵"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Transform &backslashes"
 msgstr "轉換反斜線(&T)"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Bengali text to Latin."
+msgstr "將選取的孟加拉文轉寫為拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Cyrillic text to Latin."
+msgstr "將選取的西里爾文轉寫為拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Devanagari text to Latin."
+msgstr "將選取的天城文轉寫為拉丁字母。"
+
+#: src/app/editor_frame_transliteration.cpp
+msgid "Transliterate selected Malayalam text to Latin."
+msgstr "將選取的馬拉雅拉姆文轉寫為拉丁字母。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Transparent ASMO (DOS-720)"

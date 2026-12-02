@@ -84,6 +84,10 @@ public:
                              bool alternative = false);
     bool EncloseSelection(const wxString& before, const wxString& after);
     bool ConvertUrl(UrlConversion command);
+#ifdef __WXMSW__
+    // Original main-range Korean dictionary conversion; false reports an unavailable service.
+    bool ConvertHanja();
+#endif
     // Original EditURLEncodeSelection(false), without changing any selection or document state.
     std::string UrlEncodedSelection();
     bool ConvertBase64(Base64Conversion command, const wxString& path = {}, bool defaultEncoding = false);

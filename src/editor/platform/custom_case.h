@@ -21,6 +21,12 @@ inline constexpr int SimplifiedChinese = 40213;
 inline constexpr int TraditionalChinese = 40214;
 inline constexpr int Hiragana = 40215;
 inline constexpr int Katakana = 40216;
+inline constexpr int MalayalamLatin = 40217;
+inline constexpr int DevanagariLatin = 40218;
+inline constexpr int CyrillicLatin = 40219;
+inline constexpr int BengaliLatin = 40220;
+inline constexpr int HangulDecomposition = 40221;
+inline constexpr int HanjaToHangul = 40222;
 } // namespace CustomCaseCommand
 
 std::string MapCustomCase(std::string_view text, int command);

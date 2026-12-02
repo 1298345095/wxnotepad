@@ -900,12 +900,23 @@ resolution groups, right/left default positioning and removed-monitor history.
 The monitors are removed before the private session exits. These are GUI test
 dependencies and do not enter the application SDK or runtime output.
 
-If the position process test's native work-area containment assertion fails on
-X11, it retains the original measurements, observer state, application output,
+If the position process test's native work-area containment assertion or the
+display fixture's saved-rectangle assertion fails on X11, it retains the
+original measurements and saved values, observer state, application output,
 process resources and X11 window/work-area/monitor queries under
 `window-position-<pid>/` in that shard's display reports. Capture runs only after
 the assertion fails; query errors become notes on the original failure. The
 files survive temporary-app cleanup and enter the existing evidence artifact.
+
+The file Properties/desktop-link fixtures use the Ubuntu `thunar` test package
+on Linux. They run Thunar on the private backend session with an owned
+HOME/XDG desktop and association, observe the actual Properties window, and
+open the created symbolic link through its native association. Thunar is a
+test dependency only. Local extracted packages can be selected with
+`WXNOTEPAD_THUNAR` (executable) and `WXNOTEPAD_THUNAR_PREFIX` (package prefix).
+The failure and localized cases use an absent session bus and disabled desktop;
+the Windows Shell/link acceptance runs in an isolated user or VM, preserving
+host associations and unrelated desktop files.
 
 The Escape minimize/restore fixture requires the Ubuntu `openbox` test package
 on X11. Its test wrapper starts an owned Openbox with a private configuration
