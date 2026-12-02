@@ -97,13 +97,34 @@ bool NativeActive(wxTopLevelWindow* frame) {
 #endif
 }
 
+bool WindowManagerActive([[maybe_unused]] wxTopLevelWindow* frame) {
+#ifdef __WXGTK__
+    auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+    if (GDK_IS_X11_DISPLAY(gdk_window_get_display(window))) {
+        auto* display = GDK_WINDOW_XDISPLAY(window);
+        Atom type = 0;
+        int format = 0;
+        unsigned long count = 0, remaining = 0;
+        unsigned char* bytes = nullptr;
+        XGetWindowProperty(display, DefaultRootWindow(display), XInternAtom(display, "_NET_ACTIVE_WINDOW", False), 0, 1,
+                           False, XA_WINDOW, &type, &format, &count, &remaining, &bytes);
+        const bool active = type == XA_WINDOW && format == 32 && count == 1 && bytes &&
+                            *reinterpret_cast<unsigned long*>(bytes) == GDK_WINDOW_XID(window);
+        if (bytes) XFree(bytes);
+        return active;
+    }
+#endif
+    return true;
+}
+
 void Activate(wxTopLevelWindow* frame) {
 #ifdef __WXMSW__
     NativeFocus::Activate(static_cast<HWND>(frame->GetHandle()), static_cast<HWND>(frame->GetHandle()));
 #elif defined(__WXGTK__)
     gtk_window_present(GTK_WINDOW(frame->GetHandle()));
 #endif
-    Await([frame] { return NativeActive(frame); }, "owned native top-level really receives activation");
+    Await([frame] { return NativeActive(frame) && WindowManagerActive(frame); },
+          "owned native top-level really receives activation");
 }
 
 wxColour DesktopPixel(wxTopLevelWindow* owner, const wxPoint& point) {
