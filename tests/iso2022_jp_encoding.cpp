@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "iso2022_expected.h"
 #include "app/localization.h"
 #include "multibyte_encoding_workflow_helpers.h"
 #include <array>
@@ -41,8 +42,11 @@ void Fixtures(EditorFrame* frame) {
                 if (std::string_view(suffix) == ".cases.txt" &&
                     std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
                     continue;
-                const auto text = TestFiles::Unhex(row.substr(first + 1, second - first - 1));
-                const auto saved = TestFiles::Unhex(row.substr(second + 1));
+                const auto expected = Iso2022Fixtures::ForHost(
+                    codec.page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
+                    TestFiles::Unhex(row.substr(second + 1)));
+                const auto& text = expected.text;
+                const auto& saved = expected.saved;
                 TestFiles::WriteBytes(path, bytes);
                 const auto opened = frame->Open(TestFiles::Filename(path), codec.encoding);
                 if (opened.status != OpenStatus::Opened || TestEditor::Text(frame) != text)

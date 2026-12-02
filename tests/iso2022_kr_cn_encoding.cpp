@@ -1,5 +1,6 @@
 #include "app/localization.h"
 #include "diagnostics/print.h"
+#include "iso2022_expected.h"
 #include "multibyte_encoding_workflow_helpers.h"
 #include <array>
 #include <fstream>
@@ -34,8 +35,11 @@ void Fixtures(EditorFrame* frame) {
             const auto second = line.find('\t', first + 1);
             Require(first != std::string::npos && second != std::string::npos, "original case has three byte fields");
             const auto input = TestFiles::Unhex(line.substr(0, first));
-            const auto text = TestFiles::Unhex(line.substr(first + 1, second - first - 1));
-            const auto saved = TestFiles::Unhex(line.substr(second + 1));
+            const auto expected = Iso2022Fixtures::ForHost(codec.page, input,
+                                                           TestFiles::Unhex(line.substr(first + 1, second - first - 1)),
+                                                           TestFiles::Unhex(line.substr(second + 1)));
+            const auto& text = expected.text;
+            const auto& saved = expected.saved;
             TestFiles::WriteBytes(path, input);
             Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened &&
                         frame->DocumentEncoding() == codec.encoding && TestEditor::Text(frame) == text &&
