@@ -172,6 +172,19 @@ Last Replace Empty flag and suppresses replacement-history fallback. MRUs merge
 on application exit when SaveFindReplace is enabled, independently of SaveSettings;
 Save Settings Now writes flags/options but leaves MRU saving to that exit path.
 
+The dialog's native history selectors use those same lists. Clear History affects
+only the chosen list and keeps the current query/replacement text. With
+SaveFindReplace enabled it also immediately clears that stored history section;
+with the preference disabled it leaves the stored section intact.
+
+`FindReplaceOption` bits `16` and `32` retain the independent Close after find and
+Close after replace preferences. The visible checkbox follows the current dialog
+mode and is committed when an operation is submitted. Closing happens before the
+operation's feedback. In Replace mode, forward Find Next retains the dialog even
+when Close after replace is selected; other applicable actions use that preference.
+The original mode-switch handling of committed versus edited checkbox state is
+retained.
+
 `LineSelection` restores the original four modes: `0` None, `1` Visual Studio
 (the built-in default), `2` Normal and `3` Old Visual Studio. It uses the original
 integer-prefix parser without an added range clamp. Settings → Select and Edit
