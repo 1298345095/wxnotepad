@@ -41,18 +41,18 @@ void CaptureSearchSettings(const SearchSession& search, OriginalSettings& settin
     // Preserve unrelated original bits. The global checkbox preference and the
     // submitted engine flags can differ after toggling Boost without searching.
     auto& flags = settings.findReplaceFlag;
-    flags &= ~(MatchCase | WholeWord | WordStart | Regex | PosixRegex | Cxx11Regex | DotAll | TransformBackslashes | WildcardSearch |
-               LastReplaceEmpty);
+    flags &= ~(MatchCase | WholeWord | WordStart | Regex | PosixRegex | Cxx11Regex | DotAll | TransformBackslashes |
+               WildcardSearch | LastReplaceEmpty);
     const int regexFlags = Regex | (request.options.boostRegex ? Cxx11Regex : PosixRegex);
     flags |= (request.options.matchCase ? MatchCase : 0) | (request.options.wholeWord ? WholeWord : 0) |
              (request.options.wordStart ? WordStart : 0) | (request.options.dotAll ? DotAll : 0) |
              (request.options.regularExpression ? regexFlags : 0) |
              (request.options.transformBackslashes ? TransformBackslashes : 0) |
              (request.options.wildcardSearch ? WildcardSearch : 0) | (search.LastReplaceEmpty() ? LastReplaceEmpty : 0);
-    settings.findReplaceOption = (settings.findReplaceOption & ~(NoWrap | BookmarkMatches | FindReplaceOption_UseBoostRegex)) |
-                                 (request.wrapAround ? 0 : NoWrap) |
-                                 (request.bookmarkMatchedLines ? BookmarkMatches : 0) |
-                                 (request.preferBoostRegex ? FindReplaceOption_UseBoostRegex : 0);
+    settings.findReplaceOption =
+        (settings.findReplaceOption & ~(NoWrap | BookmarkMatches | FindReplaceOption_UseBoostRegex)) |
+        (request.wrapAround ? 0 : NoWrap) | (request.bookmarkMatchedLines ? BookmarkMatches : 0) |
+        (request.preferBoostRegex ? FindReplaceOption_UseBoostRegex : 0);
     settings.recentFind = search.RecentFind();
     settings.recentReplace = search.RecentReplace();
 }

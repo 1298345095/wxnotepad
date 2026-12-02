@@ -34,10 +34,10 @@ public:
                 editor->Send(SetSel, 0, 0);
                 NativeSearch::Command(frame, wxID_FIND);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
-                auto* wordStart = wxDynamicCast(wxWindow::FindWindowByName("Match beginning of word only", frame),
-                                               wxCheckBox);
-                auto* dotAll = wxDynamicCast(wxWindow::FindWindowByName("Regex dot (.) match newline", frame),
-                                            wxCheckBox);
+                auto* wordStart =
+                    wxDynamicCast(wxWindow::FindWindowByName("Match beginning of word only", frame), wxCheckBox);
+                auto* dotAll =
+                    wxDynamicCast(wxWindow::FindWindowByName("Regex dot (.) match newline", frame), wxCheckBox);
                 auto* useBoost = wxDynamicCast(wxWindow::FindWindowByName("Use Boost Regex", frame), wxCheckBox);
                 auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
                 Require(query && wordStart && dotAll && useBoost && regex,
@@ -60,7 +60,10 @@ public:
                         editor->Send(SetSel, 0, 0);
                     }
                     NativeSearch::Click(dialog, wxID_FORWARD);
-                    NativeSearch::Selection(editor, 0, fresh ? 1 : mode == "submit-boost" ? 3 : 0,
+                    NativeSearch::Selection(editor, 0,
+                                            fresh                    ? 1
+                                            : mode == "submit-boost" ? 3
+                                                                     : 0,
                                             "a submitted search applies the visible preferred engine and DotAll");
                 } else if (mode == "restored-boost" || posix) {
                     NativeSearch::Click(dialog, wxID_FORWARD);

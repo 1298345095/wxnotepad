@@ -205,6 +205,8 @@ bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
     editor_.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
     request_.query = wxString::FromUTF8(text.c_str());
     request_.options.regularExpression = false;
+    request_.options.boostRegex = true;
+    request_.options.dotAll = false;
     SeedFindOptions(false);
     hasFindText_ = true;
     return true;

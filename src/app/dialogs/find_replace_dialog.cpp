@@ -138,9 +138,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     transformBackslashes_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         if (transformBackslashes_->GetValue()) regularExpression_->SetValue(false);
     });
-    wildcardSearch_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
-        regularExpression_->SetValue(false);
-    });
+    wildcardSearch_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { regularExpression_->SetValue(false); });
     boostRegex_->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         auto request = search_.Request();
         request.preferBoostRegex = boostRegex_->GetValue();
@@ -395,6 +393,7 @@ void FindReplaceDialog::SaveFindText() {
     search_.SaveSelectionAsFindText(true);
     query_->ChangeValue(search_.Request().query);
     regularExpression_->SetValue(false);
+    dotAll_->SetValue(false);
     transformBackslashes_->SetValue(false);
     UpdateButtons();
     query_->SetFocus();
