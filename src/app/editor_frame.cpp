@@ -677,7 +677,10 @@ void EditorFrame::ShowFind(bool replace) {
         findDialog_ = new FindReplaceDialog(
             this, *editor_, search_, [this](const FindResult& result) { ReportFind(result); },
             [this](wxKeyEvent& event) { OnSearchKey(event); },
-            settings_ ? settings_->values.selectOption : SelectOption_Default);
+            settings_ ? settings_->values.selectOption : SelectOption_Default,
+            [this](bool replacement) {
+                if (settings_) settings_->ClearSearchHistory(replacement);
+            });
     findDialog_->Present(replace, settings_ ? settings_->values.selectOption : SelectOption_Default);
 }
 

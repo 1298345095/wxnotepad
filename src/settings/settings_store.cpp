@@ -428,6 +428,16 @@ void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
     AddRecentFile(currentPath);
 }
 
+void SettingsStore::ClearSearchHistory(bool replacement) {
+    (replacement ? values.recentReplace : values.recentFind).clear();
+    // Original MRUList::Empty(bSaveFindReplace) removes just this section
+    // immediately, independently of ordinary preference/exit saving.
+    if (values.saveFindReplace && document_.Load()) {
+        document_.ReplaceHistorySection(replacement ? "Recent Replace" : "Recent Find", {});
+        document_.Save();
+    }
+}
+
 void SettingsStore::RemoveRecentFile(size_t index) {
     if (index >= values.recentFiles.size()) return;
     const wxString removed = values.recentFiles[index];

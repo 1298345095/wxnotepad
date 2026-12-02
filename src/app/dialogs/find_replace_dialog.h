@@ -13,12 +13,14 @@ class wxButton;
 class wxCheckBox;
 class EditorControl;
 class wxHyperlinkCtrl;
+class wxChoice;
+class wxBoxSizer;
 
 class FindReplaceDialog final : public wxDialog {
 public:
     FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
                       std::function<void(const FindResult&)> reportFind, std::function<void(wxKeyEvent&)> onKey,
-                      int selectionOptions = SelectOption_Default);
+                      int selectionOptions = SelectOption_Default, std::function<void(bool)> clearHistory = {});
     void Present(bool replace, int selectionOptions = SelectOption_Default, bool toggle = false);
     ~FindReplaceDialog() override;
     void Find(SearchDirection direction, bool extendSelection = false);
@@ -27,8 +29,12 @@ private:
     EditorControl& editor_;
     SearchSession& search_;
     std::function<void(const FindResult&)> reportFind_;
+    std::function<void(bool)> clearHistory_;
     wxTextCtrl* query_;
     wxTextCtrl* replacement_;
+    wxChoice* findHistory_;
+    wxChoice* replaceHistory_;
+    wxBoxSizer* replaceHistoryRow_;
     wxCheckBox* matchCase_;
     wxCheckBox* wholeWord_;
     wxCheckBox* regularExpression_;
@@ -36,6 +42,7 @@ private:
     wxCheckBox* wildcardSearch_;
     wxCheckBox* wrapAround_;
     wxCheckBox* bookmarkMatchedLines_;
+    wxCheckBox* closeAfterAction_;
     wxButton* findAllButton_;
     wxButton* selectAllButton_;
     wxStaticText* findAllResult_;
@@ -53,6 +60,9 @@ private:
     bool HandleSearchKey(const wxKeyEvent& event);
     void UpdateButtons();
     void ConfigureSearch();
+    wxBoxSizer* AddHistory(wxTextCtrl& input, bool replacement);
+    void RefreshHistory();
+    void CloseAfterAction(bool forwardFind = false);
     void SaveFindText();
     void FindSelection(SearchDirection direction);
     void FindAll(bool selectAll = false);

@@ -247,6 +247,10 @@ void SearchSession::Remember(bool replacement) {
     }
 }
 
+void SearchSession::ClearHistory(bool replacement) {
+    (replacement ? recentReplace_ : recentFind_).clear();
+}
+
 std::optional<size_t> SearchSession::MatchCount() {
     return editor_.Occurrences().FindAllCount();
 }

@@ -26,6 +26,8 @@ struct SearchRequest {
     SearchOptions options;
     bool wrapAround = true;
     bool bookmarkMatchedLines = false;
+    bool closeAfterFind = false;
+    bool closeAfterReplace = false;
 };
 
 enum class SearchDirection : uint8_t { Forward, Backward };
@@ -64,6 +66,7 @@ public:
     void SetWrapConfirmation(std::function<bool(SearchDirection)> confirm);
     void RestoreHistory(std::vector<wxString> find, std::vector<wxString> replace, bool lastReplaceEmpty);
     void Remember(bool replacement);
+    void ClearHistory(bool replacement);
     const std::vector<wxString>& RecentFind() const { return recentFind_; }
     const std::vector<wxString>& RecentReplace() const { return recentReplace_; }
     bool LastReplaceEmpty() const { return lastReplaceEmpty_; }
