@@ -13,6 +13,20 @@ namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void PresentReady(FindReplaceDialog& dialog, bool replace, bool toggle = false) {
+#ifdef __WXGTK__
+    NativePresentation::ShownWindows presentation(&dialog, true);
+#endif
+    dialog.Present(replace, 0, toggle);
+#ifdef __WXGTK__
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!presentation.Complete() && std::chrono::steady_clock::now() < deadline) {
+        NativeSearch::DispatchEvents(&dialog);
+        wxMilliSleep(10);
+    }
+    Require(presentation.Complete(), "native Find/Replace finishes mapping before the next user action");
+#endif
+}
 void SetNativeShift(bool down) {
 #ifdef __WXMSW__
     INPUT input{};
@@ -90,7 +104,7 @@ public:
                 editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("older target"));
                 editor->Send(Scintilla::Message::SetSel, 0, 0);
                 NativePaint::Complete(editor);
-                dialog->Present(true, 0);
+                PresentReady(*dialog, true);
                 auto* history = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
                 auto* replacements = wxDynamicCast(wxWindow::FindWindowByName("Replace history", frame), wxChoice);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
@@ -126,7 +140,7 @@ public:
                             query->GetValue() == "draft query" && search.LastReplaceEmpty(),
                         "clearing Replace retains both drafts and the last-empty replacement identity");
                 std::puts("PASS: independent history clearing retains draft and submitted state");
-                dialog->Present(false, 0, true);
+                PresentReady(*dialog, false, true);
                 auto* close = wxDynamicCast(wxWindow::FindWindowByName("Close after action", frame), wxCheckBox);
                 Require(close && !close->GetValue(), "Find exposes the original independent close preference");
                 NativeSearch::Toggle(close, true);
@@ -135,7 +149,7 @@ public:
                 NativeSearch::Click(dialog.get(), wxID_FORWARD);
                 Require(!dialog->IsShown() && hiddenAtFindResult,
                         "Find closes and hands off focus before reporting its real result");
-                dialog->Present(true, 0);
+                PresentReady(*dialog, true);
                 Require(!close->GetValue(), "ordinary Replace reopening uses its separate close preference");
                 NativeSearch::Toggle(close, true);
                 NativeSearch::Click(dialog.get(), wxID_FORWARD);
@@ -153,23 +167,23 @@ public:
                 NativeSearch::Selection(editor, 0, 12, "dedicated extend-next command extends the editor selection");
                 Require(!dialog->IsShown() && hiddenAtFindResult,
                         "dedicated extend-next closes Replace before feedback despite sharing forward extension");
-                dialog->Present(true, 0);
+                PresentReady(*dialog, true);
                 NativePaint::Complete(editor);
                 NativeSearch::Click(dialog.get(), wxID_BACKWARD);
                 Require(!dialog->IsShown() && hiddenAtFindResult,
                         "Replace Find Previous honors close preference before reporting result");
-                dialog->Present(false, 0);
+                PresentReady(*dialog, false);
                 Require(close->GetValue(), "Find retains its independently committed close preference");
                 NativeSearch::Toggle(close, false);
-                dialog->Present(true, 0, true);
+                PresentReady(*dialog, true, true);
                 Require(close->GetValue(), "mode switch discards draft close edits and carries committed source bit");
                 NativeSearch::Click(dialog.get(), wxID_CANCEL);
-                dialog->Present(false, 0);
+                PresentReady(*dialog, false);
                 Require(close->GetValue(), "Close itself never commits a draft close preference");
                 query->SetValue("absent");
                 NativeSearch::Click(dialog.get(), wxID_FORWARD);
                 Require(hiddenAtFindResult && !dialog->IsShown(), "not-found Find closes before feedback");
-                dialog->Present(false, 0);
+                PresentReady(*dialog, false);
                 auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
                 NativeSearch::Toggle(regex, true);
                 query->SetValue("[");
@@ -179,7 +193,7 @@ public:
                 const auto prepareReplacement = [&] {
                     editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
                     editor->Send(Scintilla::Message::SetSel, 0, 6);
-                    dialog->Present(true, 0);
+                    PresentReady(*dialog, true);
                     NativeSearch::Toggle(regex, false);
                     query->SetValue("target");
                     replacement->SetValue("X");
@@ -206,7 +220,7 @@ public:
                 replacements->GetEventHandler()->ProcessEvent(chooseReplacement);
                 NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
                 Require(NativeSearch::Text(editor) == "X X", "selected replacement history drives actual replacement");
-                dialog->Present(true, 0);
+                PresentReady(*dialog, true);
                 NativeSearch::Toggle(close, false);
                 for (int index = 0; index < 35; ++index) {
                     query->SetValue(wxString::Format("history-%d", index));
@@ -226,7 +240,7 @@ public:
                 std::puts("PASS: replacement history, all close actions, original capacity and full-length fields");
                 NativeSearch::Click(dialog.get(), wxID_CANCEL);
                 editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
-                dialog->Present(false, 0);
+                PresentReady(*dialog, false);
                 query->SetValue("target");
                 NativeSearch::Toggle(close, true);
                 NativePaint::Complete(editor);
