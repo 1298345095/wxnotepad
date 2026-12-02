@@ -204,6 +204,7 @@ The interface has a small set of operations:
 | Configure search | Query, replacement, options, wrap setting | Updated session; relevant match state invalidated |
 | Find | Direction and optional extended selection | Found/no match/invalid pattern/empty query/cancelled, matched byte range and wrap status |
 | Find all | Current configured search and bookmark option | Whole-document match count or error; original occurrence indicators and optional line bookmarks |
+| Select all matches | Current configured search and bookmark option | Match count or error; actual original-compatible multiselections |
 | Replace one | Current configured search | Whether a replacement occurred and the following search outcome |
 | Replace all | Current configured search | Replacement count, whether bytes changed, or an error |
 | Replace in selection | Current configured search and live editor selection | Replacement count, whether bytes changed, or an error/rectangular-selection outcome |
@@ -233,6 +234,12 @@ query/options changes or edits. Find All bookmarks survive ordinary mark
 invalidation and are replaced by the next Find All request. Document replacement
 also clears bookmarks, including transitions between two empty documents.
 
+Select All uses this same incremental scan in selection mode. It keeps individual
+nonempty match ranges instead of aggregating adjacent indicator ranges and uses
+the original first-batch and main-selection rules. Empty matches still contribute
+to the original count/progress rules. The scan owns selection generation; callers
+do not repeat the search or copy document text into another matching model.
+
 Regex search uses the pinned target-local context and backward line-by-line
 path. Find resumes directly at the selection endpoint, including an empty match.
 Replace revalidates captures from selection start to document end; Replace All
@@ -250,6 +257,12 @@ outcome is presented as a native warning by the dialog.
 F3, Shift+F3, menu items and dialog buttons share the operations. The frame formats
 outcomes for the status bar and presents search feedback; the dialog formats replacement counts. Do not build
 a second search engine or copy the document into a searchable application model.
+
+History selectors share the session's find/replacement MRUs while the text controls
+retain full-length query input. Clearing a list goes through the session and a
+frame-supplied persistence callback. Close-after-action preferences are carried in
+the request and serialized through the existing search-settings mapping; the dialog
+performs the original close/focus transition before dispatching the shared action.
 
 ### DocumentSession as the document transition owner
 
