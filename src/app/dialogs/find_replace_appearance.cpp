@@ -23,8 +23,10 @@ constexpr int MonospacedFontOption = 4;
 } // namespace
 
 void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
+    // TRANSLATORS: Find/Replace opacity checkbox; original IDD_FIND/IDD_REPLACE IDC_TRANSPARENT.
     transparentOnBlur_ = new wxCheckBox(this, wxID_ANY, _("Transparent on losing focus"));
     transparentOnBlur_->SetName("Transparent on losing focus");
+    // TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
     monospacedFont_ = new wxCheckBox(this, wxID_ANY, _("Use monospaced font"));
     monospacedFont_->SetName("Use monospaced font");
     for (auto* option : {transparentOnBlur_, monospacedFont_})
@@ -33,8 +35,10 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
     appearanceCapability_->SetName("Dialog appearance availability");
     fields.Add(appearanceCapability_, 0, wxTOP, FromDIP(DialogLayout::GapDip));
     auto* positionButtons = new wxBoxSizer(wxHORIZONTAL);
+    // TRANSLATORS: Save Find/Replace dialog position relative to its parent; original IDC_SAVEPOSITION.
     saveDialogPosition_ = new wxButton(this, wxID_ANY, _("Save Position"));
     saveDialogPosition_->SetName("Save dialog position");
+    // TRANSLATORS: Clear saved Find/Replace offsets and centre the dialog; original IDC_RESETPOSITION.
     resetDialogPosition_ = new wxButton(this, wxID_ANY, _("Reset Position"));
     resetDialogPosition_->SetName("Reset dialog position");
     positionButtons->Add(saveDialogPosition_, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
@@ -91,9 +95,11 @@ void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettin
     monospacedFont_->SetValue((settings.findReplaceOption & MonospacedFontOption) != 0);
     const bool available = !appearanceTransparencyFailed_ && SupportsNativeWindowTransparency(*this);
     transparentOnBlur_->Enable(available);
+    // TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
     const auto opacityUnavailable = available ? wxString{} : _("Window transparency is unavailable on this desktop.");
     transparentOnBlur_->SetToolTip(opacityUnavailable);
     const bool coordinates = HasGlobalWindowCoordinates();
+    // TRANSLATORS: Capability notice/tooltip for disabled IDC_SAVEPOSITION/IDC_RESETPOSITION; no original message.
     const auto positionUnavailable =
         coordinates ? wxString{} : _("Positioning is managed by this desktop. Saved positions are retained.");
     saveDialogPosition_->Enable(coordinates);
