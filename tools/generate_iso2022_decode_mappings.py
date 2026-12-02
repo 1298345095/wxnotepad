@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
+from report_paths import report_path
+
 
 def array(lines, name, values, type_name):
     lines.append(f"constexpr std::array<{type_name}, {len(values)}> {name} = {{{{")
@@ -17,6 +19,7 @@ def main():
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    output = report_path(args.output, Path.cwd().resolve())
     lines = [
         "// Independent Windows NLS observations; see tests/fixtures/encoding_325/README.md.",
         "// Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.",
@@ -31,7 +34,7 @@ def main():
                 assert len(text) == 1
                 pairs[value - 0xA100] = ord(text)
         array(lines, f"iso2022Page{page}Pairs", pairs, "char16_t")
-    args.output.write_text("\n".join(lines) + "\n", encoding="utf8")
+    output.write_text("\n".join(lines) + "\n", encoding="utf8")
 
 
 if __name__ == "__main__":

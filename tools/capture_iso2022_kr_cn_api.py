@@ -5,9 +5,11 @@ import json
 import sys
 from pathlib import Path
 
+from report_paths import report_path
+
 
 def main():
-    output = Path(sys.argv[1])
+    output = report_path(Path(sys.argv[1]), Path.cwd().resolve())
     output.mkdir(parents=True, exist_ok=True)
     kernel = c.WinDLL("kernel32", use_last_error=True)
     kernel.MultiByteToWideChar.argtypes = [c.c_uint, c.c_uint, c.c_void_p, c.c_int, c.c_void_p, c.c_int]
@@ -35,15 +37,21 @@ def main():
         for value in range(65536):
             text = decode(prefix + b"0!" + value.to_bytes(2, "big"))
             rows.append(text[len(sentinel) :] if text is not None and text.startswith(sentinel) else None)
-        (output / f"{name}.pairs.json").write_text(json.dumps(rows, ensure_ascii=True), encoding="utf8")
+        report_path(output / f"{name}.pairs.json", output).write_text(
+            json.dumps(rows, ensure_ascii=True), encoding="utf8"
+        )
         singles = [decode(prefix + b"0!" + bytes([value])) for value in range(256)]
         singles = [
             text[len(sentinel) :] if text is not None and text.startswith(sentinel) else None for text in singles
         ]
-        (output / f"{name}.singles.json").write_text(json.dumps(singles, ensure_ascii=True), encoding="utf8")
+        report_path(output / f"{name}.singles.json", output).write_text(
+            json.dumps(singles, ensure_ascii=True), encoding="utf8"
+        )
     for name, prefix in (("ascii", b""), ("kana", b"\x1b(I")):
         rows = [decode(prefix + bytes([value])) for value in range(256)]
-        (output / f"{name}.singles.json").write_text(json.dumps(rows, ensure_ascii=True), encoding="utf8")
+        report_path(output / f"{name}.singles.json", output).write_text(
+            json.dumps(rows, ensure_ascii=True), encoding="utf8"
+        )
     for page in (20936, 20000):
         leads = [value for value in range(256) if kernel.IsDBCSLeadByteEx(page, value)]
         rows = {
@@ -54,7 +62,9 @@ def main():
                 [lead * 256 + trail, decode(bytes([lead, trail]), page)] for lead in leads for trail in range(256)
             ],
         }
-        (output / f"cp{page}.decode.json").write_text(json.dumps(rows, ensure_ascii=True), encoding="utf8")
+        report_path(output / f"cp{page}.decode.json", output).write_text(
+            json.dumps(rows, ensure_ascii=True), encoding="utf8"
+        )
     byte_target = c.create_string_buffer(64)
     for page in (50225, 50227, 50229):
         rows = []
@@ -64,7 +74,7 @@ def main():
             text = chr(value)
             count = kernel.WideCharToMultiByte(page, 0, text, 1, byte_target, len(byte_target), None, None)
             rows.append([value, byte_target.raw[:count].hex()])
-        (output / f"cp{page}.encode.json").write_text(json.dumps(rows), encoding="utf8")
+        report_path(output / f"cp{page}.encode.json", output).write_text(json.dumps(rows), encoding="utf8")
     # Inventory every short escape shape instead of assuming IANA names match.
     rows = []
     for middle in (b"", b"(", b")", b"$", b"$(", b"$)", b"$*", b"$+"):
@@ -73,12 +83,17 @@ def main():
             text = decode(data)
             if text != data.decode("ascii"):
                 rows.append([data.hex(), text])
-    (output / "escapes.json").write_text(json.dumps(rows, ensure_ascii=True, indent=2), encoding="utf8")
+    report_path(output / "escapes.json", output).write_text(
+        json.dumps(rows, ensure_ascii=True, indent=2), encoding="utf8"
+    )
     if len(sys.argv) > 2:
-        cases = Path(sys.argv[2])
+        cases = Path(sys.argv[2]).resolve()
         for page in (50225, 50227, 50229):
             rows = []
-            for line in (cases / f"cp{page}.cases.txt").read_text(encoding="ascii").splitlines():
+            source = (cases / f"cp{page}.cases.txt").resolve()
+            if not source.is_relative_to(cases):
+                raise ValueError(f"Case file must stay within the cases directory: {source}")
+            for line in source.read_text(encoding="ascii").splitlines():
                 encoded, _, _ = line.split("\t")
                 data = bytes.fromhex(encoded)
                 text = decode(data, page) or ""
@@ -91,7 +106,9 @@ def main():
                     else 0
                 )
                 rows.append("\t".join((encoded, text.encode().hex(), saved.raw[:count].hex())))
-            (output / f"cp{page}.converter-cases.txt").write_text("\n".join(rows) + "\n", encoding="ascii")
+            report_path(output / f"cp{page}.converter-cases.txt", output).write_text(
+                "\n".join(rows) + "\n", encoding="ascii"
+            )
     print("Captured original NLS ISO-2022 mappings and escape inventory", flush=True)
 
 
