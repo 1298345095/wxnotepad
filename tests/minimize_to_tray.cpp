@@ -484,9 +484,10 @@ void ClickTray(const NativeTrayEntry& entry, const wxString& title, bool right =
             element->get_CurrentName(&name);
             element->get_CurrentProcessId(&process);
             const wxString caption(name ? name : L"");
-            overflowProxy = static_cast<DWORD>(process) == shellProcess &&
-                            (caption == "Show hidden icons" || caption == wxString::FromUTF8("显示隐藏的图标") ||
-                             caption == wxString::FromUTF8("顯示隱藏的圖示"));
+            overflowProxy =
+                static_cast<DWORD>(process) == shellProcess &&
+                (caption.CmpNoCase("Show hidden icons") == 0 || caption == wxString::FromUTF8("显示隐藏的图标") ||
+                 caption == wxString::FromUTF8("顯示隱藏的圖示"));
             if (!visible)
                 std::printf("Native Shell publication proxy name=%s owned=%d\n", caption.utf8_str().data(),
                             static_cast<DWORD>(process) == shellProcess);
