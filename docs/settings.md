@@ -195,6 +195,35 @@ keeps the port's existing Boost behavior; an imported explicit low-bit-off value
 selects POSIX. Save Find Text clears the active regex flags, including DotAll,
 and keeps the separate engine preference.
 
+**Upgrading older wxnotepad search settings.** Older versions always ran regex
+searches with Boost, but did not consistently encode that engine in the original
+INI fields. An ordinary default save omitted `FindReplaceOption`, so a default
+configuration with no saved POSIX search flags continues to use Boost. Other
+supported old configurations can change behavior:
+
+| Old wxnotepad choice, with actual Boost matching | Saved field | Interpretation after upgrading |
+| --- | --- | --- |
+| Bookmark matched line enabled | `FindReplaceOption=10` | POSIX preference |
+| Wrap around disabled | `FindReplaceOption=66` | POSIX preference |
+| Both options changed | `FindReplaceOption=74` | POSIX preference |
+| Remembered submitted regex with the engine bit off | Regex bits `0x60` in `FindReplaceFlag` | POSIX submitted matcher |
+
+The same fields can represent an intentional POSIX choice from Notepad4. There
+is no reliable engine-origin/version marker in these older files. The upgraded
+reader therefore follows the original field meanings for both imported and
+existing configurations. This explicitly accepted legacy difference can change
+regex matches or replacement results; it does not change the new-configuration
+Boost default. For example, the Boost query `(a|b)` matches `b`, while the original
+POSIX path does not.
+
+To keep the old wxnotepad Boost behavior, open Find, enable Regular expression
+and Use Boost Regex, submit a search once, then use Save Settings Now (F7).
+Submitting updates the active matcher as well as the separate engine preference;
+merely toggling the engine and closing can leave old submitted flags in place.
+Keep Remember Search Options enabled if submitted query/flags should survive
+restart. Existing bookmark, wrap and unrelated preferences are retained. No
+automatic origin guess or one-time migration prompt is applied.
+
 Dialog appearance uses `FindReplaceOption` bits `2` (transparent when inactive)
 and `4` (monospaced input and history controls). `[Settings2] FindReplaceOpacityLevel`
 is load-only: `0..100`, default/fallback `75`; a settings save retains the original

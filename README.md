@@ -175,6 +175,14 @@ stopping rules. See the [original regex behavior record](docs/observations/origi
 Invalid Boost patterns report an error without editing the document. The original
 POSIX path can report an invalid pattern as no match.
 
+**Upgrading older wxnotepad search settings:** older versions always executed
+regular expressions with Boost, but could save POSIX flags after changing
+bookmarks/wrap options or remembering a regex search. Those saved fields now
+select POSIX according to their original Notepad4 meaning, so regex results can
+change. New configurations still default to Boost. To retain the old Boost
+behavior, check Use Boost Regex, submit a regular-expression search once, then
+save settings (F7). See the [settings migration details](docs/settings.md).
+
 The dialog also has its own monospaced-font, transparency-on-blur and saved-position
 controls. Save Position and Reset Position affect the search dialog independently
 of the main window's position history. Windows and composited X11 support the
