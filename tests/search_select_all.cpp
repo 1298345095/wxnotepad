@@ -208,7 +208,7 @@ void TypingAndHistory(EditorFrame* frame, const FindControls& find) {
         editor->Send(Message::SetUndoSelectionHistory,
                      static_cast<uintptr_t>(std::to_underlying(Scintilla::UndoSelectionHistoryOption::Enabled)));
         find.Select("one", 3);
-        Require(editor->Send(Message::GetMultipleSelection) == multiple,
+        Require((editor->Send(Message::GetMultipleSelection) != 0) == multiple,
                 "Select All leaves the multiple-selection preference unchanged");
         NativeSearch::Click(find.query->GetParent(), wxID_CANCEL);
         NativeType(editor);
