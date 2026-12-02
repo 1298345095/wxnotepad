@@ -83,7 +83,16 @@ enum class FileEncoding {
     MacKorean,
     EucKr,
     Johab,
-    EucJp
+    EucJp,
+    Iso2022Kr,
+    Iso2022CnSimplified,
+    Iso2022CnTraditional,
+    ChineseCns,
+    Utf7,
+    Hz,
+    Iso2022Jp,
+    CsIso2022Jp,
+    Iso2022JpSosi
 };
 struct FileEncodingInfo {
     FileEncoding encoding;
@@ -92,6 +101,7 @@ struct FileEncodingInfo {
     const char* observationName;
 };
 const FileEncodingInfo& FindFileEncodingInfo(FileEncoding encoding);
+bool IsSevenBitFileEncoding(FileEncoding encoding);
 
 enum class QuickReloadEncoding : std::uint8_t { Ansi, Oem, Default };
 struct EncodingChoice {

@@ -410,6 +410,11 @@ void CheckConfiguredDetection(EditorControl* editor, const std::filesystem::path
     check("default-oem.txt", "\x{ec}", "∞", Dos437, false, westernDefault);
     check("default-oem-ascii.txt", "plain", "plain", Dos437, false, westernDefault);
 
+    const auto cnsChoice = DefaultEncodingChoice(20000);
+    Require(cnsChoice.has_value(), "CNS numeric identity is supported");
+    check("supported-cns.txt", "# coding: xchinesecns\nplain", "# coding: xchinesecns\nplain", cnsChoice->encoding,
+          false);
+
     const auto retained = directory / "retained.txt";
     std::ofstream(retained, std::ios::binary) << "\x{ef}\x{bb}\x{bf}keep";
     DocumentSession protectedDocument(*editor);
@@ -423,11 +428,11 @@ void CheckConfiguredDetection(EditorControl* editor, const std::filesystem::path
                 "failed or cancelled automatic Open retains editor, history, path and encoding");
     };
     const auto unsupported = directory / "unsupported.txt";
-    std::ofstream(unsupported, std::ios::binary) << "# coding: xchinesecns\nplain";
-    const auto rejected = protectedDocument.Load(DocumentLoad::Open{TestFiles::Filename(unsupported)});
-    Require(rejected.status == OpenStatus::Failed && rejected.error.Contains("20000") &&
-                rejected.error.Contains("not migrated"),
-            "recognized unsupported encoding is explicit");
+    std::ofstream(unsupported, std::ios::binary) << "\x{ff}";
+    const auto rejected = protectedDocument.Load(DocumentLoad::Open{TestFiles::Filename(unsupported), Utf8});
+    Require(rejected.status == OpenStatus::Failed && rejected.error.Contains("UTF-8") &&
+                rejected.error.Contains("No other encoding was assumed"),
+            "explicit malformed source reports its encoding failure without fallback");
     unchanged();
     std::ofstream(unsupported, std::ios::binary).write("\x{fe}\x{ff}\0A", 4);
     Require(

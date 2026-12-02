@@ -3178,6 +3178,26 @@ msgstr "輸入法指標"
 msgid "INI Files (*.ini)|*.ini|All Files (*)|*"
 msgstr "INI 檔案 (*.ini)|*.ini|所有檔案 (*)|*"
 
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_JP_SOSI, CP50222.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (allow 1 byte Kana - SO/SI)"
+msgstr "ISO 2022 (允許單位元組假名 - SO/SI)"
+
+#. TRANSLATORS: Original IDS_ENCODING_CS_ISO2022_JP, CP50221.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (allow 1 byte Kana)"
+msgstr "ISO 2022 (允許單位元組假名)"
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_JP, CP50220.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 (no halfwidth Katakana)"
+msgstr "ISO 2022 (無半寬片假名)"
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_KR, code page 50225.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "ISO 2022 Korean"
+msgstr "ISO 2022 韓文"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "ISO 8859-5"
 msgstr "ISO 8859-5"
@@ -5047,6 +5067,16 @@ msgstr "簡體中文 (GB18030)"
 msgid "Simplified Chinese (GBK, GB2312)"
 msgstr "簡體中文 (GBK, GB2312)"
 
+#. TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (HZ-GB2312)"
+msgstr "簡體中文 (HZ-GB2312)"
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Simplified Chinese (ISO 2022)"
+msgstr "簡體中文 (ISO 2022)"
+
 #. TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Simplified Chinese (Mac)"
@@ -5625,6 +5655,16 @@ msgstr "上："
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Traditional Chinese (Big5, Big5-HKSCS)"
 msgstr "繁體中文 (Big5, Big5-HKSCS)"
+
+#. TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (CNS)"
+msgstr "繁體中文 (CNS)"
+
+#. TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
+#: src/app/dialogs/document_dialogs.cpp
+msgid "Traditional Chinese (ISO 2022)"
+msgstr "繁體中文 (ISO 2022)"
 
 #. TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
 #: src/app/dialogs/document_dialogs.cpp

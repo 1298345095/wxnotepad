@@ -310,23 +310,30 @@ def failures(executable, root):
     target = root / "unreadable 中文😀.txt"
     original = b"caf\xe9\r\n"
     target.write_bytes(original)
-    for code, preference, title, not_migrated, cannot_read in (
-        ("en", 1033, "Could not open file", "not migrated", "Could not open the file for reading."),
-        ("zh_CN", 2052, "无法打开文件", "尚未迁移", "无法打开文件以读取。"),
-        ("zh_TW", 1028, "無法開啟檔案", "尚未移植", "無法開啟檔案進行讀取。"),
+    for code, preference, title, operand_title, missing_encoding, cannot_read in (
+        (
+            "en",
+            1033,
+            "Could not open file",
+            "Command Line Error",
+            'Option "-e" requires a parameter.',
+            "Could not open the file for reading.",
+        ),
+        ("zh_CN", 2052, "无法打开文件", "命令行错误", "选项“-e”需要参数。", "无法打开文件以读取。"),
+        ("zh_TW", 1028, "無法開啟檔案", "命令列錯誤", "選項「-e」需要參數。", "無法開啟檔案進行讀取。"),
     ):
         settings(executable.parent / "Notepad4.ini", preference)
         app = pending_start(
             executable,
-            root / (code + "-unsupported"),
+            root / (code + "-missing-encoding"),
             environment(executable, root / "children", code),
-            ("-e", "utf-7", str(target)),
+            ("-e",),
             root,
         )
         try:
-            window = dialogs.wait(app.process, title, message="65000")
+            window = dialogs.wait(app.process, operand_title, message=missing_encoding)
             text = "\n".join(dialogs.texts(window))
-            assert "65000" in text and not_migrated in text, text
+            assert missing_encoding in text, text
             dialogs.answer(app.process, "ok", window=window)
             assert app.process.wait(timeout=10) != 0
             assert not (app.folder / "state").exists()
@@ -352,7 +359,7 @@ def failures(executable, root):
                 app.stop()
         assert target.read_bytes() == original
     print(
-        "PASS: localized unavailable-codec and read failures preserve bytes, report failure and retain no partial load",
+        "PASS: localized missing-encoding-operand and read failures preserve bytes, report failure and retain no partial load",
         flush=True,
     )
 

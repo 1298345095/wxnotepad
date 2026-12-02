@@ -1,11 +1,36 @@
 # Original encoding selection
 
+The Japanese catalog also delivers the three separate original ISO-2022-JP
+identities: CP50220 (no halfwidth Katakana), CP50221 (ESC(I one-byte Kana), and
+CP50222 (SO/SI Kana). Their numeric settings, original aliases, labels and
+identifiers remain distinct. CP50220 expands halfwidth kana to fullwidth JIS;
+CP50221 and CP50222 emit their independently captured designation/shift bytes.
+All three preserve the original JIS X 0212 repertoire and zero-flags Save
+behavior: unrepresentable characters silently substitute without a loss prompt.
+No ISO-2022 detection heuristic is added; explicit source selection and the
+existing default/ASCII preferences control decoding.
+
+Windows uses each actual numeric NLS code page. Linux uses independently
+captured mappings and measured state handling because its generic ISO-2022-JP
+converters do not supply these three Windows variants. Undesignated high-bit
+fragments remain literal raw bytes on Linux, including byte sequences that
+happen to form valid UTF-8; Windows retains its original host-ACP fallback.
+External explicit selection keeps the chosen ISO identity for high-bit input,
+an approved correction to the original ANSI fallback. Internal New Window and
+Restart carry the actual last disk source separately from the selected current
+Save format for the new seven-bit codecs. This preserves source/current
+differences without decoding the file using an unsaved destination choice.
+Independent original fixtures and approved-policy differences are recorded in
+`tests/fixtures/encoding_324/README.md`.
+
 File > Encoding changes the live document's destination format. The delivered
 direct choices retain the original order: ANSI (when its native codec is
 delivered), UTF-8, UTF-8 BOM, UTF-16LE BOM and UTF-16BE BOM. More (F9) offers those formats,
-BOM-less UTF-16LE/UTF-16BE, GBK, GB18030, Big5, Windows-1250–1258 and Windows-874,
-DOS-437 and the explicit OEM/DOS pages listed below, CP932, CP949, EUC-KR, Johab, ISO-8859-1–10, -13–16,
-ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below in their original catalog groups and
+BOM-less UTF-16LE/UTF-16BE, UTF-7, GBK, GB18030, Big5, Chinese CNS, HZ,
+all six ISO-2022 variants listed below,
+Windows-1250–1258 and Windows-874, DOS-437 and the explicit OEM/DOS pages listed
+below, CP932, CP949, EUC-JP, EUC-KR, Johab, ISO-8859-1–10, -13–16,
+ISO-8859-6-I/-8-I, KOI8-R/U and the sixteen Macintosh pages below in their original catalog groups and
 names. It selects the current identity and retains it on cancellation. F9
 neither reloads nor saves the file; F8 below continues to select the source
 codec for a disk reload.
@@ -26,8 +51,8 @@ all state. A native conversion clears read-only mode, markers and Undo/Redo,
 and invalidates the original encoding for nonempty text. The original core in
 this port always owns UTF-8 text, so the native adapter round-trips through the
 system codec instead of changing the core code page. UTF-8 native locales
-retain the original same-code-page early return. Unsupported native codecs
-remain unavailable until their codec tickets are delivered.
+retain the original same-code-page early return. A native mapping outside the
+delivered catalog remains unavailable and reports an encoding error.
 
 `DocumentSession::SelectEncoding` owns the confirmation condition and the ensuing
 transition. Its optional decision callback receives either a nonempty ANSI
@@ -58,9 +83,11 @@ take effect on the next Open/reload through the decision order below.
 
 ## Automatic source detection
 
-The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, Windows CP936 (GBK),
-CP54936 (GB18030), CP950 (Big5), Windows-1250–1258 and Windows-874, DOS-437 and
-the sixteen explicit OEM/DOS pages below, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below, with
+The migrated codecs include UTF-8, UTF-16LE, UTF-16BE, UTF-7, Windows CP936 (GBK),
+CP54936 (GB18030), CP950 (Big5), CP20000 (Chinese CNS), HZ, all six ISO-2022
+variants listed below, CP932, CP949,
+EUC-JP, EUC-KR, Johab, Windows-1250–1258 and Windows-874, DOS-437 and
+the sixteen explicit OEM/DOS pages below, ISO-8859-1–10, -13–16, ISO-8859-6-I/-8-I, KOI8-R/U and the sixteen Macintosh pages below, with
 UTF-8/UTF-16 BOM metadata retained by Save. `DocumentSession::Load` applies
 Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`'s
 `EditDetermineEncoding` decision order. Explicit Open As is authoritative.
@@ -127,10 +154,11 @@ Cancellation after detection also preserves that state. Saving retains
 the selected codec and BOM; the #59 legacy-loss and #60 reopen rules remain in
 the same session flow.
 
-File > Reload > With Encoding (F8) offers UTF-8, UTF-16LE, UTF-16BE, GBK,
-GB18030, Big5, Windows-1252, DOS-437, Windows-932, Windows-949, Windows-1250,
+File > Reload > With Encoding (F8) offers UTF-8, UTF-16LE, UTF-16BE, UTF-7, GBK,
+GB18030, Big5, Chinese CNS, HZ, all six ISO-2022 variants, EUC-JP, EUC-KR, Johab,
+Windows-1252, DOS-437, Windows-932, Windows-949, Windows-1250,
 Windows-1251, Windows-1253–1258, Windows-874, ISO-8859-1–10, -13–16,
-ISO-8859-6-I/-8-I, KOI8-R/U and the twelve Macintosh pages below as explicit
+ISO-8859-6-I/-8-I, KOI8-R/U and the sixteen Macintosh pages below as explicit
 source codecs. Its initial selection normalizes loaded BOM variants to their
 source codec; a native ANSI identity starts without an explicit source choice.
 A native OEM identity also starts without an explicit source choice.
@@ -231,22 +259,71 @@ observations also compared all BMP scalar encodes against glibc. Smaller real
 file tests cover empty/ASCII, malformed/truncated data, embedded NUL, mixed EOL,
 F8/F9 and native loss cancellation, save variants, backups and save-point history.
 
-## Remaining codec catalog
+## Original codec catalog
 
 Catalog metadata is retained in
-`src/document/encoding/original_encoding_catalog.h` so recognized unsupported
-choices are reported rather than relabeled. The remaining original codecs are:
+`src/document/encoding/original_encoding_catalog.h`, preserving the pinned
+original names, aliases and numeric settings. All explicit encodings in that
+pinned catalog are now delivered on Windows and Linux. The final groups are:
 
-| Group | Unmigrated encodings / code pages |
-| --- | --- |
-| Unicode | UTF-7 (65000) |
-| Asian | EUC-JP 20932, Chinese CNS 20000 |
-| Macintosh | 10008, 10002, 10001, 10003 |
-| Stateful | HZ 52936; ISO-2022 50220, 50221, 50222, 50225, 50227, 50229 |
+| Group | Encodings / code pages | Status |
+| --- | --- | --- |
+| Unicode | UTF-7 (65000; persisted setting 8) | Delivered |
+| Asian | EUC-JP 20932, Chinese CNS 20000 | Delivered |
+| Macintosh | 10008, 10002, 10001, 10003 | Delivered |
+| Stateful | HZ 52936 | Delivered |
+| Stateful | ISO-2022 Japanese 50220, 50221, 50222 | Delivered as distinct variants |
+| Stateful | ISO-2022 Korean 50225, Chinese 50227 and 50229 | Delivered as distinct variants |
 
 ANSI and OEM catalog entries resolve through the native inputs. They are usable
-only when the resulting codec is migrated. UTF-32 is outside this pinned
-original catalog.
+only when the resulting codec is delivered; an unknown native mapping still
+reports an encoding error. UTF-32 is outside this pinned original catalog.
+Invalid input to strict codecs still fails without replacing the live document,
+its path, encoding, selection or Undo/Redo history.
+
+## Chinese CNS and seven-bit stateful codecs
+
+Chinese CNS preserves CP20000, its `x-Chinese-CNS` and `xchinesecns` aliases,
+its identifier and its Chinese picker position independently of Big5 and
+EUC-TW. Windows uses numeric CP20000 NLS. Linux has no matching converter and
+uses independently captured original single/pair and reverse mappings. For
+example, CNS C4 A1 is U+4E00, while Big5 C4 A1 is U+7E82; CNS A1 21 is U+4E42,
+which EUC-TW encodes as 8E A2 A1 A1. Malformed pairs consume their non-NUL trail
+and produce `?`; a NUL remains separate. Save substitution is per UTF-16 unit.
+The [CNS fixtures](../tests/fixtures/encoding_321/README.md) retain original
+Open, canonical Save, malformed/NUL/mixed-EOL, loss, and source/current captures.
+
+UTF-7 preserves code page 65000, original persisted setting 8, `UTF-7`/`utf7`
+aliases and Unicode grouping. HZ preserves CP52936, `HZ-GB-2312`/`hzgb2312`/`hz`
+aliases and its separate Simplified Chinese identity. Their portable converters
+preserve measured Windows state, escape, shift, truncated-input and NUL behavior;
+HZ uses the independently captured CP20936 repertoire rather than a GBK alias.
+The [UTF-7/HZ fixtures](../tests/fixtures/encoding_323/README.md) distinguish
+independent original observations from numeric native conversion samples.
+
+Two original defects are intentionally corrected with user approval. Original
+HZ Save can write only NULs because its no-best-fit flag is invalid for CP52936;
+this port writes the actual numeric flags-zero conversion bytes and retains
+the existing loss confirmation/cancel flow. Cancel preserves source bytes and
+editor state; Save Copy retains its existing empty-destination boundary.
+Explicit UTF-7/HZ and ISO-2022 source selection also retains the requested
+identity for malformed high-bit input instead of falling back to native ANSI.
+Neither change adds an automatic encoding guess.
+
+Internal Restart/New Window handoff now carries the last successful disk
+read/write encoding separately when either that source or the current Save
+format is UTF-7, HZ or one of the six ISO-2022 variants. It decodes with that
+source, then applies the current encoding as the Save format. Handoffs involving
+neither a seven-bit source nor a seven-bit
+current encoding retain their documented original behavior, including the
+earlier multibyte cases. Public `-e` continues to select only the source encoding.
+
+On Linux, undesignated high-bit ISO-2022 fragments remain original raw bytes,
+including fragments that resemble valid UTF-8. Existing byte provenance carries
+them through edits and Undo/Redo; Save, Save As, Save Copy and backups preserve
+their literal values. They are not reinterpreted as CP936 or passed to the
+Unicode encoder. This user-approved platform choice leaves Windows native
+NLS/ACP behavior unchanged.
 
 ## Remaining Windows single-byte codecs
 
@@ -544,3 +621,33 @@ current choice is restored. A UTF-8 source with EUC-JP current is reinterpreted
 as CP20932 in the child. Its malformed/control characters can require loss
 confirmation and canonicalize on Save; tests assert the original child's real
 bytes instead of assuming a round trip.
+
+## Original ISO-2022 Korean and Chinese variants
+
+ISO 2022 Korean (50225), Simplified Chinese ISO 2022 (50227), and Traditional
+Chinese ISO 2022 (50229) preserve separate numeric settings, original aliases,
+encoding identifiers, picker groups and status identities. They share the
+existing explicit Open, F8/F9, default, Save/As/Copy, backup and process flows.
+No additional detection heuristic is introduced. ASCII-as-UTF-8 preferences
+continue to apply to automatically opened seven-bit files.
+
+Windows uses each original numeric NLS converter, including its actual native
+ANSI fallback for raw high-bit input. Linux uses the captured original state
+and repertoire mappings, rather than aliasing GNU ISO-2022-CN or KR. Korean,
+GB, both CNS planes and original Japanese designations retain state across
+lines; original malformed and embedded-NUL behavior is covered by independent
+[original file observations](../tests/fixtures/encoding_325/README.md).
+
+On Linux, bytes outside designated character sets remain literal raw bytes.
+Existing editor byte provenance follows those fragments through edits and Undo,
+and Save, Save As, Save Copy and backups preserve their actual values. This
+also covers raw fragments that happen to look like valid UTF-8. They are never
+passed to the Unicode encoder. This platform distinction avoids imposing one
+Windows machine's ANSI codepage on Linux. Windows retains true NLS behavior.
+
+These original zero-flags encodings silently substitute unsupported characters;
+they do not show a loss confirmation. Supplementary characters use two question
+marks. Canonical Save retains each variant's own designation and shift bytes,
+including CP50229's distinct CNS plane transitions and the original absence of
+a final shift-in byte. Internal Restart/New Window carries actual disk source
+separately from the current Save format for the newly delivered seven-bit codecs.

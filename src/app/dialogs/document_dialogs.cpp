@@ -114,6 +114,7 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
     using enum FileEncoding;
+    // Keep existing picker positions while adding the newly delivered codecs.
     constexpr std::array choices = {Utf8,
                                     Utf16Le,
                                     Gbk,
@@ -191,7 +192,16 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
                                     MacChineseSimplified,
                                     MacChineseTraditional,
                                     MacJapanese,
-                                    MacKorean};
+                                    MacKorean,
+                                    ChineseCns,
+                                    Utf7,
+                                    Hz,
+                                    Iso2022Jp,
+                                    CsIso2022Jp,
+                                    Iso2022JpSosi,
+                                    Iso2022Kr,
+                                    Iso2022CnSimplified,
+                                    Iso2022CnTraditional};
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -252,6 +262,7 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(unicode, "UTF-16BE", EncodingChoice(FileEncoding::Utf16Be));
     add(unicode, "UTF-8", EncodingChoice(FileEncoding::Utf8));
     add(unicode, _("UTF-8 with BOM"), EncodingChoice(FileEncoding::Utf8, true));
+    add(unicode, "UTF-7", EncodingChoice(FileEncoding::Utf7));
     const auto western = tree->AppendItem(root, _("Western European"));
     add(western, _("Latin-1 (Windows-1252)"), EncodingChoice(FileEncoding::Windows1252));
     // TRANSLATORS: Original encoding labels; Latin-1 and Latin-9 are distinct ISO repertoires.
@@ -295,9 +306,19 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(chinese, _("Simplified Chinese (GB18030)"), EncodingChoice(FileEncoding::Gb18030));
     // TRANSLATORS: Original IDS_ENCODING_MAC_GB2312, Macintosh simplified Chinese encoding.
     add(chinese, _("Simplified Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseSimplified));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNS, code page 50227.
+    add(chinese, _("Simplified Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnSimplified));
+
+    // TRANSLATORS: Original IDS_ENCODING_HZ_GB2312, stateful code page 52936.
+    add(chinese, _("Simplified Chinese (HZ-GB2312)"), EncodingChoice(FileEncoding::Hz));
     add(chinese, _("Traditional Chinese (Big5, Big5-HKSCS)"), EncodingChoice(FileEncoding::Big5));
+
+    // TRANSLATORS: Original IDS_ENCODING_CNS, Windows code page 20000, distinct from EUC-TW and Big5.
+    add(chinese, _("Traditional Chinese (CNS)"), EncodingChoice(FileEncoding::ChineseCns));
     // TRANSLATORS: Original IDS_ENCODING_MAC_BIG5, Macintosh traditional Chinese encoding.
     add(chinese, _("Traditional Chinese (Mac)"), EncodingChoice(FileEncoding::MacChineseTraditional));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_CNT, code page 50229.
+    add(chinese, _("Traditional Chinese (ISO 2022)"), EncodingChoice(FileEncoding::Iso2022CnTraditional));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_JAPANESE, encoding-selection tree category.
     const auto japanese = addGroup(_("Japanese"));
     // TRANSLATORS: Original IDS_ENCODING_SHIFT_JIS; Shift-JIS names the Windows-932 encoding.
@@ -306,6 +327,12 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(japanese, _("EUC Japanese"), EncodingChoice(FileEncoding::EucJp));
     // TRANSLATORS: Original IDS_ENCODING_MAC_JAPANESE, Macintosh Japanese encoding.
     add(japanese, _("Mac Japanese"), EncodingChoice(FileEncoding::MacJapanese));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_JP, CP50220.
+    add(japanese, _("ISO 2022 (no halfwidth Katakana)"), EncodingChoice(FileEncoding::Iso2022Jp));
+    // TRANSLATORS: Original IDS_ENCODING_CS_ISO2022_JP, CP50221.
+    add(japanese, _("ISO 2022 (allow 1 byte Kana)"), EncodingChoice(FileEncoding::CsIso2022Jp));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_JP_SOSI, CP50222.
+    add(japanese, _("ISO 2022 (allow 1 byte Kana - SO/SI)"), EncodingChoice(FileEncoding::Iso2022JpSosi));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_KOREAN, encoding-selection tree category.
     const auto korean = addGroup(_("Korean"));
     // TRANSLATORS: Original IDS_ENCODING_UHC; Unified Hangul Code names the Windows-949 encoding.
@@ -316,6 +343,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     add(korean, _("EUC Korean"), EncodingChoice(FileEncoding::EucKr));
     // TRANSLATORS: Original IDS_ENCODING_MAC_KOREAN, Macintosh Korean encoding.
     add(korean, _("Mac Korean"), EncodingChoice(FileEncoding::MacKorean));
+    // TRANSLATORS: Original IDS_ENCODING_ISO2022_KR, code page 50225.
+    add(korean, _("ISO 2022 Korean"), EncodingChoice(FileEncoding::Iso2022Kr));
     // TRANSLATORS: Original IDS_ENCODINGGROUP_CENTRALEURO, encoding-selection category.
     const auto central = addGroup(_("Central and Eastern European"));
     add(central, _("Latin-2 (Windows-1250)"), EncodingChoice(FileEncoding::Windows1250));

@@ -9,6 +9,11 @@
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/japanese_korean_codec.h"
 #include "document/encoding/euc_jp_codec.h"
+#include "document/encoding/iso2022_jp_codec.h"
+#include "document/encoding/iso2022_decode.h"
+#include "document/encoding/iso2022_kr_cn_codec.h"
+
+#include "document/encoding/utf7_hz_codec.h"
 #include "document/encoding/mac_cjk_codec.h"
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
@@ -64,6 +69,11 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
     if (encoding == Gbk) return EncodeGbk(bytes);
     if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
     if (encoding == EucJp) return EncodeEucJp(bytes);
+    if (IsIso2022JpEncoding(encoding)) return EncodeIso2022Jp(bytes, encoding);
+    if (IsIso2022KrCnEncoding(encoding)) return EncodeIso2022KrCn(bytes, encoding);
+
+    if (encoding == Utf7) return EncodeUtf7(bytes);
+    if (encoding == Hz) return EncodeHz(bytes);
     if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
         return EncodeJapaneseKorean(bytes, encoding);
     if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
@@ -116,6 +126,19 @@ LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, 
 std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& bytes, FileEncoding encoding,
                                                           bool nativeDefault, const NativeByteRanges& raw,
                                                           const EncodingLossDecision& decideLoss) {
+    if ((IsIso2022JpEncoding(encoding) || IsIso2022KrCnEncoding(encoding)) && !raw.empty()) {
+        size_t offset = 0;
+        for (const auto& range : raw) {
+            const auto start = static_cast<size_t>(range.start);
+            if (!IsUtf8(std::string_view(bytes).substr(offset, start - offset)))
+                return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
+            offset = static_cast<size_t>(range.end);
+        }
+        if (!IsUtf8(std::string_view(bytes).substr(offset)))
+            return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
+        return IsIso2022JpEncoding(encoding) ? EncodeIso2022Jp(bytes, encoding, raw).bytes
+                                             : EncodeIso2022KrCn(bytes, encoding, raw).bytes;
+    }
     const bool validUtf8 = IsUtf8(bytes);
     if (!validUtf8 && !nativeDefault) return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
     const auto encoded = nativeDefault && (!validUtf8 || !raw.empty()) ? EncodeNativeBuffer(bytes, encoding, raw)
@@ -128,8 +151,9 @@ std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& byt
 bool IsLegacyEncoding(FileEncoding encoding) {
     using enum FileEncoding;
     return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab ||
-           encoding == EucJp || IsMacCjkEncoding(encoding);
+           encoding == ChineseCns || encoding == Windows932 || encoding == Windows949 || encoding == EucKr ||
+           encoding == Johab || encoding == EucJp || encoding == Utf7 || encoding == Hz ||
+           IsIso2022JpEncoding(encoding) || IsIso2022KrCnEncoding(encoding) || IsMacCjkEncoding(encoding);
 }
 
 std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
@@ -201,14 +225,20 @@ struct LoadedDocument {
 wxString DecodeLegacyDocument(LoadedDocument& loaded) {
     using enum FileEncoding;
     auto& bytes = loaded.text;
-    if (loaded.encoding == Gbk) {
+    if (loaded.encoding == Utf7 || loaded.encoding == Hz) {
+        bytes = (loaded.encoding == Utf7 ? DecodeUtf7(bytes) : DecodeHz(bytes)).value();
+    } else if (loaded.encoding == Gbk) {
         const auto decoded = DecodeGbk(bytes);
         if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
         bytes = *decoded;
+    } else if (IsIso2022KrCnEncoding(loaded.encoding)) {
+        bytes = DecodeIso2022(bytes, FindFileEncodingInfo(loaded.encoding).codePage, &loaded.raw).value();
     } else if (IsSingleByteEncoding(loaded.encoding)) {
         bytes = DecodeSingleByte(bytes, loaded.encoding);
     } else if (IsMacCjkEncoding(loaded.encoding)) {
         bytes = DecodeMacCjk(bytes, loaded.encoding).value();
+    } else if (IsIso2022JpEncoding(loaded.encoding)) {
+        bytes = DecodeIso2022(bytes, FindFileEncodingInfo(loaded.encoding).codePage, &loaded.raw).value();
     } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucKr ||
                loaded.encoding == Johab || loaded.encoding == EucJp) {
         const auto decoded =
@@ -217,7 +247,7 @@ wxString DecodeLegacyDocument(LoadedDocument& loaded) {
             // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
             return wxString(_("The file could not be decoded with the selected Japanese or Korean encoding."));
         bytes = *decoded;
-    } else if (loaded.encoding == Gb18030 || loaded.encoding == Big5) {
+    } else if (loaded.encoding == Gb18030 || loaded.encoding == Big5 || loaded.encoding == ChineseCns) {
         const auto decoded = DecodeChinese(bytes, loaded.encoding);
         if (!decoded) return wxString(_("The file could not be decoded with the selected Chinese encoding."));
         bytes = *decoded;
@@ -568,6 +598,7 @@ void DocumentSession::CommitSaveState(const wxString& destination, std::optional
     }
     path_ = destination;
     originalEncoding_ = CurrentEncoding();
+    diskSourceEncoding_ = CurrentEncoding();
     RefreshReadOnlyFile();
     if (fileType && !languageOverride_) DetectAutomaticLanguage();
     // Original EditSaveFile saves the conversion without changing editor text or history.
@@ -630,6 +661,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
                                 samePath, std::move(loaded.raw));
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = std::move(loaded.variables);
+    diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
     // or resolving a saved visual column against the new tab width.
     if (configureLoadedDocument) configureLoadedDocument();
@@ -690,6 +722,7 @@ void DocumentSession::New() {
     StopAutoSave(true);
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = {};
+    diskSourceEncoding_.reset();
 }
 
 bool DocumentSession::IsModified() const {

@@ -180,11 +180,23 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
         if (editor_->Send(Scintilla::Message::GetReadOnly)) arguments.emplace_back("--read-only");
         arguments.emplace_back("--startup-encoding");
         auto encoding = document_.CurrentEncoding();
-        // GetRelaunchParameters uses -utf16le/-utf16be for either UTF-16 form;
-        // these original switches select their BOM formats after loading.
-        if (encoding.encoding == FileEncoding::Utf16Le || encoding.encoding == FileEncoding::Utf16Be)
+        const auto source = document_.DiskSourceEncoding();
+        const bool separateSource =
+            source && (IsSevenBitFileEncoding(encoding.encoding) || IsSevenBitFileEncoding(source->encoding));
+        // GetRelaunchParameters uses BOM-selecting -utf16le/-utf16be for either
+        // UTF-16 form. Keep that original behavior outside the new seven-bit
+        // handoff, which restores the exact current Save format after loading.
+        if (!separateSource &&
+            (encoding.encoding == FileEncoding::Utf16Le || encoding.encoding == FileEncoding::Utf16Be))
             encoding.bom = true;
         arguments.push_back(wxString::Format("%d", EncodingSetting(encoding)));
+        if (separateSource) {
+            // Internal seven-bit handoff keeps the last disk source separate
+            // from the selected Save format. Reuse OpenRestartDocument's
+            // explicit-source then current-format restoration path.
+            arguments.emplace_back("--startup-source-encoding");
+            arguments.push_back(wxString::Format("%d", EncodingSetting(*source)));
+        }
         arguments.emplace_back("--startup-scheme");
         arguments.push_back(
             wxString::Format("%d", static_cast<int>(std::to_underlying(document_.EffectiveLanguage()))));
