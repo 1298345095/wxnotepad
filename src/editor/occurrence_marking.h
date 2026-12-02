@@ -20,7 +20,7 @@ public:
     void Update(Scintilla::Update updated);
     void Clear();
     void Stop();
-    void FindAll(std::string text, Scintilla::FindOption flags, bool multiline, bool bookmarks);
+    void FindAll(std::string text, Scintilla::FindOption flags, bool multiline, bool bookmarks, bool selectAll = false);
     std::optional<size_t> FindAllCount() const;
     size_t MatchCount() const { return matchCount_; }
     bool Pending() const { return pending_; }

@@ -15,6 +15,7 @@ namespace {
 using Scintilla::Message;
 constexpr unsigned Multiline = 0x1000;
 constexpr unsigned Bookmark = 0x2000;
+constexpr unsigned SelectMatches = 0x4000;
 constexpr unsigned FromFindAll = 0x8000;
 constexpr unsigned SearchForLineEnd = 0x10000;
 constexpr intptr_t MeasuredSize = 1024 * 1024;
@@ -73,11 +74,22 @@ bool CaseSensitiveSelection(std::string_view text) {
 }
 
 void MarkRanges(EditorControl& editor, const std::array<Range, 240>& ranges, size_t count, unsigned flags,
-                intptr_t& bookmarkLine) {
+                size_t matchCount, intptr_t& bookmarkLine) {
+    if ((flags & SelectMatches) && count) {
+        size_t first = 0;
+        // The original includes empty matches in matchCount, but not in the
+        // range cache. Preserve its first-batch selection replacement rule.
+        if (matchCount == count) {
+            editor.Send(Message::SetSelection, ranges[0].start + ranges[0].length, ranges[0].start);
+            first = 1;
+        }
+        for (size_t i = first; i < count; ++i)
+            editor.Send(Message::AddSelection, ranges[i].start + ranges[i].length, ranges[i].start);
+    }
     for (size_t i = 0; i < count; ++i) {
         using enum Scintilla::Message;
         const auto& range = ranges[i];
-        editor.Send(IndicatorFillRange, range.start, range.length);
+        if (!(flags & SelectMatches)) editor.Send(IndicatorFillRange, range.start, range.length);
         if (!(flags & Bookmark)) continue;
         auto line = editor.Send(LineFromPosition, range.start);
         const auto last = flags & Multiline ? editor.Send(LineFromPosition, range.start + range.length) : line;
@@ -204,7 +216,8 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     Continue();
 }
 
-void OccurrenceMarking::FindAll(std::string text, Scintilla::FindOption flags, bool multiline, bool bookmarks) {
+void OccurrenceMarking::FindAll(std::string text, Scintilla::FindOption flags, bool multiline, bool bookmarks,
+                                bool selectAll) {
     using enum Scintilla::FindOption;
     // Deliver older selection changes before explicit results take ownership of
     // the shared marks. Paint may otherwise report them after Find All returns.
@@ -212,7 +225,10 @@ void OccurrenceMarking::FindAll(std::string text, Scintilla::FindOption flags, b
     auto findFlags = static_cast<unsigned>(std::to_underlying(flags));
     if (!(findFlags & static_cast<unsigned>(std::to_underlying(RegExp | MatchCase))) && !CaseSensitiveSelection(text))
         findFlags |= static_cast<unsigned>(std::to_underlying(MatchCase));
-    Start(false, findFlags | FromFindAll | (multiline ? Multiline : 0) | (bookmarks ? Bookmark : 0), std::move(text));
+    Start(false,
+          findFlags | FromFindAll | (multiline ? Multiline : 0) | (bookmarks ? Bookmark : 0) |
+              (selectAll ? SelectMatches : 0),
+          std::move(text));
 }
 
 std::optional<size_t> OccurrenceMarking::FindAllCount() const {
@@ -236,7 +252,7 @@ void OccurrenceMarking::Continue() {
     size_t index = 0;
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
-        MarkRanges(editor_, ranges, index, flags_, bookmarkLine_);
+        MarkRanges(editor_, ranges, index, flags_, matchCount_, bookmarkLine_);
         index = 0;
     };
     while (position < limit && std::chrono::duration<double, std::milli>(Clock::now() - begin).count() < TimeSlot) {
@@ -252,7 +268,7 @@ void OccurrenceMarking::Continue() {
             position = editor_.Send(Message::PositionAfter, found);
             continue;
         }
-        if (index && found == position && !(flags_ & SearchForLineEnd))
+        if (index && found == position && !(flags_ & (SelectMatches | SearchForLineEnd)))
             ranges[index - 1].length += count;
         else {
             ranges[index++] = {found, count};
@@ -261,6 +277,7 @@ void OccurrenceMarking::Continue() {
         position = find.chrgText.cpMax;
     }
     mark();
+    ignoreSelectionUpdate_ = matchCount_ && (flags_ & SelectMatches);
     stop = std::max(stop, position);
     pending_ = stop < length;
     if (pending_) {

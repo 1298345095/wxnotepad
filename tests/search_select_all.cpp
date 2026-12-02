@@ -10,8 +10,7 @@ using Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
-void Selections(EditorControl* editor, std::initializer_list<std::pair<intptr_t, intptr_t>> ranges,
-                intptr_t main) {
+void Selections(EditorControl* editor, std::initializer_list<std::pair<intptr_t, intptr_t>> ranges, intptr_t main) {
     Require(editor->Send(Message::GetSelections) == static_cast<intptr_t>(ranges.size()),
             "Select All creates exactly the original number of real selections");
     size_t index = 0;

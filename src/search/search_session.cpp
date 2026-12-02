@@ -251,14 +251,14 @@ std::optional<size_t> SearchSession::MatchCount() {
     return editor_.Occurrences().FindAllCount();
 }
 
-FindAllResult SearchSession::FindAll() {
+FindAllResult SearchSession::FindAll(bool selectAll) {
     using enum FindStatus;
     using Scintilla::Message;
     const auto query = QueryBytes();
     if (!query.length()) return {EmptyQuery};
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
     const bool multiline = request_.options.transformBackslashes && query.find_first_of("\r\n") != std::string::npos;
-    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines);
+    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
     if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
         editor_.Occurrences().Clear();
         return {InvalidPattern};
