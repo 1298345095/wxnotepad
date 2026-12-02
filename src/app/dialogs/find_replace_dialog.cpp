@@ -8,6 +8,7 @@
 #include "search/find_text.h"
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -22,10 +23,12 @@
 
 FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
                                      std::function<void(const FindResult&)> reportFind,
-                                     std::function<void(wxKeyEvent&)> onKey, int selectionOptions)
+                                     std::function<void(wxKeyEvent&)> onKey, int selectionOptions,
+                                     std::function<void(bool)> clearHistory)
     : wxDialog(parent, wxID_ANY, _("Find"), wxDefaultPosition, wxDefaultSize,
                DialogLayout::Style(DialogLayout::Resize::Horizontal)),
-      editor_(editor), search_(search), reportFind_(std::move(reportFind)), selectionOptions_(selectionOptions) {
+      editor_(editor), search_(search), reportFind_(std::move(reportFind)), clearHistory_(std::move(clearHistory)),
+      selectionOptions_(selectionOptions) {
     const auto& request = search_.Request();
     long textStyle = wxTE_PROCESS_ENTER;
 #ifdef __WXGTK__
@@ -43,6 +46,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     query_->SetName("Find query");
     AppLocalization::SetAccessibleName(*query_, _("Find what"));
     fields->Add(query_, 0, wxEXPAND | wxBOTTOM, gap);
+    fields->Add(AddHistory(*query_, false), 0, wxEXPAND | wxBOTTOM, gap);
     matchCase_ = new wxCheckBox(this, wxID_ANY, _("Match &case"));
     matchCase_->SetName("Match case");
     matchCase_->SetValue(request.options.matchCase);
@@ -70,18 +74,22 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     replacement_->SetName("Replacement text");
     AppLocalization::SetAccessibleName(*replacement_, _("Replace with"));
     fields->Add(replacement_, 0, wxEXPAND | wxBOTTOM, gap);
+    replaceHistoryRow_ = AddHistory(*replacement_, true);
+    fields->Add(replaceHistoryRow_, 0, wxEXPAND | wxBOTTOM, gap);
     wrapAround_ = new wxCheckBox(this, wxID_ANY, _("&Wrap around"));
     wrapAround_->SetName("Wrap around");
     wrapAround_->SetValue(request.wrapAround);
     bookmarkMatchedLines_ = new wxCheckBox(this, wxID_ANY, _("Boo&kmark matched line"));
     bookmarkMatchedLines_->SetName("Bookmark matched line");
     bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
+    closeAfterAction_ = new wxCheckBox(this, wxID_ANY, _("Close after find"));
+    closeAfterAction_->SetName("Close after action");
     auto options = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
     auto leftOptions = std::make_unique<wxBoxSizer>(wxVERTICAL);
     auto rightOptions = std::make_unique<wxBoxSizer>(wxVERTICAL);
     for (auto* option : {matchCase_, wholeWord_, regularExpression_, transformBackslashes_})
         leftOptions->Add(option, 0, wxBOTTOM, gap);
-    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_})
+    for (auto* option : {wrapAround_, wildcardSearch_, bookmarkMatchedLines_, closeAfterAction_})
         rightOptions->Add(option, 0, wxBOTTOM, gap);
     options->Add(leftOptions.release(), 0, wxRIGHT, margin);
     options->Add(rightOptions.release());
@@ -95,6 +103,9 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     findAllButton_ = new wxButton(this, wxID_ANY, _("&Find All"));
     findAllButton_->SetName("Find All");
     buttons->Add(findAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
+    selectAllButton_ = new wxButton(this, wxID_ANY, _("&Select All"));
+    selectAllButton_->SetName("Select All matches");
+    buttons->Add(selectAllButton_, 0, wxEXPAND | wxBOTTOM, gap);
     replaceButton_ = new wxButton(this, wxID_REPLACE, _("&Replace"));
     buttons->Add(replaceButton_, 0, wxEXPAND | wxBOTTOM, gap);
     replaceAllButton_ = new wxButton(this, wxID_REPLACE_ALL, _("Replace &All"));
@@ -151,6 +162,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
         wxEVT_BUTTON, [this](wxCommandEvent&) { Find(SearchDirection::Backward, wxGetKeyState(WXK_SHIFT)); },
         wxID_BACKWARD);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FindAll(); }, findAllButton_->GetId());
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FindAll(true); }, selectAllButton_->GetId());
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceOne(); }, wxID_REPLACE);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceAll(); }, wxID_REPLACE_ALL);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReplaceAll(true); }, replaceSelectionButton_->GetId());
@@ -164,6 +176,46 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     Bind(wxEVT_BUTTON, [close](wxCommandEvent&) { close(); }, wxID_CANCEL);
     Bind(wxEVT_CLOSE_WINDOW, [close](wxCloseEvent&) { close(); });
     UpdateButtons();
+}
+
+wxBoxSizer* FindReplaceDialog::AddHistory(wxTextCtrl& input, bool replacement) {
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    const auto label = replacement ? _("Replace history") : _("Find history");
+    row->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT,
+             FromDIP(DialogLayout::GapDip));
+    auto* history = new wxChoice(this, wxID_ANY);
+    history->SetName(replacement ? "Replace history" : "Find history");
+    AppLocalization::SetAccessibleName(*history, label);
+    history->SetMinSize(FromDIP(wxSize(160, -1)));
+    row->Add(history, 1, wxEXPAND);
+    auto* clear = new wxButton(this, wxID_ANY, _("Clear History"));
+    clear->SetName(replacement ? "Clear replace history" : "Clear find history");
+    AppLocalization::SetAccessibleName(*clear, replacement ? _("Clear replace history") : _("Clear find history"));
+    row->Add(clear, 0, wxLEFT, FromDIP(DialogLayout::GapDip));
+    clear->Bind(wxEVT_BUTTON, [this, replacement](wxCommandEvent&) {
+        search_.ClearHistory(replacement);
+        if (clearHistory_) clearHistory_(replacement);
+        RefreshHistory();
+    });
+    (replacement ? replaceHistory_ : findHistory_) = history;
+    history->Bind(wxEVT_CHOICE, [this, &input, history](wxCommandEvent& event) {
+        input.ChangeValue(history->GetString(static_cast<unsigned>(event.GetSelection())));
+        UpdateButtons();
+        input.SetFocus();
+        input.SelectAll();
+    });
+    return row;
+}
+
+void FindReplaceDialog::RefreshHistory() {
+    const auto fill = [](wxChoice& control, const std::vector<wxString>& items) {
+        control.Clear();
+        for (const auto& item : items)
+            control.Append(item);
+        control.Enable(!items.empty());
+    };
+    fill(*findHistory_, search_.RecentFind());
+    fill(*replaceHistory_, search_.RecentReplace());
 }
 
 void FindReplaceDialog::BindSearchKeys(std::function<void(wxKeyEvent&)> onKey) {
@@ -249,10 +301,11 @@ void FindReplaceDialog::OnEditorState(wxCommandEvent& event) {
     event.Skip();
 }
 
-void FindReplaceDialog::FindAll() {
+void FindReplaceDialog::FindAll(bool selectAll) {
     if (query_->IsEmpty()) return;
     ConfigureSearch();
-    const auto result = search_.FindAll();
+    CloseAfterAction();
+    const auto result = search_.FindAll(selectAll);
     findAllErrorRevision_ =
         result.status == FindStatus::InvalidPattern ? std::optional(editor_.DocumentRevision()) : std::nullopt;
     if (result.status == FindStatus::InvalidPattern) {
@@ -283,7 +336,12 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         search_.Configure(std::move(request));
     }
     if (firstTime) {
+        RefreshHistory();
         const auto& request = search_.Request();
+        // The original recreates a switched mode with the source mode's
+        // committed close bit, discarding any unchecked draft checkbox edit.
+        const bool sourceReplace = IsShown() ? replace_ : replace;
+        closeAfterAction_->SetValue(sourceReplace ? request.closeAfterReplace : request.closeAfterFind);
         query_->ChangeValue(request.query);
         replacement_->ChangeValue(request.replacement);
         if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
@@ -303,12 +361,15 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     const bool selected = !toggle && SeedQuery(firstTime);
     UpdateButtons();
     replace_ = replace;
+    closeAfterAction_->SetLabel(replace ? _("Close after replace") : _("Close after find"));
     SetTitle(replace ? _("Replace") : _("Find"));
     modeLink_->SetLabel(replace ? _("Switch to Find") : _("Switch to Replace"));
     replacementLabel_->Show(replace);
     replacement_->Show(replace);
+    replaceHistoryRow_->ShowItems(replace);
     replaceButton_->Show(replace);
     replaceAllButton_->Show(replace);
+    selectAllButton_->Show(!replace);
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
@@ -365,8 +426,10 @@ void FindReplaceDialog::ConfigureSearch() {
                        transformBackslashes_->GetValue(), wildcardSearch_->GetValue()};
     request.wrapAround = wrapAround_->GetValue();
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
+    (replace_ ? request.closeAfterReplace : request.closeAfterFind) = closeAfterAction_->GetValue();
     search_.Configure(std::move(request));
     search_.Remember(replace_);
+    RefreshHistory();
     if (!search_.MatchCount().has_value()) {
         findAllResult_->SetLabel("");
         findAllErrorRevision_.reset();
@@ -378,6 +441,7 @@ void FindReplaceDialog::UpdateButtons() {
         FindWindow(id)->Enable(!query_->IsEmpty());
     replaceSelectionButton_->Enable(!query_->IsEmpty());
     findAllButton_->Enable(!query_->IsEmpty());
+    selectAllButton_->Enable(!query_->IsEmpty());
 }
 
 void FindReplaceDialog::SaveFindText() {
@@ -398,12 +462,14 @@ void FindReplaceDialog::FindSelection(SearchDirection direction) {
 void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection) {
     if (query_->IsEmpty()) return;
     ConfigureSearch();
+    CloseAfterAction(direction == SearchDirection::Forward && !extendSelection);
     reportFind_(search_.Find(direction, extendSelection));
 }
 
 void FindReplaceDialog::ReplaceOne() {
     if (query_->IsEmpty()) return;
     ConfigureSearch();
+    CloseAfterAction();
     const auto result = search_.ReplaceNext();
     if (result.next) reportFind_(*result.next);
 }
@@ -412,11 +478,12 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
     using enum ReplaceAllStatus;
     if (query_->IsEmpty()) return;
     ConfigureSearch();
+    CloseAfterAction();
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         // TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
         wxMessageBox(_("This operation can't be perfomed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, this);
+                     wxOK | wxICON_WARNING, IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed) return;
@@ -425,4 +492,13 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
             ? _("Invalid regular expression")
             : wxString::Format(wxPLURAL("%zu replacement", "%zu replacements", result.count), result.count));
     DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+}
+
+void FindReplaceDialog::CloseAfterAction(bool forwardFind) {
+    const auto& request = search_.Request();
+    if (!(replace_ ? request.closeAfterReplace : request.closeAfterFind) || (replace_ && forwardFind)) return;
+    // Pinned EditFindReplaceDlgProc destroys the window before the operation,
+    // including its not-found, invalid-pattern and replacement feedback.
+    Hide();
+    editor_.SetFocus();
 }

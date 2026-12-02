@@ -1,0 +1,186 @@
+#include "diagnostics/print.h"
+#include "native_search_helpers.h"
+#include "native_paint_helpers.h"
+#include "app/dialogs/find_replace_dialog.h"
+#include <wx/choice.h>
+#include <wx/textctrl.h>
+#include <array>
+#include <memory>
+#include <print>
+
+namespace {
+void Require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+class HistoryApp final : public wxApp {
+public:
+    bool OnInit() override {
+        auto* frame = new wxFrame(nullptr, wxID_ANY, "wxnotepad search history");
+        auto* editor = new EditorControl(frame);
+        frame->Show();
+        CallAfter([this, frame, editor] {
+            try {
+                SearchSession search(*editor);
+                search.RestoreHistory({"older", "target"}, {"replacement", "previous"}, true);
+                FindReplaceDialog* shownDialog = nullptr;
+                bool hiddenAtFindResult = false;
+                auto dialog = std::make_unique<FindReplaceDialog>(
+                    frame, *editor, search, [&](const FindResult&) { hiddenAtFindResult = !shownDialog->IsShown(); },
+                    [](wxKeyEvent& event) { event.Skip(); }, 0);
+                shownDialog = dialog.get();
+                constexpr int EditorPaintMarginDip = 32;
+                frame->SetClientSize(dialog->GetSize() +
+                                     frame->FromDIP(wxSize(EditorPaintMarginDip, EditorPaintMarginDip)));
+                editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("older target"));
+                editor->Send(Scintilla::Message::SetSel, 0, 0);
+                NativePaint::Complete(editor);
+                dialog->Present(true, 0);
+                auto* history = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
+                auto* replacements = wxDynamicCast(wxWindow::FindWindowByName("Replace history", frame), wxChoice);
+                auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
+                auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
+                Require(history && replacements && query && replacement,
+                        "native history selectors retain the full-length query and replacement fields");
+                Require(history->GetCount() == 2 && history->GetString(1) == "target" &&
+                            replacements->GetString(0) == "replacement" && replacement->IsEmpty(),
+                        "history preserves original order and last-empty replacement identity");
+                history->SetSelection(1);
+                wxCommandEvent select(wxEVT_CHOICE, history->GetId());
+                select.SetInt(1);
+                select.SetEventObject(history);
+                history->GetEventHandler()->ProcessEvent(select);
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                NativeSearch::Selection(editor, 6, 12, "selected history text drives the next real Find");
+                Require(history->GetString(0) == "target" && history->GetString(1) == "older",
+                        "submission moves an exact history entry to the front without duplicates");
+                std::puts("PASS: native search history selection and empty replacement identity");
+                query->SetValue("draft query");
+                replacement->SetValue("draft replacement");
+                auto* clearFind = wxDynamicCast(wxWindow::FindWindowByName("Clear find history", frame), wxButton);
+                auto* clearReplace =
+                    wxDynamicCast(wxWindow::FindWindowByName("Clear replace history", frame), wxButton);
+                Require(clearFind && clearReplace, "Find and Replace expose independent Clear History actions");
+                NativeSearch::Click(dialog.get(), clearFind->GetId());
+                Require(history->GetCount() == 0 && replacements->GetCount() == 2 &&
+                            query->GetValue() == "draft query" && replacement->GetValue() == "draft replacement" &&
+                            search.Request().query == "target" && search.LastReplaceEmpty(),
+                        "clearing Find retains drafts, replacement history and the submitted query state");
+                NativeSearch::Click(dialog.get(), clearReplace->GetId());
+                Require(replacements->GetCount() == 0 && replacement->GetValue() == "draft replacement" &&
+                            query->GetValue() == "draft query" && search.LastReplaceEmpty(),
+                        "clearing Replace retains both drafts and the last-empty replacement identity");
+                std::puts("PASS: independent history clearing retains draft and submitted state");
+                dialog->Present(false, 0, true);
+                auto* close = wxDynamicCast(wxWindow::FindWindowByName("Close after action", frame), wxCheckBox);
+                Require(close && !close->GetValue(), "Find exposes the original independent close preference");
+                NativeSearch::Toggle(close, true);
+                query->SetValue("target");
+                editor->Send(Scintilla::Message::SetSel, 0, 0);
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                Require(!dialog->IsShown() && hiddenAtFindResult,
+                        "Find closes and hands off focus before reporting its real result");
+                dialog->Present(true, 0);
+                Require(!close->GetValue(), "ordinary Replace reopening uses its separate close preference");
+                NativeSearch::Toggle(close, true);
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                Require(dialog->IsShown() && !hiddenAtFindResult,
+                        "Replace forward Find Next commits close preference while keeping dialog open");
+                NativeSearch::Click(dialog.get(), wxID_BACKWARD);
+                Require(!dialog->IsShown() && hiddenAtFindResult,
+                        "Replace Find Previous honors close preference before reporting result");
+                dialog->Present(false, 0);
+                Require(close->GetValue(), "Find retains its independently committed close preference");
+                NativeSearch::Toggle(close, false);
+                dialog->Present(true, 0, true);
+                Require(close->GetValue(), "mode switch discards draft close edits and carries committed source bit");
+                NativeSearch::Click(dialog.get(), wxID_CANCEL);
+                dialog->Present(false, 0);
+                Require(close->GetValue(), "Close itself never commits a draft close preference");
+                query->SetValue("absent");
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                Require(hiddenAtFindResult && !dialog->IsShown(), "not-found Find closes before feedback");
+                dialog->Present(false, 0);
+                auto* regex = wxDynamicCast(wxWindow::FindWindowByName("Regular expression", frame), wxCheckBox);
+                NativeSearch::Toggle(regex, true);
+                query->SetValue("[");
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                Require(hiddenAtFindResult && !dialog->IsShown(), "invalid-pattern Find closes before feedback");
+                std::puts("PASS: independent close preferences, mode switches and failure timing");
+                const auto prepareReplacement = [&] {
+                    editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
+                    editor->Send(Scintilla::Message::SetSel, 0, 6);
+                    dialog->Present(true, 0);
+                    NativeSearch::Toggle(regex, false);
+                    query->SetValue("target");
+                    replacement->SetValue("X");
+                    NativeSearch::Toggle(close, true);
+                    // Let the reopened native surface finish its map event
+                    // before injecting a button activation a user can see.
+                    NativePaint::Complete(editor);
+                };
+                auto* findAll = wxDynamicCast(wxWindow::FindWindowByName("Find All", frame), wxButton);
+                auto* inSelection = wxDynamicCast(wxWindow::FindWindowByName("Replace in selection", frame), wxButton);
+                Require(findAll && inSelection, "native batch action buttons exist");
+                for (const int action :
+                     std::array<int, 4>{findAll->GetId(), wxID_REPLACE, wxID_REPLACE_ALL, inSelection->GetId()}) {
+                    prepareReplacement();
+                    NativeSearch::Click(dialog.get(), action);
+                    Require(!dialog->IsShown(), "every original Replace/batch action honors close-before-action");
+                }
+                prepareReplacement();
+                replacement->SetValue("unused draft");
+                replacements->SetSelection(0);
+                wxCommandEvent chooseReplacement(wxEVT_CHOICE, replacements->GetId());
+                chooseReplacement.SetInt(0);
+                chooseReplacement.SetEventObject(replacements);
+                replacements->GetEventHandler()->ProcessEvent(chooseReplacement);
+                NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
+                Require(NativeSearch::Text(editor) == "X X", "selected replacement history drives actual replacement");
+                dialog->Present(true, 0);
+                NativeSearch::Toggle(close, false);
+                for (int index = 0; index < 35; ++index) {
+                    query->SetValue(wxString::Format("history-%d", index));
+                    NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                }
+                Require(history->GetCount() == 32 && history->GetString(0) == "history-34" &&
+                            history->GetString(31) == "history-3",
+                        "native history exposes original 32-entry newest-first capacity");
+                constexpr size_t BeyondGtkEntryCharacters = 70000;
+                const wxString longText('x', BeyondGtkEntryCharacters);
+                query->SetValue(longText);
+                replacement->SetValue(longText);
+                NativeSearch::Click(dialog.get(), wxID_FORWARD);
+                Require(query->GetValue() == longText && replacement->GetValue() == longText &&
+                            history->GetCount() == 32 && history->GetString(0) == "history-34",
+                        "long native query/replacement text survives unchanged without entering bounded MRUs");
+                std::puts("PASS: replacement history, all close actions, original capacity and full-length fields");
+                NativeSearch::Click(dialog.get(), wxID_CANCEL);
+                editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("target target"));
+                dialog->Present(false, 0);
+                query->SetValue("target");
+                NativeSearch::Toggle(close, true);
+                NativePaint::Complete(editor);
+                auto* selectAll = wxDynamicCast(wxWindow::FindWindowByName("Select All matches", frame), wxButton);
+                Require(selectAll, "integrated Find Select All action exists");
+                NativeSearch::Click(dialog.get(), selectAll->GetId());
+                Require(!dialog->IsShown() && editor->Send(Scintilla::Message::GetSelections) == 2,
+                        "Find Select All shares close-before-action and keeps its real multiple selections");
+                result_ = 0;
+            } catch (const std::exception& error) {
+                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+            }
+            frame->Destroy();
+            ExitMainLoop();
+        });
+        return true;
+    }
+    int OnRun() override {
+        wxApp::OnRun();
+        return result_;
+    }
+
+private:
+    int result_ = 1;
+};
+} // namespace
+wxIMPLEMENT_APP(HistoryApp);

@@ -122,8 +122,9 @@ another match. Ctrl+F3 and Ctrl+Shift+F3 use the selected text to find the next
 or previous match. These three explicit commands select the word at the caret
 when there is no selection and follow the original line fallback.
 
-Wrap around is enabled by default, while
-Match case, Whole word and Regular expression are initially off. Find and
+Wrap around and Use Boost Regex are enabled by default, while Match case,
+Whole word, Match beginning of word only, Regex dot (.) match newline and
+Regular expression are initially off. Find and
 Replace share the query and options for the current application session.
 Opening imports selected text up to 1 MiB, or the clipboard under the original
 selection options; Replace then focuses replacement text for an imported
@@ -131,12 +132,22 @@ selection. Closing discards unsubmitted edits. Settings → Other Settings → R
 enables original search-history/flag persistence through the shared
 [settings lifecycle](docs/settings.md).
 
+Find and Replace have separate history selectors and Clear History actions.
+Clearing one history keeps the current input and the other history. Independent
+Close after find and Close after replace preferences control the original
+operation-specific closing behavior.
+
 Find All counts and marks matches across the whole document, including folded
 content, while preserving the selection and folds. Bookmark matched line is off
 by default. Empty regex matches count without visible marks or bookmarks; the
 original single-anchor `^` and `$` line-count rules are retained. Query/options
 changes and edits clear the count and indicators. Find All bookmarks remain until
 the next Find All operation; New/Open clear them with the replaced document.
+
+Select All in the Find dialog creates actual selections for nonempty matches,
+with the last match as the main selection. It uses the same search options and
+original zero-width progress rules as Find All. The multiple-selection preference
+retains its value; typing and Undo/Redo follow the editor's existing selection rules.
 
 Search → Replace / Ctrl+H opens the replacement view. Replace revalidates the
 selected match before editing. Replace Next (F4) continues with the submitted
@@ -152,14 +163,23 @@ stops before a match crossing the selection end. Rectangular selections show the
 original unsupported-operation warning. See the
 [selection replacement record](docs/observations/replace-selection-README.md).
 
-Regular expressions use the pinned original core's Boost engine and capture
+Use Boost Regex selects the pinned original core's Boost engine; clearing it
+selects the original POSIX path. The two engines retain their own syntax,
+matching and error behavior. The default Boost mode uses the original capture
 formatter, including numeric `$1` / `\1` references and `$&` / `$0` for the whole
-match. Whole word is disabled in regex mode; use explicit regex word boundaries
-instead. Find resumes at the selection endpoint, including repeated zero-length
+match. Word-start and dot/newline options are submitted with the other search
+options to the selected matcher. Find resumes at the selection endpoint, including repeated zero-length
 matches. Forward assertions use target-local context; backward regex search is
 line by line. Replace All uses the original character/line progress and EOF
 stopping rules. See the [original regex behavior record](docs/observations/original-regex-README.md).
-Invalid patterns report an error without editing the document.
+Invalid Boost patterns report an error without editing the document. The original
+POSIX path can report an invalid pattern as no match.
+
+The dialog also has its own monospaced-font, transparency-on-blur and saved-position
+controls. Save Position and Reset Position affect the search dialog independently
+of the main window's position history. Windows and composited X11 support the
+native transparency path. Desktop-managed positioning or unavailable transparency
+is identified in the dialog while its saved preferences are retained.
 
 Transform Backslashes converts literal Find/Replace input using the original
 control escapes, `\\`, raw-byte `\xHH` and Unicode `\uHHHH` forms. It starts off

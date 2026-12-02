@@ -7,6 +7,7 @@
 #include "app/localization.h"
 #include <wx/display.h>
 #include <wx/ffile.h>
+#include <wx/choice.h>
 #include <memory>
 
 namespace {
@@ -173,6 +174,11 @@ public:
                 NativeSearch::Toggle(mono, true);
                 const auto codeFont = DefaultStyleFont(settings.values.fonts, true);
                 Require(query->GetFont().GetFaceName() == codeFont.GetFaceName(), "Find uses the global code font");
+                auto* findHistory = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
+                auto* replaceHistory = wxDynamicCast(wxWindow::FindWindowByName("Replace history", frame), wxChoice);
+                Require(findHistory && replaceHistory && findHistory->GetFont() == query->GetFont() &&
+                            replaceHistory->GetFont() == query->GetFont(),
+                        "native search history choices follow the same original monospaced combo font");
                 Require(query->GetFont().GetFractionalPointSize() == 13 &&
                             query->GetFont().GetWeight() == wxFONTWEIGHT_NORMAL &&
                             query->GetFont().GetStyle() == wxFONTSTYLE_NORMAL,
@@ -185,6 +191,8 @@ public:
                 NativeSearch::Toggle(mono, false);
                 Require(query->GetFont() == nativeFont && replacement->GetFont() == nativeFont,
                         "disabling monospaced restores the native dialog font");
+                Require(findHistory->GetFont() == nativeFont && replaceHistory->GetFont() == nativeFont,
+                        "disabling monospaced restores native fonts in both history selectors");
                 NativeSearch::Toggle(mono, true);
                 if (transparency->IsEnabled()) NativeSearch::Toggle(transparency, false);
                 const int save = frame->GetMenuBar()->FindMenuItem(_("Sett&ings"), _("Save Settings &Now"));
