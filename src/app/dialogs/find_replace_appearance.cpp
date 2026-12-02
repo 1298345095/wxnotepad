@@ -143,7 +143,17 @@ void FindReplaceDialog::ApplyAppearanceFont(bool force) {
         replaceHistory_->GetFont() == font)
         return;
     for (auto* control : {query_, replacement_}) {
+#ifdef __WXGTK__
+        long from, to;
+        control->GetSelection(&from, &to);
+        // GTK's multiline SetFont rebuilds the text buffer. Its SetSelection
+        // places the caret at the first argument, so retain the active end too.
+        if (control->GetInsertionPoint() == to) std::swap(from, to);
+#endif
         control->SetFont(font);
+#ifdef __WXGTK__
+        control->SetSelection(from, to);
+#endif
         control->SetMinSize(wxSize(FromDIP(320), control->GetCharHeight() + FromDIP(12)));
         control->InvalidateBestSize();
     }
