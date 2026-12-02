@@ -249,6 +249,21 @@ void CancelledReload(EditorFrame& frame) {
     std::puts("PASS: cancelled reload follows the original live conversion fallback and format identity");
 }
 
+bool NativeFragmentNeedsRaw(char byte) {
+#ifdef __WXMSW__
+    if (GetACP() == CP_UTF8) return false;
+    wchar_t decoded[2]{};
+    const int units = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, &byte, 1, decoded, 2);
+    if (!units) return true;
+    char encoded[8]{};
+    const int size = WideCharToMultiByte(CP_ACP, 0, decoded, units, encoded, 8, nullptr, nullptr);
+    return size != 1 || encoded[0] != byte;
+#else
+    (void)byte;
+    return false;
+#endif
+}
+
 void NativeByteConversion() {
     using enum Scintilla::Message;
     auto host = std::make_unique<wxFrame>(nullptr, wxID_ANY, "Native-byte large storage");
@@ -261,25 +276,26 @@ void NativeByteConversion() {
             "an independent UTF-8 disk source opens");
     const auto native = NativeEncodingChoice();
     Require(native && document.SelectEncoding(*native), "the public native ANSI current format is selected");
-    // Public Base64 decoding produces two independently raw fragments; joining
-    // them yields valid UTF-8 C2 A0 whose native provenance still matters.
+    // The public native Base64 boundary can produce Unicode or raw fragments,
+    // depending on the process ANSI code page. Retain their actual byte widths.
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("wg==\noA=="));
     editor->Send(SetSel, 0, 4);
     editor->ConvertBase64(Base64Conversion::Decode, {}, true);
     const auto secondLine = editor->Send(PositionFromLine, 1);
     editor->Send(SetSel, secondLine, editor->Send(GetLineEndPosition, 1));
     editor->ConvertBase64(Base64Conversion::Decode, {}, true);
-    editor->Send(DeleteRange, 1, 1);
+    const auto firstLineEnd = editor->Send(GetLineEndPosition, 0);
+    editor->Send(DeleteRange, firstLineEnd, secondLine - firstLineEnd);
     const auto raw = *editor->RawNativeBytes();
     const auto current = document.CurrentEncoding();
     const auto diskSource = document.DiskSourceEncoding();
     const bool converted = document.ConvertToLargeFileMode();
-    // A legacy native codec needs provenance for these joined valid UTF-8
-    // bytes. Native UTF-8 already gives C2 A0 the same saved representation.
-    Require((native->encoding == FileEncoding::Utf8 || !raw.empty()) && converted &&
-                document.CurrentEncoding() == current && document.DiskSourceEncoding() == diskSource &&
-                diskSource == EncodingChoice(FileEncoding::Utf8) && *editor->RawNativeBytes() == raw &&
-                document.IsModified() && !editor->Send(CanUndo),
+    // Preserve the literal raw-state check when NLS cannot round-trip a source
+    // fragment; a single-byte ACP instead requires an empty raw snapshot.
+    const bool expectRaw = NativeFragmentNeedsRaw('\x{c2}') || NativeFragmentNeedsRaw('\x{a0}');
+    Require(raw.empty() != expectRaw && converted && document.CurrentEncoding() == current &&
+                document.DiskSourceEncoding() == diskSource && diskSource == EncodingChoice(FileEncoding::Utf8) &&
+                *editor->RawNativeBytes() == raw && document.IsModified() && !editor->Send(CanUndo),
             "conversion preserves native-byte provenance and independent current/source encoding identities");
     Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(source) == "\x{c2}\x{a0}",
             "native ANSI conversion saves original C2 A0 bytes instead of re-encoding their UTF-8 interpretation");
