@@ -79,6 +79,7 @@ struct OriginalSettings {
     wxString favoriteSchemes;
     bool noCgiGuess = false;
     bool noHtmlGuess = false;
+    bool noAutoDetection = false;
     bool fixLineEndings = false;
     bool fixTrailingBlanks = false;
     PrintOptions printing;

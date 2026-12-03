@@ -187,6 +187,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.favoriteSchemes = document_.ReadString("FavoriteSchemes", {}, "Styles");
     values.noCgiGuess = document_.ReadBool("NoCGIGuess", defaults.noCgiGuess, "Settings2");
     values.noHtmlGuess = document_.ReadBool("NoHTMLGuess", defaults.noHtmlGuess, "Settings2");
+    values.noAutoDetection = document_.ReadBool("NoAutoDetection", defaults.noAutoDetection, "Settings2");
     values.fixLineEndings = document_.ReadBool("FixLineEndings", defaults.fixLineEndings);
     values.fixTrailingBlanks = document_.ReadBool("FixTrailingBlanks", defaults.fixTrailingBlanks);
     values.fileWatching.mode = static_cast<FileWatchingMode>(

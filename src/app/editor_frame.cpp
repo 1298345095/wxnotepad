@@ -88,7 +88,8 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
                                                   settings->values.noHtmlGuess,
                                                   SyntaxFromOriginalSchemeId(settings->values.defaultScheme)
                                                       .value_or(SyntaxLanguage::PlainText),
-                                                  settings->values.schemeExtensions, settings->values.favoriteSchemes}
+                                                  settings->values.schemeExtensions, settings->values.favoriteSchemes,
+                                                  settings->values.noAutoDetection}
                          : SyntaxDetectionOptions{},
                 settings ? settings->values.autoSave : AutoSaveOptions{}),
       fileWatchingOptions_(settings ? settings->values.fileWatching : FileWatchingOptions{}),
@@ -806,7 +807,7 @@ void EditorFrame::ShowSyntaxScheme(bool favorite) {
     document_.SetSyntaxDetectionOptions(
         {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
          SyntaxFromOriginalSchemeId(preferences.defaultScheme).value_or(SyntaxLanguage::PlainText),
-         preferences.schemeExtensions, preferences.favoriteSchemes});
+         preferences.schemeExtensions, preferences.favoriteSchemes, preferences.noAutoDetection});
     if (language == SyntaxLanguage::Csv) {
         if (document_.Language() != SyntaxLanguage::Csv) ChooseCsvLanguage();
     } else if (language)
@@ -825,7 +826,7 @@ void EditorFrame::CustomizeStyles() {
     document_.SetSyntaxDetectionOptions(
         {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
          SyntaxFromOriginalSchemeId(preferences.defaultScheme).value_or(SyntaxLanguage::PlainText),
-         preferences.schemeExtensions, preferences.favoriteSchemes});
+         preferences.schemeExtensions, preferences.favoriteSchemes, preferences.noAutoDetection});
     editor_->SetFocus();
 }
 

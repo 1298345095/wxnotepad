@@ -83,7 +83,8 @@ void ReadLocalVariables(std::string_view window, OriginalFileVariables& variable
     if (const auto boundary = IntegerVariable(window, "fill-column"); boundary.has_value())
         variables.longLinesLimit = std::clamp(*boundary, 0, OriginalSettingLimits::MaxLongLineColumn);
     variables.any |= variables.longLinesLimit.has_value();
-    variables.any |= StringVariable(window, "mode").has_value();
+    variables.mode = StringVariable(window, "mode");
+    variables.any |= variables.mode.has_value();
     if (variables.tabWidth.has_value() && !variables.indentWidth.has_value())
         variables.indentWidth = variables.tabWidth;
     if (variables.indentWidth.has_value() && !variables.tabWidth.has_value())

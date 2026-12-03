@@ -12,6 +12,7 @@ struct OriginalFileVariables {
     std::optional<bool> tabIndents;
     std::optional<bool> wordWrap;
     std::optional<std::string> encodingName;
+    std::optional<std::string> mode;
     bool any = false;
 };
 
