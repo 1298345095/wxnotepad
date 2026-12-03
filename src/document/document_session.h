@@ -206,5 +206,6 @@ private:
                       std::optional<SaveFileType> fileType = std::nullopt, bool copy = false,
                       SaveTimeMode timeMode = SaveTimeMode::Current);
     OpenResult Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
-                       bool keepLanguage = false, NativeByteRanges raw = {}, bool largeFileMode = false);
+                       bool keepLanguage = false, NativeByteRanges raw = {}, bool largeFileMode = false,
+                       OriginalFileVariables variables = {});
 };

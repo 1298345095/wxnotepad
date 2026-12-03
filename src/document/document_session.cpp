@@ -696,10 +696,9 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     auto& loaded = std::get<LoadedDocument>(candidate);
     const auto result = Replace(loaded.text, loadPath.GetFullPath(),
                                 EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem),
-                                samePath, std::move(loaded.raw), plan.largeFileMode);
+                                samePath, std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
     if (result.status != OpenStatus::Opened) return result;
     originalEncoding_ = CurrentEncoding();
-    fileVariables_ = std::move(loaded.variables);
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
     // or resolving a saved visual column against the new tab width.
@@ -712,7 +711,8 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
 }
 
 OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
-                                    bool keepLanguage, NativeByteRanges raw, bool largeFileMode) {
+                                    bool keepLanguage, NativeByteRanges raw, bool largeFileMode,
+                                    OriginalFileVariables variables) {
     using enum Scintilla::Message;
     const auto lineEndings = CountLineEndings(bytes);
     // Pinned EditSetNewText includes the extra CR per line needed by a later
@@ -756,6 +756,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(SetChangeHistory, changeHistory);
     editor_.Send(SetUndoSelectionHistory, selectionHistory);
     path_ = path;
+    fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
     encoding_ = encoding.encoding;
     hasBom_ = encoding.bom;
@@ -970,7 +971,11 @@ bool DocumentSession::DetectAutomaticLanguage() {
     // filename/shebang/markup guess. DetectLanguage retains both limits.
     std::array<char, SyntaxDetectionLimits::DocTypeBytes + 1> prefix{};
     editor_.Send(Scintilla::Message::GetText, prefix.size() - 1, reinterpret_cast<intptr_t>(prefix.data()));
-    const auto detected = DetectLanguage(path_, prefix.data(), detection_);
+    const auto mode = fileVariables_.mode ? std::string_view(*fileVariables_.mode) : std::string_view{};
+    // Pinned EditEncoding::Encoding_Init sets g_DOSEncoding to DOS-437, using
+    // the native OEM identity only when its code page is also 437.
+    const bool dosEncoding = encoding_ == FileEncoding::Dos437 && !systemDefaultEncoding_;
+    const auto detected = DetectLanguage(path_, prefix.data(), detection_, mode, dosEncoding);
     automaticLanguage_ = detected ? detected->schemeLanguage : detection_.defaultLanguage;
     markupDialect_ = detected ? detected->markupDialect : std::nullopt;
     if (automaticLanguage_ == SyntaxLanguage::Csv) {

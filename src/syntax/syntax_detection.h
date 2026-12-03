@@ -18,6 +18,7 @@ struct SyntaxDetectionOptions {
     SyntaxLanguage defaultLanguage = SyntaxLanguage::PlainText;
     SyntaxExtensions extensions;
     wxString favoriteSchemes;
+    bool noAutoDetection = false;
 };
 struct DetectedSyntax {
     // Original pLex is chosen before the independent np2LexLangIndex sniff.
@@ -29,4 +30,5 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
                                const wxString& favoriteSchemes = {});
 std::optional<SyntaxLanguage> DetectMarkupDocType(std::string_view prefix);
 std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_view prefix,
-                                             SyntaxDetectionOptions options = {});
+                                             SyntaxDetectionOptions options = {}, std::string_view fileMode = {},
+                                             bool dosEncoding = false);

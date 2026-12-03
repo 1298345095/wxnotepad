@@ -87,7 +87,30 @@ first-line interpreter guessing; NoCGIGuess disables the interpreter guess while
 retaining known extension selection. They use the same original boolean parser
 and store lifecycle. Save Settings Now and enabled exit saving persist AutoSelect
 in `[Styles]`; NoCGIGuess remains an original load-only flag, preserved in place.
-`NoAutoDetection` does not disable original shebang guessing.
+`[Settings2] NoAutoDetection` defaults to `0` and uses the same leading-`0`/`1`
+boolean semantics. It is load-only: saving settings preserves its existing
+spelling/value and unrelated INI content, and does not create an absent key.
+Portable/default-file import and installed user configuration use the same
+loader. The preference takes effect when selecting syntax, without changing
+source decoding, the current encoding, BOM, document text or disk bytes.
+
+With AutoSelect enabled, filename associations, ambiguous suffixes, CGI
+interpreter handling, and the early HTML/XML/shebang stage run first. An
+unselected scheme can then use a `mode:` file variable, followed by the
+original DOS-437 ANSI Art fallback. NoAutoDetection controls only the final
+bounded C++/Config/Shell/JSON/INI/YAML content scan. With that scan disabled,
+an unmatched dotfile still selects Config when filename selection identified
+it as a dotfile. Other unmatched files use DefaultScheme. AutoSelect disabled
+skips filename and early prefix selection; file mode, DOS-437 fallback and the
+independently enabled final scan still run. NoHTMLGuess and NoCGIGuess retain
+their narrower meanings. NoFileVariables gates file mode independently of
+encoding-tag detection.
+
+Manual and startup explicit schemes retain precedence. Same-path reload keeps
+the current scheme; choosing Automatic rechecks current text and loaded file
+variables. New clears document overrides. Save As with the current/specific
+scheme retains that choice; All Files applies these automatic stages to the new
+path. See [content detection observations](observations/content-detection.md).
 
 `FixLineEndings` and `FixTrailingBlanks` both default to `0`. Their original
 options are in File → Line Endings → Default: Ensure consistent line endings when saving,
