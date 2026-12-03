@@ -181,8 +181,12 @@ void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always) {
     Activate(backdrop);
     std::array<wxColour, 2> behind;
     for (size_t index = 0; index < points.size(); ++index) {
-        Await([&] { return DesktopPixel(backdrop, points[index]) == wxColour(9, 63, 231); },
-              "actual owned contrast backdrop is painted before native opacity measurement");
+        Await(
+            [&] {
+                return backdrop->GetScreenRect().Contains(points[index]) &&
+                       DesktopPixel(backdrop, points[index]) == wxColour(9, 63, 231);
+            },
+            "actual owned contrast backdrop is painted before native opacity measurement");
         behind[index] = DesktopPixel(backdrop, points[index]);
     }
     Activate(frame);
@@ -190,8 +194,12 @@ void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always) {
     NativePaint::Complete(frame->Editor());
     std::array<wxColour, 2> opaque;
     for (size_t index = 0; index < points.size(); ++index) {
-        Await([&] { return DesktopPixel(frame, points[index]) != behind[index]; },
-              "opaque owner reaches the desktop before measuring its original pixel colors");
+        Await(
+            [&] {
+                return frame->GetScreenRect().Contains(points[index]) &&
+                       DesktopPixel(frame, points[index]) != behind[index];
+            },
+            "opaque owner reaches the desktop before measuring its original pixel colors");
         opaque[index] = DesktopPixel(frame, points[index]);
     }
     NativeSearch::Command(frame, always);
