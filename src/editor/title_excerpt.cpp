@@ -83,20 +83,23 @@ wxString BoundStartupTitleExcerpt(const wxString& excerpt) {
     // Original szTitleExcerpt[128] and lstrcpyn limit command-line text to
     // 127 UTF-16 units; preserve whitespace instead of selection normalization.
     constexpr size_t MaximumExcerptUtf16Units = 127;
-    wxString result;
+    constexpr size_t EllipsisUtf16Units = 1;
+    constexpr size_t MaximumTruncatedPayloadUnits = MaximumExcerptUtf16Units - EllipsisUtf16Units;
     size_t units = 0;
+    size_t truncatedPayloadBytes = 0;
     const auto utf8 = excerpt.utf8_string();
     for (size_t offset = 0; offset < utf8.size();) {
         // wxString's Windows iterator exposes UTF-16 units. Read actual
         // scalars through the same decoder used for captured title excerpts.
         const auto character = WindowsUtf8::ReadScalar(std::string_view(utf8).substr(offset));
         const size_t width = character.value >= 0x10000 ? 2 : 1;
-        // Keep whole Unicode scalars on both platforms. The original's
-        // dangling high surrogate is deliberately omitted (approved #359).
-        if (units + width > MaximumExcerptUtf16Units) break;
-        result += wxUniChar(character.value);
+        // Reserve the ellipsis only when the text truly exceeds the limit.
+        // Both the payload boundary and total limit use complete scalars.
+        if (units + width > MaximumExcerptUtf16Units)
+            return wxString::FromUTF8(utf8.data(), truncatedPayloadBytes) + wxUniChar(0x2026);
         units += width;
         offset += character.consumed;
+        if (units <= MaximumTruncatedPayloadUnits) truncatedPayloadBytes = offset;
     }
-    return result;
+    return excerpt;
 }

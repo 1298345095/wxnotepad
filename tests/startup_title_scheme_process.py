@@ -149,9 +149,12 @@ def parsing(executable, root):
     target.write_bytes(original)
     env = environment(executable, root / "children")
     titles = (
-        ("A" * 126 + "😀TAIL", "A" * 126),
-        ("A" * 125 + "😀TAIL", "A" * 125 + "😀"),
-        ("A" * 128, "A" * 127),
+        ("A" * 126 + "😀", "A" * 126 + "…"),
+        ("A" * 126 + "😀TAIL", "A" * 126 + "…"),
+        ("A" * 125 + "😀", "A" * 125 + "😀"),
+        ("A" * 125 + "😀TAIL", "A" * 125 + "…"),
+        ("A" * 128, "A" * 126 + "…"),
+        ("A" * 127, "A" * 127),
         ('  标题 摘錄 😀 "quoted"  ', '标题 摘錄 😀 "quoted"'),
         ("\tTabbed\t", "\tTabbed\t"),
         ("", None),
