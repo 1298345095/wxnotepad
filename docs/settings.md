@@ -11,6 +11,16 @@ instance uses that same resolved path for settings writes and passes it to
 New Window, Open in New Window and Restart. A missing selected file uses
 built-in defaults without creating a file during configuration selection.
 
+`[Settings2] DefaultDirectory` supplies the original load-only default for Open,
+first Save and Save As. An explicit workflow location and the current file's
+parent take precedence; an empty default uses the first recent file's parent,
+then the launch working directory. Environment variables expand when a chooser
+opens, and relative paths resolve from the executable directory in portable,
+system-user and custom configuration modes. Settings saves retain the original
+field without rewriting it. Native unavailable-path fallback and Linux handling
+of imported Windows paths are documented in
+[DefaultDirectory observations](observations/default-directory.md).
+
 `[Settings] AlwaysOnTop` defaults to `0`. Settings > Window Options > Always On
 Top, Alt+Shift+T and optional toolbar identity 26 toggle the same native frame.
 The preference follows Save Settings Now and Save Settings On Exit; default `0`
