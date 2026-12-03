@@ -886,6 +886,27 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
             [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
             id);
     }
+    edit->AppendSeparator();
+    // Notepad4.rc 89b8b36: these commands follow Unescape C Chars.
+    for (const auto& [label, message] :
+         {std::pair{wxTRANSLATE("Delete &Line Left	Ctrl+Shift+Back"), Scintilla::Message::DelLineLeft},
+          std::pair{wxTRANSLATE("Delete Li&ne Right	Ctrl+Shift+Del"), Scintilla::Message::DelLineRight}}) {
+        const int id = wxWindow::NewControlId();
+        edit->Append(id, wxGetTranslation(label));
+        Bind(wxEVT_MENU, [this, message](wxCommandEvent&) { editor_->Send(message); }, id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::GetLength) != 0); }, id);
+    }
+    for (const auto& [label, left] : {std::pair{wxTRANSLATE("Delete Word Le&ft	Ctrl+Back"), true},
+                                      std::pair{wxTRANSLATE("Delete Word Ri&ght	Ctrl+Del"), false}}) {
+        const int id = wxWindow::NewControlId();
+        edit->Append(id, wxGetTranslation(label));
+        Bind(wxEVT_MENU, [this, left](wxCommandEvent&) { editor_->DeleteWord(left); }, id);
+        Bind(
+            wxEVT_UPDATE_UI,
+            [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::GetLength) != 0); }, id);
+    }
 }
 
 std::unique_ptr<wxMenu> EditorFrame::CreateSearchMenu() {

@@ -1,0 +1,248 @@
+#include "app/editor_frame.h"
+#include "app/localization.h"
+#include "diagnostics/print.h"
+#include "delete_menu_reference.h"
+#include "editor_test_helpers.h"
+#include "file_helpers.h"
+#include "native_key_helpers.h"
+#include "settings/settings_store.h"
+#include <array>
+#include <memory>
+#include <wx/menu.h>
+
+namespace {
+void Require(bool condition, const char* message) {
+    if (!condition) throw TestEditor::Failure(message);
+}
+constexpr std::array<const char*, 4> labels = {"Delete &Line Left\tCtrl+Shift+Back",
+                                               "Delete Li&ne Right\tCtrl+Shift+Del", "Delete Word Le&ft\tCtrl+Back",
+                                               "Delete Word Ri&ght\tCtrl+Del"};
+constexpr size_t DeleteGroupStart = 8;
+std::array<int, 4> MenuCommands(EditorFrame* frame, int language) {
+    // Literal captions from the pinned original's three release resource files.
+    constexpr std::array<const char*, 4> simplified = {"删除到行左端(&L)\tCtrl+Shift+Back",
+                                                       "删除到行右端(&N)\tCtrl+Shift+Del",
+                                                       "删除左侧单词(&F)\tCtrl+Back", "删除右侧单词(&G)\tCtrl+Del"};
+    constexpr std::array<const char*, 4> traditional = {"刪除到行左端(&L)\tCtrl+Shift+Back",
+                                                        "刪除到行右端(&N)\tCtrl+Shift+Del",
+                                                        "刪除左側單詞(&F)\tCtrl+Back", "刪除右側單詞(&G)\tCtrl+Del"};
+    const auto& expectedLabels = language == 2052 ? simplified : language == 1028 ? traditional : labels;
+    const auto* bar = frame->GetMenuBar();
+    const auto special = bar->FindMenuItem(wxGetTranslation("&Edit"), wxGetTranslation("Spec&ial"));
+    Require(special != wxNOT_FOUND, "Edit exposes the original Special submenu");
+    auto* menu = bar->FindItem(special)->GetSubMenu();
+    if (menu && menu->GetMenuItemCount() != DeleteGroupStart + labels.size()) {
+        std::println(stderr, "Special item count: {}", menu->GetMenuItemCount());
+        for (const auto* item : menu->GetMenuItems())
+            std::println(stderr, "  '{}' separator={}", item->GetItemLabel().utf8_str().data(), item->IsSeparator());
+    }
+    Require(menu && menu->GetMenuItemCount() == DeleteGroupStart + labels.size(),
+            "Special exposes the four missing deletion commands");
+    Require(menu->FindItemByPosition(DeleteGroupStart - 1)->IsSeparator(),
+            "deletion commands start a separate original group");
+    std::array<int, 4> commands{};
+    for (size_t index = 0; index < labels.size(); ++index) {
+        const auto* item = menu->FindItemByPosition(DeleteGroupStart + index);
+        Require(item->GetItemLabel() == wxString::FromUTF8(expectedLabels[index]),
+                "deletion labels, mnemonics, hints and order match the pinned original");
+        const auto accelerator = std::unique_ptr<wxAcceleratorEntry>(item->GetAccel());
+        Require(accelerator && accelerator->GetKeyCode() == (index % 2 == 0 ? WXK_BACK : WXK_DELETE) &&
+                    accelerator->GetFlags() == (wxACCEL_CTRL | (index < 2 ? wxACCEL_SHIFT : 0)),
+                "displayed deletion hints create the exact original native accelerators");
+        commands[index] = item->GetId();
+    }
+    return commands;
+}
+void DeleteKey(EditorFrame* frame, int command) {
+    const bool left = command % 2 == 0;
+    const bool shift = command < 2;
+#ifdef __WXMSW__
+    const bool handled = NativeSearch::WindowsShortcut(
+        frame->Editor(), left ? VK_BACK : VK_DELETE,
+        {{VK_CONTROL, 0x80}, {VK_MENU, 0}, {VK_SHIFT, static_cast<BYTE>(shift ? 0x80 : 0)}});
+    Require(handled || frame->Editor()->Send(Scintilla::Message::GetLength) == 0,
+            "native deletion shortcut reaches the delivered menu accelerator");
+#else
+    class InputModifiers final : public wxEventFilter {
+    public:
+        explicit InputModifiers(int key) : key_(key) { wxEvtHandler::AddFilter(this); }
+        ~InputModifiers() override { wxEvtHandler::RemoveFilter(this); }
+        int FilterEvent(wxEvent& event) override {
+            if (event.GetEventType() == wxEVT_CHAR_HOOK && static_cast<wxKeyEvent&>(event).GetKeyCode() == key_)
+                modifiers = static_cast<wxKeyEvent&>(event).GetModifiers();
+            return Event_Skip;
+        }
+        int modifiers = -1;
+
+    private:
+        int key_;
+    } input(left ? WXK_BACK : WXK_DELETE);
+    wxString focusFile;
+    NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
+    bool released = false;
+    NativeKeys::KeyReleaseObserver observer(left ? WXK_BACK : WXK_DELETE, released, nullptr);
+    const auto request = wxString("key:ctrl+") + (shift ? "shift+" : "") + (left ? "BackSpace" : "Delete");
+    {
+        wxFFile file(focusFile, "wb");
+        file.Write(NativeTrace::Request(request));
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!released && std::chrono::steady_clock::now() < deadline) {
+        NativeSearch::DispatchEvents(frame);
+        wxMilliSleep(10);
+    }
+    Require(released, "actual private-display deletion key reaches the owned native editor");
+    std::println("Native deletion modifiers: observed={} expected={}", input.modifiers,
+                 wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0));
+    Require(input.modifiers == (wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0)),
+            "native deletion hook receives the requested Control and Shift modifiers");
+#endif
+    NativeSearch::DispatchEvents(frame);
+}
+void Prepare(EditorControl* editor, const DeleteReference::Fixture& row) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, row.text, row.anchor, row.caret);
+    editor->Send(ShowLines, 0, editor->Send(GetLineCount));
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    constexpr int Rectangle = 1, MultipleCarets = 2, MultipleRanges = 3, Folded = 4;
+    if (row.setup == Rectangle) {
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+        editor->Send(SetRectangularSelectionAnchor, row.anchor);
+        editor->Send(SetRectangularSelectionCaret, row.caret);
+    } else if (row.setup == MultipleCarets || row.setup == MultipleRanges) {
+        editor->Send(SetSelection, row.caret, row.anchor);
+        editor->Send(AddSelection, row.setup == MultipleCarets ? 11 : 12, row.setup == MultipleCarets ? 11 : 10);
+    } else if (row.setup == Folded) {
+        constexpr auto base = std::to_underlying(Scintilla::FoldLevel::Base);
+        editor->Send(SetFoldLevel, 0, base | std::to_underlying(Scintilla::FoldLevel::HeaderFlag));
+        editor->Send(SetFoldLevel, 1, base + 1);
+        editor->Send(SetFoldLevel, 2, base);
+        editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+    }
+    editor->Send(SetReadOnly, row.readonly);
+}
+void Compare(EditorControl* editor, const DeleteReference::State& expected, const char* name, const char* phase) {
+    using enum Scintilla::Message;
+    std::string visible;
+    for (intptr_t line = 0; line < editor->Send(GetLineCount); ++line)
+        visible += editor->Send(GetLineVisible, line) ? '1' : '0';
+    bool matches = TestEditor::Text(editor) == expected.text && editor->Send(GetSelectionMode) == expected.mode &&
+                   editor->Send(GetMainSelection) == expected.main &&
+                   editor->Send(GetSelections) == expected.selections &&
+                   bool(editor->Send(GetModify)) == expected.modified && bool(editor->Send(CanUndo)) == expected.undo &&
+                   bool(editor->Send(CanRedo)) == expected.redo && visible == expected.visible;
+    for (int index = 0; index < expected.selections; ++index) {
+        const auto& range = expected.ranges[index];
+        matches = matches && editor->Send(GetSelectionNAnchor, index) == range.anchor &&
+                  editor->Send(GetSelectionNCaret, index) == range.caret &&
+                  editor->Send(GetSelectionNAnchorVirtualSpace, index) == range.anchorVirtual &&
+                  editor->Send(GetSelectionNCaretVirtualSpace, index) == range.caretVirtual;
+    }
+    if (!matches) {
+        std::println(stderr,
+                     "Deletion mismatch: {} / {}; text='{}' expected='{}'; mode={} main={} selections={} "
+                     "anchor={} caret={} modified={} undo={} redo={} visible={}",
+                     name, phase, TestEditor::Text(editor), expected.text, editor->Send(GetSelectionMode),
+                     editor->Send(GetMainSelection), editor->Send(GetSelections), editor->Send(GetAnchor),
+                     editor->Send(GetCurrentPos), editor->Send(GetModify), editor->Send(CanUndo), editor->Send(CanRedo),
+                     visible);
+        throw TestEditor::Failure(
+            "native deletion text, all selections, folding and history match original observations");
+    }
+}
+void OriginalEditing(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::UseFixedWidthFont(editor);
+    for (const auto& row : DeleteReference::fixtures) {
+        for (const bool keyboard : {false, true}) {
+            Prepare(editor, row);
+            frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+            Compare(editor, row.before, row.name, "before");
+            Require(frame->GetMenuBar()->IsEnabled(commands[row.command]) == row.enabled,
+                    "original deletion entries require a nonempty document and remain available in read-only mode");
+            std::println("Deletion: {} command={} via {}", row.name, row.command,
+                         keyboard ? "native key" : "native menu");
+            std::fflush(stdout);
+            if (keyboard)
+                DeleteKey(frame, row.command);
+            else
+                NativeSearch::Command(frame, commands[row.command]);
+            Compare(editor, row.after, row.name, "after");
+            if (editor->Send(CanUndo)) NativeSearch::Command(frame, wxID_UNDO);
+            Compare(editor, row.undone, row.name, "undo");
+            if (editor->Send(CanRedo)) NativeSearch::Command(frame, wxID_REDO);
+            Compare(editor, row.redone, row.name, "redo");
+        }
+    }
+    std::puts("PASS: 56 pinned original cases via native menu and keys, including exact selections and Undo/Redo");
+}
+void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetSavePoint);
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "delete-menu.txt";
+    const std::string bytes("\xff\xfeo\0n\0e\0 \0t\0w\0o\0", 16);
+    TestFiles::WriteBytes(path, bytes);
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
+            "open independently encoded UTF-16 bytes");
+    const auto originalPath = frame->DocumentPath();
+    for (const int command : commands) {
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        Require(frame->GetMenuBar()->IsEnabled(command) && TestEditor::Text(editor) == "one two" &&
+                    !editor->Send(GetModify) && !editor->Send(CanUndo) && frame->DocumentPath() == originalPath &&
+                    frame->DocumentEncoding() == FileEncoding::Utf16Le && frame->DocumentHasBom(),
+                "exposing deletion menus preserves path, encoding, BOM, save point and text before execution");
+    }
+    for (const int command : {commands[2], commands[3]}) {
+        editor->Send(SetSel, 7, 0);
+        NativeSearch::Command(frame, command);
+        Require(TestEditor::Text(editor) == "one two" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    frame->DocumentPath() == originalPath && frame->DocumentEncoding() == FileEncoding::Utf16Le &&
+                    frame->DocumentHasBom(),
+                "selection-only original word deletion retains the existing file format and save point");
+    }
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
+            "selection-only word deletion saves the independently read original UTF-16LE/BOM disk bytes");
+    Require(frame->NewDocument(), "close clean owned file before its temporary directory is released");
+}
+class DeleteMenuApp final : public wxApp {
+public:
+    bool OnInit() override {
+        const int language = argc > 1 ? wxAtoi(argv[1]) : 1033;
+        AppLocalization::Initialize(static_cast<uint16_t>(language));
+        settings_ = std::make_unique<SettingsStore>();
+        settings_->values = OriginalSettings{};
+        settings_->values.lineSelection = 0;
+        auto* frame = new EditorFrame(settings_.get());
+        frame->Show();
+        NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) {
+            try {
+                Require(ready, "owned native frame is presented");
+                const auto commands = MenuCommands(frame, language);
+                OriginalEditing(frame, commands);
+                FilePolicy(frame, commands);
+                std::puts("PASS: original deletion menu, shortcuts and file policy");
+                result_ = 0;
+            } catch (const std::exception& error) {
+                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+            }
+            frame->Destroy();
+            ExitMainLoop();
+        });
+        return true;
+    }
+    int OnRun() override {
+        wxApp::OnRun();
+        return result_;
+    }
+
+private:
+    int result_ = 1;
+    std::unique_ptr<SettingsStore> settings_;
+};
+} // namespace
+wxIMPLEMENT_APP(DeleteMenuApp);
