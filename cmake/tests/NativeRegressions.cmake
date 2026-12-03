@@ -1475,3 +1475,8 @@ foreach(scenario IN ITEMS ansi empty eol help)
         --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
     set_tests_properties(packaged_startup_format_${scenario} PROPERTIES TIMEOUT 120)
 endforeach()
+
+add_test(NAME packaged_startup_search_combined COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario combined)
+set_tests_properties(packaged_startup_search_combined PROPERTIES TIMEOUT 120)

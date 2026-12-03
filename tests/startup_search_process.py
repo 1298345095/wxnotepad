@@ -405,13 +405,63 @@ def preferences(executable, root):
     print("PASS: startup and repeated IPC retain existing case/whole-word/backslash options and independent histories")
 
 
+def combined(executable, root):
+    original = b"alpha\r\nmid\r\nalpha\r\n"
+    target, previous = root / "combined.txt", root / "previous.txt"
+    target.write_bytes(original)
+    previous.write_bytes(b"previous\r\n")
+    env = environment(executable, root / "children")
+    arguments = ("-e", "cp1252", "-s", "cpp", "-g", "3,1", "-utf8bom", "-lf", "-m-", "alpha", str(target))
+    for forwarded in (False, True):
+        app = Process(
+            executable,
+            root / f"combined-{forwarded}",
+            env,
+            startup=previous if forwarded else None,
+            arguments=() if forwarded else arguments,
+            cwd=root,
+        )
+        requester = None
+        try:
+            if forwarded:
+                requester = pending_start(executable, root / "combined-request", env, ("-r", *arguments), root)
+                assert requester.process.wait(timeout=5) == 0
+                app.send("snapshot")
+            # Original capture-03 match-eol-order: the backward hit after /g
+            # and EOL conversion is the first alpha, not the one at line three.
+            assert app.state["selection_start"] == "0" and app.state["selection_end"] == "5", app.state
+            assert app.state["encoding"] == "UTF-8" and app.state["bom"] == "1", app.state
+            assert app.state["eol_mode"] == "2" and "C++" in app.state["document_status"], app.state
+            assert app.state["dirty"] == app.state["can_undo"] == "1" and app.state["can_redo"] == "0", app.state
+            assert target.read_bytes() == original and previous.read_bytes() == b"previous\r\n"
+            saved = root / f"combined-saved-{forwarded}.txt"
+            app.send("save", str(saved))
+            assert saved.read_bytes() == b"\xef\xbb\xbfalpha\nmid\nalpha\n"
+            app.close()
+        finally:
+            app.stop()
+            if requester:
+                requester.stop()
+    print("PASS: combined source/current-format/EOL/scheme/jump/search through new and IPC processes")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("--cmake-dir", required=True, type=Path)
     parser.add_argument(
         "--scenario",
-        choices=("plain", "forms", "forward", "session", "lifecycle", "multifile", "feedback", "preferences"),
+        choices=(
+            "plain",
+            "forms",
+            "forward",
+            "session",
+            "lifecycle",
+            "multifile",
+            "feedback",
+            "preferences",
+            "combined",
+        ),
         default="plain",
     )
     parser.add_argument("--language", choices=tuple(PREFERENCE), default="en")
@@ -421,6 +471,9 @@ def main():
         executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
         config = executable.parent / "Notepad4.ini"
         config_bytes = settings(config, 1033, "WordWrap=0\n")
+        if args.scenario == "combined":
+            combined(executable, root)
+            return
         if args.scenario == "preferences":
             preferences(executable, root)
             return
