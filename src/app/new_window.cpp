@@ -72,7 +72,10 @@ void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) 
     search_.Configure(std::move(search));
     search_.SeedFindText(request.query);
     if (!jumped) editor_->Send(Message::GotoPos, request.backward ? editor_->Send(Message::GetLength) : 0);
-    const auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
+    auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
+    // Original startup EditFindNext/Prev reports an invalid expression through
+    // its ordinary NotFound dialog. Keep manual search feedback independent.
+    if (result.status == FindStatus::InvalidPattern) result.status = FindStatus::NotFound;
     if (result.status == FindStatus::Found) {
         // Match selection survives the initial native size/font changes just
         // like a startup position jump; restore its anchor after centering.

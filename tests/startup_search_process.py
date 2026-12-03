@@ -334,15 +334,19 @@ def feedback(executable, root, code):
         app.close()
     finally:
         app.stop()
-    app = Process(executable, root / "invalid", env, arguments=("-mr", "[", str(target)), cwd=root)
-    try:
-        frame = dialogs.wait(app.process, app.state["title"])
-        wanted = {"en": "Invalid regular expression", "zh_CN": "正则表达式无效", "zh_TW": "無效的正規表示式"}[code]
-        dialogs.wait_text(frame, wanted)
-        assert_match(app, 0, 0)
-        app.close()
-    finally:
-        app.stop()
+    # Both pinned original engines report invalid startup expressions through
+    # the ordinary NotFound modal, independently captured in original-feedback-01.
+    for preference in (2, 1):
+        settings(executable.parent / "Notepad4.ini", PREFERENCE[code], f"WordWrap=0\nFindReplaceOption={preference}\n")
+        app = pending_start(executable, root / f"invalid-{preference}", env, ("-mr", "[", str(target)), root)
+        try:
+            window = dialogs.wait(app.process, "wxnotepad", message)
+            accept(dialogs, window)
+            finish_start(app)
+            assert_match(app, 0, 0)
+            app.close()
+        finally:
+            app.stop()
     for index, option in enumerate(("m", "mr", "mb", "m-", "mr-", "mb-")):
         prefix = "/" if sys.platform == "win32" else "-"
         app = pending_start(executable, root / f"missing-{index}", env, (prefix + option,), root)
