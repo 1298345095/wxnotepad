@@ -50,6 +50,9 @@ struct Open {
     SourceDecoding decoding{};
     // Asked after a successful read. Omission means replacement is already approved.
     std::function<bool()> beforeReplace{};
+    // Original FileLoad captures the current mode before a chooser supplies its
+    // path. An explicit same-path request, unlike a chooser, retains that mode.
+    bool preserveReadOnly = true;
 };
 struct Reload {};
 struct ReloadWithEncoding {
@@ -116,6 +119,9 @@ public:
     // Reload intents obtain their path and any current-encoding hint from this
     // session. Loaded settings are applied before restoring the same-path view.
     OpenResult Load(const DocumentLoad::Intent& intent, const std::function<void()>& configureLoadedDocument = {});
+    // Original /ro is consumed by the next successful file load, even when the
+    // command starts without a file. New and unsuccessful loads do not consume it.
+    void SetReadOnlyOnNextLoad(bool readOnly) { pendingReadOnly_ = readOnly; }
     void New();
     void SetEncodingOptions(EncodingOptions options) { encodingOptions_ = options; }
     SaveCleanupOptions SaveCleanup() const { return saveCleanup_; }
@@ -175,6 +181,7 @@ private:
     bool hasBom_ = false;
     bool readOnlyFile_ = false;
     bool readOnlyFileFlag_ = false;
+    bool pendingReadOnly_ = false;
     wxString readOnlyFileChangeError_;
     SaveCleanupOptions saveCleanup_;
     Scintilla::EndOfLine defaultEolMode_ = Scintilla::EndOfLine::CrLf;
