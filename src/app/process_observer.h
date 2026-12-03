@@ -36,6 +36,7 @@ private:
     wxSize lastFrameSize_;
     bool lastInitialWindowPositionPending_ = false;
     bool publishPending_ = false;
+    bool publicationQueued_ = false;
     bool closePending_ = false;
     bool commandPending_ = false;
     bool dispatching_ = false;
@@ -43,6 +44,7 @@ private:
     bool initialFramePainted_ = false;
 #endif
     void Publish();
+    void PublishNow();
     void CommandFailure(const char* stage, unsigned long error);
     std::optional<Command> ConsumeCommand(const wxString& path);
     void Observe();

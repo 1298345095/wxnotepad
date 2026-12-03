@@ -14,6 +14,7 @@
 #include <wx/toolbar.h>
 #include <wx/treectrl.h>
 #include <wx/log.h>
+#include <wx/weakref.h>
 #include <cstdio>
 #include <limits>
 #include <utility>
@@ -198,6 +199,23 @@ wxString ObserveFoldHeaders(EditorControl& editor) {
 } // namespace
 
 void ProcessObserver::Publish() {
+    if (!frame_ || publicationQueued_) return;
+    publicationQueued_ = true;
+    const wxWeakRef<ProcessObserver> alive(this);
+    frame_->Editor()->CallAfter([alive] {
+        if (!alive || !alive->frame_) return;
+        // A native edit or command can have queued state notifications behind
+        // this first callback while the observer timer was already ready.
+        // Rejoin the editor's queue so those notifications precede capture.
+        alive->frame_->Editor()->CallAfter([alive] {
+            if (!alive || !alive->frame_) return;
+            alive->PublishNow();
+            if (alive) alive->publicationQueued_ = false;
+        });
+    });
+}
+
+void ProcessObserver::PublishNow() {
     using enum Scintilla::Message;
     if (!frame_) return;
 #ifdef __WXGTK__
@@ -426,7 +444,7 @@ void ProcessObserver::Observe() {
     if (closePending_) {
         // A reader can deny the final snapshot's replacement. Keep the frame
         // and its observer timer alive until that Close acknowledgement exists.
-        Publish();
+        if (publishPending_) Publish();
     } else if (wxFileExists(path)) {
         const auto command = ConsumeCommand(path);
         if (!command) return;
@@ -460,7 +478,7 @@ void ProcessObserver::Observe() {
             frame_->InitialWindowPositionPending() != lastInitialWindowPositionPending_)
             Publish();
     }
-    if (closePending_ && !publishPending_) {
+    if (closePending_ && !publishPending_ && !publicationQueued_) {
         closePending_ = false;
         frame_->Close();
     }
