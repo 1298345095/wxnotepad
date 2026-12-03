@@ -21,6 +21,8 @@
 #include "settings/settings_store.h"
 #include "settings/search_settings.h"
 #include "settings/recent_files.h"
+#include "settings/environment_expansion.h"
+#include <wx/stdpaths.h>
 #include "diagnostics/trace.h"
 #include <wx/menu.h>
 #include <wx/toolbar.h>
@@ -874,7 +876,8 @@ SaveResult EditorFrame::Save(const EncodingLossDecision& decideLoss, SaveTimeMod
             if (wxMessageBox(wxString::Format(_("\"%s\" is read only. Save to a different file?"), document_.Path()),
                              _("Read only file"), wxYES_NO | wxICON_WARNING, this) != wxYES)
                 return {SaveStatus::Cancelled, {}};
-            const auto chosen = ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(), {},
+            const auto chosen = ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(),
+                                               {InitialFileDialogDirectory(), {}},
                                                (settings_ ? settings_->values : defaults_).favoriteSchemes,
                                                (settings_ ? settings_->values : defaults_).schemeExtensions);
             if (!chosen) return SaveAs(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
@@ -889,9 +892,10 @@ SaveResult EditorFrame::Save(const EncodingLossDecision& decideLoss, SaveTimeMod
         UpdateDocumentState();
         return result;
     }
-    const auto chosen = ChooseSaveFile(this, _("Save file"), document_.Language(), document_.Path(), {},
-                                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                                       (settings_ ? settings_->values : defaults_).schemeExtensions);
+    const auto chosen =
+        ChooseSaveFile(this, _("Save file"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
+                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
+                       (settings_ ? settings_->values : defaults_).schemeExtensions);
     if (!chosen) return SaveFirst(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
     return SaveFirst(chosen->path, decideLoss, chosen->type, timeMode);
 }
@@ -919,9 +923,10 @@ bool EditorFrame::UpdateFileTime() {
 }
 
 SaveResult EditorFrame::SaveAs() {
-    const auto chosen = ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(), {},
-                                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                                       (settings_ ? settings_->values : defaults_).schemeExtensions);
+    const auto chosen =
+        ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
+                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
+                       (settings_ ? settings_->values : defaults_).schemeExtensions);
     if (!chosen) return SaveAs(std::nullopt);
     return SaveAs(chosen->path, {}, chosen->type);
 }
@@ -939,7 +944,7 @@ SaveResult EditorFrame::SaveCopy() {
     wxString directory = lastSaveCopyDirectory_;
     wxString filename;
     if (document_.Path().empty() && directory.empty())
-        directory = wxGetCwd();
+        directory = InitialFileDialogDirectory();
     else if (document_.Path().empty()) {
         // Original FileSave combines an empty Untitled basename with the last
         // copy directory; FileDialog::Show then treats its last component as
@@ -1085,10 +1090,41 @@ OpenResult EditorFrame::ReloadQuickEncoding(QuickReloadEncoding encoding) {
         encoding, [this] { return ConfirmDiscardChanges(_("Save changes to %s before reloading?")); }});
 }
 
+wxString EditorFrame::InitialFileDialogDirectory() const {
+    const auto& preferences = settings_ ? settings_->values : defaults_;
+    if (!document_.Path().empty()) return wxFileName(document_.Path()).GetPath();
+    if (!preferences.defaultDirectory.empty()) {
+        const auto expanded = ExpandWindowsEnvironment(preferences.defaultDirectory);
+#ifndef __WXMSW__
+        // Imported Windows drives and backslash paths have no native Linux mapping.
+        // Keep the load-only INI value and continue with the remaining priorities.
+        const bool windowsDrive =
+            expanded.length() >= 2 && expanded[1] == ':' &&
+            ((expanded[0] >= 'A' && expanded[0] <= 'Z') || (expanded[0] >= 'a' && expanded[0] <= 'z'));
+        const bool windowsPath =
+            windowsDrive || expanded.StartsWith("//") || (!expanded.StartsWith("/") && expanded.Contains('\\'));
+        if (!windowsPath) {
+#endif
+            wxFileName directory(expanded);
+            int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE;
+#ifndef __WXMSW__
+            flags |= wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE;
+#endif
+            directory.Normalize(flags, wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath());
+            return directory.GetFullPath();
+#ifndef __WXMSW__
+        }
+#endif
+    }
+    if (!preferences.recentFiles.empty()) return wxFileName(preferences.recentFiles.front()).GetPath();
+    return launchWorkingDirectory_;
+}
+
 OpenResult EditorFrame::Open() {
     OpenFileDialog dialog(this, document_.Language(), document_.Path(),
                           (settings_ ? settings_->values : defaults_).favoriteSchemes,
                           (settings_ ? settings_->values : defaults_).schemeExtensions);
+    dialog.SetDirectory(InitialFileDialogDirectory());
     const auto result = Open(dialog.Choose(), std::nullopt, false);
     // Original FileLoad determines excerpt retention before the chooser supplies
     // its path. A successful chooser clears it even for the current file.
@@ -1125,6 +1161,7 @@ OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
     OpenFileDialog dialog(this, document_.Language(), document_.Path(),
                           (settings_ ? settings_->values : defaults_).favoriteSchemes,
                           (settings_ ? settings_->values : defaults_).schemeExtensions);
+    dialog.SetDirectory(InitialFileDialogDirectory());
     return Open(dialog.Choose(), encoding, false);
 }
 
