@@ -84,7 +84,7 @@ def mode_association(executable, root, evidence):
         arguments=("-g", "2,4"),
     )
     try:
-        observe(app, evidence, "mode-association", 4, 70, "HTML")
+        observe(app, evidence, "mode-association", 4, 70, "Web Source Code")
         assert app.state["caret_position"] == "16" and app.state["scheme_override"] == ""
         app.send("save")
         assert target.read_bytes() == original
