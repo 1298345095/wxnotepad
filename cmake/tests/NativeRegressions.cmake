@@ -1404,6 +1404,35 @@ elseif(WIN32)
     set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
 endif()
 
+add_test(NAME packaged_startup_current_format COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(packaged_startup_current_format PROPERTIES TIMEOUT 120)
+add_test(NAME packaged_startup_format_aliases COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario aliases)
+set_tests_properties(packaged_startup_format_aliases PROPERTIES TIMEOUT 120)
+foreach(language IN ITEMS en zh_CN zh_TW)
+    add_test(NAME packaged_startup_format_routing_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_routes.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --language ${language})
+    set_tests_properties(packaged_startup_format_routing_${language} PROPERTIES TIMEOUT 120)
+endforeach()
+add_test(NAME packaged_startup_format_multifile COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_routes.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario multifile)
+set_tests_properties(packaged_startup_format_multifile PROPERTIES TIMEOUT 120)
+add_test(NAME packaged_startup_format_saves COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_routes.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario saves)
+set_tests_properties(packaged_startup_format_saves PROPERTIES TIMEOUT 120)
+foreach(scenario IN ITEMS ansi empty eol help)
+    add_test(NAME packaged_startup_format_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
+    set_tests_properties(packaged_startup_format_${scenario} PROPERTIES TIMEOUT 120)
+endforeach()
+
 add_test(NAME packaged_startup_file_policy COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}")
