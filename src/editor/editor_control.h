@@ -144,6 +144,7 @@ public:
     void CopyLine();
     void CutLine();
     void DeleteLine();
+    void DeleteWord(bool left);
     void JumpToPosition(intptr_t position);
     void JumpToInitialPosition(intptr_t position);
     void GoToBlock(BlockNavigation command);
