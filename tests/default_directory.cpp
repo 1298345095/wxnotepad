@@ -285,6 +285,9 @@ public:
                         Case(root / "empty", "", Filename(recent), recentFile);
                         Case(root / "caller", "", wxGetCwd());
 #ifndef __WXMSW__
+                        const auto nativePosix = root / R"(native\directory)";
+                        std::filesystem::create_directory(nativePosix);
+                        Case(root / "native-posix", Filename(nativePosix), Filename(nativePosix), recentFile);
                         Case(root / "native-environment", "$WXNOTEPAD_DIR_362", Filename(preferred), recentFile);
                         Case(root / "windows-drive", R"(C:\unmapped\directory)", Filename(recent), recentFile);
                         Case(root / "windows-unc", R"(\\server\share)", Filename(recent), recentFile);
