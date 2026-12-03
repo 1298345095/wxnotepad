@@ -182,7 +182,7 @@ void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always, const std::a
     std::array<wxColour, 2> behind;
     for (size_t index = 0; index < points.size(); ++index) {
         Await(
-            [&] {
+            [backdrop, &points, index] {
                 return backdrop->GetScreenRect().Contains(points[index]) &&
                        DesktopPixel(backdrop, points[index]) == wxColour(9, 63, 231);
             },
@@ -195,7 +195,7 @@ void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always, const std::a
     std::array<wxColour, 2> opaque;
     for (size_t index = 0; index < points.size(); ++index) {
         Await(
-            [&] {
+            [frame, &points, &behind, index] {
                 return frame->GetScreenRect().Contains(points[index]) &&
                        DesktopPixel(frame, points[index]) != behind[index];
             },

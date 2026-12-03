@@ -2,9 +2,11 @@
 #include "document/document_file.h"
 #include "diagnostics/print.h"
 #include "file_helpers.h"
+#include "native_fixture.h"
 #include <wx/wx.h>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,7 +14,7 @@
 namespace {
 namespace fs = std::filesystem;
 void Require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition) throw NativeFixture::Failure(message);
 }
 void Save(const fs::path& path, std::string_view bytes) {
     DocumentFiles::SaveTransaction save;
@@ -52,13 +54,13 @@ void SymbolicLinks(const fs::path& root) {
             "saving a dangling symbolic link creates its target without replacing the link");
     for (const auto& directory : {targets, links})
         for (const auto& entry : fs::directory_iterator(directory))
-            Require(entry.path().filename().string().find(".wxnotepad-") == std::string::npos,
+            Require(!entry.path().filename().string().contains(".wxnotepad-"),
                     "successful and superseded saves leave no temporary siblings");
 }
 void Permissions(const fs::path& root) {
-    for (const auto mode : {fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
-                                fs::perms::others_read | fs::perms::others_exec,
-                            fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read}) {
+    using enum fs::perms;
+    for (const auto mode :
+         {owner_all | group_read | group_exec | others_read | others_exec, owner_read | owner_write | group_read}) {
         const auto target = root / "script.sh";
         TestFiles::WriteBytes(target, "original");
         fs::permissions(target, mode);
@@ -78,7 +80,7 @@ void WatchTarget(wxFrame& owner, const fs::path& root) {
     TestFiles::WriteBytes(target, "initial");
     fs::create_symlink(target, link);
     int decisions = 0;
-    FileChangeMonitor monitor(owner, [&] {
+    FileChangeMonitor monitor(owner, [&decisions] {
         ++decisions;
         return true;
     });
@@ -100,38 +102,39 @@ void WatchTarget(wxFrame& owner, const fs::path& root) {
     Require(fs::is_symlink(link) && TestFiles::Bytes(target) == "changed independently in the other directory",
             "monitoring does not change the link or the external bytes");
 }
-class FileBugApp final : public wxApp {
+class FileBugFixture {
 public:
-    bool OnInit() override {
-        CallAfter([this] {
-            auto* owner = new wxFrame(nullptr, wxID_ANY, "Owned file regressions");
-            try {
-                TestFiles::TemporaryRoot root;
-                const auto mode = argc > 1 ? wxString(argv[1]).utf8_string() : std::string("links");
-                if (mode == "links")
-                    SymbolicLinks(root.Path());
-                else if (mode == "permissions")
-                    Permissions(root.Path());
-                else if (mode == "watch")
-                    WatchTarget(*owner, root.Path());
-                else
-                    throw std::runtime_error("unknown file regression");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            owner->Destroy();
-            ExitMainLoop();
-        });
+    bool Start() {
+        wxTheApp->CallAfter([this] { Execute(); });
         return true;
     }
-    int OnRun() override {
-        wxApp::OnRun();
+    int Run() {
+        wxTheApp->OnRun();
         return result_;
     }
 
 private:
+    void Execute() noexcept {
+        auto* owner = std::make_unique<wxFrame>(nullptr, wxID_ANY, "Owned file regressions").release();
+        try {
+            TestFiles::TemporaryRoot root;
+            if (const auto mode = wxTheApp->argc > 1 ? wxString(wxTheApp->argv[1]).utf8_string() : std::string("links");
+                mode == "links")
+                SymbolicLinks(root.Path());
+            else if (mode == "permissions")
+                Permissions(root.Path());
+            else if (mode == "watch")
+                WatchTarget(*owner, root.Path());
+            else
+                throw NativeFixture::Failure("unknown file regression");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        owner->Destroy();
+        wxTheApp->ExitMainLoop();
+    }
     int result_ = 1;
 };
 } // namespace
-wxIMPLEMENT_APP(FileBugApp);
+WXNOTEPAD_NATIVE_FIXTURE(FileBugFixture);
