@@ -1,6 +1,7 @@
 """Current format through real routed and multi-file executable requests."""
 
 import argparse
+import faulthandler
 import sys
 import tempfile
 import time
@@ -21,6 +22,11 @@ ERROR = {
     "zh_CN": ("无法打开文件", "无法打开文件以读取。"),
     "zh_TW": ("無法開啟檔案", "無法開啟檔案進行讀取。"),
 }
+SAVE_STACK_DUMP_SECONDS = 60  # Diagnostic only; CTest retains the 120-second case timeout.
+
+
+def save_progress(message):
+    print(f"[startup-format-saves {time.monotonic():.3f}] {message}", flush=True)
 
 
 def routing(executable, root, code):
@@ -129,6 +135,7 @@ def multifile(executable, root):
 
 
 def saves(executable, root):
+    save_progress("prepare source and start application")
     settings(
         executable.parent / "Notepad4.ini",
         1033,
@@ -149,20 +156,25 @@ def saves(executable, root):
 
     def file_action(window, prefixes):
         # Stock file-chooser buttons follow the host's language on Windows.
+        save_progress(f"read chooser captions for {prefixes!r}")
         captions = [plain(text) for text in dialogs.texts(window)]
         caption = next(
             (text for text in captions if any(text == prefix or text.startswith(prefix + "(") for prefix in prefixes)),
             None,
         )
         assert caption, (prefixes, captions)
+        save_progress(f"click chooser button {caption!r}")
         dialogs.click(window, caption)
+        save_progress("chooser button call returned")
 
     try:
+        save_progress("create manual backup")
         app.choose(menu_id(app.state, "Save Backup"))
         manual_backups = list(root.glob("source.txt *.txt"))
         assert len(manual_backups) == 1
         assert manual_backups[0].read_bytes() == "café\nnext\n".encode()
         assert source.read_bytes() == disk
+        save_progress("make native edit and observe periodic backup")
         native_edit(app.process, app.state)
         app.state = wait_state(app.folder, app.process, lambda state: state["length"] == "12")
         expected = b"\xfe\xff" + "Xcafé\nnext\n".encode("utf-16-be")
@@ -179,15 +191,19 @@ def saves(executable, root):
         assert source.read_bytes() == disk, "A periodic recovery copy is not an automatic Save"
         before = dict(app.state)
         identity = menu_id(app.state, "Save Copy...")
+        save_progress("open Save Copy for Cancel")
         app.begin("menu", str(identity))
         window = dialogs.wait(app.process, "Save Copy")
         file_action(window, ("Cancel", "取消"))
+        save_progress("wait for Cancel completion")
         app.finish()
         assert Path(app.state["document_path"]) == source and source.read_bytes() == disk
 
         copy = root / "copied.txt"
+        save_progress("open Save Copy for write")
         app.begin("menu", str(identity))
         window = dialogs.wait(app.process, "Save Copy")
+        save_progress("set copy filename")
         if sys.platform == "win32":
             import ctypes
 
@@ -211,22 +227,28 @@ def saves(executable, root):
             assert len(entries) == 1, [(child.get_role_name(), child.get_name()) for child in dialogs.children(window)]
             assert entries[0].get_editable_text_iface().set_text_contents(copy.name)
         file_action(window, ("Save", "保存", "儲存", "储存"))
+        save_progress("wait for Save Copy completion")
         app.finish()
         assert copy.read_bytes() == expected
         for key in ("document_path", "encoding", "bom", "eol_mode", "dirty", "can_undo"):
             assert app.state[key] == before[key], (key, before, summary(app.state))
         assert source.read_bytes() == disk
+        save_progress("save current document")
         app.send("save")
         assert source.read_bytes() == expected and app.state["dirty"] == "0", summary(app.state)
         destination = root / "save-as.txt"
+        save_progress("save document to new path")
         app.send("save", str(destination))
         assert destination.read_bytes() == expected
         assert Path(app.state["document_path"]) == destination
         assert all(backup.read_bytes() == "Xcafé\nnext\n".encode() for backup in backups)
         assert manual_backups[0].read_bytes() == "café\nnext\n".encode()
+        save_progress("close application")
         app.close()
     finally:
+        save_progress("clean up application")
         app.stop()
+        save_progress("application cleanup returned")
     print(
         "PASS: startup current format reaches real Save/Save As/Save Copy, chooser Cancel and raw-byte periodic backup",
         flush=True,
@@ -240,15 +262,22 @@ def main():
     parser.add_argument("--language", choices=tuple(PREFERENCE), default="en")
     parser.add_argument("--scenario", choices=("routing", "multifile", "saves"), default="routing")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="wxnotepad-startup-format-route-") as name:
-        root = Path(name).resolve()
-        executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
-        if args.scenario == "multifile":
-            multifile(executable, root)
-        elif args.scenario == "saves":
-            saves(executable, root)
-        else:
-            routing(executable, root, args.language)
+    if args.scenario == "saves":
+        faulthandler.dump_traceback_later(SAVE_STACK_DUMP_SECONDS)
+        save_progress("bundle application")
+    try:
+        with tempfile.TemporaryDirectory(prefix="wxnotepad-startup-format-route-") as name:
+            root = Path(name).resolve()
+            executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
+            if args.scenario == "multifile":
+                multifile(executable, root)
+            elif args.scenario == "saves":
+                saves(executable, root)
+            else:
+                routing(executable, root, args.language)
+    finally:
+        if args.scenario == "saves":
+            faulthandler.cancel_dump_traceback_later()
 
 
 if __name__ == "__main__":
