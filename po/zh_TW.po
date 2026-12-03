@@ -1131,6 +1131,19 @@ msgstr ""
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
 msgstr "-pos x,y,width,height,maximized  一般視窗外框矩形和最大化狀態（0 或 1）。"
 
+#. TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+#: src/app/main.cpp
+msgid ""
+"-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+"-d  Text File scheme.\n"
+"-h  HTML scheme.\n"
+"-x  XML scheme."
+msgstr ""
+"-t 摘錄  暫時視窗標題摘錄（最多 127 個 UTF-16 程式碼單元）。\n"
+"-d  文字檔案方案。\n"
+"-h  HTML 方案。\n"
+"-x  XML 方案。"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "1/&3 Page"
 msgstr "1/3 頁(&3)"

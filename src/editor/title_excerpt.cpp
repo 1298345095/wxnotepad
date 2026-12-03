@@ -1,5 +1,6 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/title_excerpt.h"
 #include "editor/platform/utf8_scalar.h"
 #include "editor/platform/native_encoding.h"
 #include <ScintillaStructures.h>
@@ -74,6 +75,28 @@ wxString EditorControl::CaptureTitleExcerpt(bool defaultEncoding) {
         else if (scalar >= 0xd800 && scalar <= 0xdfff)
             scalar = 0xfffd;
         result += wxUniChar(scalar);
+    }
+    return result;
+}
+
+wxString BoundStartupTitleExcerpt(const wxString& excerpt) {
+    // Original szTitleExcerpt[128] and lstrcpyn limit command-line text to
+    // 127 UTF-16 units; preserve whitespace instead of selection normalization.
+    constexpr size_t MaximumExcerptUtf16Units = 127;
+    wxString result;
+    size_t units = 0;
+    const auto utf8 = excerpt.utf8_string();
+    for (size_t offset = 0; offset < utf8.size();) {
+        // wxString's Windows iterator exposes UTF-16 units. Read actual
+        // scalars through the same decoder used for captured title excerpts.
+        const auto character = WindowsUtf8::ReadScalar(std::string_view(utf8).substr(offset));
+        const size_t width = character.value >= 0x10000 ? 2 : 1;
+        // Keep whole Unicode scalars on both platforms. The original's
+        // dangling high surrogate is deliberately omitted (approved #359).
+        if (units + width > MaximumExcerptUtf16Units) break;
+        result += wxUniChar(character.value);
+        units += width;
+        offset += character.consumed;
     }
     return result;
 }

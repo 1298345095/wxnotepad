@@ -11,6 +11,7 @@ struct WindowRequest {
     wxString startup;
     std::optional<EncodingChoice> encoding;
     std::optional<SyntaxLanguage> scheme;
+    std::optional<wxString> titleExcerpt;
     DocumentLoad::SourceDecoding source;
     std::optional<InitialLocation> initialLocation;
     bool readOnly = false;

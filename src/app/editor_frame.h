@@ -81,7 +81,9 @@ public:
     bool OpenDocumentWith();
     OpenResult OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                    std::optional<SyntaxLanguage> language, bool readOnly, Scintilla::Position line,
-                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {});
+                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {},
+                                   std::optional<SyntaxLanguage> schemeAlias = std::nullopt);
+    void SetStartupTitleExcerpt(const wxString& excerpt);
 
 private:
     void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);

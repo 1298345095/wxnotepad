@@ -3,6 +3,7 @@
 #include <utility>
 #include "app/localization.h"
 #include "editor/editor_control.h"
+#include "editor/title_excerpt.h"
 #include "editor/go_to_location.h"
 #include "app/process_observer.h"
 #include "app/new_window.h"
@@ -27,6 +28,7 @@ struct StartupOptions : WindowRequest {
     std::optional<wxString> windowPosition;
     bool publicWindowPosition = false;
     wxString schemeName;
+    std::optional<SyntaxLanguage> schemeAlias;
     std::optional<unsigned> unsupportedSourceCodePage;
     wxString missingParameter;
     bool help = false;
@@ -169,7 +171,13 @@ struct StartupOptions : WindowRequest {
         if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
             option.CmpNoCase("rs") == 0)
             routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
-        else if (option.CmpNoCase("ro") == 0)
+        else if (option.CmpNoCase("d") == 0 || option.CmpNoCase("h") == 0 || option.CmpNoCase("x") == 0) {
+            scheme = option.CmpNoCase("d") == 0   ? SyntaxLanguage::PlainText
+                     : option.CmpNoCase("h") == 0 ? SyntaxLanguage::Html
+                                                  : SyntaxLanguage::Xml;
+            schemeAlias = scheme;
+            schemeName.clear();
+        } else if (option.CmpNoCase("ro") == 0)
             readOnly = true;
         else if (option.CmpNoCase("o") == 0)
             alwaysOnTop = true;
@@ -190,7 +198,13 @@ struct StartupOptions : WindowRequest {
             publicWindowPosition = true;
         } else if (option.CmpNoCase("e") == 0 && index < argc)
             return ParseSourceEncoding(argv[index++]);
-        else if (option.CmpNoCase("s") == 0 && index < argc)
+        else if (option.CmpNoCase("t") == 0 && index < argc) {
+            const wxString text(argv[index++]);
+            // Original ExtractFirstArgument trims ASCII spaces only.
+            const auto first = text.find_first_not_of(' ');
+            titleExcerpt = BoundStartupTitleExcerpt(
+                first == wxString::npos ? wxString{} : text.Mid(first, text.find_last_not_of(' ') - first + 1));
+        } else if (option.CmpNoCase("s") == 0 && index < argc)
             schemeName = argv[index++];
         else if ((option == "g" || option == "G") && index < argc) {
             if (ParseInitialLocation(argv[index], option == "G")) {
@@ -247,7 +261,8 @@ struct StartupOptions : WindowRequest {
         while (index < argc) {
             const wxString argument(argv[index++]);
             const auto option = OptionName(argument);
-            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option == "g" || option == "G") &&
+            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option.CmpNoCase("t") == 0 ||
+                 option == "g" || option == "G") &&
                 index == argc) {
                 missingParameter = argument;
                 return false;
@@ -304,6 +319,9 @@ wxString StartupHelp() {
                       "-?  Show this help.\n\n"
                       "Positions are one-based. A negative line jumps to the end; a negative column counts characters "
                       "without expanding tabs.");
+    // TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+    text += "\n\n" + _("-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+                       "-d  Text File scheme.\n-h  HTML scheme.\n-x  XML scheme.");
     // TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
     text += "\n\n" + _("-n  Always open a new window.\n"
                        "-ns  Match an existing window only for the same file.\n"
@@ -446,7 +464,7 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Load) {
             const auto result =
                 frame->OpenRestartDocument(options.startup, options.encoding, options.scheme, options.readOnly,
-                                           options.line, options.column, options.source);
+                                           options.line, options.column, options.source, options.schemeAlias);
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
                 if (!options.ordinaryFile) return false;
@@ -455,8 +473,8 @@ class NotepadApp final : public wxApp {
                     wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, frame);
             }
         }
-        if (!opened && !options.schemeName.empty() && options.scheme)
-            frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
+        if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
+        if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
         if (options.initialLocation && opened) GoToInitialLocation(*frame->Editor(), *options.initialLocation);
         frame->Show();
         frame->Editor()->SetFocus();

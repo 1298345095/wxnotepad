@@ -1403,3 +1403,25 @@ elseif(WIN32)
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/tray-process")
     set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
 endif()
+
+add_test(NAME packaged_startup_title_scheme COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(packaged_startup_title_scheme PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_title_scheme_routing COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario routing)
+set_tests_properties(packaged_startup_title_scheme_routing PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_title_scheme_parsing COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario parsing)
+set_tests_properties(packaged_startup_title_scheme_parsing PROPERTIES TIMEOUT 120)
+
+foreach(scenario lifecycle dispatch)
+    add_test(NAME packaged_startup_title_scheme_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
+    set_tests_properties(packaged_startup_title_scheme_${scenario} PROPERTIES TIMEOUT 120)
+endforeach()

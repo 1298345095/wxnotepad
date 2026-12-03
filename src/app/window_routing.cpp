@@ -68,6 +68,7 @@ DeliveryReply DecodeReply(long long value) {
 wxString EncodeRequest(const WindowRequest& request) {
     const auto path = request.startup.utf8_string();
     const auto startup = request.startupId.utf8_string();
+    const auto excerpt = request.titleExcerpt.value_or(wxString{}).utf8_string();
     wxString source;
     if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(request.source))
         source = "ANSI";
@@ -83,7 +84,8 @@ wxString EncodeRequest(const WindowRequest& request) {
                                    static_cast<long long>(request.initialLocation->column),
                                    request.initialLocation->columnType)
                 : wxString("\n\n")) +
-           "\n" + wxBase64Encode(startup.data(), startup.size());
+           "\n" + wxBase64Encode(startup.data(), startup.size()) + "\n" +
+           wxBase64Encode(excerpt.data(), excerpt.size());
 }
 
 bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
@@ -109,7 +111,7 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
-    if (parts.size() != 13 || parts[0] != "open") return std::nullopt;
+    if (parts.size() != 14 || parts[0] != "open") return std::nullopt;
     const auto path = wxBase64Decode(parts[1]);
     WindowRequest request;
     request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
@@ -142,6 +144,8 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (!DecodeRequestLocation(parts, request)) return std::nullopt;
     const auto startup = wxBase64Decode(parts[12]);
     request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
+    const auto excerpt = wxBase64Decode(parts[13]);
+    request.titleExcerpt = wxString::FromUTF8(static_cast<const char*>(excerpt.GetData()), excerpt.GetDataLen());
     return request;
 }
 
