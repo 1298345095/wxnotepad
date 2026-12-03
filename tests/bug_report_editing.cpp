@@ -5,6 +5,7 @@
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
+#include "native_fixture.h"
 #include "settings/settings_store.h"
 #include "settings/style_profile_io.h"
 #include <SciLexer.h>
@@ -19,7 +20,7 @@
 namespace {
 using enum Scintilla::Message;
 void Require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition) throw NativeFixture::Failure(message);
 }
 std::string RichText(EditorControl& editor) {
     editor.CopyAsRtf(false);
@@ -41,13 +42,13 @@ std::string RichText(EditorControl& editor) {
         wxYield();
         wxMilliSleep(10);
     } while (std::chrono::steady_clock::now() < deadline);
-    throw std::runtime_error("read actual native RTF bytes");
+    throw NativeFixture::Failure("read actual native RTF bytes");
 }
 void InvalidCase(EditorFrame& frame) {
     auto* editor = frame.Editor();
     TestEditor::ResetStream(editor, "QUJD/2RlZg==", 0, 12);
     Require(editor->ConvertBase64(Base64Conversion::Decode), "decode the actual Base64 selection");
-    const std::string original("ABC\xff"
+    const std::string original("ABC\x{ff}"
                                "def",
                                7);
     Require(TestEditor::Text(editor) == original, "Base64 produces the exact invalid UTF-8 bytes");
@@ -73,7 +74,7 @@ void RtfTabs(EditorControl& editor) {
     editor.Send(SetTabWidth, 4);
     editor.Send(SetUseTabs, 0);
     editor.Send(StyleClearAll);
-    Require(RichText(editor).find("x   Y   Z") != std::string::npos,
+    Require(RichText(editor).contains("x   Y   Z"),
             "successive expanded tabs advance to the correct four-column stops");
     Require(TestEditor::Text(&editor) == "x\tY\tZ" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "RTF export retains document text and history");
@@ -124,44 +125,45 @@ void CustomColours() {
     Require(loaded.customColours[0] == 0x112233 && loaded.customColours[1] == 0x445566,
             "theme loading and explicit import use the same whitespace-tolerant colour parser");
 }
-class EditingBugApp final : public wxApp {
+class EditingBugFixture {
 public:
-    bool OnInit() override {
+    bool Start() {
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("editing.ini")));
         settings_->values.warnLineEndings = false;
-        auto* frame = new EditorFrame(settings_.get());
+        auto* frame = std::make_unique<EditorFrame>(settings_.get()).release();
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
-            try {
-                Require(presented, "the owned editor is natively presented");
-                const auto mode = argc > 1 ? wxString(argv[1]).utf8_string() : std::string("case");
-                if (mode == "case")
-                    InvalidCase(*frame);
-                else if (mode == "rtf-tabs")
-                    RtfTabs(*frame->Editor());
-                else if (mode == "rtf-background")
-                    RtfBackground(*frame->Editor());
-                else if (mode == "colours")
-                    CustomColours();
-                else
-                    throw std::runtime_error("unknown editing regression");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            frame->Destroy();
-            ExitMainLoop();
-        });
+        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) { Execute(*frame, presented); });
         return true;
     }
-    int OnRun() override {
-        wxApp::OnRun();
+    int Run() {
+        wxTheApp->OnRun();
         return result_;
     }
 
 private:
+    void Execute(EditorFrame& frame, bool presented) noexcept {
+        try {
+            Require(presented, "the owned editor is natively presented");
+            if (const auto mode = wxTheApp->argc > 1 ? wxString(wxTheApp->argv[1]).utf8_string() : std::string("case");
+                mode == "case")
+                InvalidCase(frame);
+            else if (mode == "rtf-tabs")
+                RtfTabs(*frame.Editor());
+            else if (mode == "rtf-background")
+                RtfBackground(*frame.Editor());
+            else if (mode == "colours")
+                CustomColours();
+            else
+                throw NativeFixture::Failure("unknown editing regression");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        frame.Destroy();
+        wxTheApp->ExitMainLoop();
+    }
     std::unique_ptr<SettingsStore> settings_;
     int result_ = 1;
 };
 } // namespace
-wxIMPLEMENT_APP(EditingBugApp);
+WXNOTEPAD_NATIVE_FIXTURE(EditingBugFixture);

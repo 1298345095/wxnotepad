@@ -35,11 +35,12 @@ StyledRange ReadRange(EditorControl& editor, Sci_Position start, Sci_Position en
     const Sci_TextRangeFull range{{start, end}, packed.data()};
     const auto length = static_cast<size_t>(editor.Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
     std::vector<size_t> lineStarts{0};
-    for (auto line = editor.Send(LineFromPosition, start) + 1;; ++line) {
+    bool reachedEnd = false;
+    for (auto line = editor.Send(LineFromPosition, start) + 1; !reachedEnd; ++line) {
         const auto position = editor.Send(PositionFromLine, line);
         if (position > end || position <= start) break;
         lineStarts.push_back(static_cast<size_t>(position - start));
-        if (position == end) break;
+        reachedEnd = position == end;
     }
     return {std::move(packed), length, std::move(lineStarts), static_cast<unsigned>(editor.Send(GetCodePage))};
 }

@@ -1,6 +1,7 @@
 #include "syntax/syntax_detection.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "document/document_file.h"
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
 #include "syntax_language_test_helpers.h"
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <regex>
 #include <sstream>
 
 namespace {
@@ -20,6 +22,36 @@ using Scintilla::Message;
 using TestLanguages::Choose;
 using TestLanguages::Require;
 using TestLanguages::Unhex;
+std::filesystem::path FixturePath(const std::string& name) {
+    // Reference tables supply basenames, never directories or drive syntax.
+    static const std::regex filename(R"([A-Za-z0-9_][A-Za-z0-9_.-]*)");
+    if (!std::regex_match(name, filename)) throw std::invalid_argument("fixture name must be a plain basename");
+    return TestFiles::TemporaryDirectory(name);
+}
+void FixturePathBoundaries() {
+    TestFiles::TemporaryRoot outside;
+    const auto sentinel = outside.Path() / "outside.txt";
+    TestFiles::WriteBytes(sentinel, "outside remains unchanged");
+    bool rejected = false;
+    try {
+        const auto path = FixturePath(sentinel.string());
+        DocumentFiles::SaveTransaction save;
+        Require(save.Commit(TestFiles::Filename(path), "must not escape").empty(), "probe save completes");
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    Require(rejected && TestFiles::Bytes(sentinel) == "outside remains unchanged",
+            "fixture paths cannot overwrite a file outside the owned temporary directory");
+    for (const auto* name : {"", ".", "..", "../outside.txt", "..\\outside.txt", "C:outside.txt"}) {
+        rejected = false;
+        try {
+            FixturePath(name);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        Require(rejected, "fixture names reject directory and drive syntax before file I/O");
+    }
+}
 class PolicyWarning final : public wxTimer {
 public:
     bool shown = false;
@@ -62,7 +94,7 @@ void OriginalLoadPolicies() {
         constexpr int WarningPollMilliseconds = 20;
         driver.Start(WarningPollMilliseconds);
         try {
-            const auto path = TestFiles::TemporaryDirectory(fields[1]);
+            const auto path = FixturePath(fields[1]);
             TestFiles::WriteBytes(path, Unhex(fields[2]));
             Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "policy fixture opens");
             driver.Stop();
@@ -159,7 +191,7 @@ void History(EditorFrame* frame, wxStandardID command, const std::string& states
 void OpenBytes(EditorFrame* frame, const std::string& name, const std::string& bytes) {
     auto* editor = frame->Editor();
     editor->Send(Message::SetSavePoint);
-    const auto path = TestFiles::TemporaryDirectory(name);
+    const auto path = FixturePath(name);
     TestFiles::WriteBytes(path, bytes);
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "operation fixture opens");
     NativePaint::Complete(editor);
@@ -351,6 +383,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native compositor presents INI/Make/Diff test editor");
+                FixturePathBoundaries();
                 OriginalLoadPolicies();
                 frame->Raise();
                 frame->Editor()->SetFocus();

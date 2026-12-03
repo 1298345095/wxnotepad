@@ -119,8 +119,7 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
 #ifndef __WXMSW__
-    struct stat existing{};
-    if (::stat(destination.utf8_str(), &existing) == 0) {
+    if (struct stat existing{}; ::stat(destination.utf8_str(), &existing) == 0) {
         constexpr mode_t AccessPermissions = S_IRWXU | S_IRWXG | S_IRWXO;
         if (::fchmod(temporary.file.fd(), existing.st_mode & AccessPermissions) != 0)
             // TRANSLATORS: New wxnotepad save error when retaining an existing POSIX file's access permissions fails.
