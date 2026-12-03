@@ -206,7 +206,14 @@ void Case(const std::filesystem::path& root, const wxString& raw, const wxString
     Require(std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{}) == 1,
             "cancelled chooser must not create a document");
 }
-void Workflow(const std::filesystem::path& root, const std::filesystem::path& preferred) {
+void RequireLanguage(EditorFrame& frame, int language) {
+    const wxString expected = language == 2052   ? "保存(&S)\tCtrl+S"
+                              : language == 1028 ? "儲存(&S)\tCtrl+S"
+                                                 : "&Save\tCtrl+S";
+    Require(frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel() == expected,
+            "native menu must load the requested English, Simplified or Traditional Chinese catalog");
+}
+void Workflow(const std::filesystem::path& root, const std::filesystem::path& preferred, int language) {
     const auto ini = root / "workflow.ini";
     Configuration(ini,
                   "[Settings]\nSaveSettings=0\nDefaultEncoding=0\nWarnLineEndings=0\n[Settings2]\nDefaultDirectory=" +
@@ -214,6 +221,7 @@ void Workflow(const std::filesystem::path& root, const std::filesystem::path& pr
     SettingsStore settings(Filename(ini));
     auto frame = std::make_unique<EditorFrame>(&settings);
     frame->Show();
+    RequireLanguage(*frame, language);
     TestEditor::Append(frame.get(), "native chooser");
     const auto first = preferred / "first.txt";
     ChooseAt(frame.get(), Filename(preferred), wxID_SAVE, Filename(first));
@@ -257,6 +265,7 @@ public:
                     AppLocalization::Initialize(settings.values.uiLanguage);
                     auto frame = std::make_unique<EditorFrame>(&settings);
                     frame->Show();
+                    RequireLanguage(*frame, settings.values.uiLanguage);
                     CancelAll(frame.get(), argv[2]);
                     Require(settings.Save(true) && settings.Save(false), "configuration modes save settings");
                 } else {
@@ -304,7 +313,7 @@ public:
                                     TestFiles::Bytes(notDirectory) == "file sentinel",
                                 "native fallbacks and cancellation retain independent existing bytes");
                     }
-                    Workflow(root, preferred);
+                    Workflow(root, preferred, language);
                 }
                 result_ = 0;
                 std::puts(

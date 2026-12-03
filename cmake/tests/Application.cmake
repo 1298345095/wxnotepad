@@ -154,6 +154,7 @@ add_test(NAME revert_current_document COMMAND revert_document)
 set_tests_properties(revert_current_document PROPERTIES TIMEOUT 60)
 
 add_editor_test(default_directory original_default_directory 90)
+add_dependencies(default_directory wxnotepad_catalogs)
 foreach(language IN ITEMS 2052 1028)
     add_test(NAME original_default_directory_${language} COMMAND default_directory ${language})
     set_tests_properties(original_default_directory_${language} PROPERTIES TIMEOUT 90)
