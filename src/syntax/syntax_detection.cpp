@@ -400,7 +400,7 @@ std::optional<SyntaxLanguage> FileModeLanguage(std::string_view mode, std::strin
         if (const auto ambiguous = SniffAmbiguousSuffix(name.Lower(), prefix)) return ambiguous;
     }
     if (const auto associated = AssociatedLanguage(name, options.extensions, options.favoriteSchemes))
-        return associated;
+        return SyntaxSettingsLanguage(*associated);
     if (name.length() >= 3) {
         for (const auto& definition : SyntaxCatalog()) {
             if (wxString::FromUTF8(SyntaxSettingsSection(definition.language)).Lower().StartsWith(name.Lower()))

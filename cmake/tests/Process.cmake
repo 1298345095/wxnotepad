@@ -158,7 +158,7 @@ add_test(NAME original_content_detection_auto_select COMMAND "${Python3_EXECUTAB
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}" --scenario auto-select)
 set_tests_properties(original_content_detection_auto_select PROPERTIES TIMEOUT 90)
-foreach(scenario IN ITEMS dos stages encodings)
+foreach(scenario IN ITEMS dos stages encodings mode-association)
     add_test(NAME original_content_detection_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
         --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
