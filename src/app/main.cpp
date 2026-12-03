@@ -175,6 +175,12 @@ struct StartupOptions : WindowRequest {
             alwaysOnTop = true;
         else if (option.CmpNoCase("o0") == 0 || option.CmpNoCase("o-") == 0 || option.CmpNoCase("oo") == 0)
             alwaysOnTop = false;
+        else if (option.CmpNoCase("q") == 0)
+            quietCreate = true;
+        else if (option.CmpNoCase("l") == 0)
+            changeNotify = true;
+        else if (option.CmpNoCase("l0") == 0 || option.CmpNoCase("l-") == 0 || option.CmpNoCase("lo") == 0)
+            changeNotify = false;
         else if (option == "?")
             help = true;
         else
@@ -317,6 +323,10 @@ wxString StartupHelp() {
 #endif
     // TRANSLATORS: Original temporary topmost switches; keep -o, -o0, -o- and -oo unchanged.
     text += "\n\n" + _("-o  Always On Top for this launch.\n-o0, -o-, -oo  Disable Always On Top for this launch.");
+    // TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+    text += "\n\n" + _("-q  Create a missing file without asking.\n"
+                       "-l  Enable automatic file reloading.\n"
+                       "-l0, -l-, -lo  Disable file change notifications.");
 #ifdef __WXMSW__
     // TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
     text += "\n\n" + _("Windows: /option, -option and --option.");
@@ -415,7 +425,7 @@ class NotepadApp final : public wxApp {
                 else
                     skipLoad = true;
             } else if (!path.FileExists()) {
-                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath());
+                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath(), options.quietCreate);
                 if (result == MissingFileResult::Cancelled) {
                     frame.Destroy();
                     startupExitCode_ = 0;
@@ -446,7 +456,7 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Load) {
             const auto result =
                 frame->OpenRestartDocument(options.startup, options.encoding, options.scheme, options.readOnly,
-                                           options.line, options.column, options.source);
+                                           options.line, options.column, options.source, options.changeNotify);
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
                 if (!options.ordinaryFile) return false;

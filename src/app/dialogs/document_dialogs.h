@@ -26,7 +26,7 @@ public:
 };
 
 enum class MissingFileResult { Created, Declined, Cancelled, Failed };
-MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path);
+MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path, bool quietCreate = false);
 
 std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& title, SyntaxLanguage currentLanguage,
                                              const wxString& path, const SaveFileLocation& initial = {},

@@ -15,6 +15,8 @@ struct WindowRequest {
     std::optional<InitialLocation> initialLocation;
     bool readOnly = false;
     bool ordinaryFile = false;
+    bool quietCreate = false;
+    std::optional<bool> changeNotify;
     Scintilla::Position line = 0;
     Scintilla::Position column = 0;
     wxString startupId;

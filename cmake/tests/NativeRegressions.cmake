@@ -1403,3 +1403,37 @@ elseif(WIN32)
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/tray-process")
     set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
 endif()
+
+add_test(NAME packaged_startup_file_policy COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(packaged_startup_file_policy PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_file_monitor COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario watch)
+set_tests_properties(packaged_startup_file_monitor PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_file_policy_routed_failure COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario route-error)
+set_tests_properties(packaged_startup_file_policy_routed_failure PROPERTIES TIMEOUT 120)
+
+foreach(language IN ITEMS en zh_CN zh_TW)
+    foreach(scenario IN ITEMS quiet-matrix quiet-errors watch-matrix routing multifile)
+        add_test(NAME packaged_startup_file_policy_${scenario}_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+            --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario} --language ${language})
+        set_tests_properties(packaged_startup_file_policy_${scenario}_${language} PROPERTIES TIMEOUT 120)
+    endforeach()
+endforeach()
+
+add_test(NAME packaged_startup_file_policy_persistence COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario watch-persistence)
+set_tests_properties(packaged_startup_file_policy_persistence PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_file_policy_decisions COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario decisions)
+set_tests_properties(packaged_startup_file_policy_decisions PROPERTIES TIMEOUT 120)

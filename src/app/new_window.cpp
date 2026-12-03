@@ -64,7 +64,9 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         bool load = true;
         auto source = request.source;
         if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
-            load = ConfirmCreateMissingFile(this, request.startup) == MissingFileResult::Created;
+            const auto creation = ConfirmCreateMissingFile(this, request.startup, request.quietCreate);
+            load = creation == MissingFileResult::Created;
+            if (creation == MissingFileResult::Failed) status = OpenStatus::Failed;
             if (const auto native = load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)
                                         ? NativeEncodingChoice()
                                         : std::nullopt)
@@ -72,7 +74,7 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         }
         if (load) {
             const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,
-                                                    request.line, request.column, source);
+                                                    request.line, request.column, source, request.changeNotify);
             status = result.status;
             if (status == OpenStatus::Failed)
                 // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
@@ -112,7 +114,7 @@ bool EditorFrame::Restart() {
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,
                                             Scintilla::Position line, Scintilla::Position column,
-                                            DocumentLoad::SourceDecoding source) {
+                                            DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify) {
     // Original Unicode/ANSI switches apply after automatic loading. Legacy -e
     // selects source decoding, including the native OEM encoding identity.
     const bool explicitSource = !std::holds_alternative<std::monostate>(source);
@@ -128,6 +130,14 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     const auto result =
         path.empty() ? OpenResult{OpenStatus::Opened, {}} : LoadFile(DocumentLoad::Open{path, decoding});
     if (result.status != OpenStatus::Opened) return result;
+    if (!path.empty() && changeNotify.has_value()) {
+        // Pinned InitInstance/WM_COPYDATA override only a successfully loaded
+        // file, retaining watch options and resetting the mode on the next file.
+        auto options = fileWatchingOptions_;
+        options.mode = *changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
+        options.resetOnNewFile = true;
+        SetFileWatchingOptions(options);
+    }
     if (selectAfterLoad) document_.SelectEncoding(*encoding);
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
