@@ -13,6 +13,13 @@
 
 namespace {
 #ifndef __WXMSW__
+const wxCSConv& ChineseConverter(FileEncoding encoding) {
+    // Keep mutable iconv state thread-local while avoiding charset lookup
+    // and converter allocation for every scalar roundtrip check.
+    static thread_local const wxCSConv gb18030("GB18030");
+    static thread_local const wxCSConv cp950("CP950");
+    return encoding == FileEncoding::Gb18030 ? gb18030 : cp950;
+}
 // Windows CP54936 retains the original GB18030 mapping. glibc implements
 // newer revisions: these 19 two-byte/four-byte swaps were measured against
 // Windows for every BMP scalar and every valid two-byte sequence.
@@ -144,7 +151,7 @@ std::optional<std::string> DecodeChinese(std::string_view bytes, FileEncoding en
     std::wstring text(static_cast<size_t>(size), L'\0');
     MultiByteToWideChar(page, flags, bytes.data(), count, text.data(), size);
 #else
-    const wxCSConv converter(encoding == FileEncoding::Gb18030 ? "GB18030" : "CP950");
+    const auto& converter = ChineseConverter(encoding);
     std::wstring text;
     for (size_t offset = 0; offset < bytes.size();) {
         const auto lead = static_cast<unsigned char>(bytes[offset]);
@@ -189,7 +196,7 @@ LegacyEncoded EncodeChinese(std::string_view utf8, FileEncoding encoding) {
     bytes.resize(static_cast<size_t>(written));
     return {bytes, loss != FALSE};
 #else
-    const wxCSConv converter(encoding == FileEncoding::Gb18030 ? "GB18030" : "CP950");
+    const auto& converter = ChineseConverter(encoding);
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {
         const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);

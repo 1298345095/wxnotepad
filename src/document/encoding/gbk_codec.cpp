@@ -6,6 +6,12 @@
 #include "UniConversion.h"
 
 namespace {
+const wxCSConv& GbkConverter() {
+    // wxCSConv keeps mutable conversion state. Reuse it on this thread,
+    // including the per-scalar roundtrip checks in the encoder.
+    static thread_local const wxCSConv converter("CP936");
+    return converter;
+}
 // Windows CP936 PUA assignments missing from Unix iconv's GBK repertoire.
 // Measured with wxWidgets 3.3.3/Win32 strict CP936, matching Notepad4
 // 89b8b36e0ee2c23f73be922315f17261ccfbbe1a (EditEncoding.cpp GBK=936).
@@ -41,7 +47,7 @@ std::optional<wchar_t> DecodePuaPair(std::string_view bytes) {
 } // namespace
 std::optional<std::string> DecodeGbk(std::string_view bytes) {
     using namespace EncodingConversion;
-    const wxCSConv cp936("CP936");
+    const auto& cp936 = GbkConverter();
     if (const auto wide = ToWide(cp936, bytes)) return FromWide(wxMBConvUTF8(), *wide);
     std::wstring wide;
     for (size_t offset = 0; offset < bytes.size();) {
@@ -63,7 +69,7 @@ std::optional<std::string> DecodeGbk(std::string_view bytes) {
 LegacyEncoded EncodeGbk(std::string_view utf8) {
     using namespace EncodingConversion;
     const auto wide = ToWide(wxMBConvUTF8(), utf8);
-    const wxCSConv cp936("CP936");
+    const auto& cp936 = GbkConverter();
     const auto strict = FromWide(cp936, *wide);
     if (strict && DecodeGbk(*strict) == utf8) return {*strict, false};
     // Original EditSaveFile retains WC_NO_BEST_FIT_CHARS output whenever
