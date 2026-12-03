@@ -1104,7 +1104,6 @@ msgstr ""
 "[Settings2] MultiFileArg=1 預設使用此模式；- 或 -- 強制將後續參數視為單一路徑。\n"
 "多個檔案一律分別在新視窗中開啟；檔案清單前的選項套用至每個檔案。"
 
-#. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #. TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
 #: src/app/main.cpp
 msgid ""
