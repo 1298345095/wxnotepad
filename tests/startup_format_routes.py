@@ -164,7 +164,8 @@ def saves(executable, root):
         )
         assert caption, (prefixes, captions)
         save_progress(f"click chooser button {caption!r}")
-        dialogs.click(window, caption)
+        # Posting lets the existing app.finish() deadline observe real save completion.
+        dialogs.click(window, caption, posted=sys.platform == "win32" and prefixes[0] == "Save")
         save_progress("chooser button call returned")
 
     try:

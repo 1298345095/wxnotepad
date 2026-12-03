@@ -11,6 +11,12 @@
 
 namespace {
 #ifndef __WXMSW__
+const wxCSConv& JapaneseKoreanConverter(bool japanese) {
+    // Decode is also used by each encoded scalar's roundtrip check.
+    static thread_local const wxCSConv cp932("CP932");
+    static thread_local const wxCSConv cp949("CP949");
+    return japanese ? cp932 : cp949;
+}
 constexpr unsigned KoreanPuaRowLength = 94;
 // Differences measured against Windows' pinned-original conversion APIs for
 // every single/two-byte input and every BMP scalar. See docs/encoding.md.
@@ -63,7 +69,7 @@ std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEnco
     std::wstring text(static_cast<size_t>(size), L'\0');
     MultiByteToWideChar(page, flags, bytes.data(), count, text.data(), size);
 #else
-    const wxCSConv converter(japanese ? "CP932" : "CP949");
+    const auto& converter = JapaneseKoreanConverter(japanese);
     std::wstring text;
     for (size_t offset = 0; offset < bytes.size();) {
         const auto lead = static_cast<unsigned char>(bytes[offset]);
@@ -109,7 +115,7 @@ LegacyEncoded EncodeJapaneseKorean(std::string_view utf8, FileEncoding encoding)
     bytes.resize(static_cast<size_t>(written));
     return {bytes, loss != FALSE};
 #else
-    const wxCSConv converter(japanese ? "CP932" : "CP949");
+    const auto& converter = JapaneseKoreanConverter(japanese);
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {
         const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);
