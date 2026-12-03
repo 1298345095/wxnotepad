@@ -63,6 +63,20 @@ void DeleteKey(EditorFrame* frame, int command) {
     Require(handled || frame->Editor()->Send(Scintilla::Message::GetLength) == 0,
             "native deletion shortcut reaches the delivered menu accelerator");
 #else
+    class InputModifiers final : public wxEventFilter {
+    public:
+        explicit InputModifiers(int key) : key_(key) { wxEvtHandler::AddFilter(this); }
+        ~InputModifiers() override { wxEvtHandler::RemoveFilter(this); }
+        int FilterEvent(wxEvent& event) override {
+            if (event.GetEventType() == wxEVT_CHAR_HOOK && static_cast<wxKeyEvent&>(event).GetKeyCode() == key_)
+                modifiers = static_cast<wxKeyEvent&>(event).GetModifiers();
+            return Event_Skip;
+        }
+        int modifiers = -1;
+
+    private:
+        int key_;
+    } input(left ? WXK_BACK : WXK_DELETE);
     wxString focusFile;
     NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
     bool released = false;
@@ -78,6 +92,10 @@ void DeleteKey(EditorFrame* frame, int command) {
         wxMilliSleep(10);
     }
     Require(released, "actual private-display deletion key reaches the owned native editor");
+    std::println("Native deletion modifiers: observed={} expected={}", input.modifiers,
+                 wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0));
+    Require(input.modifiers == (wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0)),
+            "native deletion hook receives the requested Control and Shift modifiers");
 #endif
     NativeSearch::DispatchEvents(frame);
 }
