@@ -304,7 +304,18 @@ void EditorFrame::CaptureNormalWindowPosition() {
     normalWindowPosition_.maximized = ::IsZoomed(window) || (placement.flags & WPF_RESTORETOMAXIMIZED);
 #else
     normalWindowPosition_.maximized = IsMaximized();
-    if (!IsMaximized()) normal = GetRect();
+    if (!IsMaximized()) {
+        normal = GetRect();
+#ifdef __WXGTK__
+        if (native && HasGlobalWindowCoordinates()) {
+            // The WM can apply a resize before GTK delivers its allocation.
+            // Persist the real outer rectangle, not wx's previous cached size.
+            GdkRectangle rectangle{};
+            gdk_window_get_frame_extents(native, &rectangle);
+            normal = wxRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+        }
+#endif
+    }
 #endif
     if (normal.width > 0 && normal.height > 0) normalWindowPosition_.normal = normal;
 }
