@@ -9,7 +9,11 @@ class EditorFrame;
 
 struct WindowRequest {
     wxString startup;
+    // Internal relaunch format; keep its source-decoding handoff independent.
     std::optional<EncodingChoice> encoding;
+    // Original public format switches are applied after loading/jumping.
+    std::optional<EncodingChoice> currentEncoding;
+    std::optional<Scintilla::EndOfLine> eol;
     std::optional<SyntaxLanguage> scheme;
     std::optional<wxString> titleExcerpt;
     DocumentLoad::SourceDecoding source;

@@ -85,6 +85,8 @@ wxString EncodeRequest(const WindowRequest& request) {
                                    request.initialLocation->columnType)
                 : wxString("\n\n")) +
            "\n" + wxBase64Encode(startup.data(), startup.size()) + "\n" +
+           (request.currentEncoding ? wxString::Format("%d", EncodingSetting(*request.currentEncoding)) : wxString{}) +
+           "\n" + (request.eol ? wxString::Format("%d", std::to_underlying(*request.eol)) : wxString{}) + "\n" +
            wxBase64Encode(excerpt.data(), excerpt.size());
 }
 
@@ -111,7 +113,7 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
-    if (parts.size() != 14 || parts[0] != "open") return std::nullopt;
+    if (parts.size() != 16 || parts[0] != "open") return std::nullopt;
     const auto path = wxBase64Decode(parts[1]);
     WindowRequest request;
     request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
@@ -129,6 +131,17 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
         request.encoding = encoding(parts[2]);
         if (!request.encoding) return std::nullopt;
     }
+    if (!parts[13].empty()) {
+        request.currentEncoding = encoding(parts[13]);
+        if (!request.currentEncoding) return std::nullopt;
+    }
+    if (!parts[14].empty()) {
+        long mode = 0;
+        if (!parts[14].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
+            mode > std::to_underlying(Scintilla::EndOfLine::Lf))
+            return std::nullopt;
+        request.eol = static_cast<Scintilla::EndOfLine>(mode);
+    }
     if (!parts[3].empty()) {
         unsigned long scheme = 0;
         if (!parts[3].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count)) return std::nullopt;
@@ -144,7 +157,7 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (!DecodeRequestLocation(parts, request)) return std::nullopt;
     const auto startup = wxBase64Decode(parts[12]);
     request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
-    const auto excerpt = wxBase64Decode(parts[13]);
+    const auto excerpt = wxBase64Decode(parts[15]);
     request.titleExcerpt = wxString::FromUTF8(static_cast<const char*>(excerpt.GetData()), excerpt.GetDataLen());
     return request;
 }

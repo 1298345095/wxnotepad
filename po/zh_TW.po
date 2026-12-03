@@ -1104,6 +1104,23 @@ msgstr ""
 "[Settings2] MultiFileArg=1 預設使用此模式；- 或 -- 強制將後續參數視為單一路徑。\n"
 "多個檔案一律分別在新視窗中開啟；檔案清單前的選項套用至每個檔案。"
 
+#. TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+#: src/app/main.cpp
+msgid ""
+"-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+"-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+"Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+"-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+"UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+"-cr, -lf, -crlf, -cr-lf  Convert line endings."
+msgstr ""
+"-a, -ansi, -mbcs  將目前編碼設為 ANSI。\n"
+"-w, -unicode, -utf16  將目前編碼設為帶 BOM 的 UTF-16LE。\n"
+"Unicode/UTF16 支援 LE 或 BE，以及 BOM、SIG 或 SIGNATURE 後綴，可加連字號。\n"
+"-utf8  將目前編碼設為 UTF-8；附加 BOM、SIG 或 SIGNATURE 可包含 BOM。\n"
+"UTF 拼寫可加連字號，例如 -utf-16-be-signature。\n"
+"-cr, -lf, -crlf, -cr-lf  轉換換行符號。"
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""
