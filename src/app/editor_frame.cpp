@@ -965,12 +965,17 @@ SaveResult EditorFrame::SaveCopy() {
 }
 
 OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding) {
+    return Open(source, encoding, true);
+}
+
+OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding,
+                             bool preserveReadOnly) {
     const DocumentLoad::SourceDecoding decoding =
         encoding ? DocumentLoad::SourceDecoding(*encoding) : DocumentLoad::SourceDecoding{};
-    return LoadFile(DocumentLoad::Open{source, decoding, [this] {
-                                           return ConfirmDiscardChanges(
-                                               _("Save changes to %s before opening another file?"));
-                                       }});
+    return LoadFile(DocumentLoad::Open{
+        source, decoding,
+        [this] { return ConfirmDiscardChanges(_("Save changes to %s before opening another file?")); },
+        preserveReadOnly});
 }
 
 OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
@@ -982,6 +987,9 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
         const auto& preferences = settings_ ? settings_->values : defaults_;
         editor_->Send(Scintilla::Message::SetEdgeColumn,
                       document_.FileVariables().longLinesLimit.value_or(preferences.longLinesLimit));
+        // Original ReadOnlyMode_AllFile applies after successful file replacement;
+        // New and cancelled/failed loads leave the current protection untouched.
+        if (preferences.readOnlyMode) editor_->Send(Scintilla::Message::SetReadOnly, 1);
     });
     if (result.status == OpenStatus::Opened) {
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
@@ -1116,7 +1124,7 @@ OpenResult EditorFrame::Open() {
                           (settings_ ? settings_->values : defaults_).favoriteSchemes,
                           (settings_ ? settings_->values : defaults_).schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
-    const auto result = Open(dialog.Choose());
+    const auto result = Open(dialog.Choose(), std::nullopt, false);
     // Original FileLoad determines excerpt retention before the chooser supplies
     // its path. A successful chooser clears it even for the current file.
     if (result.status == OpenStatus::Opened) {
@@ -1153,7 +1161,7 @@ OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
                           (settings_ ? settings_->values : defaults_).favoriteSchemes,
                           (settings_ ? settings_->values : defaults_).schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
-    return Open(dialog.Choose(), encoding);
+    return Open(dialog.Choose(), encoding, false);
 }
 
 bool EditorFrame::NewDocument() {

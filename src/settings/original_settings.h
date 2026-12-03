@@ -44,6 +44,7 @@ struct OriginalSettings {
     bool singleFileInstance = true;
     bool stickyWindowPosition = false;
     bool multiFileArg = false;
+    bool readOnlyMode = false;
     wxString openWithDirectory;
     wxString favoritesDirectory;
     wxString defaultDirectory;

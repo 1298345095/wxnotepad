@@ -129,6 +129,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.multiFileArg = document_.ReadBool("MultiFileArg", defaults.multiFileArg, "Settings2");
     if (const auto value = document_.FindValue("DefaultDirectory", "Settings2"))
         values.defaultDirectory = ParseOriginalIniString(*value, OriginalSettingLimits::DirectoryPathUtf16Units);
+    values.readOnlyMode = document_.ReadBool("ReadOnlyMode", defaults.readOnlyMode, "Settings2");
     const int recent = document_.ReadInt("SaveRecentFiles", RecentFiles::MinimumCapacity << 1);
     values.saveRecentFiles = (recent & 1) != 0;
     values.maxRecentFiles = std::max(recent >> 1, RecentFiles::MinimumCapacity);

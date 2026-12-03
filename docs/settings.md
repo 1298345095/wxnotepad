@@ -66,6 +66,16 @@ configuration overlay. An existing INI takes precedence over a distribution's
 fields. This is a partial original-settings implementation, not complete settings
 or appearance import.
 
+`[Settings2] ReadOnlyMode` defaults to `0` and uses the original boolean parser.
+When enabled, each successful file load starts in Read Only Mode; New remains
+writable. F10 changes only the current document. Reload or another file load
+reapplies the configured default. The original `/ro` switch instead protects one
+successful file load; without a startup file it waits for the first file, leaving
+the untitled document writable. Failed or cancelled loads retain the document's
+text, format, history and live protection. This preference is load-only: explicit
+and exit saves preserve its original field and never create a missing key.
+See [read-only load observations](observations/read-only-default.md).
+
 View → Show CallTip uses `[Settings] ShowCallTip`: `0` or absent is Off,
 `1` is RGBA, `2` is ARGB, `3` is BGRA, and `4` is ABGR. The mode changes the
 editor's dwell setting immediately and is written by Save Settings Now or

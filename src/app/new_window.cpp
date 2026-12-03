@@ -129,6 +129,9 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     if (request.initialLocation) GoToInitialLocation(*editor_, *request.initialLocation);
     if (status == OpenStatus::Opened && request.search)
         ApplyStartupSearch(*request.search, request.initialLocation.has_value());
+    // Original WM_COPYDATA consumes Current even when its requested load fails
+    // or is cancelled. The persistent Settings2 default remains independent.
+    document_.SetReadOnlyOnNextLoad(false);
     return status;
 }
 
@@ -175,6 +178,7 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
                                             Scintilla::Position line, Scintilla::Position column,
                                             DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify,
                                             std::optional<SyntaxLanguage> schemeAlias) {
+    if (readOnly) document_.SetReadOnlyOnNextLoad(true);
     const auto previousLanguage = document_.EffectiveLanguage();
     // Original Unicode/ANSI switches apply after automatic loading. Legacy -e
     // selects source decoding, including the native OEM encoding identity.
@@ -212,7 +216,7 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
         editor_->Send(Scintilla::Message::GotoPos, static_cast<uintptr_t>(position));
         editor_->Send(Scintilla::Message::ScrollCaret);
     }
-    if (readOnly) editor_->Send(Scintilla::Message::SetReadOnly, 1);
+    if (readOnly && !path.empty()) editor_->Send(Scintilla::Message::SetReadOnly, 1);
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
     return result;
