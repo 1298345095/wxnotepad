@@ -666,7 +666,12 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     const bool samePath = !path_.empty() && *plan.source == path_;
 #endif
     const auto view = CaptureReloadView(editor_);
-    const bool keepReadOnly = samePath && editor_.Send(Scintilla::Message::GetReadOnly);
+    const auto* open = std::get_if<DocumentLoad::Open>(&intent);
+    const bool keepReadOnly =
+        samePath && (!open || open->preserveReadOnly) && editor_.Send(Scintilla::Message::GetReadOnly);
+    // FileLoad sets Current before reading; a failed same-path load keeps it
+    // pending even if F10 is subsequently released before opening another file.
+    pendingReadOnly_ |= keepReadOnly;
     wxFileName loadPath(*plan.source);
     loadPath.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
                        wxPATH_NORM_SHORTCUT);
@@ -699,7 +704,8 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     // FileLoad applies the loaded file's indentation before restoring its view
     // or resolving a saved visual column against the new tab width.
     if (configureLoadedDocument) configureLoadedDocument();
-    if (keepReadOnly || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
+    if (pendingReadOnly_ || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
+    pendingReadOnly_ = false;
     if (samePath) RestoreReloadView(editor_, view);
     StopAutoSave(!samePath);
     return result;
