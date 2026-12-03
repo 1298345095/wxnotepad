@@ -987,7 +987,23 @@ desktop sample differs from the backdrop can capture that stale color and make
 the later blend comparison fail despite correct opacity. The final comparison
 continues to sample the composited desktop at the original editor/caption points
 with the original alpha, formula and tolerance.
+The window manager owns the outer-frame IDs returned by `XQueryTree` and can
+retire one between native reads. The pixel query traps X11 errors and reports
+an unavailable sample; the same observation budget then permits another read.
+A permanently unavailable sample still fails the original readiness assertion.
 Wayland exercises the explicitly unavailable whole-window capability path.
+
+The process observer publishes after queued editor notifications have run.
+wxGTK can defer those notifications to its low-priority idle source while the
+observer's timer is already ready; a synchronous snapshot can therefore contain
+modified text and a stale clean title. Two successive editor queue callbacks
+place capture behind notifications arriving after the first callback. Queued
+publication and failed-publication retry are separate states, preserving the
+original write-failure diagnostic. Close waits for both the queued capture and
+successful publication before delivering the native close event exactly once.
+The unchanged-state acknowledgement regression covers failed writes, recovery
+and a vetoed close; startup lifecycle and routed-directory tests continue to
+check the real native title without relaxing their assertions or deadlines.
 
 ```text
 python3 .github/scripts/ci.py test --backend x11 --cmake-dir /path/to/native/cmake-build

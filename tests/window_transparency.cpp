@@ -12,6 +12,7 @@
 #include <wx/dialog.h>
 #include <wx/modalhook.h>
 #include <wx/weakref.h>
+#include <optional>
 #ifdef __WXGTK__
 #include <X11/Xatom.h>
 #endif
@@ -160,30 +161,37 @@ wxColour DesktopPixel(wxTopLevelWindow* owner, const wxPoint& point) {
 }
 
 #ifdef __WXGTK__
-wxColour NativeFramePixel(wxTopLevelWindow* owner, const wxPoint& point) {
+std::optional<wxColour> NativeFramePixel(wxTopLevelWindow* owner, const wxPoint& point) {
     auto* window = gtk_widget_get_window(GTK_WIDGET(owner->GetHandle()));
+    if (!window) return std::nullopt;
+    auto* nativeDisplay = gdk_window_get_display(window);
     auto* display = GDK_WINDOW_XDISPLAY(window);
-    Window outer = GDK_WINDOW_XID(window);
-    while (true) {
-        Window root = 0, parent = 0, *children = nullptr;
-        unsigned count = 0;
-        const bool queried = XQueryTree(display, outer, &root, &parent, &children, &count) != 0;
-        if (children) XFree(children);
-        Require(queried, "native opaque pixel query finds the owned outer frame");
-        if (parent == root) break;
-        outer = parent;
-    }
-    int x = 0, y = 0;
-    Window child = 0;
-    Require(XTranslateCoordinates(display, DefaultRootWindow(display), outer, point.x, point.y, &x, &y, &child),
-            "opaque desktop sample maps to its native outer frame");
-    auto* image = XGetImage(display, outer, x, y, 1, 1, AllPlanes, ZPixmap);
-    Require(image != nullptr, "native opaque frame pixels are readable independently of the compositor");
-    XColor color{};
-    color.pixel = image->f.get_pixel(image, 0, 0);
-    image->f.destroy_image(image);
-    XQueryColor(display, DefaultColormap(display, DefaultScreen(display)), &color);
-    return wxColour(color.red >> 8, color.green >> 8, color.blue >> 8);
+    // The WM owns these parents and may replace them between X11 requests.
+    gdk_x11_display_error_trap_push(nativeDisplay);
+    const auto pixel = [&]() -> std::optional<wxColour> {
+        Window outer = GDK_WINDOW_XID(window);
+        while (true) {
+            Window root = 0, parent = 0, *children = nullptr;
+            unsigned count = 0;
+            const bool queried = XQueryTree(display, outer, &root, &parent, &children, &count) != 0;
+            if (children) XFree(children);
+            if (!queried || !parent) return std::nullopt;
+            if (parent == root) break;
+            outer = parent;
+        }
+        int x = 0, y = 0;
+        Window child = 0;
+        if (!XTranslateCoordinates(display, DefaultRootWindow(display), outer, point.x, point.y, &x, &y, &child))
+            return std::nullopt;
+        auto* image = XGetImage(display, outer, x, y, 1, 1, AllPlanes, ZPixmap);
+        if (!image) return std::nullopt;
+        XColor color{};
+        color.pixel = image->f.get_pixel(image, 0, 0);
+        image->f.destroy_image(image);
+        XQueryColor(display, DefaultColormap(display, DefaultScreen(display)), &color);
+        return wxColour(color.red >> 8, color.green >> 8, color.blue >> 8);
+    }();
+    return gdk_x11_display_error_trap_pop(nativeDisplay) == 0 ? pixel : std::nullopt;
 }
 #endif
 
