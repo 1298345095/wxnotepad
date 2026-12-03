@@ -210,6 +210,10 @@ void RequireLanguage(EditorFrame& frame, int language) {
     const wxString expected = language == 2052   ? "保存(&S)\tCtrl+S"
                               : language == 1028 ? "儲存(&S)\tCtrl+S"
                                                  : "&Save\tCtrl+S";
+    DiagnosticPrint::Print(stdout, "language={} actual=[{}] expected=[{}]\n", language,
+                           frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel().utf8_str().data(),
+                           expected.utf8_str().data());
+    std::fflush(stdout);
     Require(frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel() == expected,
             "native menu must load the requested English, Simplified or Traditional Chinese catalog");
 }
@@ -255,22 +259,25 @@ class DefaultDirectoryApp final : public wxApp {
 public:
     bool OnInit() override {
         SetExitOnFrameDelete(false);
+        if (argc > 1 && wxString(argv[1]) == "--configuration") {
+            if (argc != 3 && argc != 4) return false;
+            settings_ = argc == 4 ? std::make_unique<SettingsStore>(argv[3]) : std::make_unique<SettingsStore>();
+            AppLocalization::Initialize(settings_->values.uiLanguage);
+        } else {
+            language_ = argc > 1 ? std::stoi(wxString(argv[1]).ToStdString()) : 1033;
+            AppLocalization::Initialize(language_);
+        }
         CallAfter([this] {
             try {
                 if (argc > 1 && wxString(argv[1]) == "--configuration") {
-                    Require(argc == 3 || argc == 4, "configuration fixture needs expected native directory");
-                    const auto store =
-                        argc == 4 ? std::make_unique<SettingsStore>(argv[3]) : std::make_unique<SettingsStore>();
-                    auto& settings = *store;
-                    AppLocalization::Initialize(settings.values.uiLanguage);
+                    auto& settings = *settings_;
                     auto frame = std::make_unique<EditorFrame>(&settings);
                     frame->Show();
                     RequireLanguage(*frame, settings.values.uiLanguage);
                     CancelAll(frame.get(), argv[2]);
                     Require(settings.Save(true) && settings.Save(false), "configuration modes save settings");
                 } else {
-                    const auto language = argc > 1 ? std::stoi(wxString(argv[1]).ToStdString()) : 1033;
-                    AppLocalization::Initialize(language);
+                    const auto language = language_;
                     const auto root = TestFiles::TemporaryDirectory("default-directory");
                     const auto preferred = root / u8"默认 目錄";
                     const auto recent = root / "recent";
@@ -335,6 +342,8 @@ public:
 
 private:
     int result_ = 1;
+    int language_ = 1033;
+    std::unique_ptr<SettingsStore> settings_;
 };
 } // namespace
 wxIMPLEMENT_APP(DefaultDirectoryApp);
