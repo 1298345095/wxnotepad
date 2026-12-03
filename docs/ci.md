@@ -979,6 +979,14 @@ its XRender backend inside the same private Xvfb/Openbox session. They require
 the native compositor selection and sample actual composited desktop pixels;
 an opacity property alone does not establish visual transparency. Set
 `WXNOTEPAD_PICOM` to an extracted test-only executable when it is not on PATH.
+Before freezing an opaque pixel baseline on X11, the fixture waits within its
+existing observation budget for the desktop sample to equal the current native
+outer-frame sample. Native focus and `_NET_ACTIVE_WINDOW` can be correct while
+the compositor still displays an older inactive caption. Checking only that the
+desktop sample differs from the backdrop can capture that stale color and make
+the later blend comparison fail despite correct opacity. The final comparison
+continues to sample the composited desktop at the original editor/caption points
+with the original alpha, formula and tolerance.
 Wayland exercises the explicitly unavailable whole-window capability path.
 
 ```text
