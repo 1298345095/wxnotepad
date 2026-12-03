@@ -30,9 +30,10 @@ preserves the document; it does not assert a host's incidental history path.
 Windows expands `%NAME%` using the original Windows environment API. Linux
 reuses the application's native environment/tilde normalization and additionally
 expands the imported `%NAME%` form with its own process environment. A Windows
-drive, UNC or backslash path without a Linux mapping is skipped in favor of the
+drive, UNC or relative backslash path without a Linux mapping is skipped in favor of the
 remaining priorities. It is retained verbatim in the INI. A mounted drive must
 be configured with its native Linux path; no drive-to-mount mapping is guessed.
+Absolute POSIX directory names retain legal backslash characters.
 
 The setting is load-only. Explicit and exit settings saves preserve the existing
 field, including its relative/environment form, and do not create a missing

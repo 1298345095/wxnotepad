@@ -1089,8 +1089,11 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
 #ifndef __WXMSW__
         // Imported Windows drives and backslash paths have no native Linux mapping.
         // Keep the load-only INI value and continue with the remaining priorities.
+        const bool windowsDrive =
+            expanded.length() >= 2 && expanded[1] == ':' &&
+            ((expanded[0] >= 'A' && expanded[0] <= 'Z') || (expanded[0] >= 'a' && expanded[0] <= 'z'));
         const bool windowsPath =
-            expanded.Contains('\\') || expanded.StartsWith("//") || (expanded.length() >= 2 && expanded[1] == ':');
+            windowsDrive || expanded.StartsWith("//") || (!expanded.StartsWith("/") && expanded.Contains('\\'));
         if (!windowsPath) {
 #endif
             wxFileName directory(expanded);
