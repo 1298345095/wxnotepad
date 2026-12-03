@@ -83,10 +83,7 @@ def monitoring(executable, root):
             assert app.state["file_watching_option"] == "1", summary(app.state)
             external_write(target, changed)
             if expected == 2:
-                deadline = time.monotonic() + 3
-                while app.state["length"] != str(len(changed)) and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                    app.send("snapshot")
+                wait_loaded(app, len(changed))
             else:
                 time.sleep(0.3)
                 app.send("snapshot")
@@ -310,12 +307,13 @@ def watch_matrix(executable, root, language):
             ) == (str(flags), "20", "50"), summary(app.state)
             changed = b"independent changed text\r\n"
             external_write(target, changed)
-            deadline = time.monotonic() + (3 if expected == 2 else 0.3)
-            while time.monotonic() < deadline:
-                time.sleep(0.02)
-                app.send("snapshot")
-                if expected == 2 and app.state["length"] == str(len(changed)):
-                    break
+            if expected == 2:
+                wait_loaded(app, len(changed))
+            else:
+                deadline = time.monotonic() + 0.3
+                while time.monotonic() < deadline:
+                    time.sleep(0.02)
+                    app.send("snapshot")
             expected_bytes = changed if expected == 2 else b"before\r\n"
             assert app.state["length"] == str(len(expected_bytes)), summary(app.state)
             assert app.state["dirty"] == app.state["can_undo"] == "0" and app.state["encoding"] == "UTF-8", summary(
@@ -424,12 +422,18 @@ def routed_policy(executable, root, language):
     dialogs = Dialogs(root / "dialogs")
     try:
         request = pending_start(
-            executable, root / "create-request", env, ("-r", "-q", "-l", "-e", "cp1252", str(target)), root
+            executable,
+            root / "create-request",
+            env,
+            ("-r", "-q", "-l", "-t", "CREATED", "-e", "cp1252", str(target)),
+            root,
         )
         peers.append(request)
         assert request.process.wait(timeout=5) == 0
         app.send("snapshot")
         assert Path(app.state["document_path"]) == target and target.read_bytes() == b""
+        expected_title = {"en": '"CREATED"', "zh_CN": "“CREATED”", "zh_TW": "「CREATED」"}[language]
+        assert app.state["title"] == expected_title + " - wxnotepad", summary(app.state)
         assert app.state["encoding"] == "CP1252" and app.state["dirty"] == app.state["can_undo"] == "0"
         assert app.state["file_watching_mode"] == "2" and app.state["reset_file_watching"] == "1"
         external_write(target, b"actually monitored IPC file\r\n")
