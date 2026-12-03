@@ -30,5 +30,5 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
                                const wxString& favoriteSchemes = {});
 std::optional<SyntaxLanguage> DetectMarkupDocType(std::string_view prefix);
 std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_view prefix,
-                                             SyntaxDetectionOptions options = {}, std::string_view fileMode = {},
+                                             const SyntaxDetectionOptions& options = {}, std::string_view fileMode = {},
                                              bool dosEncoding = false);

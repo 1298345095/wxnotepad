@@ -115,7 +115,7 @@ def state_literal(state):
     ranges = state["ranges"]
     assert len(ranges) <= 2
     values = [literal(state["text"]), str(state["mode"]), str(state["main"]), str(len(ranges))]
-    values += [str(int(state[key])) for key in ("modified", "undo", "redo")]
+    values += [str(bool(state[key])).lower() for key in ("modified", "undo", "redo")]
     values += [literal(state["visible"])]
     values += [
         "{{"
@@ -123,6 +123,44 @@ def state_literal(state):
         + "}}"
     ]
     return "{" + ", ".join(values) + "}"
+
+
+def write_header(observations, header):
+    lines = [
+        "// Captured from Notepad4 89b8b36 by reference_capture/capture_delete_menu.py.",
+        "#pragma once",
+        "#include <array>",
+        "namespace DeleteReference {",
+        "struct Range { long anchor; long caret; long anchorVirtual; long caretVirtual; };",
+        "struct State { const char* text; int mode; int main; int selections; bool modified; bool undo; bool redo; const char* visible; std::array<Range, 2> ranges; };",
+        "struct Fixture { const char* name; const char* text; long anchor; long caret; int setup; bool readonly; int command; bool enabled; State before; State after; State undone; State redone; };",
+        "// Share identical captured states without deriving any expected field.",
+    ]
+    states = {}
+    phases = ("before", "after", "undone", "redone")
+    for row in observations:
+        for phase in phases:
+            value = state_literal(row[phase])
+            if value not in states:
+                name = f"state{len(states)}"
+                states[value] = name
+                lines.append(f"inline constexpr State {name} = {value};")
+    lines.append(f"inline constexpr std::array<Fixture, {len(observations)}> fixtures = {{{{")
+    for row in observations:
+        values = [
+            literal(row["name"]),
+            literal(row["text"]),
+            str(row["anchor"]),
+            str(row["caret"]),
+            str(int(row["setup"])),
+            str(bool(row["readonly"])).lower(),
+            str(row["command"]),
+            str(bool(row["enabled"])).lower(),
+        ]
+        values += [states[state_literal(row[key])] for key in phases]
+        lines.append("    {" + ", ".join(values) + "},")
+    lines += ["}};", "} // namespace DeleteReference", ""]
+    header.write_bytes("\n".join(lines).encode("utf-8"))
 
 
 def main():
@@ -237,31 +275,7 @@ def main():
         + "\n",
         encoding="utf-8",
     )
-    lines = [
-        "// Captured from Notepad4 89b8b36 by reference_capture/capture_delete_menu.py.",
-        "#pragma once",
-        "#include <array>",
-        "namespace DeleteReference {",
-        "struct Range { long anchor, caret, anchorVirtual, caretVirtual; };",
-        "struct State { const char* text; int mode, main, selections; bool modified, undo, redo; const char* visible; std::array<Range, 2> ranges; };",
-        "struct Fixture { const char* name; const char* text; long anchor, caret; int setup; bool readonly; int command; bool enabled; State before, after, undone, redone; };",
-        f"inline constexpr std::array<Fixture, {len(observations)}> fixtures = {{{{",
-    ]
-    for row in observations:
-        values = [
-            literal(row["name"]),
-            literal(row["text"]),
-            str(row["anchor"]),
-            str(row["caret"]),
-            str(int(row["setup"])),
-            str(int(row["readonly"])),
-            str(row["command"]),
-            str(int(row["enabled"])),
-        ]
-        values += [state_literal(row[key]) for key in ("before", "after", "undone", "redone")]
-        lines.append("    {" + ", ".join(values) + "},")
-    lines += ["}};", "} // namespace DeleteReference", ""]
-    header.write_bytes("\n".join(lines).encode("utf-8"))
+    write_header(observations, header)
     print(f"PASS: captured original Special menu and {len(observations)} deletion/history observations")
 
 

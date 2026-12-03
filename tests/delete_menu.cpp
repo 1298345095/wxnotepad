@@ -1,3 +1,4 @@
+#include "native_fixture.h"
 #include "app/editor_frame.h"
 #include "app/localization.h"
 #include "diagnostics/print.h"
@@ -18,7 +19,7 @@ constexpr std::array<const char*, 4> labels = {"Delete &Line Left\tCtrl+Shift+Ba
                                                "Delete Li&ne Right\tCtrl+Shift+Del", "Delete Word Le&ft\tCtrl+Back",
                                                "Delete Word Ri&ght\tCtrl+Del"};
 constexpr size_t DeleteGroupStart = 8;
-std::array<int, 4> MenuCommands(EditorFrame* frame, int language) {
+std::array<int, 4> MenuCommands(const EditorFrame* frame, int language) {
     // Literal captions from the pinned original's three release resource files.
     constexpr std::array<const char*, 4> simplified = {"删除到行左端(&L)\tCtrl+Shift+Back",
                                                        "删除到行右端(&N)\tCtrl+Shift+Del",
@@ -26,7 +27,9 @@ std::array<int, 4> MenuCommands(EditorFrame* frame, int language) {
     constexpr std::array<const char*, 4> traditional = {"刪除到行左端(&L)\tCtrl+Shift+Back",
                                                         "刪除到行右端(&N)\tCtrl+Shift+Del",
                                                         "刪除左側單詞(&F)\tCtrl+Back", "刪除右側單詞(&G)\tCtrl+Del"};
-    const auto& expectedLabels = language == 2052 ? simplified : language == 1028 ? traditional : labels;
+    const auto* expectedLabels = &labels;
+    if (language == 2052) expectedLabels = &simplified;
+    if (language == 1028) expectedLabels = &traditional;
     const auto* bar = frame->GetMenuBar();
     const auto special = bar->FindMenuItem(wxGetTranslation("&Edit"), wxGetTranslation("Spec&ial"));
     Require(special != wxNOT_FOUND, "Edit exposes the original Special submenu");
@@ -43,7 +46,7 @@ std::array<int, 4> MenuCommands(EditorFrame* frame, int language) {
     std::array<int, 4> commands{};
     for (size_t index = 0; index < labels.size(); ++index) {
         const auto* item = menu->FindItemByPosition(DeleteGroupStart + index);
-        Require(item->GetItemLabel() == wxString::FromUTF8(expectedLabels[index]),
+        Require(item->GetItemLabel() == wxString::FromUTF8((*expectedLabels)[index]),
                 "deletion labels, mnemonics, hints and order match the pinned original");
         const auto accelerator = std::unique_ptr<wxAcceleratorEntry>(item->GetAccel());
         Require(accelerator && accelerator->GetKeyCode() == (index % 2 == 0 ? WXK_BACK : WXK_DELETE) &&
@@ -69,14 +72,16 @@ void DeleteKey(EditorFrame* frame, int command) {
         ~InputModifiers() override { wxEvtHandler::RemoveFilter(this); }
         int FilterEvent(wxEvent& event) override {
             if (event.GetEventType() == wxEVT_CHAR_HOOK && static_cast<wxKeyEvent&>(event).GetKeyCode() == key_)
-                modifiers = static_cast<wxKeyEvent&>(event).GetModifiers();
+                modifiers_ = static_cast<wxKeyEvent&>(event).GetModifiers();
             return Event_Skip;
         }
-        int modifiers = -1;
+        int Modifiers() const { return modifiers_; }
 
     private:
+        int modifiers_ = -1;
         int key_;
-    } input(left ? WXK_BACK : WXK_DELETE);
+    };
+    InputModifiers input(left ? WXK_BACK : WXK_DELETE);
     wxString focusFile;
     NativeKeys::FocusEditor(frame, "wxnotepad", focusFile);
     bool released = false;
@@ -92,9 +97,9 @@ void DeleteKey(EditorFrame* frame, int command) {
         wxMilliSleep(10);
     }
     Require(released, "actual private-display deletion key reaches the owned native editor");
-    std::println("Native deletion modifiers: observed={} expected={}", input.modifiers,
+    std::println("Native deletion modifiers: observed={} expected={}", input.Modifiers(),
                  wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0));
-    Require(input.modifiers == (wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0)),
+    Require(input.Modifiers() == (wxMOD_CONTROL | (shift ? wxMOD_SHIFT : 0)),
             "native deletion hook receives the requested Control and Shift modifiers");
 #endif
     NativeSearch::DispatchEvents(frame);
@@ -105,7 +110,10 @@ void Prepare(EditorControl* editor, const DeleteReference::Fixture& row) {
     editor->Send(ShowLines, 0, editor->Send(GetLineCount));
     editor->Send(SetMultipleSelection, 1);
     editor->Send(SetAdditionalSelectionTyping, 1);
-    constexpr int Rectangle = 1, MultipleCarets = 2, MultipleRanges = 3, Folded = 4;
+    constexpr int Rectangle = 1;
+    constexpr int MultipleCarets = 2;
+    constexpr int MultipleRanges = 3;
+    constexpr int Folded = 4;
     if (row.setup == Rectangle) {
         editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
         editor->Send(SetRectangularSelectionAnchor, row.anchor);
@@ -185,11 +193,11 @@ void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
     editor->Send(SetSavePoint);
     const TestFiles::TemporaryRoot directory;
     const auto path = directory.Path() / "delete-menu.txt";
-    const std::string bytes("\xff\xfeo\0n\0e\0 \0t\0w\0o\0", 16);
+    const std::string bytes("\x{ff}\x{fe}o\0n\0e\0 \0t\0w\0o\0", 16);
     TestFiles::WriteBytes(path, bytes);
     Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened,
             "open independently encoded UTF-16 bytes");
-    const auto originalPath = frame->DocumentPath();
+    const wxString originalPath = frame->DocumentPath();
     for (const int command : commands) {
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
         Require(frame->GetMenuBar()->IsEnabled(command) && TestEditor::Text(editor) == "one two" &&
@@ -209,40 +217,41 @@ void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
             "selection-only word deletion saves the independently read original UTF-16LE/BOM disk bytes");
     Require(frame->NewDocument(), "close clean owned file before its temporary directory is released");
 }
-class DeleteMenuApp final : public wxApp {
+class DeleteMenuFixture {
 public:
-    bool OnInit() override {
-        const int language = argc > 1 ? wxAtoi(argv[1]) : 1033;
+    bool Start() {
+        const int language = wxTheApp->argc > 1 ? wxAtoi(wxTheApp->argv[1]) : 1033;
         AppLocalization::Initialize(static_cast<uint16_t>(language));
         settings_ = std::make_unique<SettingsStore>();
         settings_->values = OriginalSettings{};
         settings_->values.lineSelection = 0;
-        auto* frame = new EditorFrame(settings_.get());
+        auto* frame = std::make_unique<EditorFrame>(settings_.get()).release();
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) {
-            try {
-                Require(ready, "owned native frame is presented");
-                const auto commands = MenuCommands(frame, language);
-                OriginalEditing(frame, commands);
-                FilePolicy(frame, commands);
-                std::puts("PASS: original deletion menu, shortcuts and file policy");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            frame->Destroy();
-            ExitMainLoop();
-        });
+        NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) { Execute(frame, language, ready); });
         return true;
     }
-    int OnRun() override {
-        wxApp::OnRun();
+    int Run() {
+        wxTheApp->OnRun();
         return result_;
     }
 
 private:
+    void Execute(EditorFrame* frame, int language, bool ready) noexcept {
+        try {
+            Require(ready, "owned native frame is presented");
+            const auto commands = MenuCommands(frame, language);
+            OriginalEditing(frame, commands);
+            FilePolicy(frame, commands);
+            std::puts("PASS: original deletion menu, shortcuts and file policy");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        frame->Destroy();
+        wxTheApp->ExitMainLoop();
+    }
     int result_ = 1;
     std::unique_ptr<SettingsStore> settings_;
 };
 } // namespace
-wxIMPLEMENT_APP(DeleteMenuApp);
+WXNOTEPAD_NATIVE_FIXTURE(DeleteMenuFixture);

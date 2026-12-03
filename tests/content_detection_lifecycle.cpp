@@ -1,3 +1,4 @@
+#include "native_fixture.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "file_command_driver.h"
@@ -118,44 +119,45 @@ void Lifecycle(EditorFrame* frame, const std::filesystem::path& directory, bool 
 }
 } // namespace
 
-class ContentDetectionLifecycleApp final : public wxApp {
+class ContentDetectionLifecycleFixture {
 public:
-    bool OnInit() override {
+    bool Start() {
         directory_ = TestFiles::TemporaryDirectory("wxnotepad-content-detection-native");
         std::filesystem::create_directory(directory_);
         auto* initial = CreateFrame(false);
-        CallAfter([this, initial] {
-            try {
-                ReferenceStyles(initial, directory_, false);
-                Lifecycle(initial, directory_, false);
-                auto* disabled = CreateFrame(true);
-                ReferenceStyles(disabled, directory_, true);
-                Lifecycle(disabled, directory_, true);
-                disabled->Destroy();
-                std::puts("PASS: original complete style bytes, manual/Automatic/New/Open/Reload and native Save As");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "FAIL: %s\n", error.what());
-            }
-            initial->Destroy();
-            ExitMainLoop();
-        });
+        wxTheApp->CallAfter([this, initial] { Execute(initial); });
         return true;
     }
-    int OnRun() override {
-        wxApp::OnRun();
+    int Run() {
+        wxTheApp->OnRun();
         std::filesystem::remove_all(directory_);
         return result_;
     }
 
 private:
+    void Execute(EditorFrame* initial) noexcept {
+        try {
+            ReferenceStyles(initial, directory_, false);
+            Lifecycle(initial, directory_, false);
+            auto* disabled = CreateFrame(true);
+            ReferenceStyles(disabled, directory_, true);
+            Lifecycle(disabled, directory_, true);
+            disabled->Destroy();
+            std::puts("PASS: original complete style bytes, manual/Automatic/New/Open/Reload and native Save As");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "FAIL: %s\n", error.what());
+        }
+        initial->Destroy();
+        wxTheApp->ExitMainLoop();
+    }
     EditorFrame* CreateFrame(bool disabled) {
         const auto config = directory_ / (disabled ? "disabled.ini" : "enabled.ini");
         std::ofstream(config) << "[Settings]\nSaveSettings=0\nWarnLineEndings=0\nFileWatchingMode=0\n"
                                  "[Settings2]\nNoAutoDetection="
                               << disabled << "\n";
         settings_.push_back(std::make_unique<SettingsStore>(TestFiles::Filename(config)));
-        auto* frame = new EditorFrame(settings_.back().get());
+        auto* frame = std::make_unique<EditorFrame>(settings_.back().get()).release();
         frame->Show();
         return frame;
     }
@@ -163,4 +165,4 @@ private:
     std::vector<std::unique_ptr<SettingsStore>> settings_;
     int result_ = 1;
 };
-wxIMPLEMENT_APP(ContentDetectionLifecycleApp);
+WXNOTEPAD_NATIVE_FIXTURE(ContentDetectionLifecycleFixture);

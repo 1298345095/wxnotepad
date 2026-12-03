@@ -1,3 +1,4 @@
+#include "native_fixture.h"
 #include "app/editor_frame.h"
 #include "app/command_ids.h"
 #include "app/localization.h"
@@ -20,7 +21,7 @@
 
 namespace {
 void Require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition) throw NativeFixture::Failure(message);
 }
 using Scintilla::Message;
 using TestFiles::Filename;
@@ -37,7 +38,7 @@ public:
 #ifdef __WXGTK__
         errorSource_ = g_timeout_add(
             100,
-            [](gpointer data) -> gboolean {
+            [](gpointer data) {
                 static_cast<Chooser*>(data)->HandleNativeErrors();
                 return G_SOURCE_CONTINUE;
             },
@@ -50,10 +51,10 @@ public:
         g_source_remove(errorSource_);
 #endif
     }
-    wxString folder;
-    std::vector<wxString> filters;
-    int count = 0;
-    int nativeErrors = 0;
+    const wxString& Folder() const { return folder_; }
+    const std::vector<wxString>& Filters() const { return filters_; }
+    int Count() const { return count_; }
+    int NativeErrors() const { return nativeErrors_; }
     void Notify() override {
 #ifdef __WXMSW__
         EnumThreadWindows(
@@ -63,7 +64,7 @@ public:
                 wchar_t kind[64]{};
                 GetClassNameW(window, kind, 64);
                 if (!IsWindowVisible(window) || wxString(kind) != "#32770") return TRUE;
-                if (self.count) return TRUE;
+                if (self.count_) return TRUE;
                 EnumChildWindows(
                     window,
                     [](HWND child, LPARAM data) -> BOOL {
@@ -75,14 +76,17 @@ public:
                         const auto prefix = label.find(": ");
                         if (wxString(kind) == "ToolbarWindow32" && prefix != wxString::npos &&
                             wxFileName(label.Mid(prefix + 2)).IsAbsolute())
-                            chooser.folder = label.Mid(prefix + 2);
+                            chooser.folder_ = label.Mid(prefix + 2);
                         return TRUE;
                     },
                     data);
                 // Invalid initial paths may leave the chooser in a virtual native view.
-                if (self.folder.empty() && ++self.folderPolls_ < NativeFolderPolls) return TRUE;
-                self.filters = NativeDialogs::FileTypes(window);
-                ++self.count;
+                if (self.folder_.empty()) {
+                    ++self.folderPolls_;
+                    if (self.folderPolls_ < NativeFolderPolls) return TRUE;
+                }
+                self.filters_ = NativeDialogs::FileTypes(window);
+                ++self.count_;
                 self.Stop();
                 if (self.destination_.empty())
                     PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
@@ -97,13 +101,16 @@ public:
             auto* widget = GTK_WIDGET(item->data);
             if (!gtk_widget_get_visible(widget)) continue;
             if (!GTK_IS_FILE_CHOOSER(widget)) continue;
-            if (!count) {
+            if (!count_) {
                 char* directory = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(widget));
-                if (!directory && ++folderPolls_ < NativeFolderPolls) continue;
-                folder = wxString::FromUTF8(directory ? directory : "");
+                if (!directory) {
+                    ++folderPolls_;
+                    if (folderPolls_ < NativeFolderPolls) continue;
+                }
+                folder_ = wxString::FromUTF8(directory ? directory : "");
                 g_free(directory);
-                filters = NativeDialogs::FileTypes(widget);
-                ++count;
+                filters_ = NativeDialogs::FileTypes(widget);
+                ++count_;
                 if (destination_.empty()) {
                     Stop();
                     NativeDialogs::Respond(widget, GTK_RESPONSE_CANCEL);
@@ -120,6 +127,10 @@ public:
     }
 
 private:
+    wxString folder_;
+    std::vector<wxString> filters_;
+    int count_ = 0;
+    int nativeErrors_ = 0;
 #ifdef __WXGTK__
     guint errorSource_ = 0;
     void HandleNativeErrors() {
@@ -134,7 +145,7 @@ private:
             g_object_get(widget, "text", &message, nullptr);
             DiagnosticPrint::Print(stderr, "Native chooser message: {}\n", message ? message : "");
             g_free(message);
-            ++nativeErrors;
+            ++nativeErrors_;
             NativeDialogs::Respond(widget, response);
         }
         g_list_free(windows);
@@ -144,29 +155,29 @@ private:
     int folderPolls_ = 0;
     wxString destination_;
 };
-auto HistoryAndFormat(EditorFrame* frame) {
+auto HistoryAndFormat(const EditorFrame* frame) {
     std::array<Scintilla::sptr_t, 9> state{};
     size_t index = 0;
-    for (const auto message :
-         {Message::CanUndo, Message::CanRedo, Message::GetModify, Message::GetAnchor, Message::GetCurrentPos,
-          Message::GetReadOnly, Message::GetEOLMode, Message::GetCodePage, Message::GetSelectionMode})
+    using enum Scintilla::Message;
+    for (const auto message : {CanUndo, CanRedo, GetModify, GetAnchor, GetCurrentPos, GetReadOnly, GetEOLMode,
+                               GetCodePage, GetSelectionMode})
         state[index++] = frame->Editor()->Send(message);
     return state;
 }
 void ChooseAt(EditorFrame* frame, const wxString& expected, int command, const wxString& destination = {}) {
-    const auto path = frame->DocumentPath();
+    const wxString path = frame->DocumentPath();
     const auto text = TestEditor::Text(frame);
     const auto state = HistoryAndFormat(frame);
     Chooser chooser(destination);
     NativeSearch::Command(frame, command);
     chooser.Stop();
-    DiagnosticPrint::Print(stdout, "command={} folder='{}' expected='{}'\n", command, chooser.folder.utf8_str().data(),
-                           expected.utf8_str().data());
+    DiagnosticPrint::Print(stdout, "command={} folder='{}' expected='{}'\n", command,
+                           chooser.Folder().utf8_str().data(), expected.utf8_str().data());
     std::fflush(stdout);
-    Require(chooser.count == 1 && (expected.empty() || chooser.folder == expected),
+    Require(chooser.Count() == 1 && (expected.empty() || chooser.Folder() == expected),
             "native chooser must use original initial directory");
-    Require(expected.empty() || chooser.nativeErrors == 0, "valid initial directory must not raise a native error");
-    Require(!chooser.filters.empty(), "native chooser must retain file-type filters");
+    Require(expected.empty() || chooser.NativeErrors() == 0, "valid initial directory must not raise a native error");
+    Require(!chooser.Filters().empty(), "native chooser must retain file-type filters");
     if (destination.empty())
         Require(frame->DocumentPath() == path && TestEditor::Text(frame) == text && HistoryAndFormat(frame) == state,
                 "cancel must preserve document identity, text, history, selection and format");
@@ -206,10 +217,10 @@ void Case(const std::filesystem::path& root, const wxString& raw, const wxString
     Require(std::distance(std::filesystem::directory_iterator(root), std::filesystem::directory_iterator{}) == 1,
             "cancelled chooser must not create a document");
 }
-void RequireLanguage(EditorFrame& frame, int language) {
-    const auto expected = wxString::FromUTF8(language == 2052   ? "保存(&S)\tCtrl+S"
-                                             : language == 1028 ? "儲存(&S)\tCtrl+S"
-                                                                : "&Save\tCtrl+S");
+void RequireLanguage(const EditorFrame& frame, int language) {
+    wxString expected = "&Save	Ctrl+S";
+    if (language == 2052) expected = wxString::FromUTF8("保存(&S)	Ctrl+S");
+    if (language == 1028) expected = wxString::FromUTF8("儲存(&S)	Ctrl+S");
     DiagnosticPrint::Print(stdout, "language={} actual=[{}] expected=[{}]\n", language,
                            frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel().utf8_str().data(),
                            expected.utf8_str().data());
@@ -255,95 +266,101 @@ void Workflow(const std::filesystem::path& root, const std::filesystem::path& pr
     Require(TestFiles::Bytes(first) == "native chooser" && TestFiles::Bytes(savedAs) == "native chooser",
             "subsequent chooser cancellation leaves earlier saved files untouched");
 }
-class DefaultDirectoryApp final : public wxApp {
+#ifndef __WXMSW__
+void InaccessibleDirectory(const std::filesystem::path& root, const std::filesystem::path& recentFile) {
+    const auto denied = root / "denied";
+    std::filesystem::create_directory(denied);
+    std::filesystem::permissions(denied, std::filesystem::perms::none);
+    try {
+        Case(root / "inaccessible", Filename(denied), {}, recentFile);
+    } catch (...) {
+        std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
+        throw;
+    }
+    std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
+}
+#endif
+class DefaultDirectoryFixture {
 public:
-    bool OnInit() override {
-        SetExitOnFrameDelete(false);
-        if (argc > 1 && wxString(argv[1]) == "--configuration") {
-            if (argc != 3 && argc != 4) return false;
-            settings_ = argc == 4 ? std::make_unique<SettingsStore>(argv[3]) : std::make_unique<SettingsStore>();
+    bool Start() {
+        wxTheApp->SetExitOnFrameDelete(false);
+        if (wxTheApp->argc > 1 && wxString(wxTheApp->argv[1]) == "--configuration") {
+            if (wxTheApp->argc != 3 && wxTheApp->argc != 4) return false;
+            settings_ = wxTheApp->argc == 4 ? std::make_unique<SettingsStore>(wxTheApp->argv[3])
+                                            : std::make_unique<SettingsStore>();
             AppLocalization::Initialize(settings_->values.uiLanguage);
         } else {
-            language_ = argc > 1 ? std::stoi(wxString(argv[1]).ToStdString()) : 1033;
-            AppLocalization::Initialize(language_);
+            language_ = wxTheApp->argc > 1 ? std::stoi(wxString(wxTheApp->argv[1]).ToStdString()) : 1033;
+            AppLocalization::Initialize(static_cast<uint16_t>(language_));
         }
-        CallAfter([this] {
-            try {
-                if (argc > 1 && wxString(argv[1]) == "--configuration") {
-                    auto& settings = *settings_;
-                    auto frame = std::make_unique<EditorFrame>(&settings);
-                    frame->Show();
-                    RequireLanguage(*frame, settings.values.uiLanguage);
-                    CancelAll(frame.get(), argv[2]);
-                    Require(settings.Save(true) && settings.Save(false), "configuration modes save settings");
-                } else {
-                    const auto language = language_;
-                    const auto root = TestFiles::TemporaryDirectory("default-directory");
-                    const auto preferred = root / u8"默认 目錄";
-                    const auto recent = root / "recent";
-                    std::filesystem::create_directories(preferred);
-                    std::filesystem::create_directory(recent);
-                    const auto recentFile = recent / "recent.txt";
-                    TestFiles::WriteBytes(recentFile, "recent sentinel");
-                    if (language == 1033) {
-                        Case(root / "absolute", Filename(preferred), Filename(preferred), recentFile);
-                        wxSetEnv("WXNOTEPAD_DIR_362", Filename(preferred));
-                        Case(root / "environment", "%WXNOTEPAD_DIR_362%", Filename(preferred), recentFile);
-                        Case(root / "empty", "", Filename(recent), recentFile);
-                        Case(root / "caller", "", wxGetCwd());
-#ifndef __WXMSW__
-                        const auto nativePosix = root / R"(native\directory)";
-                        std::filesystem::create_directory(nativePosix);
-                        Case(root / "native-posix", Filename(nativePosix), Filename(nativePosix), recentFile);
-                        Case(root / "native-environment", "$WXNOTEPAD_DIR_362", Filename(preferred), recentFile);
-                        Case(root / "windows-drive", R"(C:\unmapped\directory)", Filename(recent), recentFile);
-                        Case(root / "windows-unc", R"(\\server\share)", Filename(recent), recentFile);
-#endif
-                        // No application-defined lower-priority directory is asserted
-                        // for native unavailable-path fallback. Observe and cancel it.
-                        Case(root / "missing", Filename(root / "absent"), {}, recentFile);
-                        const auto notDirectory = root / "not-directory.txt";
-                        TestFiles::WriteBytes(notDirectory, "file sentinel");
-                        Case(root / "not-directory", Filename(notDirectory), {}, recentFile);
-                        wxUnsetEnv("WXNOTEPAD_UNKNOWN_362");
-                        Case(root / "unknown", "%WXNOTEPAD_UNKNOWN_362%/absent", {}, recentFile);
-#ifndef __WXMSW__
-                        const auto denied = root / "denied";
-                        std::filesystem::create_directory(denied);
-                        std::filesystem::permissions(denied, std::filesystem::perms::none);
-                        try {
-                            Case(root / "inaccessible", Filename(denied), {}, recentFile);
-                        } catch (...) {
-                            std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
-                            throw;
-                        }
-                        std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
-#endif
-                        Require(TestFiles::Bytes(recentFile) == "recent sentinel" &&
-                                    TestFiles::Bytes(notDirectory) == "file sentinel",
-                                "native fallbacks and cancellation retain independent existing bytes");
-                    }
-                    Workflow(root, preferred, language);
-                }
-                result_ = 0;
-                std::puts(
-                    "PASS: original DefaultDirectory native priorities, selection, cancellation and load-only saves");
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            ExitMainLoop();
-        });
+        wxTheApp->CallAfter([this] { Execute(); });
         return true;
     }
-    int OnRun() override {
-        wxApp::OnRun();
+    int Run() {
+        wxTheApp->OnRun();
         return result_;
     }
 
 private:
+    void Execute() noexcept {
+        try {
+            if (wxTheApp->argc > 1 && wxString(wxTheApp->argv[1]) == "--configuration") {
+                auto& settings = *settings_;
+                auto frame = std::make_unique<EditorFrame>(&settings);
+                frame->Show();
+                RequireLanguage(*frame, settings.values.uiLanguage);
+                CancelAll(frame.get(), wxTheApp->argv[2]);
+                Require(settings.Save(true) && settings.Save(false), "configuration modes save settings");
+            } else {
+                const auto language = language_;
+                const auto root = TestFiles::TemporaryDirectory("default-directory");
+                const auto preferred = root / u8"默认 目錄";
+                const auto recent = root / "recent";
+                std::filesystem::create_directories(preferred);
+                std::filesystem::create_directory(recent);
+                const auto recentFile = recent / "recent.txt";
+                TestFiles::WriteBytes(recentFile, "recent sentinel");
+                if (language == 1033) {
+                    Case(root / "absolute", Filename(preferred), Filename(preferred), recentFile);
+                    wxSetEnv("WXNOTEPAD_DIR_362", Filename(preferred));
+                    Case(root / "environment", "%WXNOTEPAD_DIR_362%", Filename(preferred), recentFile);
+                    Case(root / "empty", "", Filename(recent), recentFile);
+                    Case(root / "caller", "", wxGetCwd());
+#ifndef __WXMSW__
+                    const auto nativePosix = root / R"(native\directory)";
+                    std::filesystem::create_directory(nativePosix);
+                    Case(root / "native-posix", Filename(nativePosix), Filename(nativePosix), recentFile);
+                    Case(root / "native-environment", "$WXNOTEPAD_DIR_362", Filename(preferred), recentFile);
+                    Case(root / "windows-drive", R"(C:\unmapped\directory)", Filename(recent), recentFile);
+                    Case(root / "windows-unc", R"(\\server\share)", Filename(recent), recentFile);
+#endif
+                    // No application-defined lower-priority directory is asserted
+                    // for native unavailable-path fallback. Observe and cancel it.
+                    Case(root / "missing", Filename(root / "absent"), {}, recentFile);
+                    const auto notDirectory = root / "not-directory.txt";
+                    TestFiles::WriteBytes(notDirectory, "file sentinel");
+                    Case(root / "not-directory", Filename(notDirectory), {}, recentFile);
+                    wxUnsetEnv("WXNOTEPAD_UNKNOWN_362");
+                    Case(root / "unknown", "%WXNOTEPAD_UNKNOWN_362%/absent", {}, recentFile);
+#ifndef __WXMSW__
+                    InaccessibleDirectory(root, recentFile);
+#endif
+                    Require(TestFiles::Bytes(recentFile) == "recent sentinel" &&
+                                TestFiles::Bytes(notDirectory) == "file sentinel",
+                            "native fallbacks and cancellation retain independent existing bytes");
+                }
+                Workflow(root, preferred, language);
+            }
+            result_ = 0;
+            std::puts("PASS: original DefaultDirectory native priorities, selection, cancellation and load-only saves");
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        wxTheApp->ExitMainLoop();
+    }
     int result_ = 1;
     int language_ = 1033;
     std::unique_ptr<SettingsStore> settings_;
 };
 } // namespace
-wxIMPLEMENT_APP(DefaultDirectoryApp);
+WXNOTEPAD_NATIVE_FIXTURE(DefaultDirectoryFixture);
