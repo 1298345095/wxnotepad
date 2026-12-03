@@ -259,7 +259,7 @@ class Dialogs:
             pixbuf = Gdk.pixbuf_get_from_window(root, 0, 0, root.get_width(), root.get_height())
             assert pixbuf and pixbuf.savev(str(prefix.with_suffix(".png")), "png", [], [])
 
-    def click(self, window, caption, *, deadline=None):
+    def click(self, window, caption, *, deadline=None, posted=False):
         if deadline is None:
             deadline = time.monotonic() + 10
         if sys.platform == "win32":
@@ -278,7 +278,16 @@ class Dialogs:
                     observed.append((name, enabled))
                     if name == caption and enabled:
                         # Wait for native publication; deliver the action once.
-                        self.user.SendMessageW(child, 0x00F5, 0, 0)  # BM_CLICK
+                        if posted:
+                            self.user.PostMessageW.argtypes = [
+                                wintypes.HWND,
+                                wintypes.UINT,
+                                wintypes.WPARAM,
+                                wintypes.LPARAM,
+                            ]
+                            assert self.user.PostMessageW(child, 0x00F5, 0, 0), ctypes.WinError(ctypes.get_last_error())
+                        else:
+                            self.user.SendMessageW(child, 0x00F5, 0, 0)  # BM_CLICK
                         return
                 time.sleep(0.03)
             raise AssertionError(f"Native button {caption!r} not ready; observed button names/enabled: {observed}")
