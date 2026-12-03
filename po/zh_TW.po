@@ -2507,6 +2507,22 @@ msgstr "預設換行模式"
 msgid "Definition List"
 msgstr "定義清單"
 
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Delete &Line Left\tCtrl+Shift+Back"
+msgstr "刪除到行左端(&L)\tCtrl+Shift+Back"
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Delete Li&ne Right\tCtrl+Shift+Del"
+msgstr "刪除到行右端(&N)\tCtrl+Shift+Del"
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Delete Word Le&ft\tCtrl+Back"
+msgstr "刪除左側單詞(&F)\tCtrl+Back"
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Delete Word Ri&ght\tCtrl+Del"
+msgstr "刪除右側單詞(&G)\tCtrl+Del"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Delimited String"
 msgstr "分隔字串"

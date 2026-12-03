@@ -85,3 +85,10 @@ if(UNIX)
     set_tests_properties(native_drag_close_lifetime native_drag_close_cancel_control
         PROPERTIES TIMEOUT 15 SKIP_RETURN_CODE 77)
 endif()
+
+add_gui_program(delete_menu tests/delete_menu.cpp app_shell)
+add_dependencies(delete_menu wxnotepad_catalogs)
+foreach(language IN ITEMS 1033 2052 1028)
+    add_test(NAME original_delete_menu_${language} COMMAND delete_menu ${language})
+    set_tests_properties(original_delete_menu_${language} PROPERTIES TIMEOUT 90)
+endforeach()
