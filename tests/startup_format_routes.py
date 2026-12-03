@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from localization_native import Dialogs
+from localization_native import Dialogs, plain
 from localization_package import bundle_application, environment, menu_id, settings
 from resource_process import native_edit, wait_state
 from startup_multifile_process import launch_list
@@ -146,6 +146,17 @@ def saves(executable, root):
     )
     dialogs = Dialogs(root / "dialogs")
     expected = b"\xfe\xff" + "café\nnext\n".encode("utf-16-be")
+
+    def file_action(window, prefixes):
+        # Stock file-chooser buttons follow the host's language on Windows.
+        captions = [plain(text) for text in dialogs.texts(window)]
+        caption = next(
+            (text for text in captions if any(text == prefix or text.startswith(prefix + "(") for prefix in prefixes)),
+            None,
+        )
+        assert caption, (prefixes, captions)
+        dialogs.click(window, caption)
+
     try:
         app.choose(menu_id(app.state, "Save Backup"))
         manual_backups = list(root.glob("source.txt *.txt"))
@@ -170,7 +181,7 @@ def saves(executable, root):
         identity = menu_id(app.state, "Save Copy...")
         app.begin("menu", str(identity))
         window = dialogs.wait(app.process, "Save Copy")
-        dialogs.click(window, "Cancel")
+        file_action(window, ("Cancel", "取消"))
         app.finish()
         assert Path(app.state["document_path"]) == source and source.read_bytes() == disk
 
@@ -199,7 +210,7 @@ def saves(executable, root):
             ]
             assert len(entries) == 1, [(child.get_role_name(), child.get_name()) for child in dialogs.children(window)]
             assert entries[0].get_editable_text_iface().set_text_contents(copy.name)
-        dialogs.click(window, "Save")
+        file_action(window, ("Save", "保存", "儲存", "储存"))
         app.finish()
         assert copy.read_bytes() == expected
         for key in ("document_path", "encoding", "bom", "eol_mode", "dirty", "can_undo"):
