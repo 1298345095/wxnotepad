@@ -7,6 +7,13 @@
 
 class EditorFrame;
 
+struct StartupSearch {
+    wxString query;
+    bool regularExpression = false;
+    bool transformBackslashes = false;
+    bool backward = false;
+};
+
 struct WindowRequest {
     wxString startup;
     // Internal relaunch format; keep its source-decoding handoff independent.
@@ -22,6 +29,7 @@ struct WindowRequest {
     Scintilla::Position line = 0;
     Scintilla::Position column = 0;
     wxString startupId;
+    std::optional<StartupSearch> search;
 };
 
 // One receiver per editor process, scoped to its user's native desktop session.

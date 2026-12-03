@@ -57,10 +57,38 @@ bool EditorFrame::NewWindow() {
     return LaunchWindow(false);
 }
 
+void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) {
+    using Scintilla::Message;
+    if (request.query.empty() || editor_->Send(Message::GetLength) == 0) return;
+    auto search = search_.Request();
+    search.query = request.query;
+    search.options.regularExpression = request.regularExpression;
+    if (request.regularExpression)
+        search.options.boostRegex = search.preferBoostRegex;
+    else {
+        search.options.dotAll = false;
+        if (request.transformBackslashes) search.options.transformBackslashes = true;
+    }
+    search_.Configure(std::move(search));
+    search_.SeedFindText(request.query);
+    if (!jumped) editor_->Send(Message::GotoPos, request.backward ? editor_->Send(Message::GetLength) : 0);
+    auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
+    // Original startup EditFindNext/Prev reports an invalid expression through
+    // its ordinary NotFound dialog. Keep manual search feedback independent.
+    if (result.status == FindStatus::InvalidPattern) result.status = FindStatus::NotFound;
+    if (result.status == FindStatus::Found) {
+        // Match selection survives the initial native size/font changes just
+        // like a startup position jump; restore its anchor after centering.
+        editor_->JumpToInitialPosition(result.end);
+        editor_->Send(Message::SetSel, result.start, result.end);
+    }
+    ReportFind(result);
+}
+
 OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
-    OpenStatus status = OpenStatus::Cancelled;
+    OpenStatus status = request.startup.empty() ? OpenStatus::Opened : OpenStatus::Cancelled;
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-    if (ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
+    if (!request.startup.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
         bool load = true;
         auto source = request.source;
         if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
@@ -82,6 +110,8 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     }
     // Original WM_COPYDATA jumps even when Save/Discard/Open was cancelled.
     if (request.initialLocation) GoToInitialLocation(*editor_, *request.initialLocation);
+    if (status == OpenStatus::Opened && request.search)
+        ApplyStartupSearch(*request.search, request.initialLocation.has_value());
     return status;
 }
 

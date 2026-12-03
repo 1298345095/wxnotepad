@@ -65,6 +65,7 @@ public:
     explicit SearchSession(EditorControl& editor);
     const SearchRequest& Request() const { return request_; }
     void Configure(SearchRequest request);
+    void SeedFindText(const wxString& query);
     void SeedFindOptions(bool transformBackslashes);
     bool SaveSelectionAsFindText(bool selectWord);
     std::optional<FindResult> FindSelection(SearchDirection direction);

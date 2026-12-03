@@ -964,6 +964,15 @@ msgid ""
 "-cr, -lf, -crlf, -cr-lf  Convert line endings."
 msgstr ""
 
+#. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+#: src/app/main.cpp
+msgid ""
+"-m text  Find text after loading and any position jump.\n"
+"-mr pattern  Find a regular expression.\n"
+"-mb text  Find text with backslash escapes.\n"
+"-m-, -mr-, -mb-  Search upward; without a position jump, start at the end."
+msgstr ""
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""

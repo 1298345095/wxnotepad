@@ -1050,6 +1050,19 @@ msgstr ""
 "UTF 拼写可加连字符，例如 -utf-16-be-signature。\n"
 "-cr, -lf, -crlf, -cr-lf  转换换行符。"
 
+#. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+#: src/app/main.cpp
+msgid ""
+"-m text  Find text after loading and any position jump.\n"
+"-mr pattern  Find a regular expression.\n"
+"-mb text  Find text with backslash escapes.\n"
+"-m-, -mr-, -mb-  Search upward; without a position jump, start at the end."
+msgstr ""
+"-m text  在加载文件和可选的位置跳转后查找文本。\n"
+"-mr pattern  查找正则表达式。\n"
+"-mb text  查找经过反斜杠转义转换的文本。\n"
+"-m-, -mr-, -mb-  向上查找；未指定位置跳转时从文档末尾开始。"
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""
