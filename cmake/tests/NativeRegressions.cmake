@@ -1403,3 +1403,46 @@ elseif(WIN32)
         --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/tray-process")
     set_tests_properties(packaged_minimize_to_tray_process PROPERTIES TIMEOUT 120)
 endif()
+
+add_test(NAME packaged_startup_search COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(packaged_startup_search PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_search_forms COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario forms)
+set_tests_properties(packaged_startup_search_forms PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_search_forward COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario forward)
+set_tests_properties(packaged_startup_search_forward PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_search_session COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario session)
+set_tests_properties(packaged_startup_search_session PROPERTIES TIMEOUT 120)
+
+foreach(language en zh_CN zh_TW)
+    add_test(NAME packaged_startup_search_lifecycle_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario lifecycle --language ${language})
+    set_tests_properties(packaged_startup_search_lifecycle_${language} PROPERTIES TIMEOUT 120)
+endforeach()
+add_test(NAME packaged_startup_search_multifile COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario multifile)
+set_tests_properties(packaged_startup_search_multifile PROPERTIES TIMEOUT 120)
+
+foreach(language en zh_CN zh_TW)
+    add_test(NAME packaged_startup_search_feedback_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario feedback --language ${language})
+    set_tests_properties(packaged_startup_search_feedback_${language} PROPERTIES TIMEOUT 120)
+endforeach()
+
+add_test(NAME packaged_startup_search_preferences COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_search_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario preferences)
+set_tests_properties(packaged_startup_search_preferences PROPERTIES TIMEOUT 120)

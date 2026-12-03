@@ -1104,6 +1104,19 @@ msgstr ""
 "[Settings2] MultiFileArg=1 預設使用此模式；- 或 -- 強制將後續參數視為單一路徑。\n"
 "多個檔案一律分別在新視窗中開啟；檔案清單前的選項套用至每個檔案。"
 
+#. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+#: src/app/main.cpp
+msgid ""
+"-m text  Find text after loading and any position jump.\n"
+"-mr pattern  Find a regular expression.\n"
+"-mb text  Find text with backslash escapes.\n"
+"-m-, -mr-, -mb-  Search upward; without a position jump, start at the end."
+msgstr ""
+"-m text  在載入檔案及可選的位置跳轉後尋找文字。\n"
+"-mr pattern  尋找正規表示式。\n"
+"-mb text  尋找經過反斜線逸出轉換的文字。\n"
+"-m-, -mr-, -mb-  向上尋找；未指定位置跳轉時從文件結尾開始。"
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""

@@ -182,6 +182,11 @@ struct StartupOptions : WindowRequest {
         return true;
     }
 
+    static bool IsSearchOption(const wxString& option) {
+        const auto name = option.Lower();
+        return name == "m" || name == "mr" || name == "mb" || name == "m-" || name == "mr-" || name == "mb-";
+    }
+
     std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
                                                const wxCmdLineArgsArray& argv, int& index) {
         if (option.CmpNoCase("pos") == 0) {
@@ -192,7 +197,10 @@ struct StartupOptions : WindowRequest {
             return ParseSourceEncoding(argv[index++]);
         else if (option.CmpNoCase("s") == 0 && index < argc)
             schemeName = argv[index++];
-        else if ((option == "g" || option == "G") && index < argc) {
+        else if (IsSearchOption(option) && index < argc) {
+            const auto name = option.Lower();
+            search = StartupSearch{argv[index++], name.StartsWith("mr"), name.StartsWith("mb"), name.EndsWith("-")};
+        } else if ((option == "g" || option == "G") && index < argc) {
             if (ParseInitialLocation(argv[index], option == "G")) {
                 ++index;
             } else {
@@ -247,7 +255,8 @@ struct StartupOptions : WindowRequest {
         while (index < argc) {
             const wxString argument(argv[index++]);
             const auto option = OptionName(argument);
-            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option == "g" || option == "G") &&
+            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || IsSearchOption(option) || option == "g" ||
+                 option == "G") &&
                 index == argc) {
                 missingParameter = argument;
                 return false;
@@ -309,6 +318,11 @@ wxString StartupHelp() {
                        "-ns  Match an existing window only for the same file.\n"
                        "-r  Reuse an available window.\n"
                        "-rs  Reuse without a file; otherwise match only the same file.");
+    // TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+    text += "\n\n" + _("-m text  Find text after loading and any position jump.\n"
+                       "-mr pattern  Find a regular expression.\n"
+                       "-mb text  Find text with backslash escapes.\n"
+                       "-m-, -mr-, -mb-  Search upward; without a position jump, start at the end.");
     // TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
     text += "\n" + _("-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1).");
 #ifdef __WXGTK__
@@ -462,6 +476,7 @@ class NotepadApp final : public wxApp {
         frame->Editor()->SetFocus();
         routing_ = std::make_unique<WindowRouting>(*frame);
         if (!routing_->IsOk()) return false;
+        if (options.search) frame->ApplyStartupSearch(*options.search, options.initialLocation.has_value());
         // An external acceptance fixture can observe independently relaunched
         // processes through the same opt-in shown-application seam.
         if (wxString observationRoot; options.observation.empty() &&

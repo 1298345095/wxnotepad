@@ -187,6 +187,12 @@ void SearchSession::Configure(SearchRequest request) {
     request_ = std::move(request);
 }
 
+void SearchSession::SeedFindText(const wxString& query) {
+    request_.query = query;
+    hasFindText_ = !query.empty();
+    replacementPrepared_ = true;
+}
+
 void SearchSession::SeedFindOptions(bool transformBackslashes) {
     request_.options.transformBackslashes = transformBackslashes;
     replacementPrepared_ = true;
