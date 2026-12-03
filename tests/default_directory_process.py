@@ -79,6 +79,8 @@ def main():
                 installed = Path(installed_name)
                 installed_executable = installed / source.name
                 shutil.copy2(source, installed_executable)
+                if (source.parent / "locale").is_dir():
+                    shutil.copytree(source.parent / "locale", installed / "locale")
                 (installed / relative).mkdir()
                 user_config = root / "xdg" / "Notepad4" / "Notepad4.ini"
                 configuration(user_config, relative, 1028)
