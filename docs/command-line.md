@@ -160,9 +160,10 @@ can persist the mode/reset flag; with SaveSettings off and no explicit save,
 the stored preference stays unchanged. The next process honors reset-on-next-file.
 
 Window reuse follows `n`/`ns`/`r`/`rs` or the stored routing preferences. A same-file
-activation selected by `ns` or `rs`, and a fileless activation, apply only the
-requested jump/search; they ignore creation, monitoring, current-format, title and
-scheme changes. An ordinary `r file` replacement reloads even the current file.
+activation selected by `ns` or `rs`, and a fileless activation, ignore creation,
+monitoring, current-format, title and scheme changes. When a search request is
+present, these activations apply its optional jump and search; jump-only activation
+retains existing behavior. An ordinary `r file` replacement reloads even the current file.
 After a successful replacement it applies the requested monitor, current format,
 title, scheme, jump and search. Failed loading or cancelling Save/Discard/Open
 retains the current document and skips those load-gated effects and search;
