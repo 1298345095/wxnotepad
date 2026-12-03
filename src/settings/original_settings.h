@@ -46,6 +46,7 @@ struct OriginalSettings {
     bool multiFileArg = false;
     wxString openWithDirectory;
     wxString favoritesDirectory;
+    wxString defaultDirectory;
     int runCommandWidthDIP = 0;
     uint16_t uiLanguage = UILanguage::System;
     bool showMenu = true;

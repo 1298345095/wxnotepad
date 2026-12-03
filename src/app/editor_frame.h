@@ -168,6 +168,7 @@ private:
     int currentBlockFoldId_ = wxID_NONE;
     void AppendRecentFilesCommand(wxMenu* file);
     void RecordRecentFile();
+    wxString InitialFileDialogDirectory() const;
     int revertId_;
     wxString lastSaveCopyDirectory_;
     wxString titleExcerpt_;

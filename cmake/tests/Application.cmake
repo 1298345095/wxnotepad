@@ -152,3 +152,12 @@ set_tests_properties(reopen_current_document PROPERTIES TIMEOUT 30)
 add_gui_program(revert_document tests/revert_document.cpp app_shell)
 add_test(NAME revert_current_document COMMAND revert_document)
 set_tests_properties(revert_current_document PROPERTIES TIMEOUT 60)
+
+add_editor_test(default_directory original_default_directory 90)
+foreach(language IN ITEMS 2052 1028)
+    add_test(NAME original_default_directory_${language} COMMAND default_directory ${language})
+    set_tests_properties(original_default_directory_${language} PROPERTIES TIMEOUT 90)
+endforeach()
+add_test(NAME original_default_directory_configuration COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/default_directory_process.py" "$<TARGET_FILE:default_directory>")
+set_tests_properties(original_default_directory_configuration PROPERTIES TIMEOUT 90)
