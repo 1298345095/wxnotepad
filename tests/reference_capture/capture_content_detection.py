@@ -6,10 +6,19 @@ import hashlib
 import json
 import shutil
 from ctypes import wintypes as w
+from enum import IntEnum
 from pathlib import Path
 
 from capture_startup_files import controls
 from original_host import Original, user
+
+
+class Message(IntEnum):
+    COLOURISE = 4003
+    GET_STYLE_INDEX_AT = 2038
+
+
+DESKTOP_SPECIFIC_RIGHTS = 0x1FF
 
 SAMPLES = (
     ("json.unknown", b'{\n  "key": 1\n}\n'),
@@ -49,7 +58,7 @@ def main():
     user.GetDlgItem.restype = w.HWND
     user.GetDlgItemTextW.argtypes = [w.HWND, c.c_int, w.LPWSTR, c.c_int]
     desktop_name = "wxnotepad-content-detection-reference"
-    desktop = user.CreateDesktopW(desktop_name, None, None, 0, 0x1FF, None)
+    desktop = user.CreateDesktopW(desktop_name, None, None, 0, DESKTOP_SPECIFIC_RIGHTS, None)
     assert desktop
     result = {
         "revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
@@ -81,13 +90,15 @@ def main():
                 target.write_bytes(contents)
                 app = Original(target, executable, desktop, desktop_name, args.encoding)
                 try:
-                    app.send(4003, 0, -1)  # SCI_COLOURISE; observe real lexer output.
+                    app.send(Message.COLOURISE, 0, -1)  # SCI_COLOURISE; observe real lexer output.
                     row = {
                         "preferences": preferences,
                         "filename": filename,
                         **app.state(),
                         **controls(app),
-                        "styles": bytes(app.send(2038, index) & 255 for index in range(len(contents))).hex(),
+                        "styles": bytes(
+                            app.send(Message.GET_STYLE_INDEX_AT, index) & 255 for index in range(len(contents))
+                        ).hex(),
                     }
                     result["cases"].append(row)
                     assert bytes.fromhex(row["hex"]) == target.read_bytes()
