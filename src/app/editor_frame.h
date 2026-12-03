@@ -120,7 +120,8 @@ private:
     void DoSetSize(int x, int y, int width, int height, int sizeFlags = wxSIZE_AUTO) override;
 #endif
     void ApplyPendingWindowPosition();
-    void CaptureNormalWindowPosition();
+    enum class PositionCapture { Requested, Native };
+    WindowPosition CaptureNormalWindowPosition(PositionCapture capture = PositionCapture::Requested);
     void RestoreWindowPosition();
     void DefaultWindowPosition();
     void CopyWindowPosition();
