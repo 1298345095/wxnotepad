@@ -84,7 +84,8 @@ public:
     void ApplyStartupSearch(const StartupSearch& request, bool jumped);
     OpenResult OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                    std::optional<SyntaxLanguage> language, bool readOnly, Scintilla::Position line,
-                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {});
+                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {},
+                                   std::optional<bool> changeNotify = std::nullopt);
 
 private:
     void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);

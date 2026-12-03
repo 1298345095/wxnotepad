@@ -994,6 +994,14 @@ msgstr ""
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
 msgstr ""
 
+#. TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+#: src/app/main.cpp
+msgid ""
+"-q  Create a missing file without asking.\n"
+"-l  Enable automatic file reloading.\n"
+"-l0, -l-, -lo  Disable file change notifications."
+msgstr ""
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "1/&3 Page"
 msgstr ""

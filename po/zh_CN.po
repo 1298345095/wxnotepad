@@ -1090,6 +1090,17 @@ msgstr ""
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
 msgstr "-pos x,y,width,height,maximized  普通窗口外框矩形和最大化状态（0 或 1）。"
 
+#. TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+#: src/app/main.cpp
+msgid ""
+"-q  Create a missing file without asking.\n"
+"-l  Enable automatic file reloading.\n"
+"-l0, -l-, -lo  Disable file change notifications."
+msgstr ""
+"-q  无需询问即可创建缺失文件。\n"
+"-l  启用文件自动重新加载。\n"
+"-l0, -l-, -lo  禁用文件更改通知。"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "1/&3 Page"
 msgstr "1/3 页(&3)"

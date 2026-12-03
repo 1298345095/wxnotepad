@@ -96,7 +96,9 @@ wxString EncodeRequest(const WindowRequest& request) {
            "\n" + wxBase64Encode(startup.data(), startup.size()) + "\n" +
            (request.currentEncoding ? wxString::Format("%d", EncodingSetting(*request.currentEncoding)) : wxString{}) +
            "\n" + (request.eol ? wxString::Format("%d", std::to_underlying(*request.eol)) : wxString{}) + "\n" +
-           wxBase64Encode(query.data(), query.size()) + "\n" + wxString::Format("%d", searchFlags);
+           wxBase64Encode(query.data(), query.size()) + "\n" + wxString::Format("%d", searchFlags) +
+           wxString::Format("\n%d\n", request.quietCreate) +
+           (request.changeNotify ? wxString::Format("%d", *request.changeNotify) : wxString{});
 }
 
 bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
@@ -122,7 +124,7 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
-    if (parts.size() != 17 || parts[0] != "open") return std::nullopt;
+    if (parts.size() != 19 || parts[0] != "open") return std::nullopt;
     const auto path = wxBase64Decode(parts[1]);
     WindowRequest request;
     request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
@@ -160,7 +162,12 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
         if (!source) return std::nullopt;
         request.source = *source;
     }
-    if (!DecodeRequestLocation(parts, request)) return std::nullopt;
+    if (!DecodeRequestLocation(parts, request) || (parts[17] != "0" && parts[17] != "1")) return std::nullopt;
+    request.quietCreate = parts[17] == "1";
+    if (!parts[18].empty()) {
+        if (parts[18] != "0" && parts[18] != "1") return std::nullopt;
+        request.changeNotify = parts[18] == "1";
+    }
     const auto startup = wxBase64Decode(parts[12]);
     request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
     if (parts[16] != "0") {
@@ -513,6 +520,8 @@ WindowRouting::Result WindowRouting::Route(const WindowRequest& request, bool re
         // jump/search apply; no reload, save prompt or format/scheme changes.
         forwarded.startup.clear();
         forwarded.ordinaryFile = false;
+        forwarded.quietCreate = false;
+        forwarded.changeNotify.reset();
         forwarded.encoding.reset();
         forwarded.currentEncoding.reset();
         forwarded.eol.reset();
