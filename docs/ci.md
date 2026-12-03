@@ -143,6 +143,14 @@ helper startup. The helper does not disable or activate the test windows, repain
 them, or pump their events.
 Foreground metadata includes the native window class, process ID and process
 image so a competing window can be identified without capturing its pixels.
+If the packaged startup Save Copy case fails on Windows, it retains the owned
+dialog/control text, desktop pixels within owned windows, observer state and a
+thread-info minidump before terminating its application. Reports are under
+`Testing/Temporary/failure-evidence/startup-format-saves-<pid>/` in the existing
+Windows evidence artifact. The capture helper runs only after failure and the
+original exception is rethrown; the 15-second completion observation and
+120-second case timeout remain unchanged. `capture-errors.json` identifies any
+failed diagnostic operation without replacing the original test failure.
 The Windows `native_windows_failure_capture` regression compares the configured
 Python path with its compiled value and launches the real capture helper against
 an owned hidden window. CMake normalizes path separators before embedding the

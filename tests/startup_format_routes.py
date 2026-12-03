@@ -2,6 +2,7 @@
 
 import argparse
 import faulthandler
+import subprocess
 import sys
 import tempfile
 import time
@@ -23,10 +24,47 @@ ERROR = {
     "zh_TW": ("無法開啟檔案", "無法開啟檔案進行讀取。"),
 }
 SAVE_STACK_DUMP_SECONDS = 60  # Diagnostic only; CTest retains the 120-second case timeout.
+SAVE_FAILURE_CAPTURE_SECONDS = 15
 
 
 def save_progress(message):
     print(f"[startup-format-saves {time.monotonic():.3f}] {message}", flush=True)
+
+
+def retain_save_failure(app, error):
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    destination = Path("Testing/Temporary/failure-evidence") / f"startup-format-saves-{app.process.pid}"
+    try:
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "state.txt").write_bytes((app.folder / "state").read_bytes())
+        user = ctypes.WinDLL("user32")
+        user.GetForegroundWindow.restype = ctypes.c_void_p
+        with (destination / "capture.log").open("wb") as output:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-X",
+                    "utf8",
+                    str(Path(__file__).with_name("startup_save_failure.py")),
+                    "--pid",
+                    str(app.process.pid),
+                    "--output",
+                    str(destination),
+                    "--before-foreground",
+                    str(user.GetForegroundWindow() or 0),
+                ],
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                timeout=SAVE_FAILURE_CAPTURE_SECONDS,
+                check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        error.add_note(f"Owned Save Copy failure capture: {destination}; helper exit={result.returncode}")
+    except Exception as capture_error:
+        error.add_note(f"Save Copy failure capture: {capture_error!r}; output={destination}")
 
 
 def routing(executable, root, code):
@@ -246,6 +284,9 @@ def saves(executable, root):
         assert manual_backups[0].read_bytes() == "café\nnext\n".encode()
         save_progress("close application")
         app.close()
+    except Exception as error:
+        retain_save_failure(app, error)
+        raise
     finally:
         save_progress("clean up application")
         app.stop()
