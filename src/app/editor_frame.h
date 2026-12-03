@@ -63,6 +63,7 @@ public:
     bool DocumentIsModified() const { return document_.IsModified(); }
     std::optional<SyntaxLanguage> DocumentLanguageOverride() const { return document_.LanguageOverride(); }
     bool SelectEncoding(EncodingChoice choice);
+    void ApplyStartupFormat(const WindowRequest& request);
     bool NewDocument();
     void ShowRecentFiles();
     void SetFileWatchingOptions(const FileWatchingOptions& options);

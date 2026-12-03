@@ -953,6 +953,17 @@ msgid ""
 "Multiple files always open in separate new windows; preceding options apply to every file."
 msgstr ""
 
+#. TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+#: src/app/main.cpp
+msgid ""
+"-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+"-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+"Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+"-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+"UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+"-cr, -lf, -crlf, -cr-lf  Convert line endings."
+msgstr ""
+
 #. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
 #: src/app/main.cpp
 msgid ""

@@ -99,6 +99,7 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
             const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,
                                                     request.line, request.column, source);
             status = result.status;
+            if (status == OpenStatus::Opened) ApplyStartupFormat(request);
             if (status == OpenStatus::Failed)
                 // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
                 wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
@@ -109,6 +110,19 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     if (status == OpenStatus::Opened && request.search)
         ApplyStartupSearch(*request.search, request.initialLocation.has_value());
     return status;
+}
+
+void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
+    // Pinned startup/WM_COPYDATA passes flagSetEncoding as EditSetNewEncoding's
+    // bNoUI argument; manual menu selection retains its confirmation callback.
+    if (request.currentEncoding) document_.SelectEncoding(*request.currentEncoding);
+    if (request.eol) {
+        const auto mode = static_cast<uintptr_t>(std::to_underlying(*request.eol));
+        editor_->Send(Scintilla::Message::ConvertEOLs, mode);
+        editor_->Send(Scintilla::Message::SetEOLMode, mode);
+    }
+    UpdateDocumentState();
+    UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
 bool EditorFrame::OpenInNewWindow() {
