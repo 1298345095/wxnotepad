@@ -317,7 +317,7 @@ wxString AssociationExtensions(std::optional<SyntaxLanguage> language, std::stri
 }
 
 std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, const SyntaxExtensions& extensions,
-                                                 const wxString& favoriteSchemes) {
+                                                 const wxString& favoriteSchemes, bool matchName = false) {
     auto associations = originalSyntaxAssociations;
     // Styles.cpp::Style_SetFavoriteSchemes keeps both text schemes fixed, then
     // moves each configured favorite ahead of the remaining original schemes.
@@ -333,6 +333,11 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
     }
     for (const auto& [identity, stockExtensions] : associations) {
         const auto language = SyntaxFromOriginalSchemeId(identity);
+        if (matchName) {
+            if (language && wxString::FromUTF8(SyntaxSettingsSection(*language)).Lower().StartsWith(extension.Lower()))
+                return language;
+            continue;
+        }
         const auto effective = AssociationExtensions(language, stockExtensions, extensions);
         wxStringTokenizer candidates(effective, "; \t\r\n", wxTOKEN_STRTOK);
         while (candidates.HasMoreTokens())
@@ -400,13 +405,8 @@ std::optional<SyntaxLanguage> FileModeLanguage(std::string_view mode, std::strin
         if (const auto ambiguous = SniffAmbiguousSuffix(name.Lower(), prefix)) return ambiguous;
     }
     if (const auto associated = AssociatedLanguage(name, options.extensions, options.favoriteSchemes))
-        return associated;
-    if (name.length() >= 3) {
-        for (const auto& definition : SyntaxCatalog()) {
-            if (wxString::FromUTF8(SyntaxSettingsSection(definition.language)).Lower().StartsWith(name.Lower()))
-                return SyntaxSettingsLanguage(definition.language);
-        }
-    }
+        return SyntaxSettingsLanguage(*associated);
+    if (name.length() >= 3) return AssociatedLanguage(name, options.extensions, options.favoriteSchemes, true);
     return std::nullopt;
 }
 

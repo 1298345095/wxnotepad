@@ -69,6 +69,63 @@ def tracer(executable, root, evidence, scenario):
         app.stop()
 
 
+def mode_association(executable, root, evidence):
+    # Pinned original review capture: canonical Web Source Code, with JavaScript
+    # style 70 on Response; filename associations may select another ASP dialect.
+    write_config(executable.parent / "Notepad4.ini", "NoAutoDetection=1\n")
+    target = root / "mode.unknown"
+    original = b'// mode: asp\n<% Response.Write("x") %>\n'
+    target.write_bytes(original)
+    app = Process(
+        executable,
+        root / "mode-association",
+        environment(executable, root / "children"),
+        startup=target,
+        arguments=("-g", "2,4"),
+    )
+    try:
+        observe(app, evidence, "mode-association", 4, 70, "Web Source Code")
+        assert app.state["caret_position"] == "16" and app.state["scheme_override"] == ""
+        app.send("save")
+        assert target.read_bytes() == original
+        app.close()
+    finally:
+        app.stop()
+
+
+def mode_prefix(executable, root, evidence):
+    # Pinned original captures resolve Power by original lexer order. ID20
+    # favors PowerBuilder; ID38 reverses the choice to PowerShell.
+    cases = (
+        ("powerbuilder-favorite", "20", 214, 15, "PowerBuilder Source"),
+        ("default-order", "", 214, 15, "PowerBuilder Source"),
+        ("powershell-favorite", "38", 88, 21, "PowerShell Script"),
+    )
+    target = root / "power.unknown"
+    original = b"// mode: Power\nreturn 42\n"
+    target.write_bytes(original)
+    for label, favorites, lexer, style, scheme in cases:
+        write_config(
+            executable.parent / "Notepad4.ini",
+            f"NoAutoDetection=1\n[Styles]\nFavoriteSchemes={favorites}\n",
+        )
+        app = Process(
+            executable,
+            root / label,
+            environment(executable, root / "children"),
+            startup=target,
+            arguments=("-g", "2,1"),
+        )
+        try:
+            observe(app, evidence, label, lexer, style, scheme)
+            assert app.state["caret_position"] == "15" and app.state["scheme_override"] == ""
+            app.send("save")
+            assert target.read_bytes() == original
+            app.close()
+        finally:
+            app.stop()
+
+
 def stages(executable, root, evidence):
     with REFERENCE.open(encoding="utf-8") as stream:
         reference = list(csv.DictReader((line for line in stream if not line.startswith("#")), delimiter="\t"))
@@ -313,7 +370,18 @@ def main():
     parser.add_argument("--evidence", type=Path)
     parser.add_argument(
         "--scenario",
-        choices=("tracer", "variables", "auto-select", "dos", "stages", "settings", "installed", "encodings"),
+        choices=(
+            "tracer",
+            "variables",
+            "auto-select",
+            "dos",
+            "mode-association",
+            "mode-prefix",
+            "stages",
+            "settings",
+            "installed",
+            "encodings",
+        ),
         default="tracer",
     )
     parser.add_argument("--language", choices=tuple(LANGUAGES), default="en")
@@ -333,7 +401,11 @@ def main():
             executable = package / args.executable.name
         else:
             executable = bundle_application(args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle")
-        if args.scenario == "stages":
+        if args.scenario == "mode-association":
+            mode_association(executable, root, evidence)
+        elif args.scenario == "mode-prefix":
+            mode_prefix(executable, root, evidence)
+        elif args.scenario == "stages":
             stages(executable, root, evidence)
         elif args.scenario == "settings":
             settings_lifecycle(executable, root, evidence, args.language)
