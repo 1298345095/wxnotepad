@@ -207,9 +207,9 @@ void Case(const std::filesystem::path& root, const wxString& raw, const wxString
             "cancelled chooser must not create a document");
 }
 void RequireLanguage(EditorFrame& frame, int language) {
-    const wxString expected = language == 2052   ? "保存(&S)\tCtrl+S"
-                              : language == 1028 ? "儲存(&S)\tCtrl+S"
-                                                 : "&Save\tCtrl+S";
+    const auto expected = wxString::FromUTF8(language == 2052   ? "保存(&S)\tCtrl+S"
+                                             : language == 1028 ? "儲存(&S)\tCtrl+S"
+                                                                : "&Save\tCtrl+S");
     DiagnosticPrint::Print(stdout, "language={} actual=[{}] expected=[{}]\n", language,
                            frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel().utf8_str().data(),
                            expected.utf8_str().data());
