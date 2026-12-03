@@ -25,6 +25,8 @@ ERROR = {
 }
 SAVE_STACK_DUMP_SECONDS = 60  # Diagnostic only; CTest retains the 120-second case timeout.
 SAVE_FAILURE_CAPTURE_SECONDS = 15
+EM_SETSEL = 0x00B1
+EM_REPLACESEL = 0x00C2
 
 
 def save_progress(message):
@@ -254,7 +256,9 @@ def saves(executable, root):
                     edits.append(child)
             assert len(edits) == 1, edits
             value = ctypes.create_unicode_buffer(str(copy))
-            dialogs.user.SendMessageW(edits[0], 0x000C, 0, ctypes.cast(value, ctypes.c_void_p).value)
+            # A genuine edit invalidates the Shell's cached filename when extensions are hidden.
+            dialogs.user.SendMessageW(edits[0], EM_SETSEL, 0, -1)
+            dialogs.user.SendMessageW(edits[0], EM_REPLACESEL, 1, ctypes.cast(value, ctypes.c_void_p).value)
         else:
             entries = [
                 child
