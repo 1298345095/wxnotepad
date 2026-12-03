@@ -165,9 +165,53 @@ struct StartupOptions : WindowRequest {
         return true;
     }
 
+    bool ParseCurrentEncoding(const wxString& option) {
+        // Pinned ParseCommandLineEncoding/ParseCommandLineOption grammar.
+        auto suffix = option.Lower();
+        if (suffix == "a" || suffix == "ansi" || suffix == "mbcs") {
+            currentEncoding = NativeEncodingChoice();
+            return currentEncoding.has_value();
+        }
+        FileEncoding format = FileEncoding::Utf16Le;
+        if (suffix == "w") {
+            currentEncoding = EncodingChoice(format, true);
+            return true;
+        }
+        if (suffix.StartsWith("utf")) {
+            suffix = suffix.Mid(3);
+            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+            if (suffix.StartsWith("8")) {
+                format = FileEncoding::Utf8;
+                suffix = suffix.Mid(1);
+            } else if (suffix.StartsWith("16"))
+                suffix = suffix.Mid(2);
+            else
+                return false;
+        } else if (suffix.StartsWith("unicode"))
+            suffix = suffix.Mid(7);
+        else
+            return false;
+        if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+        if (format != FileEncoding::Utf8 && (suffix.StartsWith("le") || suffix.StartsWith("be"))) {
+            if (suffix.StartsWith("be")) format = FileEncoding::Utf16Be;
+            suffix = suffix.Mid(2);
+            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+        }
+        if (!suffix.empty() && suffix != "bom" && suffix != "sig" && suffix != "signature") return false;
+        currentEncoding = EncodingChoice(format, format != FileEncoding::Utf8 || !suffix.empty());
+        return true;
+    }
+
     bool ParseOriginalFlag(const wxString& option) {
-        if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
-            option.CmpNoCase("rs") == 0)
+        if (ParseCurrentEncoding(option)) return true;
+        if (option.CmpNoCase("cr") == 0)
+            eol = Scintilla::EndOfLine::Cr;
+        else if (option.CmpNoCase("lf") == 0)
+            eol = Scintilla::EndOfLine::Lf;
+        else if (option.CmpNoCase("crlf") == 0 || option.CmpNoCase("cr-lf") == 0)
+            eol = Scintilla::EndOfLine::CrLf;
+        else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
+                 option.CmpNoCase("rs") == 0)
             routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
         else if (option.CmpNoCase("ro") == 0)
             readOnly = true;
@@ -304,6 +348,13 @@ wxString StartupHelp() {
                       "-?  Show this help.\n\n"
                       "Positions are one-based. A negative line jumps to the end; a negative column counts characters "
                       "without expanding tabs.");
+    // TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+    text += "\n\n" + _("-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+                       "-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+                       "Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+                       "-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+                       "UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+                       "-cr, -lf, -crlf, -cr-lf  Convert line endings.");
     // TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
     text += "\n\n" + _("-n  Always open a new window.\n"
                        "-ns  Match an existing window only for the same file.\n"
@@ -458,6 +509,7 @@ class NotepadApp final : public wxApp {
         if (!opened && !options.schemeName.empty() && options.scheme)
             frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
         if (options.initialLocation && opened) GoToInitialLocation(*frame->Editor(), *options.initialLocation);
+        frame->ApplyStartupFormat(options);
         frame->Show();
         frame->Editor()->SetFocus();
         routing_ = std::make_unique<WindowRouting>(*frame);
