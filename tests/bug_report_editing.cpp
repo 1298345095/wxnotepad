@@ -1,0 +1,169 @@
+#include "app/editor_frame.h"
+#include "diagnostics/print.h"
+#include "editor/editor_control.h"
+#include "editor/platform/custom_case.h"
+#include "editor_test_helpers.h"
+#include "file_helpers.h"
+#include "native_key_helpers.h"
+#include "native_fixture.h"
+#include "settings/settings_store.h"
+#include "settings/style_profile_io.h"
+#include <SciLexer.h>
+#include <wx/clipbrd.h>
+#include <wx/dataobj.h>
+#include <wx/wx.h>
+#include <memory>
+#include <chrono>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using enum Scintilla::Message;
+void Require(bool condition, const char* message) {
+    if (!condition) throw NativeFixture::Failure(message);
+}
+std::string RichText(EditorControl& editor) {
+    editor.CopyAsRtf(false);
+    wxTheClipboard->UsePrimarySelection(false);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    do {
+        {
+            wxClipboardLocker lock;
+            if (!!lock) {
+#ifdef __WXMSW__
+                wxCustomDataObject data(wxDataFormat("Rich Text Format"));
+#else
+                wxCustomDataObject data(wxDataFormat("text/rtf"));
+#endif
+                if (wxTheClipboard->GetData(data) && data.GetSize())
+                    return std::string(static_cast<const char*>(data.GetData()), data.GetSize());
+            }
+        }
+        wxYield();
+        wxMilliSleep(10);
+    } while (std::chrono::steady_clock::now() < deadline);
+    throw NativeFixture::Failure("read actual native RTF bytes");
+}
+void InvalidCase(EditorFrame& frame) {
+    auto* editor = frame.Editor();
+    TestEditor::ResetStream(editor, "QUJD/2RlZg==", 0, 12);
+    Require(editor->ConvertBase64(Base64Conversion::Decode), "decode the actual Base64 selection");
+    const std::string original("ABC\x{ff}"
+                               "def",
+                               7);
+    Require(TestEditor::Text(editor) == original, "Base64 produces the exact invalid UTF-8 bytes");
+    const auto path = TestFiles::TemporaryDirectory("invalid-case.txt");
+    Require(frame.SaveAs(TestFiles::Filename(path)).status == SaveStatus::Saved && TestFiles::Bytes(path) == original,
+            "save the byte-preserving baseline through the actual document");
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(Undo);
+    editor->Send(SetSel, 7, 0);
+    editor->Send(CustomCaseMapping, CustomCaseCommand::Invert);
+    Require(TestEditor::Text(editor) == original && editor->Send(GetAnchor) == 7 && editor->Send(GetCurrentPos) == 0 &&
+                !editor->Send(GetModify) && !editor->Send(CanUndo) && editor->Send(CanRedo),
+            "invalid UTF-8 Invert retains bytes, reversed selection, save point and pending Redo");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == original + "!", "Redo remains usable after rejected invalid-text mapping");
+    editor->Send(Undo);
+    Require(frame.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == original,
+            "saving after rejected mapping retains every original byte");
+}
+void RtfTabs(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetUseTabs, 0);
+    editor.Send(StyleClearAll);
+    Require(RichText(editor).contains("x   Y   Z"),
+            "successive expanded tabs advance to the correct four-column stops");
+    Require(TestEditor::Text(&editor) == "x\tY\tZ" && !editor.Send(GetModify) && !editor.Send(CanUndo),
+            "RTF export retains document text and history");
+}
+void RtfBackground(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "a\nbb\nc", 0, 6);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleClearAll);
+    editor.Send(StyleSetBack, 1, 0x0000ff);
+    editor.Send(StyleSetEOLFilled, 1, 1);
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 2, 1);
+    editor.Send(SetStyling, 4, 0);
+    Require(editor.Send(GetStyleIndexAt, 1) == 1 && editor.Send(StyleGetEOLFilled, 1),
+            "the first real newline has the explicit EOL-filled red style");
+    const auto rtf = RichText(editor);
+    const auto red = rtf.find("\\pard\\box\\cbpat3");
+    const auto white = rtf.find("\\pard\\box\\cbpat2", red);
+    Require(red != std::string::npos && white != std::string::npos && red < white,
+            "RTF uses the newline's style for the first paragraph and restores the next background");
+    Require(TestEditor::Text(&editor) == "a\nbb\nc" && !editor.Send(GetModify) && !editor.Send(CanUndo),
+            "paragraph styling export retains source bytes and history");
+    for (const auto* eol : {"\n", "\r\n", "\r"}) {
+        for (const bool terminated : {false, true}) {
+            const std::string first = std::string("a") + eol;
+            const std::string text = first + "bb" + (terminated ? eol : "");
+            TestEditor::ResetStream(&editor, text.c_str(), 0, static_cast<intptr_t>(text.size()));
+            editor.Send(StartStyling, 0);
+            editor.Send(SetStyling, first.size(), 1);
+            editor.Send(SetStyling, text.size() - first.size(), 0);
+            const auto actual = RichText(editor);
+            const auto filled = actual.find("\\pard\\box\\cbpat3");
+            const auto normal = actual.find("\\pard\\box\\cbpat2", filled);
+            Require(filled != std::string::npos && normal != std::string::npos && filled < normal,
+                    "each newline form fills its real paragraph and resets the final full or partial line");
+        }
+    }
+}
+void CustomColours() {
+    const auto path = TestFiles::TemporaryDirectory("spaced-colours.ini");
+    TestFiles::WriteBytes(path, "[Custom Colors]\n01= \t#112233 \t\n02=#445566\n");
+    FontSettings fonts;
+    SyntaxExtensions extensions;
+    Require(StyleProfileIO::Import(TestFiles::Filename(path), fonts, extensions), "import the real style profile");
+    Require(fonts.customColours[0] == 0x112233 && fonts.customColours[1] == 0x445566,
+            "custom colours accept surrounding whitespace without changing adjacent values");
+    const auto loaded = StyleProfileIO::Load(TestFiles::Filename(path), StyleTheme::Default, fonts);
+    Require(loaded.customColours[0] == 0x112233 && loaded.customColours[1] == 0x445566,
+            "theme loading and explicit import use the same whitespace-tolerant colour parser");
+}
+class EditingBugFixture {
+public:
+    bool Start() {
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("editing.ini")));
+        settings_->values.warnLineEndings = false;
+        auto* frame = std::make_unique<EditorFrame>(settings_.get()).release();
+        frame->Show();
+        NativeKeys::AfterPresentation(frame, [this, frame](bool presented) { Execute(*frame, presented); });
+        return true;
+    }
+    int Run() {
+        wxTheApp->OnRun();
+        return result_;
+    }
+
+private:
+    void Execute(EditorFrame& frame, bool presented) noexcept {
+        try {
+            Require(presented, "the owned editor is natively presented");
+            if (const auto mode = wxTheApp->argc > 1 ? wxString(wxTheApp->argv[1]).utf8_string() : std::string("case");
+                mode == "case")
+                InvalidCase(frame);
+            else if (mode == "rtf-tabs")
+                RtfTabs(*frame.Editor());
+            else if (mode == "rtf-background")
+                RtfBackground(*frame.Editor());
+            else if (mode == "colours")
+                CustomColours();
+            else
+                throw NativeFixture::Failure("unknown editing regression");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        frame.Destroy();
+        wxTheApp->ExitMainLoop();
+    }
+    std::unique_ptr<SettingsStore> settings_;
+    int result_ = 1;
+};
+} // namespace
+WXNOTEPAD_NATIVE_FIXTURE(EditingBugFixture);

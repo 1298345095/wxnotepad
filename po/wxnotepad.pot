@@ -1991,6 +1991,11 @@ msgstr ""
 msgid "Could not open the selected target."
 msgstr ""
 
+#. TRANSLATORS: New wxnotepad save error when retaining an existing POSIX file's access permissions fails.
+#: src/document/document_file.cpp
+msgid "Could not preserve the destination's file permissions."
+msgstr ""
+
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
 #: src/app/editor_print_job.cpp
 #, c-format
@@ -2465,6 +2470,11 @@ msgstr ""
 
 #: src/app/dialogs/style_customization.cpp
 msgid "Export Schemes"
+msgstr ""
+
+#. TRANSLATORS: New wxnotepad error when the QuickJS expression exceeds its execution time limit.
+#: src/app/expression_evaluator_qjs.cpp
+msgid "Expression evaluation timed out."
 msgstr ""
 
 #: src/syntax/generated/style_profiles.h

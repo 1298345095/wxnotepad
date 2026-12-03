@@ -35,10 +35,12 @@ StyledRange ReadRange(EditorControl& editor, Sci_Position start, Sci_Position en
     const Sci_TextRangeFull range{{start, end}, packed.data()};
     const auto length = static_cast<size_t>(editor.Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
     std::vector<size_t> lineStarts{0};
-    for (auto line = editor.Send(LineFromPosition, start) + 1;; ++line) {
+    bool reachedEnd = false;
+    for (auto line = editor.Send(LineFromPosition, start) + 1; !reachedEnd; ++line) {
         const auto position = editor.Send(PositionFromLine, line);
-        if (position >= end || position <= start) break;
+        if (position > end || position <= start) break;
         lineStarts.push_back(static_cast<size_t>(position - start));
+        reachedEnd = position == end;
     }
     return {std::move(packed), length, std::move(lineStarts), static_cast<unsigned>(editor.Send(GetCodePage))};
 }
@@ -278,8 +280,7 @@ public:
 
 private:
     bool UpdateBackground(const RtfStyle* nextLine) {
-        if (!nextLine) return false;
-        const bool previouslyFilled = std::exchange(eolFilled_, nextLine->eolFilled);
+        const bool previouslyFilled = std::exchange(eolFilled_, nextLine && nextLine->eolFilled);
         if (eolFilled_) return std::exchange(background_, nextLine->background) != nextLine->background;
         if (!previouslyFilled) return false;
         background_ = DefaultBackground;
@@ -305,7 +306,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
     };
     const auto paragraphAt = [&](size_t line) -> const RtfStyle* {
         if (line >= range.lineStarts.size() || !range.lineStarts[line]) return nullptr;
-        return &styleAt(2 * range.lineStarts[line] - 1);
+        return &styleAt(range.lineStarts[line] - 1);
     };
     ParagraphStyles paragraphs(paragraphAt(1));
     paragraphs.Start(output);
@@ -323,7 +324,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
             } else {
                 const auto padding = tabWidth - ((column - 1) % tabWidth);
                 output.append(padding, ' ');
-                column += padding;
+                column += padding - 1;
             }
         } else if (character == '\r' || character == '\n') {
             column = 0;

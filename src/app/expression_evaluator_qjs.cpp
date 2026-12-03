@@ -5,12 +5,27 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <utility>
 
 namespace {
+struct ExecutionBudget {
+    static constexpr auto TimeLimit = std::chrono::seconds(1);
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + TimeLimit;
+    bool timedOut = false;
+};
+
+// QuickJS requires a C callback with opaque user data at this API boundary.
+extern "C" int InterruptExpression(JSRuntime*, void* opaque) {
+    auto& execution = *static_cast<ExecutionBudget*>(opaque);
+    if (std::chrono::steady_clock::now() < execution.deadline) return 0;
+    execution.timedOut = true;
+    return 1;
+}
+
 struct ScriptValue {
     JSContext* context;
     JSValue value;
@@ -149,13 +164,27 @@ ExpressionEvaluation ScriptError(JSContext* context, const std::string& expressi
         result.error = _("Unexpected end of expression.");
     return result;
 }
+
+ExpressionEvaluation FailedEvaluation(JSContext* context, const std::string& expression, ExpressionScope scope,
+                                      const ExecutionBudget& budget) {
+    // Error properties and result toString can execute JavaScript too.
+    // Keep the same budget active while inspecting an exception.
+    auto result = budget.timedOut ? ExpressionEvaluation{} : ScriptError(context, expression, scope);
+    if (budget.timedOut) {
+        // TRANSLATORS: New wxnotepad error when the QuickJS expression exceeds its execution time limit.
+        result.error = _("Expression evaluation timed out.");
+    }
+    return result;
+}
 } // namespace
 
 ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resultCharacters, ExpressionScope scope) {
     // No host objects, I/O modules, browser, or external executable. A new
     // runtime/context per command discards every previous variable mutation.
+    ExecutionBudget budget;
     const std::unique_ptr<JSRuntime, decltype(&JS_FreeRuntime)> runtime(JS_NewRuntime(), &JS_FreeRuntime);
     if (!runtime) return {};
+    JS_SetInterruptHandler(runtime.get(), InterruptExpression, &budget);
     const std::unique_ptr<JSContext, decltype(&JS_FreeContext)> context(JS_NewContext(runtime.get()), &JS_FreeContext);
     if (!context) return {};
     const wxString prefix = "with(Math){\n";
@@ -168,15 +197,15 @@ ExpressionEvaluation EvaluateExpression(const wxString& expression, size_t resul
         (originalSource.length() < wrapped.length() ? originalSource.Mid(prefix.length()) : expression).utf8_string();
     ScriptValue value{context.get(),
                       JS_Eval(context.get(), source.data(), source.size(), "<selection>", JS_EVAL_TYPE_GLOBAL)};
-    if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource, scope);
+    if (JS_IsException(value.value)) return FailedEvaluation(context.get(), selectedSource, scope, budget);
     // ActiveScript exposes Symbol results through object toString as well.
     if (JS_IsObject(value.value) || JS_IsSymbol(value.value)) {
         ScriptValue method{context.get(), JS_GetPropertyStr(context.get(), value.value, "toString")};
-        if (JS_IsException(method.value)) return ScriptError(context.get(), selectedSource, scope);
+        if (JS_IsException(method.value)) return FailedEvaluation(context.get(), selectedSource, scope, budget);
         if (!JS_IsFunction(context.get(), method.value)) return {};
         const auto converted = JS_Call(context.get(), method.value, value.value, 0, nullptr);
         value.Replace(converted);
-        if (JS_IsException(value.value)) return ScriptError(context.get(), selectedSource, scope);
+        if (JS_IsException(value.value)) return FailedEvaluation(context.get(), selectedSource, scope, budget);
     }
     ExpressionEvaluation result;
     if (JS_IsNumber(value.value)) {

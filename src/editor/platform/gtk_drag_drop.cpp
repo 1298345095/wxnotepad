@@ -4,6 +4,8 @@
 #include <wx/window.h>
 #include <wx/utils.h>
 #include <gtk/gtk.h>
+#include <array>
+#include <string>
 #include <utility>
 
 namespace {
@@ -25,6 +27,20 @@ GdkDragAction DragAction(GdkDragContext* context, bool readOnly) {
     return static_cast<GdkDragAction>(allowed & GDK_ACTION_COPY);
 }
 } // namespace
+
+struct GtkTextDragDrop::Transfer {
+    std::string text;
+    bool finished = false;
+    bool failed = false;
+    GdkDragAction operation = static_cast<GdkDragAction>(0);
+    wxDragResult result = wxDragNone;
+    GdkDragContext* context = nullptr;
+    void Cancel() {
+        failed = true;
+        finished = true;
+        if (context) gtk_drag_cancel(context);
+    }
+};
 
 GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
     : window_(window), callbacks_(std::move(callbacks)) {
@@ -106,26 +122,24 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
 
 GtkTextDragDrop::~GtkTextDragDrop() {
     g_signal_handlers_disconnect_by_data(window_.GetConnectWidget(), this);
+    if (const auto transfer = transfer_.lock()) transfer->Cancel();
     gtk_drag_dest_unset(window_.GetConnectWidget());
 }
 
 wxDragResult GtkTextDragDrop::Start(std::string_view text) {
-    struct Transfer {
-        std::string_view text;
-        bool finished = false;
-        bool failed = false;
-        GdkDragAction operation = static_cast<GdkDragAction>(0);
-        wxDragResult result = wxDragNone;
-    };
-    Transfer transfer{text};
+    // Native dispatch can destroy the source control. Keep the transfer and
+    // its payload independent of that control until this nested call returns.
+    const auto transfer = std::make_shared<Transfer>(std::string(text));
+    transfer_ = transfer;
     auto* widget = window_.GetConnectWidget();
+    g_object_ref(widget);
     const auto dataHandler = g_signal_connect(
         widget, "drag-data-get",
         G_CALLBACK(+[](GtkWidget*, GdkDragContext*, GtkSelectionData* data, guint, guint, gpointer value) {
             const auto& transfer = *static_cast<Transfer*>(value);
             gtk_selection_data_set_text(data, transfer.text.data(), static_cast<gint>(transfer.text.size()));
         }),
-        &transfer);
+        transfer.get());
     const auto endHandler =
         g_signal_connect(widget, "drag-end", G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gpointer value) {
                              auto& transfer = *static_cast<Transfer*>(value);
@@ -139,13 +153,13 @@ wxDragResult GtkTextDragDrop::Start(std::string_view text) {
                              }
                              transfer.finished = true;
                          }),
-                         &transfer);
+                         transfer.get());
     const auto failedHandler = g_signal_connect(
         widget, "drag-failed", G_CALLBACK(+[](GtkWidget*, GdkDragContext*, GtkDragResult, gpointer value) -> gboolean {
             static_cast<Transfer*>(value)->failed = true;
             return FALSE;
         }),
-        &transfer);
+        transfer.get());
     auto* targets = gtk_target_list_new(nullptr, 0);
     gtk_target_list_add_text_targets(targets, 0);
     auto* event = gtk_get_current_event();
@@ -155,20 +169,25 @@ wxDragResult GtkTextDragDrop::Start(std::string_view text) {
     gtk_target_list_unref(targets);
     if (context) {
         g_object_ref(context);
+        transfer->context = context;
+        if (transfer->failed) gtk_drag_cancel(context);
         const auto dropHandler =
             g_signal_connect(context, "drop-performed", G_CALLBACK(+[](GdkDragContext* context, guint, gpointer value) {
                                  static_cast<Transfer*>(value)->operation =
                                      gdk_drag_context_get_selected_action(context);
                              }),
-                             &transfer);
-        while (!transfer.finished)
+                             transfer.get());
+        while (!transfer->finished)
             gtk_main_iteration();
         g_signal_handler_disconnect(context, dropHandler);
+        transfer->context = nullptr;
         g_object_unref(context);
     }
-    g_signal_handler_disconnect(widget, dataHandler);
-    g_signal_handler_disconnect(widget, endHandler);
-    g_signal_handler_disconnect(widget, failedHandler);
-    return transfer.result;
+    // gtk_widget_destroy can already have removed the source handlers while
+    // the retained native object is still alive for this call's cleanup.
+    for (const auto handler : std::array{dataHandler, endHandler, failedHandler})
+        if (g_signal_handler_is_connected(widget, handler)) g_signal_handler_disconnect(widget, handler);
+    g_object_unref(widget);
+    return transfer->result;
 }
 #endif

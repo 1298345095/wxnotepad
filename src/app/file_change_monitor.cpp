@@ -32,6 +32,7 @@ void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions&
     path_ = path.ToStdString(wxConvUTF8);
 #endif
     baseline_ = ReadIdentity();
+    lastIdentityCheck_ = std::chrono::steady_clock::now();
     directory_ = wxFileName(path).GetPath();
     // Startup Open runs in wxApp::OnInit. Inotify needs an active event loop;
     // the first timer check installs it once that loop runs.
@@ -59,10 +60,15 @@ FileChangeMonitor::Identity FileChangeMonitor::ReadIdentity() const {
 }
 
 void FileChangeMonitor::Check() {
+    const auto now = std::chrono::steady_clock::now();
     if (!(options_.flags & FileWatchingOption_LogFile)) {
         if (!watcher_) InstallWatch();
-        if (!notified_) return;
+        // A cross-directory symbolic-link target need not produce an event in
+        // the watched directory. Keep a low-frequency identity check as well.
+        constexpr auto IdentityCheckInterval = std::chrono::seconds(1);
+        if (!notified_ && now - lastIdentityCheck_ < IdentityCheckInterval) return;
     }
+    lastIdentityCheck_ = now;
     notified_ = false;
     if (ReadIdentity() == baseline_) return;
     // One change owns one pending decision. Further writes are read together

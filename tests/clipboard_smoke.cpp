@@ -2398,9 +2398,9 @@ void RequireNativeRtf(Peer& peer, std::string_view fixture, unsigned codePage) {
     const auto actual = peer.SavedText();
     if (actual != expected) {
         peer.PreserveSavedText("rtf-peer-mismatch.rtf");
-        throw std::runtime_error("native RTF differs from pinned original capture: " + std::string(fixture));
+        throw std::runtime_error("native RTF differs from the reference bytes: " + std::string(fixture));
     }
-    std::println("PASS: peer read {} matching {:d} original RTF bytes", std::string(fixture).c_str(), actual.size());
+    std::println("PASS: peer read {} matching {:d} reference RTF bytes", std::string(fixture).c_str(), actual.size());
 }
 
 void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {

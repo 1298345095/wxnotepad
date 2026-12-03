@@ -16,6 +16,7 @@
 #include <wx/dataobj.h>
 #include <wx/dnd.h>
 #include <wx/settings.h>
+#include <wx/weakref.h>
 #include <chrono>
 #include <cmath>
 
@@ -1101,7 +1102,9 @@ void EditorControl::Core::StartDrag() {
     // wxGTK 3.3.3 exits its source loop on pointer events before Wayland
     // acknowledges asynchronous transfers. Retain native GTK ownership
     // through drag-end, including failed and cancelled drops.
+    const wxWeakRef<EditorControl> source(&window_);
     const auto result = gtkDragDrop_->Start(drag.AsView());
+    if (!source) return;
 #else
     wxTextDataObject data(wxString::FromUTF8(drag.Data(), drag.Length()));
     wxDropSource source(&window_);
