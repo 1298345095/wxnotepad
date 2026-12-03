@@ -21,8 +21,11 @@ void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-template <class Predicate> void Await(Predicate ready, const char* message) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+constexpr auto NativeObservationBudget = std::chrono::seconds(3);
+template <class Predicate>
+void Await(Predicate ready, const char* message,
+           std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() +
+                                                            NativeObservationBudget) {
     do {
         wxYield();
         if (ready()) return;
@@ -174,10 +177,7 @@ int Command(EditorFrame* frame, const wxString& caption) {
     return id;
 }
 
-void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always) {
-    const auto bounds = frame->GetScreenRect();
-    const std::array points{frame->Editor()->ClientToScreen(wxPoint(160, 110)),
-                            wxPoint(bounds.x + bounds.width * 3 / 4, bounds.y + 15)};
+void CheckPixels(EditorFrame* frame, wxFrame* backdrop, int always, const std::array<wxPoint, 2>& points) {
     Activate(backdrop);
     std::array<wxColour, 2> behind;
     for (size_t index = 0; index < points.size(); ++index) {
@@ -312,14 +312,24 @@ void CheckNative(EditorFrame* frame, bool unavailable) {
                     editor->Send(GetModify),
                 "window commands preserve document bytes, reversed selection, savepoint and both history directions");
     };
+    // GTK can dispatch a temporary allocation after the initial presentation.
+    // Share the existing backdrop preparation budget before freezing either rectangle.
+    const auto preparationDeadline = std::chrono::steady_clock::now() + NativeObservationBudget;
+    auto geometryPresented = std::make_shared<bool>(false);
+    NativeKeys::AfterPresentation(frame, [geometryPresented](bool ready) { *geometryPresented = ready; });
+    Await([geometryPresented] { return *geometryPresented; }, "owned editor geometry is natively presented",
+          preparationDeadline);
     const auto bounds = frame->GetRect();
+    const auto pixelBounds = frame->GetScreenRect();
+    const std::array points{editor->ClientToScreen(wxPoint(160, 110)),
+                            wxPoint(pixelBounds.x + pixelBounds.width * 3 / 4, pixelBounds.y + 15)};
     auto* peer = new wxFrame(nullptr, wxID_ANY, "Owned transparency backdrop", bounds.GetPosition() - wxPoint(70, 70),
                              bounds.GetSize() + wxSize(140, 140));
     peer->SetBackgroundColour(wxColour(9, 63, 231));
     peer->Show();
     try {
-        Await([peer] { return peer->IsShownOnScreen(); }, "owned contrast backdrop is visible");
-        CheckPixels(frame, peer, always);
+        Await([peer] { return peer->IsShownOnScreen(); }, "owned contrast backdrop is visible", preparationDeadline);
+        CheckPixels(frame, peer, always, points);
         NativeKeys::Shortcut(frame, '0', true);
         ObserveOpacity(frame, {true, 191});
         Activate(peer);
