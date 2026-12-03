@@ -88,12 +88,22 @@ void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) 
 
 OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     OpenStatus status = request.startup.empty() ? OpenStatus::Opened : OpenStatus::Cancelled;
+    wxString path = request.startup;
+    if (request.ordinaryFile && wxDirExists(path)) {
+        // Pinned WM_COPYDATA chooses a file before FileLoad asks whether to
+        // save the current document. Cancelling the chooser leaves it intact.
+        const auto& preferences = settings_ ? settings_->values : defaults_;
+        OpenFileDialog dialog(this, request.scheme.value_or(document_.EffectiveLanguage()), {},
+                              preferences.favoriteSchemes, preferences.schemeExtensions);
+        dialog.SetDirectory(path);
+        path = dialog.Choose().value_or(wxString{});
+    }
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-    if (!request.startup.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
+    if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
         bool load = true;
         auto source = request.source;
-        if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
-            const auto creation = ConfirmCreateMissingFile(this, request.startup, request.quietCreate);
+        if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
+            const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
             load = creation == MissingFileResult::Created;
             if (creation == MissingFileResult::Failed) status = OpenStatus::Failed;
             if (const auto native = load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)
@@ -102,7 +112,7 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
                 source = *native;
         }
         if (load) {
-            const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,
+            const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly,
                                                     request.line, request.column, source, request.changeNotify);
             status = result.status;
             if (status == OpenStatus::Opened) {

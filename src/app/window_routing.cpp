@@ -34,6 +34,33 @@ constexpr int SearchBackward = 4;
 constexpr int SearchPresent = 8;
 constexpr int SearchAllFlags = SearchPresent | SearchRegex | SearchBackslashes | SearchBackward;
 
+// Field order is the wire contract emitted by EncodeRequest.
+namespace RequestField {
+enum : size_t {
+    Command,
+    Path,
+    Encoding,
+    Scheme,
+    Source,
+    ReadOnly,
+    Line,
+    Column,
+    OrdinaryFile,
+    InitialLine,
+    InitialColumn,
+    InitialColumnType,
+    StartupId,
+    CurrentEncoding,
+    EndOfLine,
+    SearchQuery,
+    SearchFlags,
+    QuietCreate,
+    ChangeNotify,
+    TitleExcerpt,
+    Count
+};
+} // namespace RequestField
+
 enum class ReceiverState { Unavailable = 0, Available = 1, Busy = 2 };
 enum class DeliveryReply {
     Unacknowledged = 0,
@@ -105,21 +132,24 @@ wxString EncodeRequest(const WindowRequest& request) {
 }
 
 bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
-    if ((parts[5] != "0" && parts[5] != "1") || (parts[8] != "0" && parts[8] != "1")) return false;
-    request.readOnly = parts[5] == "1";
-    request.ordinaryFile = parts[8] == "1";
+    if ((parts[RequestField::ReadOnly] != "0" && parts[RequestField::ReadOnly] != "1") ||
+        (parts[RequestField::OrdinaryFile] != "0" && parts[RequestField::OrdinaryFile] != "1"))
+        return false;
+    request.readOnly = parts[RequestField::ReadOnly] == "1";
+    request.ordinaryFile = parts[RequestField::OrdinaryFile] == "1";
     wxLongLong_t line = 0, column = 0;
-    if (!parts[6].ToLongLong(&line) || !parts[7].ToLongLong(&column)) return false;
+    if (!parts[RequestField::Line].ToLongLong(&line) || !parts[RequestField::Column].ToLongLong(&column)) return false;
     request.line = static_cast<Scintilla::Position>(line);
     request.column = static_cast<Scintilla::Position>(column);
-    if (!parts[9].empty()) {
+    if (!parts[RequestField::InitialLine].empty()) {
         unsigned long type = 0;
-        if (!parts[9].ToLongLong(&line) || !parts[10].ToLongLong(&column) || !parts[11].ToULong(&type) ||
-            type > std::numeric_limits<unsigned>::max())
+        if (!parts[RequestField::InitialLine].ToLongLong(&line) ||
+            !parts[RequestField::InitialColumn].ToLongLong(&column) ||
+            !parts[RequestField::InitialColumnType].ToULong(&type) || type > std::numeric_limits<unsigned>::max())
             return false;
         request.initialLocation =
             InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};
-    } else if (!parts[10].empty() || !parts[11].empty())
+    } else if (!parts[RequestField::InitialColumn].empty() || !parts[RequestField::InitialColumnType].empty())
         return false;
     return true;
 }
@@ -127,8 +157,8 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
-    if (parts.size() != 20 || parts[0] != "open") return std::nullopt;
-    const auto path = wxBase64Decode(parts[1]);
+    if (parts.size() != RequestField::Count || parts[RequestField::Command] != "open") return std::nullopt;
+    const auto path = wxBase64Decode(parts[RequestField::Path]);
     WindowRequest request;
     request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
     const auto encoding = [](const wxString& text) -> std::optional<EncodingChoice> {
@@ -138,45 +168,49 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
             return std::nullopt;
         return DefaultEncodingChoice(static_cast<int>(setting));
     };
-    if (!parts[2].empty()) {
-        request.encoding = encoding(parts[2]);
+    if (!parts[RequestField::Encoding].empty()) {
+        request.encoding = encoding(parts[RequestField::Encoding]);
         if (!request.encoding) return std::nullopt;
     }
-    if (!parts[13].empty()) {
-        request.currentEncoding = encoding(parts[13]);
+    if (!parts[RequestField::CurrentEncoding].empty()) {
+        request.currentEncoding = encoding(parts[RequestField::CurrentEncoding]);
         if (!request.currentEncoding) return std::nullopt;
     }
-    if (!parts[14].empty()) {
+    if (!parts[RequestField::EndOfLine].empty()) {
         long mode = 0;
-        if (!parts[14].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
+        if (!parts[RequestField::EndOfLine].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
             mode > std::to_underlying(Scintilla::EndOfLine::Lf))
             return std::nullopt;
         request.eol = static_cast<Scintilla::EndOfLine>(mode);
     }
-    if (!parts[3].empty()) {
+    if (!parts[RequestField::Scheme].empty()) {
         unsigned long scheme = 0;
-        if (!parts[3].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count)) return std::nullopt;
+        if (!parts[RequestField::Scheme].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count))
+            return std::nullopt;
         request.scheme = static_cast<SyntaxLanguage>(scheme);
     }
-    if (parts[4] == "ANSI")
+    if (parts[RequestField::Source] == "ANSI")
         request.source = DocumentLoad::NativeAnsiSource{};
-    else if (!parts[4].empty()) {
-        const auto source = encoding(parts[4]);
+    else if (!parts[RequestField::Source].empty()) {
+        const auto source = encoding(parts[RequestField::Source]);
         if (!source) return std::nullopt;
         request.source = *source;
     }
-    if (!DecodeRequestLocation(parts, request) || (parts[17] != "0" && parts[17] != "1")) return std::nullopt;
-    request.quietCreate = parts[17] == "1";
-    if (!parts[18].empty()) {
-        if (parts[18] != "0" && parts[18] != "1") return std::nullopt;
-        request.changeNotify = parts[18] == "1";
+    if (!DecodeRequestLocation(parts, request) ||
+        (parts[RequestField::QuietCreate] != "0" && parts[RequestField::QuietCreate] != "1"))
+        return std::nullopt;
+    request.quietCreate = parts[RequestField::QuietCreate] == "1";
+    if (!parts[RequestField::ChangeNotify].empty()) {
+        if (parts[RequestField::ChangeNotify] != "0" && parts[RequestField::ChangeNotify] != "1") return std::nullopt;
+        request.changeNotify = parts[RequestField::ChangeNotify] == "1";
     }
-    const auto startup = wxBase64Decode(parts[12]);
+    const auto startup = wxBase64Decode(parts[RequestField::StartupId]);
     request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
-    if (parts[16] != "0") {
+    if (parts[RequestField::SearchFlags] != "0") {
         long flags = 0;
-        if (!parts[16].ToLong(&flags) || flags < SearchPresent || flags > SearchAllFlags) return std::nullopt;
-        const auto query = wxBase64Decode(parts[15]);
+        if (!parts[RequestField::SearchFlags].ToLong(&flags) || flags < SearchPresent || flags > SearchAllFlags)
+            return std::nullopt;
+        const auto query = wxBase64Decode(parts[RequestField::SearchQuery]);
         request.search =
             StartupSearch{wxString::FromUTF8(static_cast<const char*>(query.GetData()), query.GetDataLen()),
                           (flags & SearchRegex) != 0, (flags & SearchBackslashes) != 0, (flags & SearchBackward) != 0};
@@ -184,7 +218,7 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (request.startup.find('\0') != wxString::npos ||
         (request.startup.empty() ? !request.search.has_value() : !wxFileName(request.startup).IsAbsolute()))
         return std::nullopt;
-    const auto excerpt = wxBase64Decode(parts[19]);
+    const auto excerpt = wxBase64Decode(parts[RequestField::TitleExcerpt]);
     request.titleExcerpt = wxString::FromUTF8(static_cast<const char*>(excerpt.GetData()), excerpt.GetDataLen());
     return request;
 }
