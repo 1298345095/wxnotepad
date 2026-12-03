@@ -173,7 +173,9 @@ def find_query(dialogs, window):
         kind = ctypes.create_unicode_buffer(256)
         dialogs.user.GetClassNameW(child, kind, len(kind))
         if kind.value.lower() == "edit":
-            return dialogs.title(child)
+            value = ctypes.create_unicode_buffer(4096)
+            dialogs.user.SendMessageW(child, 0x000D, len(value), ctypes.addressof(value))  # WM_GETTEXT.
+            return value.value
     raise AssertionError("Find query native control absent")
 
 
