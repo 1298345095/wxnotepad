@@ -151,6 +151,13 @@ Windows evidence artifact. The capture helper runs only after failure and the
 original exception is rethrown; the 15-second completion observation and
 120-second case timeout remain unchanged. `capture-errors.json` identifies any
 failed diagnostic operation without replacing the original test failure.
+The same fixture enters its Windows filename with `EM_SETSEL` and
+`EM_REPLACESEL`, preserving the native edit notifications. With known file
+extensions hidden, directly sending `WM_SETTEXT` can change the visible edit
+text while the Shell still uses its cached original filename, resulting in an
+unexpected overwrite prompt. Text readback or additional delays do not prove
+that the Shell adopted the destination. Keep the real save-completion and
+destination-byte checks, and leave Explorer preferences unchanged in normal tests.
 The Windows `native_windows_failure_capture` regression compares the configured
 Python path with its compiled value and launches the real capture helper against
 an owned hidden window. CMake normalizes path separators before embedding the
