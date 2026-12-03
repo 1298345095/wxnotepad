@@ -273,40 +273,56 @@ void EditorFrame::RememberInitialWindowPosition(bool maximized) {
     pendingMaximize_ = maximized;
 }
 
-void EditorFrame::CaptureNormalWindowPosition() {
+WindowPosition EditorFrame::CaptureNormalWindowPosition(PositionCapture capture) {
 #ifdef __WXGTK__
     if (initialWindowRectangle_) {
         normalWindowPosition_.normal = initialWindowRectangle_->rectangle;
         normalWindowPosition_.coordinates = true;
         normalWindowPosition_.screen = RectangleDisplay(normalWindowPosition_.normal).GetGeometry().GetSize();
-        return;
+        return normalWindowPosition_;
     }
-    if (FullScreenActive() || IsIconized()) return;
+    if (FullScreenActive() || IsIconized()) return normalWindowPosition_;
     auto* native = gtk_widget_get_window(GTK_WIDGET(GetHandle()));
-    if (native && (gdk_window_get_state(native) & GDK_WINDOW_STATE_FULLSCREEN)) return;
+    if (native && (gdk_window_get_state(native) & GDK_WINDOW_STATE_FULLSCREEN)) return normalWindowPosition_;
 #endif
     if (pendingMaximize_) {
-        if (!IsMaximized()) return;
+        if (!IsMaximized()) return normalWindowPosition_;
         pendingMaximize_ = false;
     }
 #ifndef __WXGTK__
-    if (FullScreenActive() || IsIconized()) return;
+    if (FullScreenActive() || IsIconized()) return normalWindowPosition_;
 #endif
-    normalWindowPosition_.coordinates = HasGlobalWindowCoordinates();
-    normalWindowPosition_.screen = wxDisplay(this).GetGeometry().GetSize();
-    auto normal = normalWindowPosition_.normal;
+    auto position = normalWindowPosition_;
+    position.coordinates = HasGlobalWindowCoordinates();
+    position.screen = wxDisplay(this).GetGeometry().GetSize();
+    auto normal = position.normal;
 #ifdef __WXMSW__
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     const auto window = static_cast<HWND>(GetHandle());
-    if (!::GetWindowPlacement(window, &placement)) return;
+    if (!::GetWindowPlacement(window, &placement)) return normalWindowPosition_;
     const auto& rect = placement.rcNormalPosition;
     normal = wxRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-    normalWindowPosition_.maximized = ::IsZoomed(window) || (placement.flags & WPF_RESTORETOMAXIMIZED);
+    position.maximized = ::IsZoomed(window) || (placement.flags & WPF_RESTORETOMAXIMIZED);
 #else
-    normalWindowPosition_.maximized = IsMaximized();
-    if (!IsMaximized()) normal = GetRect();
+    position.maximized = IsMaximized();
+    if (!IsMaximized()) {
+        normal = GetRect();
+#ifdef __WXGTK__
+        if (capture == PositionCapture::Native && native && HasGlobalWindowCoordinates()) {
+            // The WM can apply a resize before GTK delivers its allocation.
+            // Persist the real outer rectangle, not wx's previous cached size.
+            GdkRectangle rectangle{};
+            gdk_window_get_frame_extents(native, &rectangle);
+            normal = wxRect(rectangle.x, rectangle.y, rectangle.width, rectangle.height);
+        }
 #endif
-    if (normal.width > 0 && normal.height > 0) normalWindowPosition_.normal = normal;
+    }
+#endif
+    if (normal.width > 0 && normal.height > 0) position.normal = normal;
+    // Native export must not overwrite a newer, still-pending wx size request
+    // used when relaunching a child window.
+    if (capture == PositionCapture::Requested) normalWindowPosition_ = position;
+    return position;
 }
 
 void EditorFrame::RestoreWindowPosition() {
@@ -384,16 +400,16 @@ void EditorFrame::CopyWindowPosition() {
         SetStatusText(_("Window coordinates and default positioning are unavailable on Wayland."));
         return;
     }
-    CaptureNormalWindowPosition();
-    const auto& rect = normalWindowPosition_.normal;
+    const auto position = CaptureNormalWindowPosition(PositionCapture::Native);
+    const auto& rect = position.normal;
 #ifdef __WXMSW__
     constexpr auto prefix = "/pos";
 #else
     constexpr auto prefix = "-pos";
 #endif
-    const auto bytes = wxString::Format("%s %d,%d,%d,%d,%d", prefix, rect.x, rect.y, rect.width, rect.height,
-                                        normalWindowPosition_.maximized)
-                           .utf8_string();
+    const auto bytes =
+        wxString::Format("%s %d,%d,%d,%d,%d", prefix, rect.x, rect.y, rect.width, rect.height, position.maximized)
+            .utf8_string();
     editor_->Send(Scintilla::Message::CopyText, bytes.size(), reinterpret_cast<intptr_t>(bytes.c_str()));
 }
 

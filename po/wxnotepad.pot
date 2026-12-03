@@ -953,6 +953,26 @@ msgid ""
 "Multiple files always open in separate new windows; preceding options apply to every file."
 msgstr ""
 
+#. TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+#: src/app/main.cpp
+msgid ""
+"-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+"-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+"Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+"-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+"UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+"-cr, -lf, -crlf, -cr-lf  Convert line endings."
+msgstr ""
+
+#. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+#: src/app/main.cpp
+msgid ""
+"-m text  Find text after loading and any position jump.\n"
+"-mr pattern  Find a regular expression.\n"
+"-mb text  Find text with backslash escapes.\n"
+"-m-, -mr-, -mb-  Search upward; without a position jump, start at the end."
+msgstr ""
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""
@@ -972,6 +992,23 @@ msgstr ""
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
 #: src/app/main.cpp
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
+msgstr ""
+
+#. TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+#: src/app/main.cpp
+msgid ""
+"-q  Create a missing file without asking.\n"
+"-l  Enable automatic file reloading.\n"
+"-l0, -l-, -lo  Disable file change notifications."
+msgstr ""
+
+#. TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+#: src/app/main.cpp
+msgid ""
+"-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+"-d  Text File scheme.\n"
+"-h  HTML scheme.\n"
+"-x  XML scheme."
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp

@@ -25,6 +25,16 @@ compare the owned X11 window and its frame extents, rather than assuming the
 editor client rectangle is the outer frame. The X11 test session supplies an
 owned Openbox for actual maximize/minimize/work-area behavior.
 
+When saving or copying an ordinary X11 position, read the native GDK frame extents.
+The window manager can already have applied a resize while wx still reports
+the previous GTK allocation; saving `GetRect()` in that interval writes stale
+dimensions. The native position regression deliberately leaves that allocation
+event queued, saves immediately, and verifies the actual outer dimensions.
+Size-event capture retains the latest requested wx rectangle: a new-window
+request issued before the WM completes a resize must inherit that request,
+rather than replacing it with the previous native size. The existing
+new-window process regression checks the exact transmitted normal size.
+
 Wayland has no global window-position interface in the supported backend.
 Copy Window Position is disabled, and Ctrl+Shift+K / Ctrl+Shift+P explain the
 limitation in the status bar. Public position arguments still apply their size

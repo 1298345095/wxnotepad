@@ -5,6 +5,7 @@
 #include "app/native_launch.h"
 #include "app/window_routing.h"
 #include "editor/editor_control.h"
+#include "editor/title_excerpt.h"
 #include "settings/settings_store.h"
 #include <wx/stdpaths.h>
 #include <wx/toplevel.h>
@@ -57,23 +58,68 @@ bool EditorFrame::NewWindow() {
     return LaunchWindow(false);
 }
 
+void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) {
+    using Scintilla::Message;
+    if (request.query.empty() || editor_->Send(Message::GetLength) == 0) return;
+    auto search = search_.Request();
+    search.query = request.query;
+    search.options.regularExpression = request.regularExpression;
+    if (request.regularExpression)
+        search.options.boostRegex = search.preferBoostRegex;
+    else {
+        search.options.dotAll = false;
+        if (request.transformBackslashes) search.options.transformBackslashes = true;
+    }
+    search_.Configure(std::move(search));
+    search_.SeedFindText(request.query);
+    if (!jumped) editor_->Send(Message::GotoPos, request.backward ? editor_->Send(Message::GetLength) : 0);
+    auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
+    // Original startup EditFindNext/Prev reports an invalid expression through
+    // its ordinary NotFound dialog. Keep manual search feedback independent.
+    if (result.status == FindStatus::InvalidPattern) result.status = FindStatus::NotFound;
+    if (result.status == FindStatus::Found) {
+        // Match selection survives the initial native size/font changes just
+        // like a startup position jump; restore its anchor after centering.
+        editor_->JumpToInitialPosition(result.end);
+        editor_->Send(Message::SetSel, result.start, result.end);
+    }
+    ReportFind(result);
+}
+
 OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
-    OpenStatus status = OpenStatus::Cancelled;
+    OpenStatus status = request.startup.empty() ? OpenStatus::Opened : OpenStatus::Cancelled;
+    wxString path = request.startup;
+    if (request.ordinaryFile && wxDirExists(path)) {
+        // Pinned WM_COPYDATA chooses a file before FileLoad asks whether to
+        // save the current document. Cancelling the chooser leaves it intact.
+        const auto& preferences = settings_ ? settings_->values : defaults_;
+        OpenFileDialog dialog(this, request.scheme.value_or(document_.EffectiveLanguage()), {},
+                              preferences.favoriteSchemes, preferences.schemeExtensions);
+        dialog.SetDirectory(path);
+        path = dialog.Choose().value_or(wxString{});
+    }
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-    if (ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
+    if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
         bool load = true;
         auto source = request.source;
-        if (request.ordinaryFile && !wxFileExists(request.startup) && !wxDirExists(request.startup)) {
-            load = ConfirmCreateMissingFile(this, request.startup) == MissingFileResult::Created;
+        if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
+            const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
+            load = creation == MissingFileResult::Created;
+            if (creation == MissingFileResult::Failed) status = OpenStatus::Failed;
             if (const auto native = load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)
                                         ? NativeEncodingChoice()
                                         : std::nullopt)
                 source = *native;
         }
         if (load) {
-            const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,
-                                                    request.line, request.column, source);
+            const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly,
+                                                    request.line, request.column, source, request.changeNotify);
             status = result.status;
+            if (status == OpenStatus::Opened) {
+                ApplyStartupFormat(request);
+                if (request.titleExcerpt && !request.titleExcerpt->empty())
+                    SetStartupTitleExcerpt(*request.titleExcerpt);
+            }
             if (status == OpenStatus::Failed)
                 // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
                 wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
@@ -81,7 +127,22 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     }
     // Original WM_COPYDATA jumps even when Save/Discard/Open was cancelled.
     if (request.initialLocation) GoToInitialLocation(*editor_, *request.initialLocation);
+    if (status == OpenStatus::Opened && request.search)
+        ApplyStartupSearch(*request.search, request.initialLocation.has_value());
     return status;
+}
+
+void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
+    // Pinned startup/WM_COPYDATA passes flagSetEncoding as EditSetNewEncoding's
+    // bNoUI argument; manual menu selection retains its confirmation callback.
+    if (request.currentEncoding) document_.SelectEncoding(*request.currentEncoding);
+    if (request.eol) {
+        const auto mode = static_cast<uintptr_t>(std::to_underlying(*request.eol));
+        editor_->Send(Scintilla::Message::ConvertEOLs, mode);
+        editor_->Send(Scintilla::Message::SetEOLMode, mode);
+    }
+    UpdateDocumentState();
+    UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
 bool EditorFrame::OpenInNewWindow() {
@@ -112,7 +173,9 @@ bool EditorFrame::Restart() {
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,
                                             Scintilla::Position line, Scintilla::Position column,
-                                            DocumentLoad::SourceDecoding source) {
+                                            DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify,
+                                            std::optional<SyntaxLanguage> schemeAlias) {
+    const auto previousLanguage = document_.EffectiveLanguage();
     // Original Unicode/ANSI switches apply after automatic loading. Legacy -e
     // selects source decoding, including the native OEM encoding identity.
     const bool explicitSource = !std::holds_alternative<std::monostate>(source);
@@ -128,10 +191,21 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     const auto result =
         path.empty() ? OpenResult{OpenStatus::Opened, {}} : LoadFile(DocumentLoad::Open{path, decoding});
     if (result.status != OpenStatus::Opened) return result;
+    if (!path.empty() && changeNotify.has_value()) {
+        // Pinned InitInstance/WM_COPYDATA override only a successfully loaded
+        // file, retaining watch options and resetting the mode on the next file.
+        auto options = fileWatchingOptions_;
+        options.mode = *changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
+        options.resetOnNewFile = true;
+        SetFileWatchingOptions(options);
+    }
     if (selectAfterLoad) document_.SelectEncoding(*encoding);
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
-    if (language) ChooseLanguage(*language, true);
+    if (schemeAlias && previousLanguage == *schemeAlias)
+        ChooseLanguage(*schemeAlias);
+    else if (language)
+        ChooseLanguage(*language, true);
     if (line > 0 && column > 0) {
         const auto position =
             editor_->Send(Scintilla::Message::FindColumn, static_cast<uintptr_t>(line - 1), column - 1);
@@ -142,6 +216,12 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
     return result;
+}
+
+void EditorFrame::SetStartupTitleExcerpt(const wxString& excerpt) {
+    titleExcerpt_ = BoundStartupTitleExcerpt(excerpt);
+    UpdateDocumentState();
+    UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
 bool EditorFrame::LaunchWindow(bool currentFile) {

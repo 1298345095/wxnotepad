@@ -23,6 +23,7 @@ class ApplicationTrayIcon;
 enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
+struct StartupSearch;
 #ifdef __WXMSW__
 class ExplorerSelections;
 #endif
@@ -62,6 +63,7 @@ public:
     bool DocumentIsModified() const { return document_.IsModified(); }
     std::optional<SyntaxLanguage> DocumentLanguageOverride() const { return document_.LanguageOverride(); }
     bool SelectEncoding(EncodingChoice choice);
+    void ApplyStartupFormat(const WindowRequest& request);
     bool NewDocument();
     void ShowRecentFiles();
     void SetFileWatchingOptions(const FileWatchingOptions& options);
@@ -79,9 +81,13 @@ public:
     OpenStatus ReceiveWindowRequest(const WindowRequest& request);
     bool ExecuteDocument();
     bool OpenDocumentWith();
+    void ApplyStartupSearch(const StartupSearch& request, bool jumped);
     OpenResult OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                    std::optional<SyntaxLanguage> language, bool readOnly, Scintilla::Position line,
-                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {});
+                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {},
+                                   std::optional<bool> changeNotify = std::nullopt,
+                                   std::optional<SyntaxLanguage> schemeAlias = std::nullopt);
+    void SetStartupTitleExcerpt(const wxString& excerpt);
 
 private:
     void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);
@@ -114,7 +120,8 @@ private:
     void DoSetSize(int x, int y, int width, int height, int sizeFlags = wxSIZE_AUTO) override;
 #endif
     void ApplyPendingWindowPosition();
-    void CaptureNormalWindowPosition();
+    enum class PositionCapture { Requested, Native };
+    WindowPosition CaptureNormalWindowPosition(PositionCapture capture = PositionCapture::Requested);
     void RestoreWindowPosition();
     void DefaultWindowPosition();
     void CopyWindowPosition();

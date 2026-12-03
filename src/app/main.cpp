@@ -3,6 +3,7 @@
 #include <utility>
 #include "app/localization.h"
 #include "editor/editor_control.h"
+#include "editor/title_excerpt.h"
 #include "editor/go_to_location.h"
 #include "app/process_observer.h"
 #include "app/new_window.h"
@@ -27,6 +28,7 @@ struct StartupOptions : WindowRequest {
     std::optional<wxString> windowPosition;
     bool publicWindowPosition = false;
     wxString schemeName;
+    std::optional<SyntaxLanguage> schemeAlias;
     std::optional<unsigned> unsupportedSourceCodePage;
     wxString missingParameter;
     bool help = false;
@@ -165,21 +167,82 @@ struct StartupOptions : WindowRequest {
         return true;
     }
 
+    bool ParseCurrentEncoding(const wxString& option) {
+        // Pinned ParseCommandLineEncoding/ParseCommandLineOption grammar.
+        auto suffix = option.Lower();
+        if (suffix == "a" || suffix == "ansi" || suffix == "mbcs") {
+            currentEncoding = NativeEncodingChoice();
+            return currentEncoding.has_value();
+        }
+        FileEncoding format = FileEncoding::Utf16Le;
+        if (suffix == "w") {
+            currentEncoding = EncodingChoice(format, true);
+            return true;
+        }
+        if (suffix.StartsWith("utf")) {
+            suffix = suffix.Mid(3);
+            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+            if (suffix.StartsWith("8")) {
+                format = FileEncoding::Utf8;
+                suffix = suffix.Mid(1);
+            } else if (suffix.StartsWith("16"))
+                suffix = suffix.Mid(2);
+            else
+                return false;
+        } else if (suffix.StartsWith("unicode"))
+            suffix = suffix.Mid(7);
+        else
+            return false;
+        if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+        if (format != FileEncoding::Utf8 && (suffix.StartsWith("le") || suffix.StartsWith("be"))) {
+            if (suffix.StartsWith("be")) format = FileEncoding::Utf16Be;
+            suffix = suffix.Mid(2);
+            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
+        }
+        if (!suffix.empty() && suffix != "bom" && suffix != "sig" && suffix != "signature") return false;
+        currentEncoding = EncodingChoice(format, format != FileEncoding::Utf8 || !suffix.empty());
+        return true;
+    }
+
     bool ParseOriginalFlag(const wxString& option) {
-        if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
-            option.CmpNoCase("rs") == 0)
+        if (ParseCurrentEncoding(option)) return true;
+        if (option.CmpNoCase("cr") == 0)
+            eol = Scintilla::EndOfLine::Cr;
+        else if (option.CmpNoCase("lf") == 0)
+            eol = Scintilla::EndOfLine::Lf;
+        else if (option.CmpNoCase("crlf") == 0 || option.CmpNoCase("cr-lf") == 0)
+            eol = Scintilla::EndOfLine::CrLf;
+        else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
+                 option.CmpNoCase("rs") == 0)
             routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
-        else if (option.CmpNoCase("ro") == 0)
+        else if (option.CmpNoCase("d") == 0 || option.CmpNoCase("h") == 0 || option.CmpNoCase("x") == 0) {
+            scheme = option.CmpNoCase("d") == 0   ? SyntaxLanguage::PlainText
+                     : option.CmpNoCase("h") == 0 ? SyntaxLanguage::Html
+                                                  : SyntaxLanguage::Xml;
+            schemeAlias = scheme;
+            schemeName.clear();
+        } else if (option.CmpNoCase("ro") == 0)
             readOnly = true;
         else if (option.CmpNoCase("o") == 0)
             alwaysOnTop = true;
         else if (option.CmpNoCase("o0") == 0 || option.CmpNoCase("o-") == 0 || option.CmpNoCase("oo") == 0)
             alwaysOnTop = false;
+        else if (option.CmpNoCase("q") == 0)
+            quietCreate = true;
+        else if (option.CmpNoCase("l") == 0)
+            changeNotify = true;
+        else if (option.CmpNoCase("l0") == 0 || option.CmpNoCase("l-") == 0 || option.CmpNoCase("lo") == 0)
+            changeNotify = false;
         else if (option == "?")
             help = true;
         else
             return false;
         return true;
+    }
+
+    static bool IsSearchOption(const wxString& option) {
+        const auto name = option.Lower();
+        return name == "m" || name == "mr" || name == "mb" || name == "m-" || name == "mr-" || name == "mb-";
     }
 
     std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
@@ -190,9 +253,18 @@ struct StartupOptions : WindowRequest {
             publicWindowPosition = true;
         } else if (option.CmpNoCase("e") == 0 && index < argc)
             return ParseSourceEncoding(argv[index++]);
-        else if (option.CmpNoCase("s") == 0 && index < argc)
+        else if (option.CmpNoCase("t") == 0 && index < argc) {
+            const wxString text(argv[index++]);
+            // Original ExtractFirstArgument trims ASCII spaces only.
+            const auto first = text.find_first_not_of(' ');
+            titleExcerpt = BoundStartupTitleExcerpt(
+                first == wxString::npos ? wxString{} : text.Mid(first, text.find_last_not_of(' ') - first + 1));
+        } else if (option.CmpNoCase("s") == 0 && index < argc)
             schemeName = argv[index++];
-        else if ((option == "g" || option == "G") && index < argc) {
+        else if (IsSearchOption(option) && index < argc) {
+            const auto name = option.Lower();
+            search = StartupSearch{argv[index++], name.StartsWith("mr"), name.StartsWith("mb"), name.EndsWith("-")};
+        } else if ((option == "g" || option == "G") && index < argc) {
             if (ParseInitialLocation(argv[index], option == "G")) {
                 ++index;
             } else {
@@ -247,7 +319,8 @@ struct StartupOptions : WindowRequest {
         while (index < argc) {
             const wxString argument(argv[index++]);
             const auto option = OptionName(argument);
-            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option == "g" || option == "G") &&
+            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option.CmpNoCase("t") == 0 ||
+                 IsSearchOption(option) || option == "g" || option == "G") &&
                 index == argc) {
                 missingParameter = argument;
                 return false;
@@ -304,11 +377,26 @@ wxString StartupHelp() {
                       "-?  Show this help.\n\n"
                       "Positions are one-based. A negative line jumps to the end; a negative column counts characters "
                       "without expanding tabs.");
+    // TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+    text += "\n\n" + _("-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+                       "-d  Text File scheme.\n-h  HTML scheme.\n-x  XML scheme.");
+    // TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+    text += "\n\n" + _("-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+                       "-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+                       "Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+                       "-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+                       "UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+                       "-cr, -lf, -crlf, -cr-lf  Convert line endings.");
     // TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
     text += "\n\n" + _("-n  Always open a new window.\n"
                        "-ns  Match an existing window only for the same file.\n"
                        "-r  Reuse an available window.\n"
                        "-rs  Reuse without a file; otherwise match only the same file.");
+    // TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+    text += "\n\n" + _("-m text  Find text after loading and any position jump.\n"
+                       "-mr pattern  Find a regular expression.\n"
+                       "-mb text  Find text with backslash escapes.\n"
+                       "-m-, -mr-, -mb-  Search upward; without a position jump, start at the end.");
     // TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
     text += "\n" + _("-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1).");
 #ifdef __WXGTK__
@@ -317,6 +405,10 @@ wxString StartupHelp() {
 #endif
     // TRANSLATORS: Original temporary topmost switches; keep -o, -o0, -o- and -oo unchanged.
     text += "\n\n" + _("-o  Always On Top for this launch.\n-o0, -o-, -oo  Disable Always On Top for this launch.");
+    // TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+    text += "\n\n" + _("-q  Create a missing file without asking.\n"
+                       "-l  Enable automatic file reloading.\n"
+                       "-l0, -l-, -lo  Disable file change notifications.");
 #ifdef __WXMSW__
     // TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
     text += "\n\n" + _("Windows: /option, -option and --option.");
@@ -415,7 +507,7 @@ class NotepadApp final : public wxApp {
                 else
                     skipLoad = true;
             } else if (!path.FileExists()) {
-                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath());
+                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath(), options.quietCreate);
                 if (result == MissingFileResult::Cancelled) {
                     frame.Destroy();
                     startupExitCode_ = 0;
@@ -444,9 +536,9 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
         if (load == StartupLoad::Load) {
-            const auto result =
-                frame->OpenRestartDocument(options.startup, options.encoding, options.scheme, options.readOnly,
-                                           options.line, options.column, options.source);
+            const auto result = frame->OpenRestartDocument(options.startup, options.encoding, options.scheme,
+                                                           options.readOnly, options.line, options.column,
+                                                           options.source, options.changeNotify, options.schemeAlias);
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
                 if (!options.ordinaryFile) return false;
@@ -455,13 +547,15 @@ class NotepadApp final : public wxApp {
                     wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, frame);
             }
         }
-        if (!opened && !options.schemeName.empty() && options.scheme)
-            frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
+        if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
+        if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
         if (options.initialLocation && opened) GoToInitialLocation(*frame->Editor(), *options.initialLocation);
+        frame->ApplyStartupFormat(options);
         frame->Show();
         frame->Editor()->SetFocus();
         routing_ = std::make_unique<WindowRouting>(*frame);
         if (!routing_->IsOk()) return false;
+        if (options.search) frame->ApplyStartupSearch(*options.search, options.initialLocation.has_value());
         // An external acceptance fixture can observe independently relaunched
         // processes through the same opt-in shown-application seam.
         if (wxString observationRoot; options.observation.empty() &&

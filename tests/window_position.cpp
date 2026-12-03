@@ -70,6 +70,39 @@ void SavedRectangle(const wxString& path, wxSize size, const wxString& section, 
             "INI stores normal outer dimensions rather than client, minimized or full-screen dimensions");
     Require(ini.ReadString("Marker", {}, "Unrelated") == "retained", "position commands retain unrelated settings");
 }
+#ifdef __WXGTK__
+void SaveBeforeGtkAllocation(EditorFrame& frame, const wxString& path, const wxString& section) {
+    if (!GDK_IS_X11_DISPLAY(gdk_display_get_default())) return;
+    const auto previous = frame.GetRect();
+    auto* window = gtk_widget_get_window(GTK_WIDGET(frame.GetHandle()));
+    auto* display = GDK_WINDOW_XDISPLAY(window);
+    const auto xid = GDK_WINDOW_XID(window);
+    const int scale = gdk_window_get_scale_factor(window);
+    XWindowAttributes client{};
+    Require(XGetWindowAttributes(display, xid, &client), "read owned X11 client dimensions");
+    constexpr int ResizeDelta = 32;
+    const int width = client.width + ResizeDelta * scale;
+    const int height = client.height + ResizeDelta * scale;
+    XResizeWindow(display, xid, static_cast<unsigned>(width), static_cast<unsigned>(height));
+    XFlush(display);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    do {
+        Require(XGetWindowAttributes(display, xid, &client), "observe owned native resize");
+        if (client.width == width && client.height == height) break;
+        // Deliberately leave GTK's allocation event queued while the WM runs.
+        wxMilliSleep(1);
+    } while (std::chrono::steady_clock::now() < deadline);
+    Require(client.width == width && client.height == height, "WM has applied the owned native resize");
+    Require(frame.GetRect() == previous, "GTK still has the previous allocation before settings capture");
+    Choose(frame, "Save Settings Now");
+    const auto resized = previous.GetSize() + wxSize(ResizeDelta, ResizeDelta);
+    SavedRectangle(path, resized, section, "native-resize-before-gtk-allocation");
+    Await([&frame, resized] { return frame.GetSize() == resized; }, "GTK acknowledges the native resize");
+    frame.SetSize(previous);
+    Await([&frame, previous] { return RectanglePresented(frame, previous, true); },
+          "restore the original rectangle after the queued-allocation regression");
+}
+#endif
 std::string Copy(EditorFrame& frame) {
     constexpr char Seed[] = "owned window-position fixture seed";
     frame.Editor()->Send(Scintilla::Message::CopyText, sizeof(Seed) - 1, reinterpret_cast<intptr_t>(Seed));
@@ -134,6 +167,9 @@ public:
                 const bool coordinates = section != "wxnotepad Wayland Window";
                 Await([frame, coordinates] { return RectanglePresented(*frame, {100, 120, 640, 480}, coordinates); },
                       "normal rectangle is presented");
+#ifdef __WXGTK__
+                SaveBeforeGtkAllocation(*frame, path_, section);
+#endif
                 Choose(*frame, "Sticky Window Position");
                 IniDocument ini(path_);
                 Require(ini.Load() && ini.ReadBool("StickyWindowPosition", false, "Settings2"),

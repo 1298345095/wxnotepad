@@ -1033,6 +1033,36 @@ msgstr ""
 "[Settings2] MultiFileArg=1 默认使用此模式；- 或 -- 强制将后续参数作为单一路径。\n"
 "多个文件始终分别在新窗口中打开；文件列表前的选项应用于每个文件。"
 
+#. TRANSLATORS: Public current-format flags, applied after source decoding. Keep switches and suffixes literal.
+#: src/app/main.cpp
+msgid ""
+"-a, -ansi, -mbcs  Set current ANSI encoding.\n"
+"-w, -unicode, -utf16  Set current UTF-16LE encoding with BOM.\n"
+"Unicode/UTF16 accept LE or BE and BOM, SIG or SIGNATURE suffixes, with optional hyphens.\n"
+"-utf8  Set current UTF-8; append BOM, SIG or SIGNATURE to include a BOM.\n"
+"UTF spellings accept optional hyphens, for example -utf-16-be-signature.\n"
+"-cr, -lf, -crlf, -cr-lf  Convert line endings."
+msgstr ""
+"-a, -ansi, -mbcs  将当前编码设为 ANSI。\n"
+"-w, -unicode, -utf16  将当前编码设为带 BOM 的 UTF-16LE。\n"
+"Unicode/UTF16 支持 LE 或 BE，以及 BOM、SIG 或 SIGNATURE 后缀，可加连字符。\n"
+"-utf8  将当前编码设为 UTF-8；附加 BOM、SIG 或 SIGNATURE 可包含 BOM。\n"
+"UTF 拼写可加连字符，例如 -utf-16-be-signature。\n"
+"-cr, -lf, -crlf, -cr-lf  转换换行符。"
+
+#. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
+#: src/app/main.cpp
+msgid ""
+"-m text  Find text after loading and any position jump.\n"
+"-mr pattern  Find a regular expression.\n"
+"-mb text  Find text with backslash escapes.\n"
+"-m-, -mr-, -mb-  Search upward; without a position jump, start at the end."
+msgstr ""
+"-m text  在加载文件和可选的位置跳转后查找文本。\n"
+"-mr pattern  查找正则表达式。\n"
+"-mb text  查找经过反斜杠转义转换的文本。\n"
+"-m-, -mr-, -mb-  向上查找；未指定位置跳转时从文档末尾开始。"
+
 #. TRANSLATORS: New wxnotepad help for original LoadFlags; keep -n, -ns, -r and -rs unchanged.
 #: src/app/main.cpp
 msgid ""
@@ -1059,6 +1089,30 @@ msgstr ""
 #: src/app/main.cpp
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
 msgstr "-pos x,y,width,height,maximized  普通窗口外框矩形和最大化状态（0 或 1）。"
+
+#. TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
+#: src/app/main.cpp
+msgid ""
+"-q  Create a missing file without asking.\n"
+"-l  Enable automatic file reloading.\n"
+"-l0, -l-, -lo  Disable file change notifications."
+msgstr ""
+"-q  无需询问即可创建缺失文件。\n"
+"-l  启用文件自动重新加载。\n"
+"-l0, -l-, -lo  禁用文件更改通知。"
+
+#. TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+#: src/app/main.cpp
+msgid ""
+"-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+"-d  Text File scheme.\n"
+"-h  HTML scheme.\n"
+"-x  XML scheme."
+msgstr ""
+"-t 摘录  临时窗口标题摘录（最多 127 个 UTF-16 代码单元）。\n"
+"-d  文本文件方案。\n"
+"-h  HTML 方案。\n"
+"-x  XML 方案。"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "1/&3 Page"

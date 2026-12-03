@@ -143,6 +143,21 @@ helper startup. The helper does not disable or activate the test windows, repain
 them, or pump their events.
 Foreground metadata includes the native window class, process ID and process
 image so a competing window can be identified without capturing its pixels.
+If the packaged startup Save Copy case fails on Windows, it retains the owned
+dialog/control text, desktop pixels within owned windows, observer state and a
+thread-info minidump before terminating its application. Reports are under
+`Testing/Temporary/failure-evidence/startup-format-saves-<pid>/` in the existing
+Windows evidence artifact. The capture helper runs only after failure and the
+original exception is rethrown; the 15-second completion observation and
+120-second case timeout remain unchanged. `capture-errors.json` identifies any
+failed diagnostic operation without replacing the original test failure.
+The same fixture enters its Windows filename with `EM_SETSEL` and
+`EM_REPLACESEL`, preserving the native edit notifications. With known file
+extensions hidden, directly sending `WM_SETTEXT` can change the visible edit
+text while the Shell still uses its cached original filename, resulting in an
+unexpected overwrite prompt. Text readback or additional delays do not prove
+that the Shell adopted the destination. Keep the real save-completion and
+destination-byte checks, and leave Explorer preferences unchanged in normal tests.
 The Windows `native_windows_failure_capture` regression compares the configured
 Python path with its compiled value and launches the real capture helper against
 an owned hidden window. CMake normalizes path separators before embedding the
@@ -964,7 +979,31 @@ its XRender backend inside the same private Xvfb/Openbox session. They require
 the native compositor selection and sample actual composited desktop pixels;
 an opacity property alone does not establish visual transparency. Set
 `WXNOTEPAD_PICOM` to an extracted test-only executable when it is not on PATH.
+Before freezing an opaque pixel baseline on X11, the fixture waits within its
+existing observation budget for the desktop sample to equal the current native
+outer-frame sample. Native focus and `_NET_ACTIVE_WINDOW` can be correct while
+the compositor still displays an older inactive caption. Checking only that the
+desktop sample differs from the backdrop can capture that stale color and make
+the later blend comparison fail despite correct opacity. The final comparison
+continues to sample the composited desktop at the original editor/caption points
+with the original alpha, formula and tolerance.
+The window manager owns the outer-frame IDs returned by `XQueryTree` and can
+retire one between native reads. The pixel query traps X11 errors and reports
+an unavailable sample; the same observation budget then permits another read.
+A permanently unavailable sample still fails the original readiness assertion.
 Wayland exercises the explicitly unavailable whole-window capability path.
+
+The process observer publishes after queued editor notifications have run.
+wxGTK can defer those notifications to its low-priority idle source while the
+observer's timer is already ready; a synchronous snapshot can therefore contain
+modified text and a stale clean title. Two successive editor queue callbacks
+place capture behind notifications arriving after the first callback. Queued
+publication and failed-publication retry are separate states, preserving the
+original write-failure diagnostic. Close waits for both the queued capture and
+successful publication before delivering the native close event exactly once.
+The unchanged-state acknowledgement regression covers failed writes, recovery
+and a vetoed close; startup lifecycle and routed-directory tests continue to
+check the real native title without relaxing their assertions or deadlines.
 
 ```text
 python3 .github/scripts/ci.py test --backend x11 --cmake-dir /path/to/native/cmake-build

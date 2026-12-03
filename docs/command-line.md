@@ -21,18 +21,37 @@ wxnotepad --e windows-1252 --s json "data.txt"
 wxnotepad --g 12,5 --ro "source.cpp"
 wxnotepad -- --leading-name.txt
 wxnotepad -e windows-1252 -s json -ro -g 2,2 + "first.txt" "second 中文😀.txt"
+wxnotepad -e windows-1252 -utf16be -lf -m "café" "legacy.txt"
+wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `e encoding` | Source encoding used to interpret existing file bytes. All pinned original catalog aliases are delivered and ignore ASCII case, hyphens and underscores: for example `utf-8`, `utf-7`, `windows-1252`, `gb2312`, `x-Chinese-CNS`, `hz`, `iso-2022-jp`, `csISO2022JP`, `iso2022jpsio`, `iso-2022-kr`, `x-cp50227`, `iso-2022-cn`, `ansi` and `oem`. An unavailable resolved native codec reports an error. Omit this option for automatic detection; an unknown name retains the original automatic-detection behavior. |
 | `s scheme` | Select a delivered syntax scheme by its configured extension, for example `cpp`, `py` or `json`. Original scheme-name prefixes of at least three characters are also accepted. An unmatched scheme uses normal file detection. |
+| `d`, `h`, `x` | Quick syntax selection: Text File, HTML or XML, respectively. |
+| `t excerpt` | Set a temporary window title excerpt, bounded to 127 UTF-16 units including an overflow ellipsis. |
+| `m text` | Find text after loading and any requested position jump. |
+| `mr pattern` | Find a regular expression using the existing search engine preference. |
+| `mb text` | Find text with backslash escapes. |
+| `m- text`, `mr- pattern`, `mb- text` | Search upward with the corresponding search form. |
+| `a`, `ansi`, `mbcs` | Select the native ANSI current encoding for subsequent saves. |
+| `w`, `unicode`, `utf16` | Select UTF-16LE with BOM as the current encoding. Unicode/UTF16 spellings also accept LE/BE and BOM/SIG/SIGNATURE suffixes, for example `unicode-be` and `utf-16-be-signature`. |
+| `utf8` | Select UTF-8 without BOM. Append BOM, SIG or SIGNATURE to include a BOM, for example `utf8bom` or `utf-8-signature`. |
+| `cr`, `lf`, `crlf`, `cr-lf` | Convert document line endings to CR, LF or CRLF. |
+| `q` | Create a missing file without the creation question. |
+| `l` | Enable automatic reload after a successful file load. |
+| `l0`, `l-`, `lo` | Disable file change notifications after a successful file load. |
 | `g line[,character[,bytes]]` | Jump to a one-based line and character. An odd third value counts bytes instead of characters; a byte offset inside a Unicode character resolves to its beginning. |
 | `G line[,column[,tab-width]]` | Jump using one-based display columns. The optional tab width affects this jump without changing the document's tab settings. |
 | `ro` | Enable the editor's read-only mode. Disk permissions remain unchanged. |
 | `pos x,y,width,height,maximized` | Set the normal outer window rectangle and maximized state (`0` or `1`). Width and height must be positive. Copy Window Position (Ctrl+Shift+K) produces this public five-field argument; it can be passed to another real application launch. |
 | `o` | Request Always On Top for this launch without changing the saved preference. |
 | `o0`, `o-`, `oo` | Disable Always On Top for this launch without changing the saved preference. |
+| `n` | Open a new window. |
+| `ns` | Match an existing window only for the same file. |
+| `r` | Reuse an available window. |
+| `rs` | Reuse without a file; otherwise match only the same file. |
 | `?` | Show help in the configured interface language. |
 
 `g` and `G` are case sensitive. Zero means the first line; a negative line or a
@@ -41,6 +60,70 @@ without expanding tabs for either option. Omitted columns start at the beginning
 of the selected line. Positions beyond a line stop at its end. The cursor and
 selection remain empty at the destination, which is unfolded and scrolled into
 view.
+
+Search forms, title, quick schemes, current-format and monitoring switches are
+case insensitive. The last search, title, current-encoding, line-ending and
+monitoring option wins within its category. UTF spellings accept optional
+hyphens, including `utf-8-bom` and `utf-16-be`. UTF-16 current-format switches
+always select a BOM; plain `utf8` selects no BOM.
+
+Source decoding and current format are separate: `-e windows-1252 -utf16be -lf`
+reads CP1252 bytes, selects UTF-16BE with BOM for saving, and converts the loaded
+text to LF. Their relative argument order does not combine these operations.
+The format switches also apply to a new empty document. Selecting native ANSI
+uses the platform's native codec and can recode characters immediately, following
+the original startup behavior; on Linux its native ANSI codec is UTF-8. This is
+different from `-e ANSI`, which controls reading. Selecting a different current
+encoding can mark the document as needing a save without adding a text undo
+step; EOL conversion can modify text and add an undo step. These switches do not
+save the source automatically. Normal Save, Save As and Save Copy use the selected
+current format and their existing loss-confirmation rules; recovery backups keep
+their existing raw editor-byte format.
+
+Search runs after source decoding, syntax selection, current-format changes and
+the requested jump, regardless of the order of those options on the command
+line. In a new process the jump precedes the current-format changes; in a reused
+receiver current-format changes precede the jump. Without a jump, downward
+search starts at the beginning and upward search starts at the end. With a jump,
+search starts from that destination. A hit becomes the visible selection. Empty
+queries and empty documents do nothing; no match and an invalid startup regular
+expression use ordinary not-found feedback. Search updates the current query for
+Find/Find Next without adding a startup entry to Recent Find, changing file bytes,
+or creating an edit undo step. `mr` enables regular expressions; the non-regex
+forms disable regex and dot-all matching. `mb` enables backslash transformation,
+while plain `m` retains the existing backslash-transformation setting. Other
+settings such as case sensitivity retain their existing values.
+
+A quick scheme switch clears an earlier `s` operand. A later `s` resolves its
+extension/name after parsing. The original new-process lexer equality rule is
+retained: a shortcut matching the initial lexer takes precedence over that later
+named scheme. For example, with the default Text File lexer, `-d -s html` opens
+as Text File in a new process; after a successful reused-window load it selects
+HTML. A shortcut selecting another lexer and named `s` selection use the existing
+file detection/file-variable rules; unrelated variables such as tab width remain
+effective.
+
+Title and search operands use the arguments decoded by the invoking shell.
+Embedded double quotes that reach wxnotepad remain literal text in both operands;
+they do not start a second application-level quoting or pathname parse. Use your
+shell's quoting syntax to pass each operand as one argument. This corrects the
+pinned original's embedded-quote parsing defect.
+
+`t` trims only leading/trailing ASCII spaces; tabs and internal whitespace remain.
+An empty or all-space operand sets no startup excerpt. A nonempty excerpt retains
+the localized title quotation marks, application name, modification marker and
+read-only indicator. Its 127-unit cap counts UTF-16 units on Windows and Linux:
+a supplementary character such as 😀 occupies two units. Only actual overflow
+adds one U+2026 ellipsis (`…`), included in the cap, and truncation keeps complete
+Unicode scalars. Thus 125 `A`s plus 😀 fits unchanged; 126 `A`s plus 😀 becomes
+126 `A`s plus `…`; 125 `A`s plus 😀 plus `TAIL` becomes 125 `A`s plus `…`.
+The cap excludes title decorations. This startup rule does not change the manual
+Text Excerpt command's selection normalization or cutoff behavior.
+
+The excerpt survives edits, Undo/Redo, Save and Reload. New, opening a different
+file, Save As or choosing a manual title mode follows the existing title-reset
+rules. Restart and Open in New Window retain the document's scheme but do not
+inherit the startup excerpt; it is not a persisted title preference.
 
 Window positions use native zero-based coordinates. Windows `/pos` uses physical
 outer pixels and workspace coordinates from `WINDOWPLACEMENT`; startup accounts
@@ -59,6 +142,34 @@ New Window and Restart load the stored preference without inheriting that overri
 Opening a missing path asks whether to create an empty file. Yes creates the file,
 No keeps an empty document, and Cancel exits. A read failure reports an error and
 keeps an empty document; it does not rewrite the target.
+
+`q` replaces only that missing-file creation question with Yes and creates an
+actual zero-byte file. It does not create absent parent directories or suppress
+create/read errors. Existing files are loaded normally. A directory target opens
+the native file chooser at that directory, including with `q`; choosing a file
+loads that file. In a reused window the chooser appears before any Save/Discard
+confirmation for the current document. Cancelling the chooser keeps that document.
+
+Monitoring overrides apply only after a specified file loads successfully. `l`
+selects automatic reload; `l0`, `l-` and `lo` select no notifications. They retain
+the existing watch options and timer values, set reset-on-next-file, and use the
+ordinary file-monitor lifecycle. Reload retains the override; New, opening another
+file and Save As reset its mode. A fileless new window or a failed/cancelled load
+does not apply the override. Normal enabled settings saving and Save Settings Now
+can persist the mode/reset flag; with SaveSettings off and no explicit save,
+the stored preference stays unchanged. The next process honors reset-on-next-file.
+
+Window reuse follows `n`/`ns`/`r`/`rs` or the stored routing preferences. A same-file
+activation selected by `ns` or `rs`, and a fileless activation, ignore creation,
+monitoring, current-format, title and scheme changes. When a search request is
+present, these activations apply its optional jump and search; jump-only activation
+retains existing behavior. An ordinary `r file` replacement reloads even the current file.
+After a successful replacement it applies the requested monitor, current format,
+title, scheme, jump and search. Failed loading or cancelling Save/Discard/Open
+retains the current document and skips those load-gated effects and search;
+the original post-cancel position jump still applies. A receiver-handled failure
+or cancellation is acknowledged once and the sending process exits zero, so use
+the visible load/error result rather than that exit code to determine success.
 
 A standalone `+` starts a multi-file list. Each following argument is one path,
 including names that resemble options. Quote each path containing spaces. The
@@ -87,9 +198,9 @@ are handled independently in each child; another target's failure leaves the
 other documents intact. Internal Restart and New Window arguments retain their
 single-document meaning even when `MultiFileArg` is enabled.
 
-The `e`, `s`, `g` and `G` options require a following parameter. A missing
-parameter shows a localized error and exits unsuccessfully without opening or
-creating a file. This fixes the original parser's defect of interpreting a
+The `e`, `s`, `t`, `g`, `G` and all six `m` search forms require a following
+parameter. A missing parameter shows a localized error and exits unsuccessfully
+without opening or creating a file. This fixes the original parser's defect of interpreting a
 missing-parameter option as a pathname. The original adjacent rule is retained:
 a nonnumeric `g` or `G` operand makes the remaining command line a single
 pathname, including the option prefix. Numeric prefixes still use the original
@@ -99,8 +210,8 @@ position parser.
 explicit system codec; other bytes retain native ANSI identity on a legacy
 native code page. On a UTF-8 native Windows system, the original legacy ANSI
 recode rule applies. Native bytes that cannot be recoded remain available for
-an unchanged save. This source option is separate from internal restoration of
-the current document format.
+an unchanged save. This source option is separate from public current-format
+switches and internal restoration of the current document format.
 
 Internal Restart and New Window preserve the last successful disk read/write
 encoding separately when either the source or current format is UTF-7, HZ or

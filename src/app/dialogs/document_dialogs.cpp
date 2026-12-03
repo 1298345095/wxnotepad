@@ -74,13 +74,15 @@ std::optional<wxString> OpenFileDialog::Choose() {
     return GetPath();
 }
 
-MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path) {
+MissingFileResult ConfirmCreateMissingFile(wxWindow* parent, const wxString& path, bool quietCreate) {
     using enum MissingFileResult;
-    const int choice = wxMessageBox(
-        // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
-        wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), path),
-        // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
-        _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, parent);
+    const int choice = quietCreate
+                           ? wxYES
+                           : wxMessageBox(
+                                 // TRANSLATORS: Original IDS_ASK_CREATE; %s is the literal missing-file pathname.
+                                 wxString::Format(_("\"%s\" not found.\nWould you like to create this file?"), path),
+                                 // TRANSLATORS: New wxnotepad title for the original IDS_ASK_CREATE confirmation.
+                                 _("Create file?"), wxYES_NO | wxCANCEL | wxICON_QUESTION, parent);
     if (choice == wxCANCEL) return Cancelled;
     if (choice != wxYES) return Declined;
     bool created;
