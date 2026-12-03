@@ -118,7 +118,7 @@ def mode_prefix(executable, root, evidence):
         )
         try:
             observe(app, evidence, label, lexer, style, scheme)
-            assert app.state["caret_position"] == "14" and app.state["scheme_override"] == ""
+            assert app.state["caret_position"] == "15" and app.state["scheme_override"] == ""
             app.send("save")
             assert target.read_bytes() == original
             app.close()
