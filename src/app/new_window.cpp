@@ -5,6 +5,7 @@
 #include "app/native_launch.h"
 #include "app/window_routing.h"
 #include "editor/editor_control.h"
+#include "editor/title_excerpt.h"
 #include "settings/settings_store.h"
 #include <wx/stdpaths.h>
 #include <wx/toplevel.h>
@@ -104,7 +105,11 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
             const auto result = OpenRestartDocument(request.startup, request.encoding, request.scheme, request.readOnly,
                                                     request.line, request.column, source, request.changeNotify);
             status = result.status;
-            if (status == OpenStatus::Opened) ApplyStartupFormat(request);
+            if (status == OpenStatus::Opened) {
+                ApplyStartupFormat(request);
+                if (request.titleExcerpt && !request.titleExcerpt->empty())
+                    SetStartupTitleExcerpt(*request.titleExcerpt);
+            }
             if (status == OpenStatus::Failed)
                 // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
                 wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
@@ -158,7 +163,9 @@ bool EditorFrame::Restart() {
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,
                                             Scintilla::Position line, Scintilla::Position column,
-                                            DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify) {
+                                            DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify,
+                                            std::optional<SyntaxLanguage> schemeAlias) {
+    const auto previousLanguage = document_.EffectiveLanguage();
     // Original Unicode/ANSI switches apply after automatic loading. Legacy -e
     // selects source decoding, including the native OEM encoding identity.
     const bool explicitSource = !std::holds_alternative<std::monostate>(source);
@@ -185,7 +192,10 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     if (selectAfterLoad) document_.SelectEncoding(*encoding);
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
-    if (language) ChooseLanguage(*language, true);
+    if (schemeAlias && previousLanguage == *schemeAlias)
+        ChooseLanguage(*schemeAlias);
+    else if (language)
+        ChooseLanguage(*language, true);
     if (line > 0 && column > 0) {
         const auto position =
             editor_->Send(Scintilla::Message::FindColumn, static_cast<uintptr_t>(line - 1), column - 1);
@@ -196,6 +206,12 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
     return result;
+}
+
+void EditorFrame::SetStartupTitleExcerpt(const wxString& excerpt) {
+    titleExcerpt_ = BoundStartupTitleExcerpt(excerpt);
+    UpdateDocumentState();
+    UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
 bool EditorFrame::LaunchWindow(bool currentFile) {

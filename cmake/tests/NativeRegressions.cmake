@@ -1447,6 +1447,28 @@ add_test(NAME packaged_startup_search_preferences COMMAND "${Python3_EXECUTABLE}
     --cmake-dir "${CMAKE_BINARY_DIR}" --scenario preferences)
 set_tests_properties(packaged_startup_search_preferences PROPERTIES TIMEOUT 120)
 
+add_test(NAME packaged_startup_title_scheme COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(packaged_startup_title_scheme PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_title_scheme_routing COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario routing)
+set_tests_properties(packaged_startup_title_scheme_routing PROPERTIES TIMEOUT 120)
+
+add_test(NAME packaged_startup_title_scheme_parsing COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario parsing)
+set_tests_properties(packaged_startup_title_scheme_parsing PROPERTIES TIMEOUT 120)
+
+foreach(scenario lifecycle dispatch)
+    add_test(NAME packaged_startup_title_scheme_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_title_scheme_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
+    set_tests_properties(packaged_startup_title_scheme_${scenario} PROPERTIES TIMEOUT 120)
+endforeach()
+
 add_test(NAME packaged_startup_current_format COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_format_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}")

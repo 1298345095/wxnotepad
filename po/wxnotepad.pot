@@ -1002,6 +1002,15 @@ msgid ""
 "-l0, -l-, -lo  Disable file change notifications."
 msgstr ""
 
+#. TRANSLATORS: Startup title and syntax aliases. Keep -t, -d, -h and -x unchanged.
+#: src/app/main.cpp
+msgid ""
+"-t excerpt  Temporary window title excerpt (up to 127 UTF-16 units).\n"
+"-d  Text File scheme.\n"
+"-h  HTML scheme.\n"
+"-x  XML scheme."
+msgstr ""
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "1/&3 Page"
 msgstr ""

@@ -22,6 +22,7 @@ struct WindowRequest {
     std::optional<EncodingChoice> currentEncoding;
     std::optional<Scintilla::EndOfLine> eol;
     std::optional<SyntaxLanguage> scheme;
+    std::optional<wxString> titleExcerpt;
     DocumentLoad::SourceDecoding source;
     std::optional<InitialLocation> initialLocation;
     bool readOnly = false;
