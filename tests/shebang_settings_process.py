@@ -1,14 +1,41 @@
 """Verify original detection settings through actual independent application processes."""
 
 import argparse
+import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
-from resource_process import command, wait_state
+from resource_process import command, observation_context, wait_state
 from settings_process import Application
+
+
+def retain_failure(error, app):
+    """Keep existing native snapshots before the failed fixture is cleaned up."""
+    destination = os.environ.get("WXNOTEPAD_DISPLAY_LOG_DIR")
+    if not destination:
+        return
+    try:
+        from localization_package import _linux_startup_resources
+
+        report = Path(destination) / f"shebang-settings-{app.process.pid}"
+        contexts = [observation_context(app.folder, app.process)]
+        host = _linux_startup_resources(contexts) if sys.platform == "linux" else None
+        shutil.copytree(
+            app.folder,
+            report,
+            ignore=shutil.ignore_patterns(Path(app.process.args[0]).name, "*.tmp"),
+        )
+        (report / "failure.json").write_text(
+            json.dumps({"assertion": error.args, "last_ack": app.state, "processes": contexts, "host": host}, indent=2),
+            encoding="utf-8",
+        )
+        error.add_note(f"Shebang settings failure evidence: {report}")
+    except Exception as capture_error:
+        error.add_note(f"Shebang settings failure capture: {capture_error!r}")
 
 
 def main():
@@ -64,6 +91,9 @@ def main():
                     assert candidate.read_bytes() == original
                 app.menu("Save Settings Now")
                 app.close()
+            except Exception as error:
+                retain_failure(error, app)
+                raise
             finally:
                 app.stop()
             assert startup.read_bytes() == original

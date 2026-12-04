@@ -1005,6 +1005,14 @@ The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.
 
+If `original_shebang_settings` fails, it copies the existing native dialog state
+and Weston scene snapshots, observer files, owned fixtures and configuration into
+`shebang-settings-<pid>/` in that shard's display reports before temporary cleanup.
+The same directory records the original assertion, last acknowledged state and
+process/host resource observations. Capture runs only after failure; capture errors
+annotate the original exception. Its existing waits, assertions and 60-second
+CTest deadline remain in force.
+
 ```text
 python3 .github/scripts/ci.py test --backend x11 --cmake-dir /path/to/native/cmake-build
 python3 .github/scripts/ci.py test --backend wayland --cmake-dir /path/to/native/cmake-build
