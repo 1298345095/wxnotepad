@@ -4,12 +4,12 @@
 #include <utility>
 #ifdef __WXGTK__
 #include <glib.h>
-#include <glib-unix.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstdlib>
 #include <gtk/gtk.h>
+#include <sys/mman.h>
 
 namespace {
 constexpr char StartupClipboardDescriptor[] = "WXNOTEPAD_STARTUP_CLIPBOARD_FD";
@@ -18,7 +18,7 @@ constexpr int ChildStartupClipboardDescriptor = STDERR_FILENO + 1;
 #endif
 
 bool NativeLaunch::SpawnArguments(const std::vector<wxString>& arguments, const wxString& workingDirectory,
-                                  wxString& error, [[maybe_unused]] bool waitForStartupClipboard) {
+                                  wxString& error, [[maybe_unused]] int startupClipboardDescriptor) {
     if (arguments.empty()) return false;
 #ifdef __WXGTK__
     std::vector<std::string> utf8;
@@ -31,31 +31,16 @@ bool NativeLaunch::SpawnArguments(const std::vector<wxString>& arguments, const 
     GError* failure = nullptr;
     // Unlike wxExecute's async Unix fork result, GLib reports exec failures.
     bool launched = false;
-    if (waitForStartupClipboard) {
-        int descriptors[2];
-        if (!g_unix_open_pipe(descriptors, FD_CLOEXEC, &failure)) {
-            error = wxString::FromUTF8(failure->message);
-            g_error_free(failure);
-            return false;
-        }
+    if (startupClipboardDescriptor >= 0) {
         auto** environment = g_get_environ();
         environment = g_environ_setenv(environment, StartupClipboardDescriptor,
                                        std::to_string(ChildStartupClipboardDescriptor).c_str(), TRUE);
         const char* const* childArguments = argv.data();
         launched = g_spawn_async_with_pipes_and_fds(
             workingDirectory.empty() ? nullptr : workingDirectory.utf8_str().data(), childArguments, environment,
-            G_SPAWN_SEARCH_PATH, nullptr, nullptr, -1, -1, -1, &descriptors[1], &ChildStartupClipboardDescriptor, 1,
-            nullptr, nullptr, nullptr, nullptr, &failure);
+            G_SPAWN_SEARCH_PATH, nullptr, nullptr, -1, -1, -1, &startupClipboardDescriptor,
+            &ChildStartupClipboardDescriptor, 1, nullptr, nullptr, nullptr, nullptr, &failure);
         g_strfreev(environment);
-        close(descriptors[1]);
-        if (launched) {
-            // Only startup capture is ordered. The previous independent editor
-            // stays alive, and all unrelated process launches retain async spawn.
-            char ignored;
-            while (read(descriptors[0], &ignored, sizeof ignored) < 0 && errno == EINTR) {
-            }
-        }
-        close(descriptors[0]);
     } else {
         launched = g_spawn_async(workingDirectory.empty() ? nullptr : workingDirectory.utf8_str().data(), argv.data(),
                                  nullptr, G_SPAWN_SEARCH_PATH, nullptr, nullptr, nullptr, &failure);
@@ -79,6 +64,47 @@ bool NativeLaunch::SpawnArguments(const std::vector<wxString>& arguments, const 
 #endif
 }
 
+bool NativeLaunch::StartupClipboardCapture::CreateGroup() {
+#ifdef __WXGTK__
+    descriptor_ = memfd_create("wxnotepad-startup-clipboard", MFD_CLOEXEC);
+    if (descriptor_ < 0) {
+        error_ = wxSysErrorMsg();
+        return false;
+    }
+    Register();
+#endif
+    return true;
+}
+
+bool NativeLaunch::StartupClipboardCapture::Acquire() {
+#ifdef __WXGTK__
+    if (descriptor_ >= 0 && !locked_) {
+        struct flock lock{};
+        lock.l_type = F_WRLCK;
+        lock.l_whence = SEEK_SET;
+        while (fcntl(descriptor_, F_SETLKW, &lock) < 0) {
+            if (errno == EINTR) continue;
+            error_ = wxSysErrorMsg();
+            return false;
+        }
+        locked_ = true;
+    }
+#endif
+    return error_.empty();
+}
+
+void NativeLaunch::StartupClipboardCapture::Release() {
+#ifdef __WXGTK__
+    if (locked_) {
+        struct flock lock{};
+        lock.l_type = F_UNLCK;
+        lock.l_whence = SEEK_SET;
+        fcntl(descriptor_, F_SETLK, &lock);
+        locked_ = false;
+    }
+#endif
+}
+
 NativeLaunch::StartupClipboardCapture::StartupClipboardCapture() {
 #ifdef __WXGTK__
     if (const auto* descriptor = g_getenv(StartupClipboardDescriptor)) {
@@ -96,6 +122,7 @@ NativeLaunch::StartupClipboardCapture::StartupClipboardCapture() {
 int NativeLaunch::StartupClipboardCapture::Enter([[maybe_unused]] wxDialog* dialog) {
 #ifdef __WXGTK__
     if (descriptor_ >= 0 && !modalActivationHook_) {
+        if (!Acquire()) return wxID_CANCEL;
         // A native chooser can use a different GtkWindow from wxDialog's
         // handle. Observe its real modal activation without replacing it.
         modalActivationHook_ = g_signal_add_emission_hook(
@@ -106,7 +133,7 @@ int NativeLaunch::StartupClipboardCapture::Enter([[maybe_unused]] wxDialog* dial
                 auto& capture = *static_cast<StartupClipboardCapture*>(context);
                 capture.modalActivationHook_ = 0;
                 capture.deferredForDialog_ = true;
-                capture.Complete();
+                capture.Release();
                 return FALSE;
             },
             this, nullptr);
@@ -124,6 +151,7 @@ void NativeLaunch::StartupClipboardCapture::Complete() {
     if (modalActivationHook_)
         g_signal_remove_emission_hook(g_signal_lookup("focus-in-event", GTK_TYPE_WIDGET),
                                       std::exchange(modalActivationHook_, 0));
+    Release();
     if (descriptor_ >= 0) close(std::exchange(descriptor_, -1));
 #endif
 }
