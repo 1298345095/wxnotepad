@@ -102,7 +102,8 @@ void CheckMenu(EditorFrame* frame) {
     // Notepad4.rc 89b8b36: the character-information commands follow Hex to Character.
     Order(Submenu(bar->GetMenu(1), "Special"),
           {"Character to Hex", "Hex to Character", "Show Hex Code", "Show Character Info", "Escape C Chars",
-           "Unescape C Chars", "Delete Line Left", "Delete Line Right", "Delete Word Left", "Delete Word Right"});
+           "Unescape C Chars", "Delete Line Left", "Delete Line Right", "Delete Word Left", "Delete Word Right",
+           "Update Timestamps"});
     Order(Submenu(bar->GetMenu(1), "Insert"),
           {"Complete Word", "HTML/XML Tag...", "New GUID", "Unicode Control Character", "File Name",
            "File Name and Extension", "Full Path Name", "Current Date", "Current Date Time", "UTC Date Time",

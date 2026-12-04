@@ -755,7 +755,7 @@ bool EditorFrame::SearchMessage(SearchDirection direction) {
 bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message, bool confirm) {
     // Pinned Dialogs.cpp::InfoBox: 0 shows the choice, 1 returns OK without
     // showing it, and 2 shows it with message suppression disabled.
-    const size_t index = key == "MsgFindWrap1" ? 0 : key == "MsgFindWrap2" ? 1 : 2;
+    const size_t index = key == "MsgFindWrap1" ? 0 : key == "MsgFindWrap2" ? 1 : key == "MsgReplaceCount" ? 3 : 2;
     int& mode = suppressedSearchMessages_[index];
     if (settings_) mode = settings_->MessageSuppression(key);
     if (mode == 1) return true;

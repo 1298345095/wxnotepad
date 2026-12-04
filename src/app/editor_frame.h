@@ -244,6 +244,7 @@ private:
     void AppendSpecialCommands(wxMenu* edit);
     void AppendDateTimeCommands(wxMenu* edit);
     void InsertDateTime(bool shortDate);
+    void UpdateTimestamps();
     void InsertEncodingIdentifier();
     void InsertFileName(FileNamePart part);
     void CopyFileName(FileNamePart part);
@@ -292,7 +293,7 @@ private:
     void ReportFind(const FindResult& result);
     bool SearchMessage(SearchDirection direction);
     bool ShowSearchMessage(const wxString& key, const wxString& message, bool confirm);
-    std::array<int, 3> suppressedSearchMessages_{};
+    std::array<int, 4> suppressedSearchMessages_{};
     std::array<int, 3> suppressedEncodingMessages_{};
     enum class EncodingWarning { Ansi, EmptyAnsi, DestinationLoss };
     bool ShowEncodingWarning(EncodingWarning warning, const wxString& message, bool yesNo);

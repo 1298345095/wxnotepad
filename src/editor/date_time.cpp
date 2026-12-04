@@ -5,6 +5,7 @@
 #include <ctime>
 #include <cwchar>
 #include <cwctype>
+#include <cstdlib>
 #ifdef __WXMSW__
 #include <windows.h>
 #else
@@ -21,6 +22,18 @@ constexpr uint64_t NanosecondsPerTick = std::nano::den / TicksPerSecond;
 using UnixTick = std::chrono::duration<uint64_t, std::ratio<1, TicksPerSecond>>;
 #ifdef __WXMSW__
 constexpr uint64_t WindowsToUnixEpochTicks = UINT64_C(116444736000000000);
+class TimestampFormatHandler final {
+public:
+    TimestampFormatHandler()
+        : previous_(_set_thread_local_invalid_parameter_handler(
+              [](const wchar_t*, const wchar_t*, const wchar_t*, unsigned int, uintptr_t) {})) {}
+    ~TimestampFormatHandler() { _set_thread_local_invalid_parameter_handler(previous_); }
+    TimestampFormatHandler(const TimestampFormatHandler&) = delete;
+    TimestampFormatHandler& operator=(const TimestampFormatHandler&) = delete;
+
+private:
+    _invalid_parameter_handler previous_;
+};
 #endif
 
 #ifndef __WXMSW__
@@ -188,6 +201,15 @@ wxString FormatDateTimeInsertion(DateTimeInsertion command, const DateTimeInsert
                                 time.tm_sec);
     }
     return wxString::Format("%llu", static_cast<unsigned long long>(timestamp));
+}
+
+wxString FormatTimestampUpdate(const wxString& format) {
+#ifdef __WXMSW__
+    // The original CRT terminates for malformed directives. Limit containment
+    // to this command, restoring the caller's thread handler even on exception.
+    const TimestampFormatHandler handler;
+#endif
+    return FormatDateTimeInsertion(DateTimeInsertion::Short, DateTimeInsertionClock(), format);
 }
 
 void EditorControl::InsertDateTime(DateTimeInsertion command, const wxString& format) {
