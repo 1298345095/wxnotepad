@@ -425,7 +425,8 @@ private:
             }
             Respond("failed");
         };
-        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+        if (!NativePasteReservation::Acquire(static_cast<HWND>(frame_->GetHandle()),
+                                             activationStarted_ + std::chrono::seconds(3))) {
             failNativeRead("OpenClipboard", ::GetLastError());
             return;
         }

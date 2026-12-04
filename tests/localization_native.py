@@ -196,11 +196,18 @@ class Dialogs:
                 if (
                     error.domain != "atspi_error"
                     or error.code != ATSPI_IPC_ERROR
-                    or error.message != "timeout from dbind"
+                    or not (
+                        error.message == "timeout from dbind"
+                        or (
+                            "object /org/a11y/atspi/accessible/" in error.message
+                            and error.message.rstrip().endswith(" does not exist")
+                        )
+                    )
                 ):
                     raise
-                # These queries are read-only; retry discovery inside the same
-                # deadline when the native publisher is temporarily busy.
+                # A chooser can disappear after top-level enumeration. Refresh
+                # this read-only discovery snapshot within the same deadline;
+                # a busy native publisher can likewise recover on the next read.
                 if last_error is None:
                     print(f"Native dialog {title!r} read-only lookup: {error}", file=sys.stderr, flush=True)
                 last_error = str(error)
