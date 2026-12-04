@@ -97,6 +97,14 @@ FoldSearchControls FindFoldedMatches(EditorFrame* frame) {
     Collapse(editor);
     Click(dialog, wxID_BACKWARD);
     Selection(editor, 0, 0, "original backward line search cannot find the multiline regex");
+    if (const auto actual = frame->GetStatusBar()->GetStatusText(StatusField::Feedback); actual != "No match found") {
+        const auto* focused = wxWindow::FindFocus();
+        std::fprintf(stderr, "Search feedback: actual='%s'; focus='%s'; query='%s'; regex=%d; selection=%lld..%lld\n",
+                     actual.utf8_str().data(), focused ? focused->GetName().utf8_str().data() : "<none>",
+                     query->GetValue().utf8_str().data(), static_cast<int>(regex->GetValue()),
+                     static_cast<long long>(editor->Send(GetSelectionStart)),
+                     static_cast<long long>(editor->Send(GetSelectionEnd)));
+    }
     Require(frame->GetStatusBar()->GetStatusText(StatusField::Feedback) == "No match found",
             "original backward multiline failure remains distinct from wrap success");
     Require(!editor->Send(GetLineVisible, 2) && !editor->Send(GetLineVisible, 5),
