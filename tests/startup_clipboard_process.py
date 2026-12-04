@@ -10,9 +10,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Process, bundle_application, environment, menu_id, menus, settings
+from localization_package import Child, Process, bundle_application, environment, menu_id, menus, settings, wait_child
 from resource_process import native_edit, wait_state
-from startup_multifile_process import launch_list
+from startup_multifile_process import launch_list, package_pids
 from startup_options_process import finish_start, pending_start, summary, unreadable
 
 PEER_TIMEOUT_SECONDS = 5
@@ -344,9 +344,77 @@ def dispatch(executable, peer, root):
                     if process.poll() is None:
                         process.terminate()
                         process.wait(timeout=10)
+            # Empty text is a real successful offer, distinct from the missing
+            # payload caused by revoking a sibling's native clipboard offer.
+            offer("utility-offer", "")
+            with launch_list(
+                executable,
+                root / (code + "-empty"),
+                root,
+                ["-rs", "-c", "+", *(str(target) for target in targets)],
+                2,
+                language=code,
+            ) as apps:
+                assert {Path(app.state["document_path"]) for app in apps} == set(targets)
+                for app in apps:
+                    target = Path(app.state["document_path"])
+                    original = b"first" if target == targets[0] else b"second"
+                    saved_history(app, root / (target.stem + "-empty-saved.txt"), original, original + b"\r\n\r\n")
+            assert [target.read_bytes() for target in targets] == [b"first", b"second"]
+            assert (executable.parent / "Notepad4.ini").read_bytes() == before
     print(
         "PASS: two-file parent exits, independent children import exactly once and preserve history/config in three locales"
     )
+    deferred_dispatch(executable, peer, root / "deferred")
+
+
+def deferred_dispatch(executable, peer, root):
+    root.mkdir()
+    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    missing = root / "missing.txt"
+    target = root / "second.txt"
+    target.write_bytes(b"second")
+    observed = root / "children"
+    observed.mkdir()
+    dialogs = Dialogs(root / "dialogs")
+    apps = []
+    with publisher(peer, root / "publisher") as offer:
+        offer("utility-offer", "once")
+        parent = pending_start(
+            executable,
+            root / "parent",
+            environment(executable, observed),
+            ("-c", "+", str(missing), str(target)),
+            root,
+        )
+        try:
+            assert parent.process.wait(timeout=5) == 0, "A pending child dialog does not retain the dispatcher"
+            sibling = wait_child(observed)
+            apps.append(sibling)
+            assert Path(sibling.state["document_path"]) == target
+            pending = package_pids(executable) - {sibling.process.pid}
+            assert len(pending) == 1, pending
+            blocked = Child(pending.pop())
+            window = dialogs.wait(blocked, "Create file?", message=missing.name)
+            saved_history(sibling, root / "second-saved.txt", b"second", b"second\r\nonce\r\n")
+            assert not missing.exists() and target.read_bytes() == b"second"
+            dialogs.answer(blocked, "no", window=window)
+            first = Process.attach(observed / str(blocked.pid), blocked, lambda state: state["shown"] == "1")
+            apps.append(first)
+            saved_history(first, root / "first-saved.txt", b"", b"once\r\n")
+            assert len(list(observed.iterdir())) == 2
+            assert not missing.exists() and target.read_bytes() == b"second"
+            for app in apps:
+                app.close()
+        finally:
+            for app in apps:
+                app.stop()
+            for pid in package_pids(executable) - {parent.process.pid}:
+                child = Child(pid)
+                child.terminate()
+                child.wait(timeout=5)
+            parent.stop()
+    print("PASS: unanswered native dialog permits sibling import and parent exit; answering resumes one real import")
 
 
 def loads(executable, peer, root):
