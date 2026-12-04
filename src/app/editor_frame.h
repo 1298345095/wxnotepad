@@ -149,6 +149,10 @@ private:
     void ExitApplication();
     std::shared_ptr<ApplicationTrayIcon> trayIcon_;
     bool trayFallback_ = false;
+#ifdef __WXGTK__
+    bool startupPaintPending_ = false;
+    bool trayMinimizePending_ = false;
+#endif
     bool explicitExit_ = false;
 #ifdef __WXMSW__
     struct FullScreenPlacement;

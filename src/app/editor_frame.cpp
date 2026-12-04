@@ -125,6 +125,20 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 }
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
+#ifdef __WXGTK__
+    if (startInTray) {
+        startupPaintPending_ = true;
+        Bind(wxEVT_PAINT, [this](wxPaintEvent& event) {
+            event.Skip();
+            // GTK's initial map/configure is asynchronous. Let the first paint
+            // commit before hiding the frame or requesting native minimization.
+            if (std::exchange(startupPaintPending_, false) && trayMinimizePending_)
+                CallAfter([this] {
+                    if (std::exchange(trayMinimizePending_, false)) MinimizeToTray();
+                });
+        });
+    }
+#endif
     Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
         if (event.IsIconized() && !trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
             MinimizeToTray();
@@ -327,6 +341,12 @@ void EditorFrame::Iconize(bool iconize) {
 }
 
 void EditorFrame::MinimizeToTray() {
+#ifdef __WXGTK__
+    if (startupPaintPending_) {
+        trayMinimizePending_ = true;
+        return;
+    }
+#endif
     if (trayIcon_) return;
     const wxWeakRef<EditorFrame> frame(this);
     trayIcon_ = std::make_shared<ApplicationTrayIcon>(
@@ -360,6 +380,9 @@ void EditorFrame::MinimizeToTray() {
 }
 
 void EditorFrame::RestoreFromTray(bool activate) {
+#ifdef __WXGTK__
+    trayMinimizePending_ = false;
+#endif
     const bool fromTray = static_cast<bool>(trayIcon_);
     trayIcon_.reset();
     trayFallback_ = false;
