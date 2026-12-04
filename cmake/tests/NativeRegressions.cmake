@@ -1593,3 +1593,6 @@ elseif(WIN32)
         "$<TARGET_FILE:clipboard_peer>" --cmake-dir "${CMAKE_BINARY_DIR}" --scenario tray)
 endif()
 set_tests_properties(packaged_startup_clipboard_tray PROPERTIES TIMEOUT 120)
+
+# Append to preserve the existing runner partitions and native case order.
+add_editor_test(observer_restart native_observer_restart_lifetime 30)
