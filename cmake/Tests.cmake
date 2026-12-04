@@ -100,5 +100,6 @@ foreach(language zh_CN zh_TW)
     set_tests_properties(original_update_timestamps_${language} PROPERTIES TIMEOUT 60)
 endforeach()
 
-# Append to preserve the existing runner partitions and native case order.
-add_editor_test(observer_restart native_observer_restart_lifetime 30)
+# Register in the final subdirectory to preserve existing CTest order.
+add_gui_program(observer_restart tests/observer_restart.cpp app_shell)
+add_subdirectory(tests/observer_restart)
