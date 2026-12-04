@@ -20,6 +20,10 @@
 #include <cwchar>
 #include <algorithm>
 #include <vector>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#include <gdk/gdkwayland.h>
+#endif
 
 namespace {
 struct StartupOptions : WindowRequest {
@@ -32,6 +36,7 @@ struct StartupOptions : WindowRequest {
     std::optional<unsigned> unsupportedSourceCodePage;
     wxString missingParameter;
     bool help = false;
+    bool clipboardImport = false;
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
     std::optional<ColorMode> colorMode;
@@ -221,7 +226,9 @@ struct StartupOptions : WindowRequest {
                                                   : SyntaxLanguage::Xml;
             schemeAlias = scheme;
             schemeName.clear();
-        } else if (option.CmpNoCase("ro") == 0)
+        } else if (option.CmpNoCase("c") == 0)
+            clipboardImport = true;
+        else if (option.CmpNoCase("ro") == 0)
             readOnly = true;
         else if (option.CmpNoCase("o") == 0)
             alwaysOnTop = true;
@@ -392,6 +399,8 @@ wxString StartupHelp() {
                        "-ns  Match an existing window only for the same file.\n"
                        "-r  Reuse an available window.\n"
                        "-rs  Reuse without a file; otherwise match only the same file.");
+    // TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
+    text += "\n\n" + _("-c  Import clipboard text once after opening the optional file, in a new window.");
     // TRANSLATORS: Original startup search options; keep all literal switches unchanged.
     text += "\n\n" + _("-m text  Find text after loading and any position jump.\n"
                        "-mr pattern  Find a regular expression.\n"
@@ -489,7 +498,7 @@ class NotepadApp final : public wxApp {
         }
     }
 
-    enum class StartupLoad { Load, Skip, Cancelled };
+    enum class StartupLoad { Load, Skip, Cancelled, Failed };
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
         bool skipLoad = options.startup.empty();
         if (options.ordinaryFile && !options.startup.empty()) {
@@ -513,6 +522,7 @@ class NotepadApp final : public wxApp {
                     startupExitCode_ = 0;
                     return StartupLoad::Cancelled;
                 }
+                if (result == MissingFileResult::Failed) return StartupLoad::Failed;
                 skipLoad = result != MissingFileResult::Created;
                 // Original FileLoad's Create branch initializes ANSI
                 // directly; an existing empty file goes through recoding.
@@ -549,7 +559,54 @@ class NotepadApp final : public wxApp {
         }
         if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
         if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
-        if (options.initialLocation && opened) GoToInitialLocation(*frame->Editor(), *options.initialLocation);
+        // Explicit No/fileless startup imports into the blank document. A
+        // failed target load keeps the existing clean fallback instead.
+        const bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
+#ifdef __WXGTK__
+        if (importClipboard && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default())) {
+            // Wayland delivers the clipboard offer only after this surface
+            // receives keyboard focus. Start capturing that offer in the
+            // activation callback, before another window can take focus.
+            auto complete = [this, frame, options, opened, importClipboard]() mutable {
+                if (!CompleteInitialFrame(frame, options, opened, importClipboard)) {
+                    startupExitCode_ = 2;
+                    frame->Destroy();
+                    ExitMainLoop();
+                }
+            };
+            if (frame->IsActive())
+                complete();
+            else
+                frame->Bind(wxEVT_ACTIVATE,
+                            [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
+                                event.Skip();
+                                if (event.GetActive() && pending) {
+                                    pending = false;
+                                    complete();
+                                }
+                            });
+            frame->Show();
+            frame->Editor()->SetFocus();
+            return true;
+        }
+#endif
+        return CompleteInitialFrame(frame, options, opened, importClipboard);
+    }
+
+    bool CompleteInitialFrame(EditorFrame* frame, StartupOptions& options, bool opened, bool importClipboard) {
+        const auto clipboard =
+            importClipboard ? frame->Editor()->ImportStartupClipboard() : StartupClipboardResult::Skipped;
+        if (clipboard == StartupClipboardResult::Failed) {
+            // TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
+            wxMessageBox(_("Could not read clipboard text. The document was not changed."),
+                         // TRANSLATORS: Title for a failed one-shot startup clipboard import.
+                         _("Clipboard Error"), wxOK | wxICON_ERROR, frame);
+            startupExitCode_ = 2;
+            return false;
+        }
+        const bool imported = clipboard == StartupClipboardResult::Imported;
+        if (options.initialLocation && (opened || imported))
+            GoToInitialLocation(*frame->Editor(), *options.initialLocation);
         frame->ApplyStartupFormat(options);
         frame->Show();
         frame->Editor()->SetFocus();
@@ -616,14 +673,19 @@ public:
             options.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
         const auto [reuse, single] =
             options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
-        const auto routed = WindowRouting::Route(options, reuse, single);
+        // Original ActivatePrevInst always gives /c its own editor process.
+        const auto routed =
+            options.clipboardImport ? WindowRouting::Result::NewWindow : WindowRouting::Route(options, reuse, single);
         if (routed != WindowRouting::Result::NewWindow) {
             startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
             return true;
         }
         return OpenInitialFrame(options);
     }
-    int OnRun() override { return startupExitCode_.has_value() ? *startupExitCode_ : wxApp::OnRun(); }
+    int OnRun() override {
+        const int result = startupExitCode_.has_value() ? *startupExitCode_ : wxApp::OnRun();
+        return startupExitCode_.value_or(result);
+    }
 #ifdef WXNOTEPAD_DIAGNOSTICS
     int OnExit() override {
         const int result = wxApp::OnExit();

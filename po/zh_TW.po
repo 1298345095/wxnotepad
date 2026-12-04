@@ -1121,6 +1121,11 @@ msgstr ""
 "UTF 拼寫可加連字號，例如 -utf-16-be-signature。\n"
 "-cr, -lf, -crlf, -cr-lf  轉換換行符號。"
 
+#. TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
+#: src/app/main.cpp
+msgid "-c  Import clipboard text once after opening the optional file, in a new window."
+msgstr "-c  開啟選用檔案後，在新視窗中一次匯入剪貼簿文字。"
+
 #. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
 #: src/app/main.cpp
 msgid ""
@@ -1870,6 +1875,11 @@ msgstr "清除取代歷程"
 msgid "Click here to &select default encoding."
 msgstr "點選此處選擇預設編碼(&S)。"
 
+#. TRANSLATORS: Title for a failed one-shot startup clipboard import.
+#: src/app/main.cpp
+msgid "Clipboard Error"
+msgstr "剪貼簿錯誤"
+
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close"
 msgstr "關閉"
@@ -2252,6 +2262,11 @@ msgstr "無法保留目標檔案的權限。"
 #, c-format
 msgid "Could not print \"%s\"."
 msgstr "無法列印「%s」。"
+
+#. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
+#: src/app/main.cpp
+msgid "Could not read clipboard text. The document was not changed."
+msgstr "無法讀取剪貼簿文字。文件未變更。"
 
 #. TRANSLATORS: IDM_FILE_READONLY_FILE metadata error; %s is the native Windows error.
 #: src/document/document_file.cpp
