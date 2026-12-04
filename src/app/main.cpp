@@ -444,6 +444,7 @@ class NotepadApp final : public wxApp {
     std::unique_ptr<SettingsStore> settings_;
     std::unique_ptr<ProcessObserver> observer_;
     std::unique_ptr<WindowRouting> routing_;
+    NativeLaunch::StartupClipboardCapture startupClipboardCapture_;
     std::optional<int> startupExitCode_;
     wxString desktopStartupId_;
     wxString waylandActivationToken_;
@@ -492,11 +493,15 @@ class NotepadApp final : public wxApp {
         arguments.emplace_back("-n");
         arguments.emplace_back("-");
         startupExitCode_ = 0;
+        bool waitForStartupClipboard = false;
+#ifdef __WXGTK__
+        waitForStartupClipboard = options.clipboardImport && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default());
+#endif
         for (const auto& file : options.files) {
             auto childArguments = arguments;
             childArguments.push_back(file);
             wxString error;
-            if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error)) {
+            if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error, waitForStartupClipboard)) {
                 wxMessageBox(error, _("Could not open file"), wxOK | wxICON_ERROR);
                 startupExitCode_ = 2;
             }
@@ -582,7 +587,10 @@ class NotepadApp final : public wxApp {
                     ExitMainLoop();
                 }
             };
-            if (frame->IsActive()) {
+            // The deferred dialog allowed siblings to start. Remap this frame
+            // after answering it so Wayland supplies a fresh focused offer.
+            if (startupClipboardCapture_.DeferredForDialog()) frame->Hide();
+            if (!startupClipboardCapture_.DeferredForDialog() && frame->IsActive()) {
                 complete();
                 return true;
             }
@@ -605,6 +613,7 @@ class NotepadApp final : public wxApp {
     bool CompleteInitialFrame(EditorFrame* frame, StartupOptions& options, bool opened, bool importClipboard) {
         const auto clipboard =
             importClipboard ? frame->Editor()->ImportStartupClipboard() : StartupClipboardResult::Skipped;
+        startupClipboardCapture_.Complete();
         if (clipboard == StartupClipboardResult::Failed) {
             // TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
             wxMessageBox(_("Could not read clipboard text. The document was not changed."),
