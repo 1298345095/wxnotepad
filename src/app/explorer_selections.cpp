@@ -1,6 +1,7 @@
 #include "app/explorer_selections.h"
 #include "app/desktop_launch.h"
 #include "diagnostics/trace.h"
+#include "diagnostics/print.h"
 #include <wx/window.h>
 #include <wx/weakref.h>
 #include <wx/filename.h>
@@ -65,6 +66,21 @@ bool HasReadyFolder(IShellWindows& windows, const wxString& directory) {
 bool SelectItem(const wxString& path) {
     auto* item = ILCreateFromPathW(path.wc_str());
     const HRESULT result = item ? SHOpenFolderAndSelectItems(item, 0, nullptr, 0) : E_FAIL;
+    if (FAILED(result)) {
+        const auto nativeError = GetLastError();
+        constexpr size_t NativePathCharacters = 32768;
+        wchar_t nativePath[NativePathCharacters]{};
+        const bool decoded = item && SHGetPathFromIDListEx(item, nativePath, NativePathCharacters, GPFIDL_DEFAULT);
+        DiagnosticPrint::Print(
+            stderr,
+            "Explorer selection failure: stage={} pid={} expected={} native={} decoded={} pidl_bytes={} "
+            "cidl=0 flags=0 hresult={:08x} last_error={}\n",
+            item ? "select-item" : "create-item-pidl", GetCurrentProcessId(), path.utf8_str().data(),
+            wxString(nativePath).utf8_str().data(), decoded, item ? ILGetSize(item) : 0,
+            static_cast<unsigned long>(result), nativeError);
+        std::fflush(stderr);
+        SetLastError(nativeError);
+    }
 #ifdef WXNOTEPAD_DIAGNOSTICS
     const auto nativeError = GetLastError();
     if (DiagnosticTrace::Enabled()) {
@@ -173,7 +189,20 @@ void ExplorerSelections::Poll(wxTimerEvent&) {
         }
         const bool selected = ready && SelectItem(request.path);
         if (closing_) return;
-        if (!selected) QueueFallback(request.directory);
+        if (!selected) {
+            if (!ready) {
+                const auto nativeError = GetLastError();
+                DiagnosticPrint::Print(
+                    stderr,
+                    "Explorer selection failure: stage=ready-timeout pid={} directory={} item={} "
+                    "timeout_ms={} selection_attempted=0\n",
+                    GetCurrentProcessId(), request.directory.utf8_str().data(), request.path.utf8_str().data(),
+                    std::chrono::duration_cast<std::chrono::milliseconds>(FolderReadyTimeout).count());
+                std::fflush(stderr);
+                SetLastError(nativeError);
+            }
+            QueueFallback(request.directory);
+        }
         state_->pending.erase(state_->pending.begin() + static_cast<ptrdiff_t>(index));
     }
     if (state_->pending.empty()) {

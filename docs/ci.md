@@ -180,6 +180,14 @@ error code under `Testing/Temporary/failure-evidence/clipboard-peer-<pid>/native
 The Explorer fixture's failure output includes the native child exit code and
 ReadyState/Busy values for its already observed owned folder windows. These
 failure-only records preserve the original exception and observation deadlines.
+The fixture writes `observer-<request>.json` with its known selection observations,
+polling errors and UTC/elapsed timing before further COM queries or expensive
+window capture; it then supplements the file with the existing readiness query.
+Ordinary native failure output distinguishes an expired folder-readiness wait,
+PIDL construction failure and a failed selection API call with its HRESULT.
+These records do not distinguish a successful API call with no visible effect
+from a selection subsequently cleared by Explorer, and absent logs do not prove
+success. The exact-item selection assertion and all original waits remain.
 
 On Windows the stock clipboard peer reserves clipboard access immediately before
 its single native EDIT paste, after wx's capacity preflight, using the remainder
