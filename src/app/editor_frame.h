@@ -24,6 +24,11 @@ enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
 struct StartupSearch;
+struct RestartDocumentOptions {
+    DocumentLoad::SourceDecoding source;
+    std::optional<bool> changeNotify;
+    std::optional<SyntaxLanguage> schemeAlias;
+};
 #ifdef __WXMSW__
 class ExplorerSelections;
 #endif
@@ -84,12 +89,11 @@ public:
     void ApplyStartupSearch(const StartupSearch& request, bool jumped);
     OpenResult OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                    std::optional<SyntaxLanguage> language, bool readOnly, Scintilla::Position line,
-                                   Scintilla::Position column, DocumentLoad::SourceDecoding source = {},
-                                   std::optional<bool> changeNotify = std::nullopt,
-                                   std::optional<SyntaxLanguage> schemeAlias = std::nullopt);
+                                   Scintilla::Position column, const RestartDocumentOptions& options = {});
     void SetStartupTitleExcerpt(const wxString& excerpt);
 
 private:
+    OpenStatus OpenWindowRequest(const WindowRequest& request, const wxString& path);
     void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);
     void AppendWindowOptions(wxMenu* view);
     void AppendEscapeFunctionOptions(wxMenu* view);

@@ -538,7 +538,7 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Load) {
             const auto result = frame->OpenRestartDocument(options.startup, options.encoding, options.scheme,
                                                            options.readOnly, options.line, options.column,
-                                                           options.source, options.changeNotify, options.schemeAlias);
+                                                           {options.source, options.changeNotify, options.schemeAlias});
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
                 if (!options.ordinaryFile) return false;

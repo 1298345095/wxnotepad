@@ -101,25 +101,27 @@ public:
             auto* widget = GTK_WIDGET(item->data);
             if (!gtk_widget_get_visible(widget)) continue;
             if (!GTK_IS_FILE_CHOOSER(widget)) continue;
-            if (!count_) {
-                char* directory = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(widget));
-                if (!directory) {
-                    ++folderPolls_;
-                    if (folderPolls_ < NativeFolderPolls) continue;
-                }
-                folder_ = wxString::FromUTF8(directory ? directory : "");
-                g_free(directory);
-                filters_ = NativeDialogs::FileTypes(widget);
-                ++count_;
-                if (destination_.empty()) {
+            if (count_) {
+                if (NativeDialogs::CanAcceptFile(widget, destination_)) {
                     Stop();
-                    NativeDialogs::Respond(widget, GTK_RESPONSE_CANCEL);
-                } else
-                    NativeDialogs::ChooseFile(widget, destination_);
-            } else if (NativeDialogs::CanAcceptFile(widget, destination_)) {
-                Stop();
-                NativeDialogs::Respond(widget, GTK_RESPONSE_ACCEPT);
+                    NativeDialogs::Respond(widget, GTK_RESPONSE_ACCEPT);
+                }
+                break;
             }
+            char* directory = gtk_file_chooser_get_current_folder(GTK_FILE_CHOOSER(widget));
+            if (!directory) {
+                ++folderPolls_;
+                if (folderPolls_ < NativeFolderPolls) continue;
+            }
+            folder_ = wxString::FromUTF8(directory ? directory : "");
+            g_free(directory);
+            filters_ = NativeDialogs::FileTypes(widget);
+            ++count_;
+            if (destination_.empty()) {
+                Stop();
+                NativeDialogs::Respond(widget, GTK_RESPONSE_CANCEL);
+            } else
+                NativeDialogs::ChooseFile(widget, destination_);
             break;
         }
         g_list_free(windows);
@@ -137,7 +139,8 @@ private:
         GList* windows = gtk_window_list_toplevels();
         for (auto* item = windows; item; item = item->next) {
             auto* widget = GTK_WIDGET(item->data);
-            if (!gtk_widget_get_visible(widget) || !GTK_IS_MESSAGE_DIALOG(widget)) continue;
+            if (!gtk_widget_get_visible(widget)) continue;
+            if (!GTK_IS_MESSAGE_DIALOG(widget)) continue;
             int response = GTK_RESPONSE_OK;
             if (!gtk_dialog_get_widget_for_response(GTK_DIALOG(widget), response)) response = GTK_RESPONSE_CLOSE;
             if (!gtk_dialog_get_widget_for_response(GTK_DIALOG(widget), response)) continue;
@@ -218,9 +221,9 @@ void Case(const std::filesystem::path& root, const wxString& raw, const wxString
             "cancelled chooser must not create a document");
 }
 void RequireLanguage(const EditorFrame& frame, int language) {
-    wxString expected = "&Save	Ctrl+S";
-    if (language == 2052) expected = wxString::FromUTF8("保存(&S)	Ctrl+S");
-    if (language == 1028) expected = wxString::FromUTF8("儲存(&S)	Ctrl+S");
+    wxString expected = "&Save\tCtrl+S";
+    if (language == 2052) expected = wxString::FromUTF8("保存(&S)\tCtrl+S");
+    if (language == 1028) expected = wxString::FromUTF8("儲存(&S)\tCtrl+S");
     DiagnosticPrint::Print(stdout, "language={} actual=[{}] expected=[{}]\n", language,
                            frame.GetMenuBar()->FindItem(wxID_SAVE)->GetItemLabel().utf8_str().data(),
                            expected.utf8_str().data());
@@ -268,16 +271,17 @@ void Workflow(const std::filesystem::path& root, const std::filesystem::path& pr
 }
 #ifndef __WXMSW__
 void InaccessibleDirectory(const std::filesystem::path& root, const std::filesystem::path& recentFile) {
+    using enum std::filesystem::perms;
     const auto denied = root / "denied";
     std::filesystem::create_directory(denied);
-    std::filesystem::permissions(denied, std::filesystem::perms::none);
+    std::filesystem::permissions(denied, none);
     try {
         Case(root / "inaccessible", Filename(denied), {}, recentFile);
     } catch (...) {
-        std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
+        std::filesystem::permissions(denied, owner_all);
         throw;
     }
-    std::filesystem::permissions(denied, std::filesystem::perms::owner_all);
+    std::filesystem::permissions(denied, owner_all);
 }
 #endif
 class DefaultDirectoryFixture {
@@ -296,7 +300,7 @@ public:
         wxTheApp->CallAfter([this] { Execute(); });
         return true;
     }
-    int Run() {
+    int Run() const {
         wxTheApp->OnRun();
         return result_;
     }

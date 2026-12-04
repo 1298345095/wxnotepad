@@ -1,5 +1,6 @@
 #include "native_fixture.h"
 #include "app/editor_frame.h"
+#include "diagnostics/print.h"
 #include "editor/editor_control.h"
 #include "file_command_driver.h"
 #include "file_helpers.h"
@@ -24,7 +25,7 @@ void Require(bool value, const char* message) {
 }
 
 void ReferenceStyles(EditorFrame* frame, const std::filesystem::path& directory, bool disabled) {
-    std::fprintf(stderr, "content-detection phase=reference disabled=%d\n", disabled);
+    DiagnosticPrint::Print(stderr, "content-detection phase=reference disabled={}\n", static_cast<int>(disabled));
     std::ifstream stream{std::filesystem::path(CONTENT_DETECTION_REFERENCE)};
     Require(stream.good(), "independently captured original style fixtures must exist");
     std::string line;
@@ -36,7 +37,7 @@ void ReferenceStyles(EditorFrame* frame, const std::filesystem::path& directory,
         for (auto& field : fields)
             Require(static_cast<bool>(std::getline(row, field, '\t')), "original fixture has all fields");
         if ((fields[0] == "1") != disabled) continue;
-        std::fprintf(stderr, "content-detection sample=%s\n", fields[1].c_str());
+        DiagnosticPrint::Print(stderr, "content-detection sample_index={}\n", samples + 1);
         const auto path = directory / fields[1];
         const auto bytes = TestFiles::Unhex(fields[2]);
         const auto styles = TestFiles::Unhex(fields[4]);
@@ -61,7 +62,7 @@ void ReferenceStyles(EditorFrame* frame, const std::filesystem::path& directory,
 }
 
 void Lifecycle(EditorFrame* frame, const std::filesystem::path& directory, bool disabled) {
-    std::fprintf(stderr, "content-detection phase=lifecycle disabled=%d\n", disabled);
+    DiagnosticPrint::Print(stderr, "content-detection phase=lifecycle disabled={}\n", static_cast<int>(disabled));
     const std::string prefix = disabled ? "disabled-" : "enabled-";
     const std::string json = "{\n  \"key\": 1\n}\n";
     const auto source = directory / (prefix + "lifecycle.unknown");
@@ -128,7 +129,7 @@ public:
         wxTheApp->CallAfter([this, initial] { Execute(initial); });
         return true;
     }
-    int Run() {
+    int Run() const {
         wxTheApp->OnRun();
         std::filesystem::remove_all(directory_);
         return result_;
@@ -146,7 +147,7 @@ private:
             std::puts("PASS: original complete style bytes, manual/Automatic/New/Open/Reload and native Save As");
             result_ = 0;
         } catch (const std::exception& error) {
-            std::fprintf(stderr, "FAIL: %s\n", error.what());
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
         }
         initial->Destroy();
         wxTheApp->ExitMainLoop();

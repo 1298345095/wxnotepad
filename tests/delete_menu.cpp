@@ -230,7 +230,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) { Execute(frame, language, ready); });
         return true;
     }
-    int Run() {
+    int Run() const {
         wxTheApp->OnRun();
         return result_;
     }

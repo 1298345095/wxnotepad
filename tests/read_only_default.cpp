@@ -180,7 +180,7 @@ public:
         });
         return true;
     }
-    int Run() {
+    int Run() const {
         wxTheApp->OnRun();
         return result_;
     }
