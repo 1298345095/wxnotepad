@@ -69,6 +69,18 @@ for ($taskIndex = 1; $taskIndex -le $Requests; $taskIndex++) {
     if ($null -eq $taskMatched) {
         Write-Host ('Owned folder observations: ' + ($taskObserved | ConvertTo-Json -Compress))
         Write-Host ('Explorer polling errors: ' + ($taskComErrors | ConvertTo-Json -Compress))
+        $taskReadiness = @{}
+        try {
+            foreach ($taskWindow in $taskShell.Windows()) {
+                $taskHandle = [string]$taskWindow.HWND
+                if (-not $taskObserved.ContainsKey($taskHandle)) { continue }
+                $taskReadiness[$taskHandle] = @{ ready_state = $taskWindow.ReadyState; busy = $taskWindow.Busy }
+            }
+        } catch {
+            $taskException = $_.Exception.GetBaseException()
+            Write-Host ('Owned Explorer readiness query failed: {0:X8} {1}' -f $taskException.HResult, $taskException.Message)
+        }
+        Write-Host ('Owned Explorer readiness: ' + ($taskReadiness | ConvertTo-Json -Compress))
         & "$PSScriptRoot/open_target_explorer_capture.ps1" -Root $Root -Evidence $Evidence `
             -Directory $taskDirectory -Item $taskItem -Request $taskIndex -CallerPid $taskCaller -Shell $taskShell -Existing $taskExisting
         throw "Native Explorer did not select the owned item: $taskItem"

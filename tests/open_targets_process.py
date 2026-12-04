@@ -170,7 +170,8 @@ def main():
             app = subprocess.Popen([str(executable)], cwd=folder, env=environment)
             try:
                 assert app.wait(timeout=45) == 0, "native target fixture must complete successfully"
-            except BaseException:
+            except BaseException as failure:
+                failure.add_note(f"Owned native target pid={app.pid}; exit code={app.returncode}")
                 print("Owned native windows:", process_windows(app), flush=True)
                 if sys.platform == "win32":
                     failure_output.mkdir(parents=True, exist_ok=True)

@@ -175,6 +175,12 @@ the failed paste is not answered with a successful result. The registered
 `native_windows_clipboard_peer_lifecycle` case checks this path with the real peer
 and verifies that it exits after acknowledging shutdown.
 
+Windows clipboard shape-read failures retain the command, failing native API and
+error code under `Testing/Temporary/failure-evidence/clipboard-peer-<pid>/native-read.txt`.
+The Explorer fixture's failure output includes the native child exit code and
+ReadyState/Busy values for its already observed owned folder windows. These
+failure-only records preserve the original exception and observation deadlines.
+
 On Windows the stock clipboard peer reserves clipboard access immediately before
 its single native EDIT paste, after wx's capacity preflight, using the remainder
 of its existing three-second activation budget. The control uses its platform
