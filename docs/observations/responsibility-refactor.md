@@ -141,6 +141,14 @@ transient-lock recovery, persistent-lock failure at five seconds, and propagatio
 of the original body exception. An exited-process control permitted EXE deletion
 with both handles open.
 
+The indentation settings process fixture later hit the same post-assertion
+WinError 32 in [PR #372](https://github.com/1298345095/wxnotepad/pull/372).
+It reuses this helper rather than adding another cleanup policy. All seven owned
+applications had exited in the controlled replay; a separate no-delete-sharing
+file handle reproduced the failure. The hosted holder remains unknown. A transient
+handle recovers, a persistent one still fails at the existing deadline, and an
+original body assertion remains a failure after cleanup succeeds.
+
 ### Native shortcut completion
 
 The X11 release helper used `wxYield()` inside an outer key-up/deadline loop.

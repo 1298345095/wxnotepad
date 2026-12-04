@@ -3,16 +3,16 @@
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
 from settings_process import Application, tabs
+from temporary_directory import TemporaryDirectory
 
 
 def main():
     source = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory(prefix="wxnotepad-indent-settings-") as name:
+    with TemporaryDirectory(prefix="wxnotepad-indent-settings-") as name:
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)
