@@ -1055,6 +1055,11 @@ msgstr ""
 "UTF 拼写可加连字符，例如 -utf-16-be-signature。\n"
 "-cr, -lf, -crlf, -cr-lf  转换换行符。"
 
+#. TRANSLATORS: Original temporary start-in-tray switch; keep -i unchanged.
+#: src/app/main.cpp
+msgid "-i  Start a separate instance in the tray when available; keep the saved tray preference."
+msgstr "-i  托盘可用时以独立进程启动到托盘；保留已保存的托盘偏好。"
+
 #. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
 #: src/app/main.cpp
 msgid ""
