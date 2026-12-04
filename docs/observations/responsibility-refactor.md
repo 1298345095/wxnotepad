@@ -149,6 +149,29 @@ file handle reproduced the failure. The hosted holder remains unknown. A transie
 handle recovers, a persistent one still fails at the existing deadline, and an
 original body assertion remains a failure after cleanup succeeds.
 
+### Native modal tree pointer preparation
+
+On Wayland, the tree-input fixture requests fullscreen to give its modal dialog a
+known private-output origin. A mapped view can precede the requested fullscreen
+transition. Under a controlled delayed request, measuring the checkbox at the
+initial allocation made the first real pointer removal fail. The existing
+three-second presentation wait now also observes native fullscreen state and
+matching GTK/native dimensions before measuring the pointer coordinates. The
+complete original fixture passes with that same delayed request; a mapped dialog
+which never becomes fullscreen still fails the original readiness check.
+The hosted checkbox failure did not retain enough pointer or geometry evidence
+to confirm this same cause. Historical Select Scheme readiness remains separate.
+
+### Folded search feedback failure evidence
+
+PR #372's Wayland coverage run failed the backward multiline search feedback
+assertion after its selection check passed. Related Release and coverage runs,
+the real predecessor in the same private session and a native pointer sweep did
+not reproduce it locally. The original assertion, inputs and deadline remain;
+only its failure branch records actual status text, focused control, query,
+regex option and selection. These observations do not expose the matcher result
+and are diagnostic evidence for the next natural failure, not a verified fix.
+
 ### Native shortcut completion
 
 The X11 release helper used `wxYield()` inside an outer key-up/deadline loop.
