@@ -137,6 +137,11 @@ msgid "%zu match"
 msgid_plural "%zu matches"
 msgstr[0] "%zu 個符合項目"
 
+#: src/app/editor_frame_edit_commands.cpp
+#, c-format
+msgid "%zu occurrences of the specified text have been replaced."
+msgstr "已取代指定文字的 %zu 處符合項目。"
+
 #: src/app/dialogs/find_replace_dialog.cpp
 #, c-format
 msgid "%zu replacement"
@@ -3466,6 +3471,10 @@ msgstr "國際碼 (IBM500)"
 msgid "Intrinsic"
 msgstr "內建函式"
 
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Invalid date/time format."
+msgstr "日期/時間格式無效。"
+
 #: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
 msgid "Invalid regular expression"
 msgstr "無效的正規表示式"
@@ -5721,7 +5730,7 @@ msgstr "此檔案中的換行字元不一致："
 msgid "The selected encoding (code page %u) is not migrated. The document was not changed."
 msgstr "所選編碼（字碼頁 %u）尚未移植。文件未變更。"
 
-#: src/app/editor_frame.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_edit_commands.cpp
 msgid "The specified text was not found."
 msgstr "找不到指定的文字。"
 
@@ -5738,6 +5747,7 @@ msgstr "此文件已有檔案名稱。"
 # Original Notepad4 zh-Hant: IDS_SELRECT; adapted where needed.
 #. TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
 #: src/app/dialogs/find_replace_dialog.cpp
+#: src/app/editor_frame_edit_commands.cpp
 msgid "This operation can't be perfomed within a rectangular selection."
 msgstr "此操作不能在矩形選取範圍內執行。"
 
@@ -6065,6 +6075,10 @@ msgstr "Tab 轉空白\tCtrl+Shift+S"
 #: src/app/editor_frame.cpp src/document/document_session.cpp
 msgid "Untitled"
 msgstr "未命名"
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Update &Timestamps\tShift+F5"
+msgstr "更新時間戳(&T)\tShift+F5"
 
 # Original Notepad4 zh-Hant: IDM_FILE_UPDATE_TIMESTAMP; adapted where needed.
 #: src/app/editor_frame_commands.cpp

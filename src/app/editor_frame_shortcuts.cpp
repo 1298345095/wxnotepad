@@ -118,6 +118,10 @@ bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
         ShowInsertTagDialog(this, *editor_);
         return true;
     }
+    if (event.GetKeyCode() == WXK_F5 && event.ShiftDown() && !event.ControlDown()) {
+        if (!event.AltDown() && !event.MetaDown()) UpdateTimestamps();
+        return true;
+    }
     if (event.GetKeyCode() == WXK_F5 && event.ControlDown()) {
         if (!event.AltDown() && !event.MetaDown()) InsertDateTime(!event.ShiftDown());
         return true;

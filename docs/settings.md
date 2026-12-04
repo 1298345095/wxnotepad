@@ -57,6 +57,15 @@ exit saves preserve the original fields in place. They do not create missing
 template keys. See [date/time insertion](observations/original-date-time.md) for
 the platform locale contract and verification.
 
+`[Settings2] TimeStamp` is the original load-only template for Edit > Special >
+Update Timestamps (Shift+F5). It is read at invocation, limited to 255 UTF-16
+units and split at its first `|` into a legacy regular expression and local-time
+format. ASCII spaces are trimmed from each part. A missing key uses
+`\$Date:[^\$]+\$ | $Date: %Y/%m/%d %H:%M:%S $`; an empty key, absent separator
+or empty part does nothing. Explicit and exit settings saves preserve the raw
+key without creating a missing one. See [date/time behavior](observations/original-date-time.md)
+for native-format differences and the approved no-op/history rules.
+
 The first slice restores `[Settings]` fields `ShowLineNumbers` (default `1`),
 `WordWrap` (default `1`), `ViewWhiteSpace` (default `0`) and `SaveSettings`
 (default `1`). Missing or invalid boolean values use the built-in default;
