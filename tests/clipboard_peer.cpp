@@ -270,6 +270,17 @@ private:
         if (command == "copy" || command == "wxcopy" || command == "nontext" || command == "paste" ||
             command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-") ||
             command == "startup-offer") {
+            // The startup publisher may already own native focus. Requesting
+            // another compositor switch would cycle away to the real KDE host.
+            if (command == "startup-offer" && HasNativeFocus()) {
+                activationStarted_ = std::chrono::steady_clock::now();
+                gestureRequested_ = false;
+                gestureReceived_ = false;
+                lastKey_ = {};
+                pendingCommand_ = command;
+                ContinuePendingCommand();
+                return;
+            }
             RecordStage("requesting-peer-focus");
             frame_->SetTitle(wxString::Format("wxnotepad clipboard focus: peer [%lu]", wxGetProcessId()));
             wxString focusFile;

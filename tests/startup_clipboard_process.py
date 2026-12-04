@@ -25,7 +25,7 @@ def publisher(executable, folder):
         peer = subprocess.Popen([str(executable), str(folder)], stdout=log, stderr=log)
 
         def request(command, text=None):
-            if sys.platform == "win32" and command == "utility-offer":
+            if command == "utility-offer":
                 command = "startup-offer"
             if text is not None:
                 (folder / "offer.txt").write_bytes(text.encode("utf-8"))
