@@ -101,7 +101,13 @@ def saved_history(app, destination, original, expected, caret=None):
         "0",
         "1",
     ), summary(app.state)
+    assert (app.state["caret_position"], app.state["selection_start"], app.state["selection_end"]) == (
+        str(len(original)),
+    ) * 3, summary(app.state)
     shortcut(app, "Ctrl+Y")
+    assert (app.state["caret_position"], app.state["selection_start"], app.state["selection_end"]) == (
+        str(len(expected)),
+    ) * 3, summary(app.state)
     app.send("save", str(destination))
     assert destination.read_bytes() == expected
     shortcut(app, "Ctrl+Z")
@@ -437,6 +443,61 @@ def busy(executable, peer, root):
     print("PASS: native text offer/read failure reports a localized error without successful import or readiness")
 
 
+def tray(executable, peer, root):
+    from minimize_to_tray_process import native_publication
+    from start_in_tray_process import native_hidden
+
+    before = settings(executable.parent / "Notepad4.ini", 1033, "MinimizeToTray=0\nDefaultEncoding=3\n")
+    target = root / "target.txt"
+    original = b"alpha\r\nsecond"
+    target.write_bytes(original)
+    env = environment(executable, root / "children")
+    with publisher(peer, root / "publisher") as offer:
+        for index, options in enumerate((("-c", "-i"), ("-i", "-c"))):
+            offer("utility-offer", "once")
+            app = pending_start(
+                executable,
+                root / f"tray-{index}",
+                env,
+                (*options, "-utf16", "-lf", "-g", "3,1", "-m", "once", str(target)),
+                root,
+            )
+            requester = None
+            try:
+                app.state = wait_state(app.folder, app.process, lambda state: state["shown"] == "0")
+                assert native_publication(app), "Combined clipboard startup publishes a real restoration entry"
+                native_hidden(app)
+                assert (app.state["length"], app.state["encoding"], app.state["bom"], app.state["eol_mode"]) == (
+                    "18",
+                    "UTF-16LE",
+                    "1",
+                    "2",
+                ), summary(app.state)
+                assert (app.state["selection_start"], app.state["selection_end"]) == ("13", "17"), summary(app.state)
+                requester = pending_start(executable, root / f"restore-{index}", env, ("-r",), root)
+                assert requester.process.wait(timeout=5) == 0
+                app.state = wait_state(app.folder, app.process, lambda state: state["shown"] == "1")
+                app.send("snapshot")
+                assert not native_publication(app)
+                shortcut(app, "Ctrl+Z")
+                assert app.state["length"] == "21" and app.state["can_undo"] == "1"
+                shortcut(app, "Ctrl+Z")
+                assert app.state["length"] == "13" and app.state["dirty"] == "0" and app.state["can_undo"] == "0"
+                shortcut(app, "Ctrl+Y")
+                shortcut(app, "Ctrl+Y")
+                destination = root / f"saved-{index}.txt"
+                app.send("save", str(destination))
+                assert destination.read_bytes() == b"\xff\xfe" + "alpha\nsecond\nonce\n".encode("utf-16-le")
+                assert target.read_bytes() == original
+                app.close()
+            finally:
+                app.stop()
+                if requester:
+                    requester.stop()
+    assert (executable.parent / "Notepad4.ini").read_bytes() == before
+    print("PASS: /c+i in both orders imports, jumps, converts and searches before native tray hide/restoration")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -444,7 +505,7 @@ def main():
     parser.add_argument("--cmake-dir", required=True, type=Path)
     parser.add_argument(
         "--scenario",
-        choices=("startup", "files", "ordering", "routing", "dispatch", "loads", "busy"),
+        choices=("startup", "files", "ordering", "routing", "dispatch", "loads", "busy", "tray"),
         default="startup",
     )
     args = parser.parse_args()
@@ -461,6 +522,7 @@ def main():
                 "dispatch": dispatch,
                 "loads": loads,
                 "busy": busy,
+                "tray": tray,
             }[args.scenario](executable, args.peer.resolve(), root)
         finally:
             shutil.copytree(root, evidence, ignore=shutil.ignore_patterns("bundle"))

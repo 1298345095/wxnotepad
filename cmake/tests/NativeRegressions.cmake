@@ -1580,3 +1580,16 @@ if(UNIX AND NOT APPLE)
         --fallback)
     set_tests_properties(packaged_start_in_tray_no_host packaged_start_in_tray_publication_rejected PROPERTIES TIMEOUT 120)
 endif()
+
+if(UNIX AND NOT APPLE)
+    add_test(NAME packaged_startup_clipboard_tray COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/startup_clipboard_process.py" "$<TARGET_FILE:wxnotepad>"
+        "$<TARGET_FILE:clipboard_peer>" --cmake-dir "${CMAKE_BINARY_DIR}" --scenario tray)
+elseif(WIN32)
+    add_test(NAME packaged_startup_clipboard_tray COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_SOURCE_DIR}/tests/startup_clipboard_process.py" "$<TARGET_FILE:wxnotepad>"
+        "$<TARGET_FILE:clipboard_peer>" --cmake-dir "${CMAKE_BINARY_DIR}" --scenario tray)
+endif()
+set_tests_properties(packaged_startup_clipboard_tray PROPERTIES TIMEOUT 120)
