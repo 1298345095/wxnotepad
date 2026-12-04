@@ -1018,6 +1018,9 @@ successful publication before delivering the native close event exactly once.
 The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.
+The native Restart lifetime regression queues the real menu command between
+observer callbacks and requires parent destruction and an independent native child.
+It rejects menu updates after parent destruction has been scheduled.
 
 If `original_shebang_settings` fails, it copies the existing native dialog state
 and Weston scene snapshots, observer files, owned fixtures and configuration into
