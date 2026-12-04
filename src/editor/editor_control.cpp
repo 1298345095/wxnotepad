@@ -23,26 +23,10 @@ wxDEFINE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 
 namespace {
 bool HandleControlDelete(EditorControl& editor, const wxKeyEvent& event) {
-    using enum Scintilla::Message;
     if (!event.ControlDown() || event.ShiftDown() || event.AltDown() || event.MetaDown() ||
         (event.GetKeyCode() != WXK_BACK && event.GetKeyCode() != WXK_DELETE))
         return false;
-    // Notepad4 CMD_CTRLBACK/CMD_CTRLDEL precede the core key map.
-    if (const auto caret = editor.Send(GetCurrentPos); caret != editor.Send(GetAnchor)) {
-        editor.Send(SetSel, caret, caret);
-    } else {
-        const auto line = editor.Send(LineFromPosition, caret);
-        const auto start = editor.Send(PositionFromLine, line);
-        if (event.GetKeyCode() == WXK_BACK) {
-            auto message = DelWordLeft;
-            if (caret == start)
-                message = DeleteBack;
-            else if (caret <= editor.Send(GetLineIndentPosition, line))
-                message = DelLineLeft;
-            editor.Send(message);
-        } else
-            editor.Send(start == editor.Send(GetLineEndPosition, line) ? LineDelete : DelWordRight);
-    }
+    editor.DeleteWord(event.GetKeyCode() == WXK_BACK);
     return true;
 }
 } // namespace
@@ -395,6 +379,27 @@ void EditorControl::CutLine() {
 
 void EditorControl::DeleteLine() {
     Send(Message::LineDelete);
+}
+
+void EditorControl::DeleteWord(bool left) {
+    using enum Scintilla::Message;
+    // Notepad4 CMD_CTRLBACK/CMD_CTRLDEL precede the core key map. Share these
+    // host overrides with the menu, including selection collapse in read-only mode.
+    if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor)) {
+        Send(SetSel, caret, caret);
+    } else {
+        const auto line = Send(LineFromPosition, caret);
+        const auto start = Send(PositionFromLine, line);
+        if (left) {
+            auto message = DelWordLeft;
+            if (caret == start)
+                message = DeleteBack;
+            else if (caret <= Send(GetLineIndentPosition, line))
+                message = DelLineLeft;
+            Send(message);
+        } else
+            Send(start == Send(GetLineEndPosition, line) ? LineDelete : DelWordRight);
+    }
 }
 
 void EditorControl::JumpToPosition(intptr_t position) {

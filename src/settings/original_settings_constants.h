@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 enum FindReplaceOption {
     FindReplaceOption_UseBoostRegex = 1,
     FindReplaceOption_TransparentMode = 2,
@@ -54,6 +56,8 @@ enum class WrapContinuationIndent { None, OneCharacter, TwoCharacters, OneLevel,
 
 namespace OriginalSettingLimits {
 inline constexpr int MinRecentFiles = 32;
+// Original MAX_PATH buffer, excluding its terminating NUL.
+inline constexpr size_t DirectoryPathUtf16Units = 259;
 inline constexpr int MaxTabWidth = 256;
 inline constexpr int MaxLongLineColumn = 4096;
 } // namespace OriginalSettingLimits

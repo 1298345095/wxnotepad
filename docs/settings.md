@@ -11,6 +11,16 @@ instance uses that same resolved path for settings writes and passes it to
 New Window, Open in New Window and Restart. A missing selected file uses
 built-in defaults without creating a file during configuration selection.
 
+`[Settings2] DefaultDirectory` supplies the original load-only default for Open,
+first Save and Save As. An explicit workflow location and the current file's
+parent take precedence; an empty default uses the first recent file's parent,
+then the launch working directory. Environment variables expand when a chooser
+opens, and relative paths resolve from the executable directory in portable,
+system-user and custom configuration modes. Settings saves retain the original
+field without rewriting it. Native unavailable-path fallback and Linux handling
+of imported Windows paths are documented in
+[DefaultDirectory observations](observations/default-directory.md).
+
 `[Settings] AlwaysOnTop` defaults to `0`. Settings > Window Options > Always On
 Top, Alt+Shift+T and optional toolbar identity 26 toggle the same native frame.
 The preference follows Save Settings Now and Save Settings On Exit; default `0`
@@ -56,6 +66,16 @@ configuration overlay. An existing INI takes precedence over a distribution's
 fields. This is a partial original-settings implementation, not complete settings
 or appearance import.
 
+`[Settings2] ReadOnlyMode` defaults to `0` and uses the original boolean parser.
+When enabled, each successful file load starts in Read Only Mode; New remains
+writable. F10 changes only the current document. Reload or another file load
+reapplies the configured default. The original `/ro` switch instead protects one
+successful file load; without a startup file it waits for the first file, leaving
+the untitled document writable. Failed or cancelled loads retain the document's
+text, format, history and live protection. This preference is load-only: explicit
+and exit saves preserve its original field and never create a missing key.
+See [read-only load observations](observations/read-only-default.md).
+
 View → Show CallTip uses `[Settings] ShowCallTip`: `0` or absent is Off,
 `1` is RGBA, `2` is ARGB, `3` is BGRA, and `4` is ABGR. The mode changes the
 editor's dwell setting immediately and is written by Save Settings Now or
@@ -67,7 +87,30 @@ first-line interpreter guessing; NoCGIGuess disables the interpreter guess while
 retaining known extension selection. They use the same original boolean parser
 and store lifecycle. Save Settings Now and enabled exit saving persist AutoSelect
 in `[Styles]`; NoCGIGuess remains an original load-only flag, preserved in place.
-`NoAutoDetection` does not disable original shebang guessing.
+`[Settings2] NoAutoDetection` defaults to `0` and uses the same leading-`0`/`1`
+boolean semantics. It is load-only: saving settings preserves its existing
+spelling/value and unrelated INI content, and does not create an absent key.
+Portable/default-file import and installed user configuration use the same
+loader. The preference takes effect when selecting syntax, without changing
+source decoding, the current encoding, BOM, document text or disk bytes.
+
+With AutoSelect enabled, filename associations, ambiguous suffixes, CGI
+interpreter handling, and the early HTML/XML/shebang stage run first. An
+unselected scheme can then use a `mode:` file variable, followed by the
+original DOS-437 ANSI Art fallback. NoAutoDetection controls only the final
+bounded C++/Config/Shell/JSON/INI/YAML content scan. With that scan disabled,
+an unmatched dotfile still selects Config when filename selection identified
+it as a dotfile. Other unmatched files use DefaultScheme. AutoSelect disabled
+skips filename and early prefix selection; file mode, DOS-437 fallback and the
+independently enabled final scan still run. NoHTMLGuess and NoCGIGuess retain
+their narrower meanings. NoFileVariables gates file mode independently of
+encoding-tag detection.
+
+Manual and startup explicit schemes retain precedence. Same-path reload keeps
+the current scheme; choosing Automatic rechecks current text and loaded file
+variables. New clears document overrides. Save As with the current/specific
+scheme retains that choice; All Files applies these automatic stages to the new
+path. See [content detection observations](observations/content-detection.md).
 
 `FixLineEndings` and `FixTrailingBlanks` both default to `0`. Their original
 options are in File → Line Endings → Default: Ensure consistent line endings when saving,

@@ -143,3 +143,41 @@ endif()
 add_test(NAME observed_process_shutdown COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/observed_shutdown_process.py" "$<TARGET_FILE:wxnotepad>")
 set_tests_properties(observed_process_shutdown PROPERTIES TIMEOUT 45)
+
+add_test(NAME original_content_detection COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}")
+set_tests_properties(original_content_detection PROPERTIES TIMEOUT 90)
+
+add_test(NAME original_content_detection_variables COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario variables)
+set_tests_properties(original_content_detection_variables PROPERTIES TIMEOUT 90)
+
+add_test(NAME original_content_detection_auto_select COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario auto-select)
+set_tests_properties(original_content_detection_auto_select PROPERTIES TIMEOUT 90)
+foreach(scenario IN ITEMS dos stages encodings mode-association mode-prefix)
+    add_test(NAME original_content_detection_${scenario} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ${scenario})
+    set_tests_properties(original_content_detection_${scenario} PROPERTIES TIMEOUT 90)
+endforeach()
+foreach(language IN ITEMS en zh_CN zh_TW)
+    add_test(NAME original_content_detection_settings_${language} COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario settings --language ${language})
+    set_tests_properties(original_content_detection_settings_${language} PROPERTIES TIMEOUT 90)
+endforeach()
+if(UNIX)
+    add_test(NAME original_content_detection_installed COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --scenario installed)
+    set_tests_properties(original_content_detection_installed PROPERTIES TIMEOUT 90)
+endif()
+add_gui_program(content_detection_lifecycle tests/content_detection_lifecycle.cpp app_shell)
+target_compile_definitions(content_detection_lifecycle PRIVATE
+    "CONTENT_DETECTION_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/content_detection_reference.tsv\"")
+add_test(NAME original_content_detection_native_lifecycle COMMAND content_detection_lifecycle)
+set_tests_properties(original_content_detection_native_lifecycle PROPERTIES TIMEOUT 90)

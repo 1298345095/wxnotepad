@@ -666,7 +666,12 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     const bool samePath = !path_.empty() && *plan.source == path_;
 #endif
     const auto view = CaptureReloadView(editor_);
-    const bool keepReadOnly = samePath && editor_.Send(Scintilla::Message::GetReadOnly);
+    const auto* open = std::get_if<DocumentLoad::Open>(&intent);
+    const bool keepReadOnly =
+        samePath && (!open || open->preserveReadOnly) && editor_.Send(Scintilla::Message::GetReadOnly);
+    // FileLoad sets Current before reading; a failed same-path load keeps it
+    // pending even if F10 is subsequently released before opening another file.
+    pendingReadOnly_ |= keepReadOnly;
     wxFileName loadPath(*plan.source);
     loadPath.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
                        wxPATH_NORM_SHORTCUT);
@@ -691,22 +696,23 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     auto& loaded = std::get<LoadedDocument>(candidate);
     const auto result = Replace(loaded.text, loadPath.GetFullPath(),
                                 EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem),
-                                samePath, std::move(loaded.raw), plan.largeFileMode);
+                                samePath, std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
     if (result.status != OpenStatus::Opened) return result;
     originalEncoding_ = CurrentEncoding();
-    fileVariables_ = std::move(loaded.variables);
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view
     // or resolving a saved visual column against the new tab width.
     if (configureLoadedDocument) configureLoadedDocument();
-    if (keepReadOnly || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
+    if (pendingReadOnly_ || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
+    pendingReadOnly_ = false;
     if (samePath) RestoreReloadView(editor_, view);
     StopAutoSave(!samePath);
     return result;
 }
 
 OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
-                                    bool keepLanguage, NativeByteRanges raw, bool largeFileMode) {
+                                    bool keepLanguage, NativeByteRanges raw, bool largeFileMode,
+                                    OriginalFileVariables variables) {
     using enum Scintilla::Message;
     const auto lineEndings = CountLineEndings(bytes);
     // Pinned EditSetNewText includes the extra CR per line needed by a later
@@ -750,6 +756,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(SetChangeHistory, changeHistory);
     editor_.Send(SetUndoSelectionHistory, selectionHistory);
     path_ = path;
+    fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
     encoding_ = encoding.encoding;
     hasBom_ = encoding.bom;
@@ -964,7 +971,11 @@ bool DocumentSession::DetectAutomaticLanguage() {
     // filename/shebang/markup guess. DetectLanguage retains both limits.
     std::array<char, SyntaxDetectionLimits::DocTypeBytes + 1> prefix{};
     editor_.Send(Scintilla::Message::GetText, prefix.size() - 1, reinterpret_cast<intptr_t>(prefix.data()));
-    const auto detected = DetectLanguage(path_, prefix.data(), detection_);
+    const auto mode = fileVariables_.mode ? std::string_view(*fileVariables_.mode) : std::string_view{};
+    // Pinned EditEncoding::Encoding_Init sets g_DOSEncoding to DOS-437, using
+    // the native OEM identity only when its code page is also 437.
+    const bool dosEncoding = encoding_ == FileEncoding::Dos437 && !systemDefaultEncoding_;
+    const auto detected = DetectLanguage(path_, prefix.data(), detection_, mode, dosEncoding);
     automaticLanguage_ = detected ? detected->schemeLanguage : detection_.defaultLanguage;
     markupDialect_ = detected ? detected->markupDialect : std::nullopt;
     if (automaticLanguage_ == SyntaxLanguage::Csv) {

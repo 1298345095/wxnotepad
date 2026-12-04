@@ -44,8 +44,10 @@ struct OriginalSettings {
     bool singleFileInstance = true;
     bool stickyWindowPosition = false;
     bool multiFileArg = false;
+    bool readOnlyMode = false;
     wxString openWithDirectory;
     wxString favoritesDirectory;
+    wxString defaultDirectory;
     int runCommandWidthDIP = 0;
     uint16_t uiLanguage = UILanguage::System;
     bool showMenu = true;
@@ -79,6 +81,7 @@ struct OriginalSettings {
     wxString favoriteSchemes;
     bool noCgiGuess = false;
     bool noHtmlGuess = false;
+    bool noAutoDetection = false;
     bool fixLineEndings = false;
     bool fixTrailingBlanks = false;
     PrintOptions printing;

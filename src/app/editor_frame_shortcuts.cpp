@@ -65,6 +65,14 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
 }
 
 bool EditorFrame::HandleEditingCommandKey(const wxKeyEvent& event) {
+    // GTK's Wayland accelerator matching can route Shift+Ctrl+Backspace to
+    // Ctrl+Backspace. Preserve the original exact modifiers before that match.
+    if (event.GetModifiers() == (wxMOD_CONTROL | wxMOD_SHIFT) &&
+        (event.GetKeyCode() == WXK_BACK || event.GetKeyCode() == WXK_DELETE)) {
+        editor_->Send(event.GetKeyCode() == WXK_BACK ? Scintilla::Message::DelLineLeft
+                                                     : Scintilla::Message::DelLineRight);
+        return true;
+    }
     if (event.GetKeyCode() == 'I' && event.ControlDown() && !event.AltDown()) {
         if (event.ShiftDown() && !event.MetaDown())
             editor_->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);

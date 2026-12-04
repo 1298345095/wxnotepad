@@ -99,37 +99,38 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         path = dialog.Choose().value_or(wxString{});
     }
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
-    if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?"))) {
-        bool load = true;
-        auto source = request.source;
-        if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
-            const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
-            load = creation == MissingFileResult::Created;
-            if (creation == MissingFileResult::Failed) status = OpenStatus::Failed;
-            if (const auto native = load && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)
-                                        ? NativeEncodingChoice()
-                                        : std::nullopt)
-                source = *native;
-        }
-        if (load) {
-            const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly,
-                                                    request.line, request.column, source, request.changeNotify);
-            status = result.status;
-            if (status == OpenStatus::Opened) {
-                ApplyStartupFormat(request);
-                if (request.titleExcerpt && !request.titleExcerpt->empty())
-                    SetStartupTitleExcerpt(*request.titleExcerpt);
-            }
-            if (status == OpenStatus::Failed)
-                // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
-                wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
-        }
-    }
+    if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?")))
+        status = OpenWindowRequest(request, path);
     // Original WM_COPYDATA jumps even when Save/Discard/Open was cancelled.
     if (request.initialLocation) GoToInitialLocation(*editor_, *request.initialLocation);
     if (status == OpenStatus::Opened && request.search)
         ApplyStartupSearch(*request.search, request.initialLocation.has_value());
+    // Original WM_COPYDATA consumes Current even when its requested load fails
+    // or is cancelled. The persistent Settings2 default remains independent.
+    document_.SetReadOnlyOnNextLoad(false);
     return status;
+}
+
+OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
+    auto source = request.source;
+    if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
+        const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
+        if (creation != MissingFileResult::Created)
+            return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
+        if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
+            if (const auto native = NativeEncodingChoice()) source = *native;
+        }
+    }
+    const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line,
+                                            request.column, {source, request.changeNotify, std::nullopt});
+    if (result.status == OpenStatus::Opened) {
+        ApplyStartupFormat(request);
+        if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);
+    }
+    if (result.status == OpenStatus::Failed)
+        // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
+        wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
+    return result.status;
 }
 
 void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
@@ -173,37 +174,37 @@ bool EditorFrame::Restart() {
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,
                                             Scintilla::Position line, Scintilla::Position column,
-                                            DocumentLoad::SourceDecoding source, std::optional<bool> changeNotify,
-                                            std::optional<SyntaxLanguage> schemeAlias) {
+                                            const RestartDocumentOptions& options) {
+    if (readOnly) document_.SetReadOnlyOnNextLoad(true);
     const auto previousLanguage = document_.EffectiveLanguage();
     // Original Unicode/ANSI switches apply after automatic loading. Legacy -e
     // selects source decoding, including the native OEM encoding identity.
-    const bool explicitSource = !std::holds_alternative<std::monostate>(source);
+    const bool explicitSource = !std::holds_alternative<std::monostate>(options.source);
     const bool selectAfterLoad =
         encoding && (explicitSource ||
                      (!encoding->systemOem &&
                       (encoding->systemDefault || encoding->encoding == FileEncoding::Utf8 ||
                        encoding->encoding == FileEncoding::Utf16Le || encoding->encoding == FileEncoding::Utf16Be)));
-    const DocumentLoad::SourceDecoding decoding = explicitSource ? std::move(source)
+    const DocumentLoad::SourceDecoding decoding = explicitSource ? options.source
                                                   : !selectAfterLoad && encoding
                                                       ? DocumentLoad::SourceDecoding(*encoding)
                                                       : DocumentLoad::SourceDecoding{};
     const auto result =
         path.empty() ? OpenResult{OpenStatus::Opened, {}} : LoadFile(DocumentLoad::Open{path, decoding});
     if (result.status != OpenStatus::Opened) return result;
-    if (!path.empty() && changeNotify.has_value()) {
+    if (!path.empty() && options.changeNotify.has_value()) {
         // Pinned InitInstance/WM_COPYDATA override only a successfully loaded
         // file, retaining watch options and resetting the mode on the next file.
-        auto options = fileWatchingOptions_;
-        options.mode = *changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
-        options.resetOnNewFile = true;
-        SetFileWatchingOptions(options);
+        auto watching = fileWatchingOptions_;
+        watching.mode = *options.changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
+        watching.resetOnNewFile = true;
+        SetFileWatchingOptions(watching);
     }
     if (selectAfterLoad) document_.SelectEncoding(*encoding);
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
-    if (schemeAlias && previousLanguage == *schemeAlias)
-        ChooseLanguage(*schemeAlias);
+    if (options.schemeAlias && previousLanguage == *options.schemeAlias)
+        ChooseLanguage(*options.schemeAlias);
     else if (language)
         ChooseLanguage(*language, true);
     if (line > 0 && column > 0) {
@@ -212,7 +213,7 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
         editor_->Send(Scintilla::Message::GotoPos, static_cast<uintptr_t>(position));
         editor_->Send(Scintilla::Message::ScrollCaret);
     }
-    if (readOnly) editor_->Send(Scintilla::Message::SetReadOnly, 1);
+    if (readOnly && !path.empty()) editor_->Send(Scintilla::Message::SetReadOnly, 1);
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
     return result;

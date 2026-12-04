@@ -317,7 +317,7 @@ wxString AssociationExtensions(std::optional<SyntaxLanguage> language, std::stri
 }
 
 std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, const SyntaxExtensions& extensions,
-                                                 const wxString& favoriteSchemes) {
+                                                 const wxString& favoriteSchemes, bool matchName = false) {
     auto associations = originalSyntaxAssociations;
     // Styles.cpp::Style_SetFavoriteSchemes keeps both text schemes fixed, then
     // moves each configured favorite ahead of the remaining original schemes.
@@ -333,6 +333,11 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
     }
     for (const auto& [identity, stockExtensions] : associations) {
         const auto language = SyntaxFromOriginalSchemeId(identity);
+        if (matchName) {
+            if (language && wxString::FromUTF8(SyntaxSettingsSection(*language)).Lower().StartsWith(extension.Lower()))
+                return language;
+            continue;
+        }
         const auto effective = AssociationExtensions(language, stockExtensions, extensions);
         wxStringTokenizer candidates(effective, "; \t\r\n", wxTOKEN_STRTOK);
         while (candidates.HasMoreTokens())
@@ -389,11 +394,29 @@ SyntaxLanguage LanguageForPath(const wxString& path, const SyntaxExtensions& ext
 }
 
 namespace {
+std::optional<SyntaxLanguage> FileModeLanguage(std::string_view mode, std::string_view prefix,
+                                               const SyntaxDetectionOptions& options) {
+    if (mode.empty()) return std::nullopt;
+    const auto name = wxString::FromUTF8(mode.data(), mode.size());
+    if (!options.noCgiGuess && (name.CmpNoCase("cgi") == 0 || name.CmpNoCase("fcgi") == 0)) {
+        if (const auto interpreter = SniffInterpreter(prefix)) return interpreter;
+    }
+    if (options.autoSelect) {
+        if (const auto ambiguous = SniffAmbiguousSuffix(name.Lower(), prefix)) return ambiguous;
+    }
+    if (const auto associated = AssociatedLanguage(name, options.extensions, options.favoriteSchemes))
+        return SyntaxSettingsLanguage(*associated);
+    if (name.length() >= 3) return AssociatedLanguage(name, options.extensions, options.favoriteSchemes, true);
+    return std::nullopt;
+}
+
 std::optional<DetectedSyntax> DetectUnassociatedLanguage(const wxString& path, std::string_view prefix,
-                                                         FilenameMatch match, bool noHtmlGuess,
-                                                         std::optional<SyntaxLanguage> interpreter) {
+                                                         FilenameMatch match, const SyntaxDetectionOptions& options,
+                                                         std::optional<SyntaxLanguage> interpreter,
+                                                         std::optional<SyntaxLanguage> fileMode = {},
+                                                         bool dosEncoding = false) {
     using enum SyntaxLanguage;
-    if (auto markup = SniffMarkupFamily(prefix, match, noHtmlGuess)) {
+    if (auto markup = SniffMarkupFamily(prefix, match, options.noHtmlGuess)) {
         const auto dialect = DetectMarkupDocType(prefix);
         // Pinned Style_SetLexerFromFile promotes a prefix-selected XML
         // family only for WEB; other sniffed dialects retain that family.
@@ -402,19 +425,19 @@ std::optional<DetectedSyntax> DetectUnassociatedLanguage(const wxString& path, s
     }
     if (interpreter) return DetectedSyntax{*interpreter};
     if (match == FilenameMatch::Unknown) {
-        if (const auto sniffed = SniffOriginalContent(prefix, wxFileName(path).GetFullName().StartsWith(".")))
-            return DetectedSyntax{*sniffed};
+        if (fileMode) return DetectedSyntax{*fileMode};
+        if (dosEncoding) return DetectedSyntax{AnsiArt};
+        const bool dotFile = wxFileName(path).GetFullName().StartsWith(".");
+        if (options.noAutoDetection) return dotFile ? std::optional{DetectedSyntax{Config}} : std::nullopt;
+        if (const auto sniffed = SniffOriginalContent(prefix, dotFile)) return DetectedSyntax{*sniffed};
     }
     return match == FilenameMatch::Config ? std::optional{DetectedSyntax{Config}} : std::nullopt;
 }
-} // namespace
-
-std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_view prefix,
-                                             SyntaxDetectionOptions options) {
+std::optional<DetectedSyntax> DetectAutomaticPath(const wxString& path, std::string_view prefix,
+                                                  const SyntaxDetectionOptions& options,
+                                                  std::optional<SyntaxLanguage> interpreter) {
     using enum SyntaxLanguage;
-    if (!options.autoSelect) return std::nullopt;
     auto extension = FileExtension(path).Lower();
-    const auto interpreter = options.noCgiGuess ? std::nullopt : SniffInterpreter(prefix);
     if (const auto ambiguous = SniffAmbiguousSuffix(extension, prefix)) return DetectedSyntax{*ambiguous};
     if ((extension == "cgi" || extension == "fcgi") && interpreter) return DetectedSyntax{*interpreter};
     auto language = AssociatedPathLanguage(path, options.extensions, options.favoriteSchemes);
@@ -430,8 +453,7 @@ std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_v
         }
     }
     if (language && SyntaxSettingsLanguage(*language) == Config) {
-        const auto sniffed =
-            DetectUnassociatedLanguage(path, prefix, FilenameMatch::Config, options.noHtmlGuess, interpreter);
+        const auto sniffed = DetectUnassociatedLanguage(path, prefix, FilenameMatch::Config, options, interpreter);
         return sniffed && sniffed->schemeLanguage != Config ? sniffed : std::optional{DetectedSyntax{*language}};
     }
     if (language) {
@@ -441,5 +463,26 @@ std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_v
             return DetectedSyntax{canonical, DetectMarkupDocType(prefix).value_or(*language)};
         return DetectedSyntax{*language};
     }
-    return DetectUnassociatedLanguage(path, prefix, FilenameMatch::Unknown, options.noHtmlGuess, interpreter);
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<DetectedSyntax> DetectLanguage(const wxString& path, std::string_view prefix,
+                                             const SyntaxDetectionOptions& options, std::string_view fileMode,
+                                             bool dosEncoding) {
+    using enum SyntaxLanguage;
+    if (!options.autoSelect) {
+        // AutoSelect gates filename/markup/shebang stages, not file mode or the
+        // final Style_AutoDetect stage. The original dotfile flag is unset here.
+        if (const auto mode = FileModeLanguage(fileMode, prefix, options)) return DetectedSyntax{*mode};
+        if (dosEncoding) return DetectedSyntax{AnsiArt};
+        if (!options.noAutoDetection) {
+            if (const auto sniffed = SniffOriginalContent(prefix, false)) return DetectedSyntax{*sniffed};
+        }
+        return std::nullopt;
+    }
+    const auto interpreter = options.noCgiGuess ? std::nullopt : SniffInterpreter(prefix);
+    if (const auto detected = DetectAutomaticPath(path, prefix, options, interpreter)) return detected;
+    return DetectUnassociatedLanguage(path, prefix, FilenameMatch::Unknown, options, interpreter,
+                                      FileModeLanguage(fileMode, prefix, options), dosEncoding);
 }
