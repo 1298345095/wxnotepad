@@ -411,18 +411,40 @@ private:
         wxString shape = "stream";
         wxString text;
 #ifdef __WXMSW__
-        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+        const auto failNativeRead = [this, &command](const char* api, DWORD error) {
+            const auto detail = wxString::FromUTF8(api) + wxString::Format(" error=%lu", error);
+            {
+                wxFFile file(directory_ + "/peer-native-read-failure", "wb");
+                if (file.IsOpened()) file.Write(detail, wxConvUTF8);
+            }
+            const auto evidence =
+                wxString::Format("Testing/Temporary/failure-evidence/clipboard-peer-%lu", wxGetProcessId());
+            if (wxDirExists(evidence) || wxFileName::Mkdir(evidence, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) {
+                wxFFile file(evidence + "/native-read.txt", "ab");
+                if (file.IsOpened()) file.Write(command + " " + detail + "\n", wxConvUTF8);
+            }
             Respond("failed");
+        };
+        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+            failNativeRead("OpenClipboard", ::GetLastError());
             return;
         }
         // Observe the native payload before wxTextDataObject normalizes EOLs.
         RecordStage("reading-native-text");
         const auto memory = ::GetClipboardData(CF_UNICODETEXT);
+        const auto dataError = memory ? ERROR_SUCCESS : ::GetLastError();
         RecordStage("native-text-received");
+        if (!memory) {
+            const auto error = dataError;
+            ::CloseClipboard();
+            failNativeRead("GetClipboardData(CF_UNICODETEXT)", error);
+            return;
+        }
         const auto* bytes = static_cast<const wchar_t*>(::GlobalLock(memory));
         if (!bytes) {
+            const auto error = ::GetLastError();
             ::CloseClipboard();
-            Respond("failed");
+            failNativeRead("GlobalLock(CF_UNICODETEXT)", error);
             return;
         }
         const auto capacity = ::GlobalSize(memory) / sizeof(wchar_t);
