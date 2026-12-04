@@ -79,7 +79,7 @@ struct EditorFrame::FullScreenPlacement {
 };
 #endif
 
-EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride)
+EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray)
     : wxFrame(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
               wxSize(900, 600)),
       editor_(new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption)),
@@ -106,7 +106,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
     editor_->Send(Scintilla::Message::SetFontQuality, preferences.fontQuality);
 #endif
-    BindInitialWindowEvents();
+    BindInitialWindowEvents(startInTray);
     InitializeColorMode(preferences);
     RestoreEditorPreferences(preferences);
     document_.New();
@@ -124,7 +124,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     editor_->SetFocus();
 }
 
-void EditorFrame::BindInitialWindowEvents() {
+void EditorFrame::BindInitialWindowEvents(bool startInTray) {
     Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
         if (event.IsIconized() && !trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
             MinimizeToTray();
@@ -134,7 +134,8 @@ void EditorFrame::BindInitialWindowEvents() {
         }
         event.Skip();
     });
-    Bind(wxEVT_SHOW, [this, firstShow = true](wxShowEvent& event) mutable {
+    // Pinned InitInstance skips startup fullscreen for /i without changing its saved policy.
+    Bind(wxEVT_SHOW, [this, firstShow = !startInTray](wxShowEvent& event) mutable {
         if (event.IsShown()) {
             if ((settings_ ? settings_->values : defaults_).transparentMode != TransparentMode::Off)
                 ApplyWindowTransparency(IsActive());
@@ -755,7 +756,7 @@ bool EditorFrame::SearchMessage(SearchDirection direction) {
 bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message, bool confirm) {
     // Pinned Dialogs.cpp::InfoBox: 0 shows the choice, 1 returns OK without
     // showing it, and 2 shows it with message suppression disabled.
-    const size_t index = key == "MsgFindWrap1" ? 0 : key == "MsgFindWrap2" ? 1 : 2;
+    const size_t index = key == "MsgFindWrap1" ? 0 : key == "MsgFindWrap2" ? 1 : key == "MsgReplaceCount" ? 3 : 2;
     int& mode = suppressedSearchMessages_[index];
     if (settings_) mode = settings_->MessageSuppression(key);
     if (mode == 1) return true;

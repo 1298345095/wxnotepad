@@ -354,7 +354,10 @@ Scintilla::FindOption SearchSession::SearchFlags() const {
     if (request_.options.wholeWord) flags = flags | WholeWord;
     if (request_.options.wordStart) flags = flags | WordStart;
     if (request_.options.regularExpression) {
-        flags = flags | RegExp | (request_.options.boostRegex ? Cxx11RegEx : Posix);
+        flags = flags | RegExp |
+                (request_.options.boostRegex    ? Cxx11RegEx
+                 : request_.options.legacyRegex ? None
+                                                : Posix);
         if (request_.options.boostRegex && request_.options.dotAll) flags = flags | RegexDotAll;
     } else if (request_.options.wildcardSearch)
         flags = flags | RegExp;

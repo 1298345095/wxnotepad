@@ -1,4 +1,5 @@
 #include "settings/settings_store.h"
+#include "editor/date_time.h"
 #include "settings/environment_expansion.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
@@ -387,6 +388,21 @@ wxString SettingsStore::ReadDateTimeFormat(const wxString& key) const {
     const auto value = document_.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
     constexpr size_t MaxDateTimeFormatUtf16Units = 255;
     return value ? ParseOriginalIniString(*value, MaxDateTimeFormatUtf16Units) : wxString{};
+}
+
+wxString SettingsStore::TimestampTemplate() {
+    constexpr size_t TemplateUtf16Capacity = 256;
+#ifdef __WXMSW__
+    std::array<wchar_t, TemplateUtf16Capacity> value{};
+    GetPrivateProfileStringW(L"Settings2", L"TimeStamp", DefaultTimestampTemplate, value.data(),
+                             static_cast<DWORD>(value.size()), document_.Path().wc_str());
+    return wxString(value.data());
+#else
+    const wxLogNull noGuiLog;
+    if (!document_.Load()) return DefaultTimestampTemplate;
+    const auto value = document_.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive);
+    return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString(DefaultTimestampTemplate);
+#endif
 }
 
 wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {

@@ -1552,3 +1552,31 @@ if(WIN32)
         "$<TARGET_FILE:clipboard_peer>" --cmake-dir "${CMAKE_BINARY_DIR}" --scenario busy)
     set_tests_properties(packaged_startup_clipboard_busy PROPERTIES TIMEOUT 120)
 endif()
+
+if(UNIX AND NOT APPLE)
+    add_test(NAME packaged_start_in_tray COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/start_in_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/start-in-tray")
+elseif(WIN32)
+    add_test(NAME packaged_start_in_tray COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_SOURCE_DIR}/tests/start_in_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/start-in-tray")
+endif()
+set_tests_properties(packaged_start_in_tray PROPERTIES TIMEOUT 120)
+if(UNIX AND NOT APPLE)
+    add_test(NAME packaged_start_in_tray_no_host COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/start_in_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/start-in-tray-no-host"
+        --fallback)
+    add_test(NAME packaged_start_in_tray_publication_rejected COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/managed_x11_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/tray_publication_failure.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/kde_tray_session.py" "${Python3_EXECUTABLE}"
+        "${CMAKE_SOURCE_DIR}/tests/start_in_tray_process.py" "$<TARGET_FILE:wxnotepad>"
+        --cmake-dir "${CMAKE_BINARY_DIR}" --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/start-in-tray-rejected"
+        --fallback)
+    set_tests_properties(packaged_start_in_tray_no_host packaged_start_in_tray_publication_rejected PROPERTIES TIMEOUT 120)
+endif()

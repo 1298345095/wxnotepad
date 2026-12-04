@@ -37,6 +37,7 @@ struct StartupOptions : WindowRequest {
     wxString missingParameter;
     bool help = false;
     bool clipboardImport = false;
+    bool startInTray = false;
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
     std::optional<ColorMode> colorMode;
@@ -228,6 +229,8 @@ struct StartupOptions : WindowRequest {
             schemeName.clear();
         } else if (option.CmpNoCase("c") == 0)
             clipboardImport = true;
+        else if (option.CmpNoCase("i") == 0)
+            startInTray = true;
         else if (option.CmpNoCase("ro") == 0)
             readOnly = true;
         else if (option.CmpNoCase("o") == 0)
@@ -412,6 +415,8 @@ wxString StartupHelp() {
     // TRANSLATORS: Wayland cannot export or apply global window coordinates.
     text += "\n" + _("Wayland applies size and maximized state; coordinates and default positioning are unavailable.");
 #endif
+    // TRANSLATORS: Original temporary start-in-tray switch; keep -i unchanged.
+    text += "\n" + _("-i  Start a separate instance in the tray when available; keep the saved tray preference.");
     // TRANSLATORS: Original temporary topmost switches; keep -o, -o0, -o- and -oo unchanged.
     text += "\n\n" + _("-o  Always On Top for this launch.\n-o0, -o-, -oo  Disable Always On Top for this launch.");
     // TRANSLATORS: Original quiet-create and file-monitoring switches; keep -q, -l, -l0, -l- and -lo unchanged.
@@ -504,7 +509,10 @@ class NotepadApp final : public wxApp {
         if (options.ordinaryFile && !options.startup.empty()) {
             // As in the original, present the owned editor before a startup
             // file confirmation. Internal relaunch failures keep their contract.
-            frame.Show();
+            if (options.startInTray)
+                frame.ShowWithoutActivating();
+            else
+                frame.Show();
             const wxFileName path(options.startup);
             if (wxFileName::DirExists(path.GetFullPath())) {
                 // Original startup opens its file chooser in a directory target.
@@ -537,7 +545,7 @@ class NotepadApp final : public wxApp {
     }
 
     bool OpenInitialFrame(StartupOptions& options) {
-        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop);
+        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop, options.startInTray);
         if (options.windowPosition &&
             !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
@@ -574,17 +582,18 @@ class NotepadApp final : public wxApp {
                     ExitMainLoop();
                 }
             };
-            if (frame->IsActive())
+            if (frame->IsActive()) {
                 complete();
-            else
-                frame->Bind(wxEVT_ACTIVATE,
-                            [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
-                                event.Skip();
-                                if (event.GetActive() && pending) {
-                                    pending = false;
-                                    complete();
-                                }
-                            });
+                return true;
+            }
+            frame->Bind(wxEVT_ACTIVATE,
+                        [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
+                            event.Skip();
+                            if (event.GetActive() && pending) {
+                                pending = false;
+                                complete();
+                            }
+                        });
             frame->Show();
             frame->Editor()->SetFocus();
             return true;
@@ -608,8 +617,12 @@ class NotepadApp final : public wxApp {
         if (options.initialLocation && (opened || imported))
             GoToInitialLocation(*frame->Editor(), *options.initialLocation);
         frame->ApplyStartupFormat(options);
-        frame->Show();
-        frame->Editor()->SetFocus();
+        if (options.startInTray)
+            frame->ShowWithoutActivating();
+        else {
+            frame->Show();
+            frame->Editor()->SetFocus();
+        }
         routing_ = std::make_unique<WindowRouting>(*frame);
         if (!routing_->IsOk()) return false;
         if (options.search) frame->ApplyStartupSearch(*options.search, options.initialLocation.has_value());
@@ -622,6 +635,7 @@ class NotepadApp final : public wxApp {
             if (!wxFileName::Mkdir(options.observation, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) return false;
         }
         if (!options.observation.empty()) observer_ = std::make_unique<ProcessObserver>(*frame, options.observation);
+        if (options.startInTray) frame->MinimizeToTray();
         return true;
     }
 
@@ -673,9 +687,10 @@ public:
             options.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
         const auto [reuse, single] =
             options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
-        // Original ActivatePrevInst always gives /c its own editor process.
-        const auto routed =
-            options.clipboardImport ? WindowRouting::Result::NewWindow : WindowRouting::Route(options, reuse, single);
+        // Pinned ActivatePrevInst gives /c and /i independent editor processes.
+        const auto routed = options.clipboardImport || options.startInTray
+                                ? WindowRouting::Result::NewWindow
+                                : WindowRouting::Route(options, reuse, single);
         if (routed != WindowRouting::Result::NewWindow) {
             startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
             return true;

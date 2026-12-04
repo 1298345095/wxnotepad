@@ -35,10 +35,12 @@ class ExplorerSelections;
 
 class EditorFrame final : public wxFrame {
 public:
-    explicit EditorFrame(SettingsStore* settings = nullptr, std::optional<bool> alwaysOnTopOverride = std::nullopt);
+    explicit EditorFrame(SettingsStore* settings = nullptr, std::optional<bool> alwaysOnTopOverride = std::nullopt,
+                         bool startInTray = false);
     ~EditorFrame() override;
     void Iconize(bool iconize = true) override;
     void RestoreFromTray(bool activate = true);
+    void MinimizeToTray();
 #ifdef __WXMSW__
     bool MSWTranslateMessage(WXMSG* message) override;
     bool Destroy() override;
@@ -100,7 +102,7 @@ private:
     int AppendFileModeCommands(wxMenu* file);
     void BindFileCommands(int readOnly, int openGbk, int openUtf16);
     bool HandleEditingCommandKey(const wxKeyEvent& event);
-    void BindInitialWindowEvents();
+    void BindInitialWindowEvents(bool startInTray);
     void InitializeColorMode(const OriginalSettings& preferences);
     void RestoreEditorPreferences(const OriginalSettings& preferences);
     void BindDocumentEvents();
@@ -144,7 +146,6 @@ private:
     void ToggleWindowTransparency(TransparentMode mode);
     bool transparencyFailed_ = false;
     bool HandleEscapeKey(int modifiers);
-    void MinimizeToTray();
     void ExitApplication();
     std::shared_ptr<ApplicationTrayIcon> trayIcon_;
     bool trayFallback_ = false;
@@ -244,6 +245,7 @@ private:
     void AppendSpecialCommands(wxMenu* edit);
     void AppendDateTimeCommands(wxMenu* edit);
     void InsertDateTime(bool shortDate);
+    void UpdateTimestamps();
     void InsertEncodingIdentifier();
     void InsertFileName(FileNamePart part);
     void CopyFileName(FileNamePart part);
@@ -292,7 +294,7 @@ private:
     void ReportFind(const FindResult& result);
     bool SearchMessage(SearchDirection direction);
     bool ShowSearchMessage(const wxString& key, const wxString& message, bool confirm);
-    std::array<int, 3> suppressedSearchMessages_{};
+    std::array<int, 4> suppressedSearchMessages_{};
     std::array<int, 3> suppressedEncodingMessages_{};
     enum class EncodingWarning { Ansi, EmptyAnsi, DestinationLoss };
     bool ShowEncodingWarning(EncodingWarning warning, const wxString& message, bool yesNo);
