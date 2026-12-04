@@ -16,6 +16,7 @@ from startup_multifile_process import launch_list, package_pids
 from startup_options_process import finish_start, pending_start, summary, unreadable
 
 PEER_TIMEOUT_SECONDS = 5
+MAXIMUM_STARTUP_FILES = 32
 
 
 @contextmanager
@@ -292,6 +293,7 @@ def routing(executable, peer, root):
 
 def dispatch(executable, peer, root):
     dialogs = Dialogs(root / "dialogs")
+    backend = ""
     with publisher(peer, root / "publisher") as offer:
         for code, language in (("en", 1033), ("zh_CN", 2052), ("zh_TW", 1028)):
             before = settings(executable.parent / "Notepad4.ini", language, "AutoIndent=1\nDefaultEncoding=3\n")
@@ -307,6 +309,7 @@ def dispatch(executable, peer, root):
                 2,
                 language=code,
             ) as apps:
+                backend = apps[0].state["backend"]
                 assert {Path(app.state["document_path"]) for app in apps} == set(targets)
                 for app in apps:
                     target = Path(app.state["document_path"])
@@ -366,6 +369,27 @@ def dispatch(executable, peer, root):
         "PASS: two-file parent exits, independent children import exactly once and preserve history/config in three locales"
     )
     deferred_dispatch(executable, peer, root / "deferred")
+    if backend == "GdkWaylandDisplay":
+        maximum_dispatch(executable, peer, root / "maximum")
+
+
+def maximum_dispatch(executable, peer, root):
+    root.mkdir()
+    settings(executable.parent / "Notepad4.ini", 1033, "AutoIndent=1\nDefaultEncoding=3\n")
+    targets = [root / f"source-{index}.txt" for index in range(MAXIMUM_STARTUP_FILES)]
+    for target in targets:
+        target.write_bytes(b"second")
+    with publisher(peer, root / "publisher") as offer:
+        offer("utility-offer", "once")
+        with launch_list(
+            executable, root / "launch", root, ["-c", "+", *map(str, targets)], MAXIMUM_STARTUP_FILES
+        ) as apps:
+            assert {Path(app.state["document_path"]) for app in apps} == set(targets)
+            for app in apps:
+                destination = root / f"saved-{app.process.pid}.txt"
+                saved_history(app, destination, b"second", b"second\r\nonce\r\n")
+        assert all(target.read_bytes() == b"second" for target in targets)
+    print("PASS: maximum32-file dispatcher exits within5seconds; every independent child imports once with history")
 
 
 def deferred_dispatch(executable, peer, root):

@@ -493,33 +493,64 @@ class NotepadApp final : public wxApp {
         arguments.emplace_back("-n");
         arguments.emplace_back("-");
         startupExitCode_ = 0;
-        bool waitForStartupClipboard = false;
 #ifdef __WXGTK__
-        waitForStartupClipboard = options.clipboardImport && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default());
+        if (options.clipboardImport && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) &&
+            !startupClipboardCapture_.CreateGroup()) {
+            wxMessageBox(startupClipboardCapture_.Error(), _("Clipboard Error"), wxOK | wxICON_ERROR);
+            startupExitCode_ = 2;
+            return;
+        }
 #endif
         for (const auto& file : options.files) {
             auto childArguments = arguments;
             childArguments.push_back(file);
             wxString error;
-            if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error, waitForStartupClipboard)) {
+            if (!NativeLaunch::SpawnArguments(childArguments, wxGetCwd(), error,
+                                              startupClipboardCapture_.Descriptor())) {
                 wxMessageBox(error, _("Could not open file"), wxOK | wxICON_ERROR);
                 startupExitCode_ = 2;
             }
         }
     }
 
+    bool CheckStartupClipboardCapture(EditorFrame* frame) {
+        if (startupClipboardCapture_.Error().empty()) return true;
+        startupClipboardCapture_.Complete();
+        wxMessageBox(startupClipboardCapture_.Error(), _("Clipboard Error"), wxOK | wxICON_ERROR, frame);
+        startupExitCode_ = 2;
+        return false;
+    }
+
+    bool AcquireStartupClipboardCapture(EditorFrame* frame) {
+        return startupClipboardCapture_.Acquire() || CheckStartupClipboardCapture(frame);
+    }
+
     enum class StartupLoad { Load, Skip, Cancelled, Failed };
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
         bool skipLoad = options.startup.empty();
         if (options.ordinaryFile && !options.startup.empty()) {
+            const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
             // As in the original, present the owned editor before a startup
             // file confirmation. Internal relaunch failures keep their contract.
-            if (options.startInTray)
-                frame.ShowWithoutActivating();
-            else
-                frame.Show();
+            if (!groupedClipboard) {
+                if (options.startInTray)
+                    frame.ShowWithoutActivating();
+                else
+                    frame.Show();
+            }
             const wxFileName path(options.startup);
-            if (wxFileName::DirExists(path.GetFullPath())) {
+            const bool directory = wxFileName::DirExists(path.GetFullPath());
+            const bool missing = !directory && !path.FileExists();
+            // Only grouped Wayland clipboard children defer ordinary file
+            // presentation so their actual file loads can run independently.
+            if (groupedClipboard && (directory || missing)) {
+                if (!AcquireStartupClipboardCapture(&frame)) return StartupLoad::Failed;
+                if (options.startInTray)
+                    frame.ShowWithoutActivating();
+                else
+                    frame.Show();
+            }
+            if (directory) {
                 // Original startup opens its file chooser in a directory target.
                 OpenFileDialog dialog(&frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
                                       settings_->values.favoriteSchemes, settings_->values.schemeExtensions);
@@ -528,7 +559,7 @@ class NotepadApp final : public wxApp {
                     options.startup = *chosen;
                 else
                     skipLoad = true;
-            } else if (!path.FileExists()) {
+            } else if (missing) {
                 const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath(), options.quietCreate);
                 if (result == MissingFileResult::Cancelled) {
                     frame.Destroy();
@@ -556,12 +587,14 @@ class NotepadApp final : public wxApp {
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
             return false;
         const auto load = PrepareStartupFile(*frame, options);
+        if (!CheckStartupClipboardCapture(frame)) return false;
         if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
         if (load == StartupLoad::Load) {
             const auto result = frame->OpenRestartDocument(options.startup, options.encoding, options.scheme,
                                                            options.readOnly, options.line, options.column,
                                                            {options.source, options.changeNotify, options.schemeAlias});
+            if (!CheckStartupClipboardCapture(frame)) return false;
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
                 if (!options.ordinaryFile) return false;
@@ -576,7 +609,12 @@ class NotepadApp final : public wxApp {
         // failed target load keeps the existing clean fallback instead.
         const bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
 #ifdef __WXGTK__
+        if (startupClipboardCapture_.DeferredForDialog()) {
+            frame->Hide();
+            gdk_display_flush(gdk_display_get_default());
+        }
         if (importClipboard && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default())) {
+            if (!AcquireStartupClipboardCapture(frame)) return false;
             // Wayland delivers the clipboard offer only after this surface
             // receives keyboard focus. Start capturing that offer in the
             // activation callback, before another window can take focus.
@@ -587,9 +625,8 @@ class NotepadApp final : public wxApp {
                     ExitMainLoop();
                 }
             };
-            // The deferred dialog allowed siblings to start. Remap this frame
-            // after answering it so Wayland supplies a fresh focused offer.
-            if (startupClipboardCapture_.DeferredForDialog()) frame->Hide();
+            // A deferred dialog requires a fresh focused offer after answering;
+            // its previously shown frame was hidden before acquiring the lock.
             if (!startupClipboardCapture_.DeferredForDialog() && frame->IsActive()) {
                 complete();
                 return true;
@@ -611,9 +648,9 @@ class NotepadApp final : public wxApp {
     }
 
     bool CompleteInitialFrame(EditorFrame* frame, StartupOptions& options, bool opened, bool importClipboard) {
+        if (!AcquireStartupClipboardCapture(frame)) return false;
         const auto clipboard =
             importClipboard ? frame->Editor()->ImportStartupClipboard() : StartupClipboardResult::Skipped;
-        startupClipboardCapture_.Complete();
         if (clipboard == StartupClipboardResult::Failed) {
             // TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
             wxMessageBox(_("Could not read clipboard text. The document was not changed."),
@@ -645,6 +682,7 @@ class NotepadApp final : public wxApp {
         }
         if (!options.observation.empty()) observer_ = std::make_unique<ProcessObserver>(*frame, options.observation);
         if (options.startInTray) frame->MinimizeToTray();
+        startupClipboardCapture_.Complete();
         return true;
     }
 

@@ -6,23 +6,30 @@
 
 namespace NativeLaunch {
 bool SpawnArguments(const std::vector<wxString>& arguments, const wxString& workingDirectory, wxString& error,
-                    bool waitForStartupClipboard = false);
+                    int startupClipboardDescriptor = -1);
 
-// A multi-file Wayland importer releases its dispatcher after its own native
-// clipboard read. No clipboard payload crosses this process handoff.
+// Multi-file Wayland children load independently, then share an anonymous
+// native record lock only while presenting/capturing their own clipboard offer.
 class StartupClipboardCapture final : private wxModalDialogHook {
 public:
     StartupClipboardCapture();
     ~StartupClipboardCapture();
     StartupClipboardCapture(const StartupClipboardCapture&) = delete;
     StartupClipboardCapture& operator=(const StartupClipboardCapture&) = delete;
+    bool CreateGroup();
+    bool Acquire();
     void Complete();
+    int Descriptor() const { return descriptor_; }
+    const wxString& Error() const { return error_; }
     bool DeferredForDialog() const { return deferredForDialog_; }
 
 private:
     int Enter(wxDialog* dialog) override;
+    void Release();
     int descriptor_ = -1;
     unsigned long modalActivationHook_ = 0;
     bool deferredForDialog_ = false;
+    bool locked_ = false;
+    wxString error_;
 };
 } // namespace NativeLaunch
