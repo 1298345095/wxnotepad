@@ -99,3 +99,6 @@ foreach(language zh_CN zh_TW)
     add_test(NAME original_update_timestamps_${language} COMMAND update_timestamps --localized ${language})
     set_tests_properties(original_update_timestamps_${language} PROPERTIES TIMEOUT 60)
 endforeach()
+
+# Append to preserve the existing runner partitions and native case order.
+add_editor_test(observer_restart native_observer_restart_lifetime 30)
