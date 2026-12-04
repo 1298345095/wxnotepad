@@ -4,6 +4,7 @@ import argparse
 import json
 import shutil
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from localization_package import (
@@ -55,10 +56,26 @@ def unchanged(before, after, *, same_text=True):
         assert after[field] == before[field], (field, before, after)
 
 
-def run(args, *, source_current_child_eol=None):
-    args.evidence.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def retained_fixture(evidence):
     with tempfile.TemporaryDirectory(prefix="single-byte-package-") as name:
         root = Path(name)
+        try:
+            yield root
+        except BaseException as error:
+            # Core collection matches the removed temporary root's identity and
+            # executable-relative path. Keep its exact package, symbols and logs.
+            failure = evidence / f"single-byte-failure-{root.name}"
+            try:
+                shutil.copytree(root, failure)
+            except Exception as capture_error:
+                error.add_note(f"Single-byte fixture capture: {capture_error!r}")
+            raise
+
+
+def run(args, *, source_current_child_eol=None):
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    with retained_fixture(args.evidence) as root:
         executable = bundle_application(
             args.executable.resolve(), args.cmake_dir.resolve(), root / "bundle", args.evidence / root.name / "bundle"
         )
