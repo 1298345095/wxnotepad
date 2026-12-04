@@ -964,6 +964,11 @@ msgid ""
 "-cr, -lf, -crlf, -cr-lf  Convert line endings."
 msgstr ""
 
+#. TRANSLATORS: Original temporary start-in-tray switch; keep -i unchanged.
+#: src/app/main.cpp
+msgid "-i  Start a separate instance in the tray when available; keep the saved tray preference."
+msgstr ""
+
 #. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
 #: src/app/main.cpp
 msgid ""
