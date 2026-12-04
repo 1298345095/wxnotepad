@@ -16,13 +16,12 @@
 #include <richedit.h>
 class NativePasteReservation final {
 public:
-    NativePasteReservation(HWND window, std::chrono::steady_clock::time_point deadline) {
+    NativePasteReservation(HWND window, std::chrono::steady_clock::time_point deadline)
+        : acquired_(Acquire(window, deadline)) {}
+    static bool Acquire(HWND window, std::chrono::steady_clock::time_point deadline) {
         for (;;) {
-            if (::OpenClipboard(window)) {
-                acquired_ = true;
-                break;
-            }
-            if (std::chrono::steady_clock::now() >= deadline) break;
+            if (::OpenClipboard(window)) return true;
+            if (std::chrono::steady_clock::now() >= deadline) return false;
             ::Sleep(RetryDelayMilliseconds);
         }
     }
@@ -269,7 +268,8 @@ private:
         wxRemoveFile(request);
         RecordStage("request-claimed");
         if (command == "copy" || command == "wxcopy" || command == "nontext" || command == "paste" ||
-            command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-")) {
+            command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-") ||
+            command == "startup-offer") {
             RecordStage("requesting-peer-focus");
             frame_->SetTitle(wxString::Format("wxnotepad clipboard focus: peer [%lu]", wxGetProcessId()));
             wxString focusFile;
@@ -483,7 +483,7 @@ private:
                           command == "utility-offer-both";
         const bool vsLine = command == "shape-vsline" || command == "utility-offer-vsline";
         wxString text = wxString::FromUTF8(rectangle ? "中文\tX\n日本\tY\n" : "中文\tX\n日本\tY");
-        if (command.StartsWith("utility-offer")) {
+        if (command.StartsWith("utility-offer") || command == "startup-offer") {
             wxFFile file(directory_ + "/offer.txt", "rb");
             if (!file.IsOpened()) {
                 Respond("failed");
@@ -501,7 +501,11 @@ private:
     void PublishShape([[maybe_unused]] const wxString& command, const wxString& text, bool rectangle, bool line,
                       bool vsLine) {
 #ifdef __WXMSW__
-        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+        const auto window = static_cast<HWND>(frame_->GetHandle());
+        const bool opened = command == "startup-offer"
+                                ? NativePasteReservation::Acquire(window, activationStarted_ + std::chrono::seconds(3))
+                                : ::OpenClipboard(window) != FALSE;
+        if (!opened) {
             Respond("failed");
             return;
         }
@@ -605,7 +609,7 @@ private:
 #endif
         } else if (command == "shape-read" || command == "utility-read" || command == "utility-raw") {
             ReadShape(command);
-        } else if (command.StartsWith("shape-") || command.StartsWith("utility-offer")) {
+        } else if (command.StartsWith("shape-") || command.StartsWith("utility-offer") || command == "startup-offer") {
             OfferShape(command);
         } else if (command == "ready") {
 #if defined(__WXGTK__) && defined(GDK_WINDOWING_WAYLAND)
