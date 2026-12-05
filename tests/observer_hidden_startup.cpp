@@ -1,13 +1,12 @@
 #include "app/editor_frame.h"
 #include "app/localization.h"
-#include "app/process_observer.h"
 #include "diagnostics/print.h"
 #include "file_helpers.h"
 #include "native_fixture.h"
+#include "observer_fixture.h"
 #include "settings/settings_store.h"
 #include <wx/ffile.h>
 #include <wx/log.h>
-#include <wx/timer.h>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -16,14 +15,11 @@
 #endif
 
 namespace {
-constexpr int ObservationPollMilliseconds = 10;
-constexpr auto ObservationTimeout = std::chrono::seconds(5);
-
 void Require(bool value, const char* message) {
     if (!value) throw NativeFixture::Failure(message);
 }
 
-class HiddenStartupFixture {
+class HiddenStartupFixture : public NativeFixture::ObserverFixture {
 public:
     bool Start() {
         AppLocalization::Initialize(1033);
@@ -34,19 +30,8 @@ public:
         TestFiles::WriteBytes(path, "hidden startup");
         Require(frame_->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open real hidden document");
         Require(!frame_->IsShown(), "fixture starts with an actual hidden frame");
-        observer_ = std::make_unique<ProcessObserver>(*frame_, TestFiles::Filename(directory_.Path()));
-        deadline_ = std::chrono::steady_clock::now() + ObservationTimeout;
-        timer_.SetOwner(wxTheApp);
-        wxTheApp->Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Check(); }, timer_.GetId());
-        timer_.Start(ObservationPollMilliseconds);
+        StartObservation([this] { Check(); });
         return true;
-    }
-
-    int Run() {
-        wxTheApp->OnRun();
-        observer_.reset();
-        frame_.reset();
-        return result_;
     }
 
 private:
@@ -86,19 +71,7 @@ private:
         }
     }
 
-    void Finish() {
-        timer_.Stop();
-        wxTheApp->ExitMainLoop();
-    }
-
-    TestFiles::TemporaryRoot directory_;
-    std::unique_ptr<SettingsStore> settings_;
-    std::unique_ptr<EditorFrame> frame_;
-    std::unique_ptr<ProcessObserver> observer_;
-    wxTimer timer_;
-    std::chrono::steady_clock::time_point deadline_;
     Phase phase_ = Phase::Initial;
-    int result_ = 1;
 };
 } // namespace
 WXNOTEPAD_NATIVE_FIXTURE(HiddenStartupFixture);
