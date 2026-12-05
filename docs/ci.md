@@ -1001,6 +1001,18 @@ session bus rejects actual item registration to verify that publication failure
 keeps the ordinary native window and taskbar entry reachable. These are test
 dependencies; the application uses the already linked GIO/D-Bus interface.
 
+The packaged tray process case preserves its failed temporary fixture before
+cleanup, including the exact executable needed by the native core collector.
+Capture errors annotate the original failure; exit assertions and deadlines stay
+unchanged. Private shortcut failure records include client focus-return/request
+timestamps and driver acknowledgement write/publication stages, so a delayed
+injection can be distinguished from missing native key delivery.
+
+The navigation fixture moves the private Wayland pointer to the display origin
+before starting its original executable. Otherwise a delayed toolbar enter event
+can replace search feedback with command help. Windows retains its direct test
+command; all navigation assertions and the 30-second timeout remain unchanged.
+
 The whole-window transparency cases additionally start test-only Picom with
 its XRender backend inside the same private Xvfb/Openbox session. They require
 the native compositor selection and sample actual composited desktop pixels;

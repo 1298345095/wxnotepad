@@ -64,11 +64,14 @@ def xdo(*args):
 def acknowledge(focus, deadline_us=None):
     # Readers may already have the request open. Replace it so their ReadAll
     # observes a stable snapshot while new readers observe completion.
+    driver_trace(focus, "driver.ack-begin")
     pending = focus.with_suffix(".ack")
     pending.write_text("", encoding="utf-8")
+    driver_trace(focus, "driver.ack-written")
     if deadline_us is not None and time.monotonic_ns() // 1000 >= deadline_us:
         return False
     pending.replace(focus)
+    driver_trace(focus, "driver.ack-published")
     driver_trace(focus, "driver.ack")
     return True
 

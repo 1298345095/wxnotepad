@@ -351,7 +351,8 @@ inline void DialogNavigation(wxDialog* dialog, int key) {
 #ifdef __WXGTK__
 inline void ObserveShortcutReleaseFailure(EditorFrame* frame, const wxString& focusFile, const wxString& request,
                                           int expectedKey, bool received,
-                                          const KeyReleaseObserver::Observation& lastEvent) {
+                                          const KeyReleaseObserver::Observation& lastEvent, long long focusReturnedUs,
+                                          long long requestWrittenUs) {
     const auto failedAt = g_get_monotonic_time();
     wxString pending;
     wxFFile observed(focusFile, "rb");
@@ -361,12 +362,14 @@ inline void ObserveShortcutReleaseFailure(EditorFrame* frame, const wxString& fo
         "\tcached_pending_source=last-write\tcached_pending_kind=%s\texpected_key=%d\trelease_received=%d"
         "\tfresh_pending_read=%d\tfresh_pending_empty=%d\tfresh_pending_kind=%s\tpending_read_mono_us=%lld"
         "\tlast_key_phase=%s\tlast_key_code=%d\tlast_modifiers=%d\tlast_target=%p\tcurrent_focus=%p"
-        "\towned_editor=%p\tframeActive=%d\teditorFocus=%d\n",
+        "\towned_editor=%p\tframeActive=%d\teditorFocus=%d"
+        "\tfocus_returned_mono_us=%lld\trequest_written_mono_us=%lld\n",
         static_cast<long long>(failedAt), wxGetProcessId(), request.BeforeFirst(':'), request.BeforeFirst(':'),
         expectedKey, received, read, pending.empty(), pending.BeforeFirst(':'),
         static_cast<long long>(g_get_monotonic_time()), lastEvent.phase, lastEvent.key, lastEvent.modifiers,
         static_cast<void*>(lastEvent.target), static_cast<void*>(wxWindow::FindFocus()),
-        static_cast<void*>(frame->Editor()), frame->IsActive(), frame->Editor()->HasFocus());
+        static_cast<void*>(frame->Editor()), frame->IsActive(), frame->Editor()->HasFocus(), focusReturnedUs,
+        requestWrittenUs);
     std::print(stderr, "Native shortcut release failure: {}", snapshot.utf8_str().data());
     std::fflush(stderr);
     bool written = false;
@@ -639,6 +642,9 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
     auto* editor = frame->Editor();
     wxString focusFile;
     FocusEditor(frame, focusName, focusFile);
+#ifdef __WXGTK__
+    const auto focusReturnedUs = static_cast<long long>(g_get_monotonic_time());
+#endif
     bool received = false;
     const bool punctuation = key == '[' || key == ']' || key == ',' || key == '.';
     KeyReleaseObserver observer(key, received, releaseSignal, punctuation ? editor : nullptr);
@@ -652,6 +658,9 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
         file.Write(NativeTrace::Request(request));
     }
     const auto keyDeadline = Clock::now() + std::chrono::seconds(3);
+#ifdef __WXGTK__
+    const auto requestWrittenUs = static_cast<long long>(g_get_monotonic_time());
+#endif
     if (releaseDeadline) *releaseDeadline = keyDeadline;
 #ifdef __WXGTK__
     NativeSearch::OpeningShortcut openingShortcut(received, keyDeadline);
@@ -668,7 +677,8 @@ inline void Shortcut(EditorFrame* frame, int key, bool control, bool alt = false
     }
     if (!received) {
 #ifdef __WXGTK__
-        ObserveShortcutReleaseFailure(frame, focusFile, request, key, received, observer.LastKeyEvent());
+        ObserveShortcutReleaseFailure(frame, focusFile, request, key, received, observer.LastKeyEvent(),
+                                      focusReturnedUs, requestWrittenUs);
 #endif
         throw std::runtime_error("native shortcut release must reach the owned editor or its dialog");
     }
