@@ -337,6 +337,14 @@ case with process-local `TEMP`, `TMP` and `TMPDIR` set to a real 8.3 alias, then
 compare with the same directory's long spelling. A string containing `~1`
 without a verified native alias is not a valid reproduction.
 
+The DefaultDirectory configuration case relocates its owned portable directory
+after the native child exits. On Windows, a foreign handle to the copied executable
+can still deny that directory rename with WinError 5 or 32. The case retries only
+those errors within one five-second budget, then raises the original error. The
+real rename, subsequent loads, exact configuration/path assertions and 90-second
+case timeout remain required. A successful child exit alone does not establish
+that every foreign file handle has closed; the hosted failure's owner is unknown.
+
 Packaged X11 window-routing activation waits for the owned process's unique
 visible native window before minimizing it. wxWidgets' `shown` publication can
 precede Openbox's map/reparent sequence. This setup check has a 15-second
@@ -1015,6 +1023,19 @@ before starting its original executable. Otherwise a delayed toolbar enter event
 can replace search feedback with command help. Windows retains its direct test
 command; all navigation assertions and the 30-second timeout remain unchanged.
 
+The GTK Update Timestamps fixture uses the existing `FeedbackResponse` helper to
+accept result dialogs after their opening shortcut's actual key release. An
+immediate `CallAfter` click can close the dialog before F5 release reaches wx;
+this reproduced the native release assertion in a persistent Wayland session.
+Keep the real release check and its original three-second budget, alongside all
+timestamp assertions and the 60-second case timeout. Windows keeps its original
+response path. This preparation change does not add CI repetitions.
+The independent timestamp clock oracle retains native CRT sampling and local-time
+conversion, including process-local `TZ` and `tm_isdst` behavior. Replacing that
+conversion with `chrono::current_zone()` can select the system zone instead and
+change the expected interval. Keep this distinction when reviewing modernization
+suggestions against the native acceptance case.
+
 The whole-window transparency cases additionally start test-only Picom with
 its XRender backend inside the same private Xvfb/Openbox session. They require
 the native compositor selection and sample actual composited desktop pixels;
@@ -1042,6 +1063,19 @@ place capture behind notifications arriving after the first callback. Queued
 publication and failed-publication retry are separate states, preserving the
 original write-failure diagnostic. Close waits for both the queued capture and
 successful publication before delivering the native close event exactly once.
+Capture also excludes command-timer reentry: native menu refresh can run a nested
+event loop, so a newly arrived IPC command must remain pending until that capture
+returns. Otherwise a New acknowledgement can combine the empty document with an
+earlier enabled File menu item. The native menu-snapshot regression queues the
+real New packet during menu refresh and requires one consistent acknowledgement;
+it is appended after all existing CTest registrations to retain their partitions.
+The initial-paint guard applies while the frame is shown. Combined clipboard,
+search and tray startup can hide before the observer receives a draw or completed
+Wayland presentation. A hidden window will not produce that missing paint, so
+its state and command acknowledgements must still be published. Keep the paint
+guard for its next Show. The appended hidden-startup regression checks initial
+hidden publication, a real snapshot request while hidden and native restoration;
+the original packaged clipboard/tray case retains all of its checks and deadlines.
 The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.

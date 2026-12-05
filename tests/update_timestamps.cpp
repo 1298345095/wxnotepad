@@ -3,6 +3,7 @@
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
+#include "native_fixture.h"
 #include <wx/ffile.h>
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
@@ -13,22 +14,36 @@
 
 namespace {
 void Require(bool value, const char* message) {
-    if (!value) throw std::runtime_error(message);
+    if (!value) throw NativeFixture::Failure(message);
 }
 class Feedback final : public wxModalDialogHook {
 public:
     Feedback() { Register(); }
-    int count = 0;
-    wxString lastMessage;
+    int Count() const { return count_; }
+    const wxString& LastMessage() const { return lastMessage_; }
     int Enter(wxDialog* dialog) override {
-        ++count;
-        if (auto* message = wxDynamicCast(dialog, wxMessageDialog)) {
-            lastMessage = message->GetMessage();
+        ++count_;
+        if (const auto* message = wxDynamicCast(dialog, wxMessageDialog)) {
+            lastMessage_ = message->GetMessage();
             return wxID_OK;
         }
+#ifdef __WXGTK__
+        response_.Respond(dialog, wxID_OK);
+#else
         wxTheApp->CallAfter([dialog] { NativeSearch::Click(dialog, wxID_OK); });
+#endif
         return wxID_NONE;
     }
+#ifdef __WXGTK__
+    void Exit(wxDialog* dialog) override { response_.Cancel(dialog); }
+#endif
+
+private:
+    int count_ = 0;
+    wxString lastMessage_;
+#ifdef __WXGTK__
+    NativeSearch::FeedbackResponse response_;
+#endif
 };
 void Configuration(const wxString& path, const wxString& value, bool present = true) {
     wxFFile output(path, "wb");
@@ -124,10 +139,10 @@ void TemplateCases(EditorFrame* frame, int id, const wxString& configuration) {
     for (const auto& value : {"", "\"\"", "OLD", " | NEW", "OLD | "}) {
         Configuration(configuration, value);
         TestEditor::ResetStream(editor, "KEEP OLD END", 4, 4);
-        const auto count = feedback.count;
+        const auto count = feedback.Count();
         NativeSearch::Command(frame, id);
         Require(TestEditor::Text(frame) == "KEEP OLD END" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
-                    feedback.count == count,
+                    feedback.Count() == count,
                 "empty fields and absent separators retain original silent no-op behavior");
         TestEditor::RequireSelection(editor, 4, 4, "incomplete template retains original caret");
     }
@@ -160,6 +175,7 @@ void TemplateCases(EditorFrame* frame, int id, const wxString& configuration) {
             "malformed regex retains pending Redo and save point");
     Configuration(configuration, "", false);
     TestEditor::ResetStream(editor, "KEEP $Date: old $ / $DATE: two $ / $Date:$", 0, 0);
+    // Independent CRT samples retain the native formatter's process-local TZ and DST rules.
     const auto before = std::time(nullptr);
     NativeSearch::Command(frame, id);
     const auto after = std::time(nullptr);
@@ -195,7 +211,7 @@ void FormatFailureCases(EditorFrame* frame, int id, const wxString& configuratio
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);
         editor->Send(SetSel, 8, 5);
-        const auto count = feedback.count;
+        const auto count = feedback.Count();
         NativeSearch::Command(frame, id);
 #ifndef __WXMSW__
         if (pattern != overflow) {
@@ -208,7 +224,8 @@ void FormatFailureCases(EditorFrame* frame, int id, const wxString& configuratio
                     editor->Send(CanRedo),
                 "real formatting failure preserves text, save point and pending Redo");
         TestEditor::RequireSelection(editor, 8, 5, "formatting failure preserves directed selection");
-        Require(feedback.count == count + 1 && feedback.lastMessage == wxGetTranslation("Invalid date/time format."),
+        Require(feedback.Count() == count + 1 &&
+                    feedback.LastMessage() == wxGetTranslation("Invalid date/time format."),
                 "real formatting failure presents localized invalid-format feedback");
     }
     Configuration(configuration, "OLD | OLD");
@@ -309,50 +326,19 @@ class TimestampApp final : public wxApp {
 public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
-        const int language =
-            argc == 3 && wxString(argv[1]) == "--localized" ? (wxString(argv[2]) == "zh_TW" ? 1028 : 2052) : 1033;
+        int language = 1033;
+        if (argc == 3 && wxString(argv[1]) == "--localized") language = wxString(argv[2]) == "zh_TW" ? 1028 : 2052;
         AppLocalization::Initialize(static_cast<uint16_t>(language));
         directory_ = TestFiles::TemporaryDirectory("update-timestamps");
         std::filesystem::create_directories(directory_);
         const auto path = directory_ / "Notepad4.ini";
         Configuration(TestFiles::Filename(path), "OLD | NEW");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(path));
+        // wx owns this top-level window; completion keeps the native Destroy path.
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame, language](bool presented) {
-            try {
-                Require(presented, "owned timestamp editor is presented");
-                const auto id = frame->GetMenuBar()->GetMenu(1)->FindItem(
-                    wxMenuItem::GetLabelText(wxGetTranslation("Update &Timestamps\tShift+F5")));
-                Require(id != wxNOT_FOUND, "Update Timestamps exists in native Edit Special menu");
-                const auto expected = language == 2052   ? wxString::FromUTF8("更新时间戳(&T)\tShift+F5")
-                                      : language == 1028 ? wxString::FromUTF8("更新時間戳(&T)\tShift+F5")
-                                                         : wxString("Update &Timestamps\tShift+F5");
-                Require(frame->GetMenuBar()->FindItem(id)->GetItemLabel() == expected,
-                        "native timestamp label and shortcut use the requested release language");
-                TestEditor::ResetStream(frame->Editor(), "KEEP OLD END\nOLD TAIL\nOLD LAST", 0, 0);
-                {
-                    Feedback feedback;
-                    NativeSearch::Command(frame, id);
-                    Require(feedback.count == 1, "original replacement result is presented");
-                }
-                Require(TestEditor::Text(frame) == "KEEP NEW END\nNEW TAIL\nNEW LAST",
-                        "whole document timestamp replacement retains surrounding text");
-                std::puts("PASS: native Update Timestamps replaces existing markers");
-                SelectionCases(frame, id, settings_->Path());
-                RegexTemplateCases(frame, id, settings_->Path());
-                TemplateCases(frame, id, settings_->Path());
-                FormatFailureCases(frame, id, settings_->Path());
-                PreserveTemplate(frame, id, settings_->Path());
-                SavedBytes(frame, id, settings_->Path(), directory_);
-                result_ = 0;
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            frame->Editor()->Send(Scintilla::Message::SetSavePoint);
-            frame->Destroy();
-            ExitMainLoop();
-        });
+        NativeKeys::AfterPresentation(frame,
+                                      [this, frame, language](bool presented) { Execute(frame, language, presented); });
         return true;
     }
     int OnRun() override {
@@ -362,6 +348,45 @@ public:
     }
 
 private:
+    static wxString ExpectedCommandLabel(int language) {
+        if (language == 2052) return wxString::FromUTF8("更新时间戳(&T)\tShift+F5");
+        if (language == 1028) return wxString::FromUTF8("更新時間戳(&T)\tShift+F5");
+        return "Update &Timestamps\tShift+F5";
+    }
+    // Native callback boundary: report any scenario failure, then perform the
+    // same frame destruction and event-loop exit for both success and failure.
+    void Execute(EditorFrame* frame, int language, bool presented) noexcept {
+        try {
+            Require(presented, "owned timestamp editor is presented");
+            const auto id = frame->GetMenuBar()->GetMenu(1)->FindItem(
+                wxMenuItem::GetLabelText(wxGetTranslation("Update &Timestamps\tShift+F5")));
+            Require(id != wxNOT_FOUND, "Update Timestamps exists in native Edit Special menu");
+            const auto expected = ExpectedCommandLabel(language);
+            Require(frame->GetMenuBar()->FindItem(id)->GetItemLabel() == expected,
+                    "native timestamp label and shortcut use the requested release language");
+            TestEditor::ResetStream(frame->Editor(), "KEEP OLD END\nOLD TAIL\nOLD LAST", 0, 0);
+            {
+                Feedback feedback;
+                NativeSearch::Command(frame, id);
+                Require(feedback.Count() == 1, "original replacement result is presented");
+            }
+            Require(TestEditor::Text(frame) == "KEEP NEW END\nNEW TAIL\nNEW LAST",
+                    "whole document timestamp replacement retains surrounding text");
+            std::puts("PASS: native Update Timestamps replaces existing markers");
+            SelectionCases(frame, id, settings_->Path());
+            RegexTemplateCases(frame, id, settings_->Path());
+            TemplateCases(frame, id, settings_->Path());
+            FormatFailureCases(frame, id, settings_->Path());
+            PreserveTemplate(frame, id, settings_->Path());
+            SavedBytes(frame, id, settings_->Path(), directory_);
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        frame->Editor()->Send(Scintilla::Message::SetSavePoint);
+        frame->Destroy();
+        ExitMainLoop();
+    }
     std::filesystem::path directory_;
     std::unique_ptr<SettingsStore> settings_;
     int result_ = 1;

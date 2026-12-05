@@ -15,6 +15,7 @@
 #include <wx/treectrl.h>
 #include <wx/log.h>
 #include <wx/weakref.h>
+#include <wx/scopeguard.h>
 #include <cstdio>
 #include <limits>
 #include <utility>
@@ -219,7 +220,11 @@ void ProcessObserver::PublishNow() {
     using enum Scintilla::Message;
     // Restart can schedule destruction between the two editor callbacks.
     // Stop before menu refresh can enter a native loop on the closing frame.
-    if (!frame_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+    if (!frame_ || capturing_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+    // Menu refresh can enter the native loop. Keep new IPC commands pending
+    // until this snapshot's menu, document state and acknowledgement agree.
+    capturing_ = true;
+    wxON_BLOCK_EXIT_SET(capturing_, false);
 #ifdef __WXGTK__
     // Wait for normal GTK painting before observation can force another update.
     // Completed presentation also proves painting if it preceded this observer.
@@ -227,7 +232,10 @@ void ProcessObserver::PublishNow() {
     if (!initialFramePainted_) initialFramePainted_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
     // acknowledgement pending so the normal timer retries initial painting.
-    if (!initialFramePainted_) {
+    // Tray startup can hide before this observer sees a draw or completed
+    // presentation. Hidden windows have no paint to await; keep the guard for
+    // their next Show instead of withholding all hidden-state publications.
+    if (!initialFramePainted_ && frame_->IsShown()) {
         publishPending_ = true;
         return;
     }
@@ -441,7 +449,7 @@ std::optional<ProcessObserver::Command> ProcessObserver::ConsumeCommand(const wx
 }
 
 void ProcessObserver::Observe() {
-    if (!frame_ || dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
+    if (!frame_ || dispatching_ || capturing_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
     const wxString path = observation_ + "/command";
     if (closePending_) {
         // A reader can deny the final snapshot's replacement. Keep the frame
