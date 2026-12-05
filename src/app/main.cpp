@@ -562,6 +562,7 @@ class NotepadApp final : public wxApp {
             } else if (missing) {
                 const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath(), options.quietCreate);
                 if (result == MissingFileResult::Cancelled) {
+                    frame.Destroy();
                     startupExitCode_ = 0;
                     return StartupLoad::Cancelled;
                 }
@@ -580,10 +581,7 @@ class NotepadApp final : public wxApp {
     }
 
     bool OpenInitialFrame(StartupOptions& options) {
-        const auto destroyFrame = [](EditorFrame* frame) { frame->Destroy(); };
-        std::unique_ptr<EditorFrame, decltype(destroyFrame)> frameOwner(
-            new EditorFrame(settings_.get(), options.alwaysOnTop, options.startInTray), destroyFrame);
-        auto* frame = frameOwner.get();
+        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop, options.startInTray);
         if (options.windowPosition &&
             !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
@@ -627,8 +625,6 @@ class NotepadApp final : public wxApp {
                     ExitMainLoop();
                 }
             };
-            // wx owns the live frame; completion handles asynchronous failure.
-            frameOwner.release();
             // A deferred dialog requires a fresh focused offer after answering;
             // its previously shown frame was hidden before acquiring the lock.
             if (!startupClipboardCapture_.DeferredForDialog() && frame->IsActive()) {
@@ -648,9 +644,7 @@ class NotepadApp final : public wxApp {
             return true;
         }
 #endif
-        if (!CompleteInitialFrame(frame, options, opened, importClipboard)) return false;
-        frameOwner.release(); // wx owns the successfully initialized top-level frame.
-        return true;
+        return CompleteInitialFrame(frame, options, opened, importClipboard);
     }
 
     bool CompleteInitialFrame(EditorFrame* frame, StartupOptions& options, bool opened, bool importClipboard) {
