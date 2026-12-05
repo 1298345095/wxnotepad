@@ -40,6 +40,14 @@ def main():
         source = crash_executable(executable, args.evidence_dir)
         retained = directory / f"executable-{pid}-{executable.name}"
         shutil.copy2(source, retained)
+        # Linux bundles keep their GNU debuglink file beside artifact/, in
+        # symbols/.debug. Preserve it beside the relocated crash executable so
+        # GDB can resolve the packaged binary's original source locations.
+        debug_file = source.parent.parent / "symbols/.debug" / f"{source.name}.debug"
+        if debug_file.is_file():
+            debug_directory = directory / ".debug"
+            debug_directory.mkdir(exist_ok=True)
+            shutil.copy2(debug_file, debug_directory / debug_file.name)
         report = directory / f"backtrace-{pid}.txt"
         with report.open("w", encoding="utf-8") as output:
             output.write(f"Core: {core}\nExecutable: {executable}\nCollected from: {source}\nRetained: {retained}\n\n")

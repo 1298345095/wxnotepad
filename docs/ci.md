@@ -1002,7 +1002,9 @@ keeps the ordinary native window and taskbar entry reachable. These are test
 dependencies; the application uses the already linked GIO/D-Bus interface.
 
 The packaged tray process case preserves its failed temporary fixture before
-cleanup, including the exact executable needed by the native core collector.
+cleanup, including the exact executable and separated symbols needed by the
+native core collector. The collector places a retained package's GNU debuglink
+file beside its relocated executable before producing the source backtrace.
 Capture errors annotate the original failure; exit assertions and deadlines stay
 unchanged. Private shortcut failure records include client focus-return/request
 timestamps and driver acknowledgement write/publication stages, so a delayed
