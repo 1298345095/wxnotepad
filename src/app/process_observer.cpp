@@ -217,7 +217,9 @@ void ProcessObserver::Publish() {
 
 void ProcessObserver::PublishNow() {
     using enum Scintilla::Message;
-    if (!frame_) return;
+    // Restart can schedule destruction between the two editor callbacks.
+    // Stop before menu refresh can enter a native loop on the closing frame.
+    if (!frame_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
 #ifdef __WXGTK__
     // Wait for normal GTK painting before observation can force another update.
     // Completed presentation also proves painting if it preceded this observer.

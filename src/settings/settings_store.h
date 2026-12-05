@@ -29,6 +29,7 @@ public:
     void CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates);
     int OriginalRunCommandWidth(int screenWidth, int screenHeight) const;
     wxString SelectionActionTemplate(SelectionAction action);
+    wxString TimestampTemplate();
     bool SaveSchemeTabs(SyntaxLanguage language);
     int MessageSuppression(const wxString& key);
     bool SuppressMessage(const wxString& key);

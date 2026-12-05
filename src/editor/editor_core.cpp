@@ -896,16 +896,42 @@ void EditorControl::Core::PasteWithEncoding(bool defaultEncoding) {
     // are rejected. Native Paste availability and its actual outcome differ.
     if (!pdoc->IsReadOnly() && !core::Editor::CanPaste()) return;
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
-    if (!text) return;
-    if (defaultEncoding) text->text = NativeDefaultEncodingText(wxString::FromUTF8(text->text)).ToStdString(wxConvUTF8);
-    const core::UndoGroup undo(pdoc);
-    ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
-    auto shape = PasteShape::stream;
-    if (text->rectangular)
-        shape = PasteShape::rectangular;
-    else if (text->lineCopy)
-        shape = PasteShape::line;
-    InsertPasteShape(text->text, shape);
+    if (text) PasteText(*text, defaultEncoding, PastePlacement::Selection);
+}
+
+StartupClipboardResult EditorControl::Core::ImportStartupClipboard() {
+    if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
+    auto text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); });
+    if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
+    if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
+    PasteText(text.value, false, PastePlacement::AppendWithNewlines);
+    return StartupClipboardResult::Imported;
+}
+
+void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement) {
+    if (defaultEncoding) text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text)).ToStdString(wxConvUTF8);
+    const bool append = placement == PastePlacement::AppendWithNewlines;
+    const bool autoIndent = window_.AutoIndentEnabled();
+    if (append) window_.SetAutoIndent(false);
+    {
+        const core::UndoGroup undo(pdoc);
+        if (append) {
+            window_.Send(Message::DocumentEnd);
+            if (pdoc->Length() != 0) window_.Send(Message::NewLine);
+        }
+        ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        auto shape = PasteShape::stream;
+        if (text.rectangular)
+            shape = PasteShape::rectangular;
+        else if (text.lineCopy)
+            shape = PasteShape::line;
+        InsertPasteShape(text.text, shape);
+        if (append) window_.Send(Message::NewLine);
+    }
+    if (append) {
+        window_.SetAutoIndent(autoIndent);
+        window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
+    }
 }
 
 void EditorControl::Core::NotifyChange() const noexcept {

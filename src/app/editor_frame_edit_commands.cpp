@@ -833,6 +833,48 @@ void EditorFrame::ConvertTabs(bool toTabs, bool onlyIndent) {
                      wxOK | wxICON_WARNING, this);
 }
 
+void EditorFrame::UpdateTimestamps() {
+    const auto raw = settings_ ? settings_->TimestampTemplate() : wxString(DefaultTimestampTemplate);
+    const auto separator = raw.find('|');
+    if (separator == wxString::npos) return;
+    auto query = raw.Left(separator);
+    auto format = raw.Mid(separator + 1);
+    const auto trimSpaces = [](wxString& value) {
+        while (value.StartsWith(" "))
+            value.Remove(0, 1);
+        while (value.EndsWith(" "))
+            value.RemoveLast();
+    };
+    trimSpaces(query);
+    trimSpaces(format);
+    if (query.empty() || format.empty()) return;
+    const auto replacement = FormatTimestampUpdate(format);
+    if (replacement.empty()) {
+        wxMessageBox(_("Invalid date/time format."), "wxnotepad", wxOK | wxICON_WARNING, this);
+        return;
+    }
+    SearchSession timestamps(*editor_);
+    SearchRequest request;
+    request.query = query;
+    request.replacement = replacement;
+    request.options.regularExpression = true;
+    request.options.boostRegex = false;
+    request.options.legacyRegex = true;
+    timestamps.Configure(std::move(request));
+    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty) ? timestamps.ReplaceAll()
+                                                                             : timestamps.ReplaceInSelection();
+    if (result.status == ReplaceAllStatus::RectangularSelection) {
+        wxMessageBox(_("This operation can't be perfomed within a rectangular selection."), "wxnotepad",
+                     wxOK | wxICON_WARNING, this);
+    } else if (result.count) {
+        ShowSearchMessage(
+            "MsgReplaceCount",
+            wxString::Format(_("%zu occurrences of the specified text have been replaced."), result.count), false);
+    } else {
+        ShowSearchMessage("MsgNotFound", _("The specified text was not found."), false);
+    }
+}
+
 void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     const int showHex = wxWindow::NewControlId();
     Bind(
@@ -907,6 +949,14 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
             wxEVT_UPDATE_UI,
             [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::GetLength) != 0); }, id);
     }
+    edit->AppendSeparator();
+    const int timestamps = wxWindow::NewControlId();
+    edit->Append(timestamps, _("Update &Timestamps	Shift+F5"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { UpdateTimestamps(); }, timestamps);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Enable(editor_->Send(Scintilla::Message::GetLength) != 0); },
+        timestamps);
 }
 
 std::unique_ptr<wxMenu> EditorFrame::CreateSearchMenu() {

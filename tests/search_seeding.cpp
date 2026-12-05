@@ -67,6 +67,10 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
     // Native focus alone does not claim the mailbox. Wait for the driver ACK
     // before publishing the next gesture, using the existing focus deadline.
     NativeKeys::FocusEditor(frame, "wxnotepad", path);
+#ifdef __WXGTK__
+    const auto focusReturnedUs = static_cast<long long>(g_get_monotonic_time());
+    long long requestWrittenUs;
+#endif
 #else
     const auto title = frame->GetTitle();
     const auto focusTitle = wxString::Format("wxnotepad clipboard focus: editor [%lu]", wxGetProcessId());
@@ -117,6 +121,9 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
         const PendingNativeActivity activity(keepNativeQueuePending);
 #endif
         TestClock::StopWatch clock;
+#ifdef __WXGTK__
+        requestWrittenUs = static_cast<long long>(g_get_monotonic_time());
+#endif
         while (!received && clock.Time() < 3000) {
 #ifdef __WXGTK__
             // Preserve native input priority until the owned editor receives key-up.
@@ -135,7 +142,7 @@ void ClipboardGesture(EditorControl* editor, [[maybe_unused]] bool keepNativeQue
 #ifdef __WXGTK__
     if (!received)
         NativeKeys::ObserveShortcutReleaseFailure(frame, path, "gesture", WXK_SHIFT, received,
-                                                  observation.LastKeyEvent());
+                                                  observation.LastKeyEvent(), focusReturnedUs, requestWrittenUs);
 #endif
     Require(received, "private native gesture must precede clipboard publication");
 #ifdef __WXGTK__

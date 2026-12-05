@@ -19,6 +19,7 @@ constexpr std::array<const char*, 4> labels = {"Delete &Line Left\tCtrl+Shift+Ba
                                                "Delete Li&ne Right\tCtrl+Shift+Del", "Delete Word Le&ft\tCtrl+Back",
                                                "Delete Word Ri&ght\tCtrl+Del"};
 constexpr size_t DeleteGroupStart = 8;
+constexpr size_t TimestampGroupSize = 2;
 std::array<int, 4> MenuCommands(const EditorFrame* frame, int language) {
     // Literal captions from the pinned original's three release resource files.
     constexpr std::array<const char*, 4> simplified = {"删除到行左端(&L)\tCtrl+Shift+Back",
@@ -34,15 +35,28 @@ std::array<int, 4> MenuCommands(const EditorFrame* frame, int language) {
     const auto special = bar->FindMenuItem(wxGetTranslation("&Edit"), wxGetTranslation("Spec&ial"));
     Require(special != wxNOT_FOUND, "Edit exposes the original Special submenu");
     auto* menu = bar->FindItem(special)->GetSubMenu();
-    if (menu && menu->GetMenuItemCount() != DeleteGroupStart + labels.size()) {
+    if (menu && menu->GetMenuItemCount() != DeleteGroupStart + labels.size() + TimestampGroupSize) {
         std::println(stderr, "Special item count: {}", menu->GetMenuItemCount());
         for (const auto* item : menu->GetMenuItems())
             std::println(stderr, "  '{}' separator={}", item->GetItemLabel().utf8_str().data(), item->IsSeparator());
     }
-    Require(menu && menu->GetMenuItemCount() == DeleteGroupStart + labels.size(),
+    Require(menu && menu->GetMenuItemCount() == DeleteGroupStart + labels.size() + TimestampGroupSize,
             "Special exposes the four missing deletion commands");
     Require(menu->FindItemByPosition(DeleteGroupStart - 1)->IsSeparator(),
             "deletion commands start a separate original group");
+    const size_t timestampGroupStart = DeleteGroupStart + labels.size();
+    Require(menu->FindItemByPosition(timestampGroupStart)->IsSeparator(),
+            "timestamp command retains its separate original group after deletion commands");
+    const char* timestampLabel = language == 2052   ? "更新时间戳(&T)\tShift+F5"
+                                 : language == 1028 ? "更新時間戳(&T)\tShift+F5"
+                                                    : "Update &Timestamps\tShift+F5";
+    const auto* timestamp = menu->FindItemByPosition(timestampGroupStart + 1);
+    Require(timestamp->GetItemLabel() == wxString::FromUTF8(timestampLabel),
+            "timestamp label, mnemonic, hint and trailing position match the approved menu addition");
+    const auto timestampAccelerator = std::unique_ptr<wxAcceleratorEntry>(timestamp->GetAccel());
+    Require(timestampAccelerator && timestampAccelerator->GetKeyCode() == WXK_F5 &&
+                timestampAccelerator->GetFlags() == wxACCEL_SHIFT,
+            "timestamp hint creates the exact original Shift+F5 native accelerator");
     std::array<int, 4> commands{};
     for (size_t index = 0; index < labels.size(); ++index) {
         const auto* item = menu->FindItemByPosition(DeleteGroupStart + index);

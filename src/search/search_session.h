@@ -20,6 +20,8 @@ struct SearchOptions {
     bool wordStart = false;
     bool boostRegex = true;
     bool dotAll = false;
+    // Original timestamp templates use the built-in engine without POSIX grouping.
+    bool legacyRegex = false;
     bool operator==(const SearchOptions&) const = default;
 };
 

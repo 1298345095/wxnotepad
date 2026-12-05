@@ -4,6 +4,17 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 . "$PSScriptRoot/open_target_request.ps1"
 $taskComErrors = @{}
+function Write-ExplorerFailureSnapshot([object]$Snapshot) {
+    try {
+        [System.IO.Directory]::CreateDirectory($Evidence) > $null
+        $taskOutput = Join-Path $Evidence "observer-$taskIndex.json"
+        [System.IO.File]::WriteAllText("$taskOutput.tmp", ($Snapshot | ConvertTo-Json -Depth 8))
+        [System.IO.File]::Move("$taskOutput.tmp", $taskOutput, $true)
+        Write-Host ('Owned Explorer polling snapshot: ' + $taskOutput)
+    } catch {
+        Write-Host ('Owned Explorer polling snapshot failed: ' + $_.Exception.Message)
+    }
+}
 function Write-ExplorerPollingError([System.Management.Automation.ErrorRecord]$Failure, [string]$Operation,
                                     [switch]$DuringCleanup) {
     $taskException = $Failure.Exception.GetBaseException()
@@ -28,11 +39,14 @@ $taskRequested = @{}
 try {
 for ($taskIndex = 1; $taskIndex -le $Requests; $taskIndex++) {
     $taskRequest = Join-Path $Root "folder-request-$taskIndex"
+    $taskRequestStartedUtc = [DateTime]::UtcNow.ToString("O")
     $taskWatch = [System.Diagnostics.Stopwatch]::StartNew()
     while (-not (Test-Path -LiteralPath $taskRequest)) {
         if ($taskWatch.Elapsed.TotalSeconds -gt 30) { throw 'Owned folder request did not arrive' }
         Start-Sleep -Milliseconds 20
     }
+    $taskRequestReceivedUtc = [DateTime]::UtcNow.ToString("O")
+    $taskRequestWaitMilliseconds = $taskWatch.Elapsed.TotalMilliseconds
     $taskLines = @(Read-ExplorerRequest $taskRequest)
     $taskDirectory = $taskLines[0]
     $taskRequested[$taskDirectory] = $true
@@ -43,6 +57,7 @@ for ($taskIndex = 1; $taskIndex -le $Requests; $taskIndex++) {
         throw 'Folder observation must remain inside the owned fixture root'
     }
     $taskWatch.Restart()
+    $taskObservationStartedUtc = [DateTime]::UtcNow.ToString("O")
     $taskMatched = $null
     $taskObserved = @{}
     while ($null -eq $taskMatched -and $taskWatch.Elapsed.TotalSeconds -lt 15) {
@@ -67,8 +82,31 @@ for ($taskIndex = 1; $taskIndex -le $Requests; $taskIndex++) {
         if ($null -eq $taskMatched) { Start-Sleep -Milliseconds 20 }
     }
     if ($null -eq $taskMatched) {
+        # Persist known observations before any further COM query or expensive capture.
+        $taskFailure = [ordered]@{ request = $taskIndex; expected_directory = $taskDirectory;
+            expected_item = $taskItem; caller_pid = $taskCaller; cancelled = $taskCancelled;
+            request_started_utc = $taskRequestStartedUtc; request_received_utc = $taskRequestReceivedUtc;
+            request_wait_ms = $taskRequestWaitMilliseconds; observation_started_utc = $taskObservationStartedUtc;
+            observation_finished_utc = [DateTime]::UtcNow.ToString("O"); observation_elapsed_ms = $taskWatch.Elapsed.TotalMilliseconds;
+            windows = $taskObserved; polling_errors = $taskComErrors; readiness = @{} }
+        Write-ExplorerFailureSnapshot $taskFailure
         Write-Host ('Owned folder observations: ' + ($taskObserved | ConvertTo-Json -Compress))
         Write-Host ('Explorer polling errors: ' + ($taskComErrors | ConvertTo-Json -Compress))
+        $taskReadiness = @{}
+        try {
+            foreach ($taskWindow in $taskShell.Windows()) {
+                $taskHandle = [string]$taskWindow.HWND
+                if (-not $taskObserved.ContainsKey($taskHandle)) { continue }
+                $taskReadiness[$taskHandle] = @{ ready_state = $taskWindow.ReadyState; busy = $taskWindow.Busy }
+            }
+        } catch {
+            $taskException = $_.Exception.GetBaseException()
+            $taskFailure.readiness_error = @{ hresult = '{0:X8}' -f $taskException.HResult; message = $taskException.Message }
+            Write-Host ('Owned Explorer readiness query failed: {0:X8} {1}' -f $taskException.HResult, $taskException.Message)
+        }
+        $taskFailure.readiness = $taskReadiness
+        Write-ExplorerFailureSnapshot $taskFailure
+        Write-Host ('Owned Explorer readiness: ' + ($taskReadiness | ConvertTo-Json -Compress))
         & "$PSScriptRoot/open_target_explorer_capture.ps1" -Root $Root -Evidence $Evidence `
             -Directory $taskDirectory -Item $taskItem -Request $taskIndex -CallerPid $taskCaller -Shell $taskShell -Existing $taskExisting
         throw "Native Explorer did not select the owned item: $taskItem"

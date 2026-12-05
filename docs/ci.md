@@ -175,6 +175,25 @@ the failed paste is not answered with a successful result. The registered
 `native_windows_clipboard_peer_lifecycle` case checks this path with the real peer
 and verifies that it exits after acknowledging shutdown.
 
+Windows clipboard shape-read failures retain the command, failing native API and
+error code under `Testing/Temporary/failure-evidence/clipboard-peer-<pid>/native-read.txt`.
+The Explorer fixture's failure output includes the native child exit code and
+ReadyState/Busy values for its already observed owned folder windows. These
+failure-only records preserve the original exception and observation deadlines.
+The fixture writes `observer-<request>.json` with its known selection observations,
+polling errors and UTC/elapsed timing before further COM queries or expensive
+window capture; it then supplements the file with the existing readiness query.
+Ordinary native failure output distinguishes an expired folder-readiness wait,
+PIDL construction failure and a failed selection API call with its HRESULT.
+An expired readiness wait also reports the final poll's window count/HRESULT and
+each enumerated window's last native stage/HRESULT, ReadyState/Busy, interface/path
+presence, exact expected-path spelling match and filesystem identity error.
+These values come from the existing poll calls; they do not establish when an
+unobserved window became ready or add a selection attempt after timeout.
+These records do not distinguish a successful API call with no visible effect
+from a selection subsequently cleared by Explorer, and absent logs do not prove
+success. The exact-item selection assertion and all original waits remain.
+
 On Windows the stock clipboard peer reserves clipboard access immediately before
 its single native EDIT paste, after wx's capacity preflight, using the remainder
 of its existing three-second activation budget. The control uses its platform
@@ -932,6 +951,14 @@ With only `--cmake-dir`, the executable defaults to that directory's native
 
 To exercise the exact CI test wrapper against an existing native build:
 
+If `original_boxed_fold_ellipsis` fails its original grey-box raster assertion,
+it saves the already-sampled pixels under
+`Testing/Temporary/failure-evidence/fold-ellipsis-<pid>/missing-box.png` before
+teardown. Its failure log records sampled and current geometry, fold/font state,
+and GTK/Cairo capture metadata. Existing evidence artifacts retain these files.
+Capture errors annotate the original failure; sampling, painting, assertions,
+waits, and the registered deadline remain unchanged.
+
 The main-window position display fixture uses `xrandr` from Ubuntu's
 `x11-xserver-utils` test package to create owned XRandR monitors inside its
 authenticated Xvfb session. It checks actual non-primary outer coordinates,
@@ -974,6 +1001,20 @@ session bus rejects actual item registration to verify that publication failure
 keeps the ordinary native window and taskbar entry reachable. These are test
 dependencies; the application uses the already linked GIO/D-Bus interface.
 
+The packaged tray process case preserves its failed temporary fixture before
+cleanup, including the exact executable and separated symbols needed by the
+native core collector. The collector places a retained package's GNU debuglink
+file beside its relocated executable before producing the source backtrace.
+Capture errors annotate the original failure; exit assertions and deadlines stay
+unchanged. Private shortcut failure records include client focus-return/request
+timestamps and driver acknowledgement write/publication stages, so a delayed
+injection can be distinguished from missing native key delivery.
+
+The navigation fixture moves the private Wayland pointer to the display origin
+before starting its original executable. Otherwise a delayed toolbar enter event
+can replace search feedback with command help. Windows retains its direct test
+command; all navigation assertions and the 30-second timeout remain unchanged.
+
 The whole-window transparency cases additionally start test-only Picom with
 its XRender backend inside the same private Xvfb/Openbox session. They require
 the native compositor selection and sample actual composited desktop pixels;
@@ -1004,6 +1045,9 @@ successful publication before delivering the native close event exactly once.
 The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.
+The native Restart lifetime regression queues the real menu command between
+observer callbacks and requires parent destruction and an independent native child.
+It rejects menu updates after parent destruction has been scheduled.
 
 If `original_shebang_settings` fails, it copies the existing native dialog state
 and Weston scene snapshots, observer files, owned fixtures and configuration into

@@ -10,9 +10,12 @@
 #include <wx/image.h>
 #include <wx/dcmemory.h>
 #include <wx/menu.h>
+#include <wx/log.h>
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <memory>
+#include <filesystem>
 
 namespace {
 using enum Scintilla::Message;
@@ -32,6 +35,13 @@ struct PaintPixels {
     int height = 0;
     double scaleX = 1;
     double scaleY = 1;
+    struct NativeSurface {
+        int type = 0, status = 0;
+        double deviceScaleX = 1, deviceScaleY = 1, offsetX = 0, offsetY = 0;
+        double xx = 1, yx = 0, xy = 0, yy = 1, x0 = 0, y0 = 0;
+        double clipLeft = 0, clipTop = 0, clipRight = 0, clipBottom = 0;
+        int left = 0, top = 0, width = 0, height = 0, stride = 0, format = 0;
+    } native;
 };
 PaintPixels WindowPixels(EditorControl* editor, const wxRect& area) {
     // Read the same actual owned-window pixels in one native transfer. Calling
@@ -106,6 +116,30 @@ PaintPixels Pixels(EditorControl* editor, const wxRect& area) {
             auto* image = mapped.get();
             if (cairo_surface_status(image) != CAIRO_STATUS_SUCCESS) return;
             const int stride = cairo_image_surface_get_stride(image);
+            double clipLeft, clipTop, clipRight, clipBottom;
+            cairo_clip_extents(context, &clipLeft, &clipTop, &clipRight, &clipBottom);
+            result.native = {static_cast<int>(cairo_surface_get_type(surface)),
+                             static_cast<int>(cairo_surface_status(surface)),
+                             scaleX,
+                             scaleY,
+                             offsetX,
+                             offsetY,
+                             matrix.xx,
+                             matrix.yx,
+                             matrix.xy,
+                             matrix.yy,
+                             matrix.x0,
+                             matrix.y0,
+                             clipLeft,
+                             clipTop,
+                             clipRight,
+                             clipBottom,
+                             nativeLeft,
+                             nativeTop,
+                             cairo_image_surface_get_width(image),
+                             cairo_image_surface_get_height(image),
+                             stride,
+                             static_cast<int>(cairo_image_surface_get_format(image))};
             const auto* data = cairo_image_surface_get_data(image);
             result.pixels.clear();
             for (int y = 0; y < result.height; ++y) {
@@ -163,6 +197,87 @@ wxRect Box(EditorControl* editor, int line, bool visible) {
     if (!visible) {
         Require(right == -1, "expanded headers must have no painted fold ellipsis");
         return {};
+    }
+    if (!(right > left + 6 && bottom > top + 3)) {
+        // Retain this exact sample before teardown without another paint or read.
+        // Capture errors must leave the original raster assertion as the failure.
+        try {
+            const wxLogNull silenceCaptureErrors;
+            DiagnosticPrint::Print(
+                stderr,
+                "[fold-ellipsis-failure] missing-box line={} end={} point={},{} area={},{},{},{} client={}x{} "
+                "pixels={}x{} scale={},{} bounds={},{},{},{} dpi={} content-scale={} zoom={} xoffset={} "
+                "first-visible={} wrap-count={} text-height={} fold-expanded={} line-visible={}\n",
+                line, static_cast<long long>(end), x - 1, y, area.x, area.y, area.width, area.height,
+                editor->GetClientSize().x, editor->GetClientSize().y, pixels.width, pixels.height, pixels.scaleX,
+                pixels.scaleY, left, top, right, bottom, editor->GetDPI().y, editor->GetContentScaleFactor(),
+                static_cast<long long>(editor->Send(GetZoom)), static_cast<long long>(editor->Send(GetXOffset)),
+                static_cast<long long>(editor->Send(GetFirstVisibleLine)),
+                static_cast<long long>(editor->Send(WrapCount, line)),
+                static_cast<long long>(editor->Send(TextHeight, line)),
+                static_cast<long long>(editor->Send(GetFoldExpanded, line)),
+                static_cast<long long>(editor->Send(GetLineVisible, line)));
+            DiagnosticPrint::Print(stderr, "[fold-ellipsis-failure] live-point={},{} live-height={} font-quality={}\n",
+                                   static_cast<long long>(editor->Send(PointXFromPosition, 0, end)),
+                                   static_cast<long long>(editor->Send(PointYFromPosition, 0, end)),
+                                   static_cast<long long>(editor->Send(TextHeight, line)),
+                                   static_cast<long long>(editor->Send(GetFontQuality)));
+            for (const auto style : {Scintilla::StylesCommon::Default, Scintilla::StylesCommon::FoldDisplayText}) {
+                const auto index = static_cast<uintptr_t>(style);
+                const auto length = static_cast<size_t>(editor->Send(StyleGetFont, index));
+                std::string font(length + 1, '\0');
+                editor->Send(StyleGetFont, index, reinterpret_cast<intptr_t>(font.data()));
+                font.resize(length);
+                DiagnosticPrint::Print(stderr,
+                                       "[fold-ellipsis-failure] style={} font={} size-hundredths={} weight={}\n", index,
+                                       font, static_cast<long long>(editor->Send(StyleGetSizeFractional, index)),
+                                       static_cast<long long>(editor->Send(StyleGetWeight, index)));
+            }
+            const auto& native = pixels.native;
+            DiagnosticPrint::Print(
+                stderr,
+                "[fold-ellipsis-failure] surface={} status={} device-scale={},{} device-offset={},{} "
+                "matrix={},{},{},{},{},{} clip={},{}..{},{} region={},{} mapped={}x{} stride={} format={}\n",
+                native.type, native.status, native.deviceScaleX, native.deviceScaleY, native.offsetX, native.offsetY,
+                native.xx, native.yx, native.xy, native.yy, native.x0, native.y0, native.clipLeft, native.clipTop,
+                native.clipRight, native.clipBottom, native.left, native.top, native.width, native.height,
+                native.stride, native.format);
+#ifdef __WXGTK__
+            auto* widget = editor->GetConnectWidget();
+            auto* window = gtk_widget_get_window(widget);
+            DiagnosticPrint::Print(
+                stderr,
+                "[fold-ellipsis-failure] gtk-mapped={} realized={} visible={} drawable={} allocation={}x{} gdk={}x{} "
+                "gdk-scale={}\n",
+                static_cast<int>(gtk_widget_get_mapped(widget)), static_cast<int>(gtk_widget_get_realized(widget)),
+                static_cast<int>(gtk_widget_get_visible(widget)), static_cast<int>(gtk_widget_is_drawable(widget)),
+                gtk_widget_get_allocated_width(widget), gtk_widget_get_allocated_height(widget),
+                window ? gdk_window_get_width(window) : -1, window ? gdk_window_get_height(window) : -1,
+                window ? gdk_window_get_scale_factor(window) : -1);
+#endif
+            const auto directory = std::filesystem::path("Testing/Temporary/failure-evidence") /
+                                   ("fold-ellipsis-" + std::to_string(wxGetProcessId()));
+            std::error_code error;
+            std::filesystem::create_directories(directory, error);
+            if (!error) {
+                wxImage image(pixels.width, pixels.height);
+                for (int row = 0; row < pixels.height; ++row)
+                    for (int column = 0; column < pixels.width; ++column) {
+                        const auto& pixel = pixels.pixels[static_cast<size_t>(row) * pixels.width + column];
+                        image.SetRGB(column, row, pixel.Red(), pixel.Green(), pixel.Blue());
+                    }
+                const auto path = directory / "missing-box.png";
+                const bool saved = image.SaveFile(TestFiles::Filename(path), wxBITMAP_TYPE_PNG);
+                DiagnosticPrint::Print(stderr, "[fold-ellipsis-failure] retained-sampled-pixels={} path={}\n", saved,
+                                       path.generic_string());
+            } else {
+                DiagnosticPrint::Print(stderr, "[fold-ellipsis-failure] capture-directory-error={}\n", error.message());
+            }
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "[fold-ellipsis-failure] capture-error=%s\n", error.what());
+        } catch (...) {
+            std::fputs("[fold-ellipsis-failure] capture-error=unknown exception\n", stderr);
+        }
     }
     Require(right > left + 6 && bottom > top + 3, "collapsed header must paint the original grey box");
     // A closed border and three separate interior glyphs distinguish the boxed
@@ -341,7 +456,6 @@ void Document(EditorFrame* frame) {
     Box(editor, 0, false);
     NativeFold::MarginClick(editor, 0, "collapse after reload must restore the original box");
     Box(editor, 0, true);
-    std::filesystem::remove(path);
 }
 class EllipsisApp final : public wxApp {
 public:

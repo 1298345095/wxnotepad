@@ -1,7 +1,9 @@
 """Original tray preference restart and real hidden-window reuse through public commands."""
 
 import argparse
+import contextlib
 import ctypes
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,19 @@ from localization_package import menu_id, menus, read_settings
 from localization_process import Acceptance
 from resource_process import wait_state
 from window_routing_process import incoming, wait_for_x11_window
+
+
+@contextlib.contextmanager
+def fixture_directory(evidence):
+    with tempfile.TemporaryDirectory(prefix="tray-process-") as name:
+        try:
+            yield Path(name).resolve()
+        except BaseException as error:
+            try:
+                shutil.copytree(name, evidence / f"tray-failure-{Path(name).name}")
+            except OSError as capture_error:
+                error.add_note(f"Tray fixture capture failed: {capture_error!r}")
+            raise
 
 
 def exit_app(app):
@@ -80,8 +95,8 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()
     args.evidence.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="tray-process-") as name:
-        fixture = Acceptance(args, Path(name).resolve())
+    with fixture_directory(args.evidence) as directory:
+        fixture = Acceptance(args, directory)
         for save, explicit in ((True, False), (False, False), (False, True)):
             app = fixture.start(extra="MinimizeToTray=1\n", save=save)
             try:

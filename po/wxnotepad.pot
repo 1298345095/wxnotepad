@@ -95,6 +95,11 @@ msgid_plural "%zu matches"
 msgstr[0] ""
 msgstr[1] ""
 
+#: src/app/editor_frame_edit_commands.cpp
+#, c-format
+msgid "%zu occurrences of the specified text have been replaced."
+msgstr ""
+
 #: src/app/dialogs/find_replace_dialog.cpp
 #, c-format
 msgid "%zu replacement"
@@ -964,6 +969,16 @@ msgid ""
 "-cr, -lf, -crlf, -cr-lf  Convert line endings."
 msgstr ""
 
+#. TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
+#: src/app/main.cpp
+msgid "-c  Import clipboard text once after opening the optional file, in a new window."
+msgstr ""
+
+#. TRANSLATORS: Original temporary start-in-tray switch; keep -i unchanged.
+#: src/app/main.cpp
+msgid "-i  Start a separate instance in the tray when available; keep the saved tray preference."
+msgstr ""
+
 #. TRANSLATORS: Original startup search options; keep all literal switches unchanged.
 #: src/app/main.cpp
 msgid ""
@@ -1665,6 +1680,11 @@ msgstr ""
 msgid "Click here to &select default encoding."
 msgstr ""
 
+#. TRANSLATORS: Title for a failed one-shot startup clipboard import.
+#: src/app/main.cpp
+msgid "Clipboard Error"
+msgstr ""
+
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Close"
 msgstr ""
@@ -2037,6 +2057,11 @@ msgstr ""
 #: src/app/editor_print_job.cpp
 #, c-format
 msgid "Could not print \"%s\"."
+msgstr ""
+
+#. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
+#: src/app/main.cpp
+msgid "Could not read clipboard text. The document was not changed."
 msgstr ""
 
 #. TRANSLATORS: IDM_FILE_READONLY_FILE metadata error; %s is the native Windows error.
@@ -3183,6 +3208,10 @@ msgstr ""
 
 #: src/syntax/generated/style_profiles.h
 msgid "Intrinsic"
+msgstr ""
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Invalid date/time format."
 msgstr ""
 
 #: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
@@ -5324,7 +5353,7 @@ msgstr ""
 msgid "The selected encoding (code page %u) is not migrated. The document was not changed."
 msgstr ""
 
-#: src/app/editor_frame.cpp
+#: src/app/editor_frame.cpp src/app/editor_frame_edit_commands.cpp
 msgid "The specified text was not found."
 msgstr ""
 
@@ -5340,6 +5369,7 @@ msgstr ""
 
 #. TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
 #: src/app/dialogs/find_replace_dialog.cpp
+#: src/app/editor_frame_edit_commands.cpp
 msgid "This operation can't be perfomed within a rectangular selection."
 msgstr ""
 
@@ -5639,6 +5669,10 @@ msgstr ""
 
 #: src/app/editor_frame.cpp src/document/document_session.cpp
 msgid "Untitled"
+msgstr ""
+
+#: src/app/editor_frame_edit_commands.cpp
+msgid "Update &Timestamps\tShift+F5"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp

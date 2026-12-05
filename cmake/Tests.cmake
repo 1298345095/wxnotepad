@@ -92,3 +92,14 @@ foreach(language IN ITEMS 1033 2052 1028)
     add_test(NAME original_delete_menu_${language} COMMAND delete_menu ${language})
     set_tests_properties(original_delete_menu_${language} PROPERTIES TIMEOUT 90)
 endforeach()
+
+add_editor_test(update_timestamps original_update_timestamps 60)
+add_dependencies(update_timestamps wxnotepad_catalogs)
+foreach(language zh_CN zh_TW)
+    add_test(NAME original_update_timestamps_${language} COMMAND update_timestamps --localized ${language})
+    set_tests_properties(original_update_timestamps_${language} PROPERTIES TIMEOUT 60)
+endforeach()
+
+# Register in the final subdirectory to preserve existing CTest order.
+add_gui_program(observer_restart tests/observer_restart.cpp app_shell)
+add_subdirectory(tests/observer_restart)

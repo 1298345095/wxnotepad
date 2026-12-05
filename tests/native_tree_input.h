@@ -28,7 +28,16 @@ inline void Present(wxDialog& dialog) {
         dialog.SetSize(0, 0, 1400, 900);
     bool presented = false;
     NativeKeys::AfterPresentation(&dialog, [&presented](bool ready) { presented = ready; });
-    Wait([&presented] { return presented; }, "native tree dialog must be presented before pointer input");
+    Wait(
+        [&presented, widget] {
+            auto* native = gtk_widget_get_window(widget);
+            const bool fullscreen = !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget)) ||
+                                    (native && (gdk_window_get_state(native) & GDK_WINDOW_STATE_FULLSCREEN));
+            return presented && fullscreen && native &&
+                   gtk_widget_get_allocated_width(widget) == gdk_window_get_width(native) &&
+                   gtk_widget_get_allocated_height(widget) == gdk_window_get_height(native);
+        },
+        "native tree dialog must be presented before pointer input");
 #else
     NativeFocus::Activate(static_cast<HWND>(dialog.GetHandle()), static_cast<HWND>(dialog.GetHandle()));
 #endif

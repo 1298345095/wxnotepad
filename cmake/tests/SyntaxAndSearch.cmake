@@ -155,7 +155,15 @@ add_editor_test(bookmarks original_bookmark_commands 30)
 add_editor_test(search_options_smoke find_literal_options 30)
 add_editor_test(replace_smoke replace_literal_one 30)
 add_editor_test(replace_all_smoke replace_literal_all 30)
-add_editor_test(search_navigation find_literal_navigation 30)
+add_gui_program(search_navigation tests/search_navigation.cpp app_shell)
+if(UNIX)
+    add_test(NAME find_literal_navigation COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_navigation_process.py" "$<TARGET_FILE:search_navigation>")
+else()
+    add_test(NAME find_literal_navigation COMMAND search_navigation)
+endif()
+set_tests_properties(find_literal_navigation PROPERTIES TIMEOUT 30)
+
 add_gui_program(search_wrap tests/search_wrap.cpp app_shell)
 add_test(NAME original_search_wrap_feedback COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/search_wrap_process.py" "$<TARGET_FILE:search_wrap>" --feedback)

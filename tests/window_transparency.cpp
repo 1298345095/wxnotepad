@@ -76,29 +76,37 @@ Opacity NativeOpacity(wxTopLevelWindow* frame) {
 #endif
 }
 
-bool NativeActive(wxTopLevelWindow* frame) {
+constexpr int UnreadableActiveState = -1;
+
+std::optional<bool> NativeActive(wxTopLevelWindow* frame) {
 #ifdef __WXMSW__
     return ::GetForegroundWindow() == static_cast<HWND>(frame->GetHandle());
 #elif defined(__WXGTK__)
     auto* window = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
-    if (!GDK_IS_X11_DISPLAY(gdk_window_get_display(window)))
-        return gtk_window_is_active(GTK_WINDOW(frame->GetHandle()));
+    if (!window) return std::nullopt;
+    auto* nativeDisplay = gdk_window_get_display(window);
+    if (!GDK_IS_X11_DISPLAY(nativeDisplay)) return gtk_window_is_active(GTK_WINDOW(frame->GetHandle())) != FALSE;
     auto* display = GDK_WINDOW_XDISPLAY(window);
-    Window focus = 0;
-    int revert = 0;
-    XGetInputFocus(display, &focus, &revert);
-    // _NET_WM_STATE_FOCUSED can remain set on an owner while its modal
-    // transient has input focus. Observe the actual native input hierarchy.
-    while (focus != 0 && focus != PointerRoot && focus != DefaultRootWindow(display)) {
-        if (focus == GDK_WINDOW_XID(window)) return true;
-        Window root = 0, parent = 0, *children = nullptr;
-        unsigned count = 0;
-        const bool queried = XQueryTree(display, focus, &root, &parent, &children, &count) != 0;
-        if (children) XFree(children);
-        if (!queried) return false;
-        focus = parent;
-    }
-    return false;
+    // Focused or WM-owned parent windows may be destroyed between X11 requests.
+    gdk_x11_display_error_trap_push(nativeDisplay);
+    const auto active = [&]() -> std::optional<bool> {
+        Window focus = 0;
+        int revert = 0;
+        XGetInputFocus(display, &focus, &revert);
+        // _NET_WM_STATE_FOCUSED can remain set on an owner while its modal
+        // transient has input focus. Observe the actual native input hierarchy.
+        while (focus != 0 && focus != PointerRoot && focus != DefaultRootWindow(display)) {
+            if (focus == GDK_WINDOW_XID(window)) return true;
+            Window root = 0, parent = 0, *children = nullptr;
+            unsigned count = 0;
+            const bool queried = XQueryTree(display, focus, &root, &parent, &children, &count) != 0;
+            if (children) XFree(children);
+            if (!queried) return std::nullopt;
+            focus = parent;
+        }
+        return false;
+    }();
+    return gdk_x11_display_error_trap_pop(nativeDisplay) == 0 ? active : std::nullopt;
 #endif
 }
 
@@ -128,7 +136,7 @@ void Activate(wxTopLevelWindow* frame) {
 #elif defined(__WXGTK__)
     gtk_window_present(GTK_WINDOW(frame->GetHandle()));
 #endif
-    Await([frame] { return NativeActive(frame) && WindowManagerActive(frame); },
+    Await([frame] { return NativeActive(frame) == true && WindowManagerActive(frame); },
           "owned native top-level really receives activation");
 }
 
@@ -201,8 +209,10 @@ void ObserveOpacity(EditorFrame* frame, Opacity expected) {
               "native whole-window opacity matches independently captured original attributes");
     } catch (...) {
         const auto actual = NativeOpacity(frame);
+        const auto active = NativeActive(frame);
         std::printf("native opacity observed applied=%d alpha=%u; expected applied=%d alpha=%u active=%d\n",
-                    actual.applied, actual.alpha, expected.applied, expected.alpha, NativeActive(frame));
+                    actual.applied, actual.alpha, expected.applied, expected.alpha,
+                    active.has_value() ? static_cast<int>(*active) : UnreadableActiveState);
         throw;
     }
 }
@@ -285,7 +295,7 @@ public:
         if (dialog->GetParent() != frame_) return wxID_NONE;
         frame_->CallAfter([this, dialog] {
             try {
-                Await([this] { return !NativeActive(frame_); }, "actual modal dialog deactivates its owner");
+                Await([this] { return NativeActive(frame_) == false; }, "actual modal dialog deactivates its owner");
                 ObserveOpacity(frame_, {true, 191});
                 Require(NativeOpacity(dialog) == Opacity{}, "owned dialog remains opaque and usable");
                 opened = true;

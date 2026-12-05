@@ -17,7 +17,10 @@ class NativeCoreEvidence(unittest.TestCase):
     def test_cleaned_temporary_process_uses_its_retained_failure_binary(self):
         self.collect_crash(cleanup=True)
 
-    def collect_crash(self, cleanup):
+    def test_cleaned_packaged_process_uses_its_separate_debug_file(self):
+        self.collect_crash(cleanup=True, split_debug=True)
+
+    def collect_crash(self, cleanup, split_debug=False):
         with tempfile.TemporaryDirectory(prefix="wxnotepad core evidence ") as folder:
             directory = Path(folder)
             source = directory / "probe.cpp"
@@ -37,6 +40,13 @@ class NativeCoreEvidence(unittest.TestCase):
                 text=True,
                 encoding="utf-8",
             )
+            if split_debug:
+                debug_file = fixture / "bundle/symbols/.debug/crash-probe.debug"
+                debug_file.parent.mkdir(parents=True)
+                subprocess.run(["objcopy", "--only-keep-debug", executable, debug_file], check=True)
+                subprocess.run(["strip", "--strip-unneeded", executable], check=True)
+                subprocess.run(["objcopy", f"--add-gnu-debuglink={debug_file}", executable], check=True)
+                original_debug = debug_file.read_bytes()
             cores = directory / "cores"
             cores.mkdir()
             core = cores / ("core.123." + str(executable).replace("/", "!"))
@@ -75,6 +85,8 @@ class NativeCoreEvidence(unittest.TestCase):
             self.assertIn("probe.cpp:2", report)
             self.assertEqual((cores / "executable-123-crash-probe").read_bytes(), original_executable)
             self.assertEqual(core.read_bytes(), original_core)
+            if split_debug:
+                self.assertEqual((cores / ".debug/crash-probe.debug").read_bytes(), original_debug)
 
 
 if __name__ == "__main__":

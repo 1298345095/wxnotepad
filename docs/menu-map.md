@@ -63,7 +63,7 @@ Edit
     Other Timestamps > Millisecond; Microsecond; Nanosecond
     Time/Date (Short Form); Time/Date (Long Form)
     Encoding Identifier; Script Shebang Line
-  Special > Character to Hex; Hex to Character; Show Hex Code; Show Character Info; Escape C Chars; Unescape C Chars
+  Special > Character to Hex; Hex to Character; Show Hex Code; Show Character Info; Escape C Chars; Unescape C Chars; Update Timestamps (Shift+F5)
 Search
   Find; Save Find Text (Alt+F3); Find Next; Find Previous; Replace; Replace Next (F4)
   Find Matching Brace; Select to Matching Brace; Select Word; Select Lines (Expand Selection); Select Lines in Current Block

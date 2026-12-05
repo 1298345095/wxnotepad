@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <ctime>
 
+inline constexpr wchar_t DefaultTimestampTemplate[] = LR"(\$Date:[^\$]+\$ | $Date: %Y/%m/%d %H:%M:%S $)";
+
 enum class DateTimeInsertion : uint8_t {
     LocalDate,
     LocalDateTime,
@@ -25,3 +27,4 @@ struct DateTimeInsertionValue {
 DateTimeInsertionValue DateTimeInsertionClock();
 wxString FormatDateTimeInsertion(DateTimeInsertion command, const DateTimeInsertionValue& value,
                                  const wxString& format = {});
+wxString FormatTimestampUpdate(const wxString& format);

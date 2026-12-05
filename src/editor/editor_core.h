@@ -4,6 +4,9 @@
 #include "editor/platform/core_headers.h"
 #include <span>
 #include <utility>
+namespace EditorClipboard {
+struct ReadResult;
+}
 #ifdef __WXGTK__
 class GtkTextDragDrop;
 #endif
@@ -56,6 +59,7 @@ public:
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
     void PasteWithEncoding(bool defaultEncoding);
+    StartupClipboardResult ImportStartupClipboard();
     void TickCaret();
     void TickScroll();
     void TickWiden();
@@ -75,6 +79,8 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    enum class PastePlacement { Selection, AppendWithNewlines };
+    void PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;

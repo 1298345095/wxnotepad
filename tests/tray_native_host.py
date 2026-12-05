@@ -13,7 +13,8 @@ from weston_scene import mapped_toplevel
 
 
 def restore_native_window():
-    process, surface = int(sys.argv[1]), int(sys.argv[3])
+    process = int(sys.argv[1])
+    surface = None if sys.argv[3] == "any" else int(sys.argv[3])
     mailbox = Path(os.environ["WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS"])
     diagnostics = Path(str(mailbox) + ".diagnostics")
     deadline = time.monotonic() + 4
@@ -35,6 +36,10 @@ def restore_native_window():
         while time.monotonic() < deadline:
             scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
             if mapped_toplevel(scene, process, surface):
+                if surface is None:
+                    matches = re.findall(rf"role xdg_toplevel, PID {process}, surface ID (\d+),", scene)
+                    assert len(matches) == 1, ("One actual owned fallback window in the native switcher", matches)
+                    surface = int(matches[0])
                 break
             time.sleep(0.01)
         assert mapped_toplevel(scene, process, surface), "Native switcher exposes the actual minimized editor"

@@ -16,13 +16,12 @@
 #include <richedit.h>
 class NativePasteReservation final {
 public:
-    NativePasteReservation(HWND window, std::chrono::steady_clock::time_point deadline) {
+    NativePasteReservation(HWND window, std::chrono::steady_clock::time_point deadline)
+        : acquired_(Acquire(window, deadline)) {}
+    static bool Acquire(HWND window, std::chrono::steady_clock::time_point deadline) {
         for (;;) {
-            if (::OpenClipboard(window)) {
-                acquired_ = true;
-                break;
-            }
-            if (std::chrono::steady_clock::now() >= deadline) break;
+            if (::OpenClipboard(window)) return true;
+            if (std::chrono::steady_clock::now() >= deadline) return false;
             ::Sleep(RetryDelayMilliseconds);
         }
     }
@@ -269,7 +268,19 @@ private:
         wxRemoveFile(request);
         RecordStage("request-claimed");
         if (command == "copy" || command == "wxcopy" || command == "nontext" || command == "paste" ||
-            command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-")) {
+            command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-") ||
+            command == "startup-offer") {
+            // The startup publisher may already own native focus. Requesting
+            // another compositor switch would cycle away to the real KDE host.
+            if (command == "startup-offer" && HasNativeFocus()) {
+                activationStarted_ = std::chrono::steady_clock::now();
+                gestureRequested_ = false;
+                gestureReceived_ = false;
+                lastKey_ = {};
+                pendingCommand_ = command;
+                ContinuePendingCommand();
+                return;
+            }
             RecordStage("requesting-peer-focus");
             frame_->SetTitle(wxString::Format("wxnotepad clipboard focus: peer [%lu]", wxGetProcessId()));
             wxString focusFile;
@@ -400,18 +411,41 @@ private:
         wxString shape = "stream";
         wxString text;
 #ifdef __WXMSW__
-        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+        const auto failNativeRead = [this, &command](const char* api, DWORD error) {
+            const auto detail = wxString::FromUTF8(api) + wxString::Format(" error=%lu", error);
+            {
+                wxFFile file(directory_ + "/peer-native-read-failure", "wb");
+                if (file.IsOpened()) file.Write(detail, wxConvUTF8);
+            }
+            const auto evidence =
+                wxString::Format("Testing/Temporary/failure-evidence/clipboard-peer-%lu", wxGetProcessId());
+            if (wxDirExists(evidence) || wxFileName::Mkdir(evidence, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL)) {
+                wxFFile file(evidence + "/native-read.txt", "ab");
+                if (file.IsOpened()) file.Write(command + " " + detail + "\n", wxConvUTF8);
+            }
             Respond("failed");
+        };
+        if (!NativePasteReservation::Acquire(static_cast<HWND>(frame_->GetHandle()),
+                                             activationStarted_ + std::chrono::seconds(3))) {
+            failNativeRead("OpenClipboard", ::GetLastError());
             return;
         }
         // Observe the native payload before wxTextDataObject normalizes EOLs.
         RecordStage("reading-native-text");
         const auto memory = ::GetClipboardData(CF_UNICODETEXT);
+        const auto dataError = memory ? ERROR_SUCCESS : ::GetLastError();
         RecordStage("native-text-received");
+        if (!memory) {
+            const auto error = dataError;
+            ::CloseClipboard();
+            failNativeRead("GetClipboardData(CF_UNICODETEXT)", error);
+            return;
+        }
         const auto* bytes = static_cast<const wchar_t*>(::GlobalLock(memory));
         if (!bytes) {
+            const auto error = ::GetLastError();
             ::CloseClipboard();
-            Respond("failed");
+            failNativeRead("GlobalLock(CF_UNICODETEXT)", error);
             return;
         }
         const auto capacity = ::GlobalSize(memory) / sizeof(wchar_t);
@@ -483,7 +517,7 @@ private:
                           command == "utility-offer-both";
         const bool vsLine = command == "shape-vsline" || command == "utility-offer-vsline";
         wxString text = wxString::FromUTF8(rectangle ? "中文\tX\n日本\tY\n" : "中文\tX\n日本\tY");
-        if (command.StartsWith("utility-offer")) {
+        if (command.StartsWith("utility-offer") || command == "startup-offer") {
             wxFFile file(directory_ + "/offer.txt", "rb");
             if (!file.IsOpened()) {
                 Respond("failed");
@@ -501,7 +535,11 @@ private:
     void PublishShape([[maybe_unused]] const wxString& command, const wxString& text, bool rectangle, bool line,
                       bool vsLine) {
 #ifdef __WXMSW__
-        if (!::OpenClipboard(static_cast<HWND>(frame_->GetHandle()))) {
+        const auto window = static_cast<HWND>(frame_->GetHandle());
+        const bool opened = command == "startup-offer"
+                                ? NativePasteReservation::Acquire(window, activationStarted_ + std::chrono::seconds(3))
+                                : ::OpenClipboard(window) != FALSE;
+        if (!opened) {
             Respond("failed");
             return;
         }
@@ -605,7 +643,7 @@ private:
 #endif
         } else if (command == "shape-read" || command == "utility-read" || command == "utility-raw") {
             ReadShape(command);
-        } else if (command.StartsWith("shape-") || command.StartsWith("utility-offer")) {
+        } else if (command.StartsWith("shape-") || command.StartsWith("utility-offer") || command == "startup-offer") {
             OfferShape(command);
         } else if (command == "ready") {
 #if defined(__WXGTK__) && defined(GDK_WINDOWING_WAYLAND)

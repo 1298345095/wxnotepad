@@ -45,6 +45,7 @@ wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 | `g line[,character[,bytes]]` | Jump to a one-based line and character. An odd third value counts bytes instead of characters; a byte offset inside a Unicode character resolves to its beginning. |
 | `G line[,column[,tab-width]]` | Jump using one-based display columns. The optional tab width affects this jump without changing the document's tab settings. |
 | `ro` | Enable the editor's read-only mode. Disk permissions remain unchanged. |
+| `c` | Import clipboard text once, after opening the optional file, in a new window. |
 | `pos x,y,width,height,maximized` | Set the normal outer window rectangle and maximized state (`0` or `1`). Width and height must be positive. Copy Window Position (Ctrl+Shift+K) produces this public five-field argument; it can be passed to another real application launch. |
 | `o` | Request Always On Top for this launch without changing the saved preference. |
 | `o0`, `o-`, `oo` | Disable Always On Top for this launch without changing the saved preference. |
@@ -170,6 +171,31 @@ retains the current document and skips those load-gated effects and search;
 the original post-cancel position jump still applies. A receiver-handled failure
 or cancellation is acknowledged once and the sending process exits zero, so use
 the visible load/error result rather than that exit code to determine success.
+
+`c` always starts a separate editor, including with `r`, `ns` or `rs`; existing
+documents are untouched. It moves to the document end, adds a newline when the
+document is nonempty, pastes using the ordinary native clipboard path, and adds
+a final newline. A document already ending in a newline still gets the extra
+leading newline. The whole import is one Undo action. Auto Indent is temporarily
+disabled for the import and then restored. Clipboard text formats containing an
+empty string still add the newlines; a clipboard without text and a read-only
+document produce no import. Repeated `c` flags do not repeat the operation.
+
+The requested `g`/`G` jump is applied again after import. Current encoding and
+EOL conversion follow import; startup search follows those format changes.
+Neither the source file nor settings are saved automatically. This is a one-shot
+operation; later clipboard changes do not capture more text. With multiple files,
+each independent child imports once. On Wayland the editor first receives native
+activation so the compositor can deliver its clipboard offer, then completes the
+import before publishing startup readiness.
+
+For a missing target, Yes imports after successful creation/loading; No imports
+into an untitled blank document. Cancel exits immediately. A file read error
+keeps the existing clean blank fallback and skips import. These last two choices
+are approved compatibility differences: the pinned original imports into a blank
+fallback after a read error; its missing-file Cancel queues an exit, imports
+first, and then asks whether to save the imported untitled document. wxnotepad
+preserves its cancellation and file-load failure boundary.
 
 A standalone `+` starts a multi-file list. Each following argument is one path,
 including names that resemble options. Quote each path containing spaces. The
