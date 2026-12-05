@@ -456,7 +456,6 @@ void Document(EditorFrame* frame) {
     Box(editor, 0, false);
     NativeFold::MarginClick(editor, 0, "collapse after reload must restore the original box");
     Box(editor, 0, true);
-    std::filesystem::remove(path);
 }
 class EllipsisApp final : public wxApp {
 public:
