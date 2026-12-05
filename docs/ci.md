@@ -1063,6 +1063,12 @@ place capture behind notifications arriving after the first callback. Queued
 publication and failed-publication retry are separate states, preserving the
 original write-failure diagnostic. Close waits for both the queued capture and
 successful publication before delivering the native close event exactly once.
+Capture also excludes command-timer reentry: native menu refresh can run a nested
+event loop, so a newly arrived IPC command must remain pending until that capture
+returns. Otherwise a New acknowledgement can combine the empty document with an
+earlier enabled File menu item. The native menu-snapshot regression queues the
+real New packet during menu refresh and requires one consistent acknowledgement;
+it is appended after all existing CTest registrations to retain their partitions.
 The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.
