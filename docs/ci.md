@@ -951,6 +951,14 @@ With only `--cmake-dir`, the executable defaults to that directory's native
 
 To exercise the exact CI test wrapper against an existing native build:
 
+If `original_boxed_fold_ellipsis` fails its original grey-box raster assertion,
+it saves the already-sampled pixels under
+`Testing/Temporary/failure-evidence/fold-ellipsis-<pid>/missing-box.png` before
+teardown. Its failure log records sampled and current geometry, fold/font state,
+and GTK/Cairo capture metadata. Existing evidence artifacts retain these files.
+Capture errors annotate the original failure; sampling, painting, assertions,
+waits, and the registered deadline remain unchanged.
+
 The main-window position display fixture uses `xrandr` from Ubuntu's
 `x11-xserver-utils` test package to create owned XRandR monitors inside its
 authenticated Xvfb session. It checks actual non-primary outer coordinates,
