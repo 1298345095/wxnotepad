@@ -22,42 +22,78 @@ using Microsoft::WRL::ComPtr;
 constexpr auto FolderReadyTimeout = std::chrono::seconds(10);
 constexpr int FolderReadyPollMilliseconds = 10;
 
-bool IsReadyFolder(IWebBrowser2& browser, const std::filesystem::path& expected) {
-    READYSTATE state{};
+struct FolderReadinessObservation {
+    long index = 0;
+    const char* stage = "Item";
+    HRESULT result = S_OK;
+    READYSTATE readyState{};
     VARIANT_BOOL busy = VARIANT_TRUE;
-    if (FAILED(browser.get_ReadyState(&state)) || state != READYSTATE_COMPLETE || FAILED(browser.get_Busy(&busy)) ||
-        busy != VARIANT_FALSE)
+    bool dispatchPresent = false;
+    bool documentPresent = false;
+    bool pathPresent = false;
+    bool expectedPathSpelling = false;
+    std::error_code identityError;
+};
+struct FolderReadinessSnapshot {
+    HRESULT countResult = S_OK;
+    long count = 0;
+    std::vector<FolderReadinessObservation> windows;
+};
+HRESULT ObserveReadiness(FolderReadinessObservation& observation, const char* stage, HRESULT result) {
+    observation.stage = stage;
+    observation.result = result;
+    return result;
+}
+
+bool IsReadyFolder(IWebBrowser2& browser, const std::filesystem::path& expected,
+                   FolderReadinessObservation& observation) {
+    if (FAILED(ObserveReadiness(observation, "ReadyState", browser.get_ReadyState(&observation.readyState))) ||
+        observation.readyState != READYSTATE_COMPLETE ||
+        FAILED(ObserveReadiness(observation, "Busy", browser.get_Busy(&observation.busy))) ||
+        observation.busy != VARIANT_FALSE)
         return false;
     ComPtr<IDispatch> document;
     ComPtr<IShellFolderViewDual> view;
     ComPtr<Folder> folder;
     ComPtr<Folder2> folderWithSelf;
     ComPtr<FolderItem> self;
-    if (FAILED(browser.get_Document(&document)) || !document || FAILED(document.As(&view)) ||
-        FAILED(view->get_Folder(&folder)) || FAILED(folder.As(&folderWithSelf)) ||
-        FAILED(folderWithSelf->get_Self(&self)))
+    const auto documentResult = ObserveReadiness(observation, "Document", browser.get_Document(&document));
+    observation.documentPresent = document != nullptr;
+    if (FAILED(documentResult) || !document ||
+        FAILED(ObserveReadiness(observation, "IShellFolderViewDual", document.As(&view))) ||
+        FAILED(ObserveReadiness(observation, "Folder", view->get_Folder(&folder))) ||
+        FAILED(ObserveReadiness(observation, "Folder2", folder.As(&folderWithSelf))) ||
+        FAILED(ObserveReadiness(observation, "Self", folderWithSelf->get_Self(&self))))
         return false;
     BSTR path = nullptr;
-    if (FAILED(self->get_Path(&path))) return false;
+    if (FAILED(ObserveReadiness(observation, "Path", self->get_Path(&path)))) return false;
     // Explorer expands short DOS names; compare native filesystem identity.
-    std::error_code error;
-    const bool matches = path && std::filesystem::equivalent(std::filesystem::path(path), expected, error);
+    observation.stage = "identity";
+    observation.pathPresent = path != nullptr;
+    observation.expectedPathSpelling = path && expected.native() == path;
+    const bool matches =
+        path && std::filesystem::equivalent(std::filesystem::path(path), expected, observation.identityError);
     SysFreeString(path);
     return matches;
 }
 
-bool HasReadyFolder(IShellWindows& windows, const wxString& directory) {
-    long count = 0;
-    if (FAILED(windows.get_Count(&count))) return false;
+bool HasReadyFolder(IShellWindows& windows, const wxString& directory, FolderReadinessSnapshot& snapshot) {
+    snapshot.countResult = windows.get_Count(&snapshot.count);
+    if (FAILED(snapshot.countResult)) return false;
     const std::filesystem::path expected(directory.ToStdWstring());
-    for (long index = 0; index < count; ++index) {
+    for (long index = 0; index < snapshot.count; ++index) {
+        auto& observation = snapshot.windows.emplace_back();
+        observation.index = index;
         VARIANT position{};
         position.vt = VT_I4;
         position.lVal = index;
         ComPtr<IDispatch> dispatch;
         ComPtr<IWebBrowser2> browser;
-        if (SUCCEEDED(windows.Item(position, &dispatch)) && dispatch && SUCCEEDED(dispatch.As(&browser)) &&
-            IsReadyFolder(*browser.Get(), expected))
+        const auto itemResult = ObserveReadiness(observation, "Item", windows.Item(position, &dispatch));
+        observation.dispatchPresent = dispatch != nullptr;
+        if (SUCCEEDED(itemResult) && dispatch &&
+            SUCCEEDED(ObserveReadiness(observation, "IWebBrowser2", dispatch.As(&browser))) &&
+            IsReadyFolder(*browser.Get(), expected, observation))
             return true;
     }
     return false;
@@ -181,7 +217,8 @@ void ExplorerSelections::Poll(wxTimerEvent&) {
     const auto windows = state_->windows;
     for (size_t index = 0; index < state_->pending.size();) {
         const auto request = state_->pending[index];
-        const bool ready = HasReadyFolder(*windows.Get(), request.directory);
+        FolderReadinessSnapshot readiness;
+        const bool ready = HasReadyFolder(*windows.Get(), request.directory, readiness);
         if (closing_) return;
         if (!ready && std::chrono::steady_clock::now() < request.deadline) {
             ++index;
@@ -198,6 +235,21 @@ void ExplorerSelections::Poll(wxTimerEvent&) {
                     "timeout_ms={} selection_attempted=0\n",
                     GetCurrentProcessId(), request.directory.utf8_str().data(), request.path.utf8_str().data(),
                     std::chrono::duration_cast<std::chrono::milliseconds>(FolderReadyTimeout).count());
+                DiagnosticPrint::Print(stderr, "Explorer readiness: count={} count_hresult={:08x} observed={}\n",
+                                       readiness.count, static_cast<unsigned long>(readiness.countResult),
+                                       readiness.windows.size());
+                for (const auto& observation : readiness.windows) {
+                    DiagnosticPrint::Print(
+                        stderr,
+                        "Explorer readiness window: index={} stage={} hresult={:08x} ready_state={} busy={} "
+                        "dispatch={} document={} path_present={} expected_path_spelling={} "
+                        "identity_error={} identity_category={}\n",
+                        observation.index, observation.stage, static_cast<unsigned long>(observation.result),
+                        static_cast<int>(observation.readyState), static_cast<int>(observation.busy),
+                        observation.dispatchPresent, observation.documentPresent, observation.pathPresent,
+                        observation.expectedPathSpelling, observation.identityError.value(),
+                        observation.identityError.category().name());
+                }
                 std::fflush(stderr);
                 SetLastError(nativeError);
             }
