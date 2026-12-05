@@ -1083,6 +1083,13 @@ The native Restart lifetime regression queues the real menu command between
 observer callbacks and requires parent destruction and an independent native child.
 It rejects menu updates after parent destruction has been scheduled.
 
+The file-watching preference process waits for the actual reloaded document length
+before its existing Save command. A fixed 300 ms sleep can expire while native
+monitoring is still pending. The fixture's forced Save dispatch can then overwrite
+the external sample even though the clean document's native Save item is disabled.
+Preparation uses the existing 15-second state-observation helper; the original
+Save, exact disk-byte/length assertions and 60-second case timeout are retained.
+
 If `original_shebang_settings` fails, it copies the existing native dialog state
 and Weston scene snapshots, observer files, owned fixtures and configuration into
 `shebang-settings-<pid>/` in that shard's display reports before temporary cleanup.

@@ -4,10 +4,10 @@ import argparse
 import os
 import shutil
 import tempfile
-import time
 from pathlib import Path
 
 from english_settings import english_settings
+from resource_process import wait_state
 from settings_process import Application
 
 
@@ -70,7 +70,7 @@ def main():
         try:
             expected = b"independently changed startup document\n"
             fixture.write_bytes(expected)
-            time.sleep(0.3)
+            app.state = wait_state(folder, app.process, lambda state: int(state["length"]) == len(expected))
             app.named_menu("File", "Save")
             assert fixture.read_bytes() == expected and int(app.state["length"]) == len(expected), app.state
             app.close()
