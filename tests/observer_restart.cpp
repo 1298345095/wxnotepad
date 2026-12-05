@@ -18,9 +18,8 @@ constexpr int BlankRestartArgumentCount = 8;
 class ObserverRestartApp final : public wxApp {
 public:
     bool OnInit() override {
-        auto logger = std::make_unique<wxLogStderr>();
-        // wx cleanup owns the active target; the replaced target belongs to us.
-        delete wxLog::SetActiveTarget(logger.release());
+        logger_ = std::make_unique<wxLogStderr>();
+        delete wxLog::SetActiveTarget(logger_.get());
         const bool child = argc > 1;
         if (child) {
             wxString directory;
@@ -90,6 +89,14 @@ public:
         observer_.reset();
         return result_;
     }
+    void CleanUp() override {
+        if (logger_) {
+            // OnInit failure skips OnExit. Detach our logger before wx cleanup deletes its active target.
+            wxLog::SetActiveTarget(nullptr);
+            logger_.reset();
+        }
+        wxApp::CleanUp();
+    }
 
 private:
     void Check() {
@@ -111,6 +118,7 @@ private:
             ExitMainLoop();
         }
     }
+    std::unique_ptr<wxLogStderr> logger_;
     std::unique_ptr<TestFiles::TemporaryRoot> directory_;
     std::unique_ptr<SettingsStore> settings_;
     std::unique_ptr<ProcessObserver> observer_;
