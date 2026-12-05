@@ -337,6 +337,14 @@ case with process-local `TEMP`, `TMP` and `TMPDIR` set to a real 8.3 alias, then
 compare with the same directory's long spelling. A string containing `~1`
 without a verified native alias is not a valid reproduction.
 
+The DefaultDirectory configuration case relocates its owned portable directory
+after the native child exits. On Windows, a foreign handle to the copied executable
+can still deny that directory rename with WinError 5 or 32. The case retries only
+those errors within one five-second budget, then raises the original error. The
+real rename, subsequent loads, exact configuration/path assertions and 90-second
+case timeout remain required. A successful child exit alone does not establish
+that every foreign file handle has closed; the hosted failure's owner is unknown.
+
 Packaged X11 window-routing activation waits for the owned process's unique
 visible native window before minimizing it. wxWidgets' `shown` publication can
 precede Openbox's map/reparent sequence. This setup check has a 15-second
@@ -1014,6 +1022,14 @@ The navigation fixture moves the private Wayland pointer to the display origin
 before starting its original executable. Otherwise a delayed toolbar enter event
 can replace search feedback with command help. Windows retains its direct test
 command; all navigation assertions and the 30-second timeout remain unchanged.
+
+The GTK Update Timestamps fixture uses the existing `FeedbackResponse` helper to
+accept result dialogs after their opening shortcut's actual key release. An
+immediate `CallAfter` click can close the dialog before F5 release reaches wx;
+this reproduced the native release assertion in a persistent Wayland session.
+Keep the real release check and its original three-second budget, alongside all
+timestamp assertions and the 60-second case timeout. Windows keeps its original
+response path. This preparation change does not add CI repetitions.
 
 The whole-window transparency cases additionally start test-only Picom with
 its XRender backend inside the same private Xvfb/Openbox session. They require

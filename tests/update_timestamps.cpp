@@ -26,9 +26,19 @@ public:
             lastMessage = message->GetMessage();
             return wxID_OK;
         }
+#ifdef __WXGTK__
+        response_.Respond(dialog, wxID_OK);
+#else
         wxTheApp->CallAfter([dialog] { NativeSearch::Click(dialog, wxID_OK); });
+#endif
         return wxID_NONE;
     }
+#ifdef __WXGTK__
+    void Exit(wxDialog* dialog) override { response_.Cancel(dialog); }
+
+private:
+    NativeSearch::FeedbackResponse response_;
+#endif
 };
 void Configuration(const wxString& path, const wxString& value, bool present = true) {
     wxFFile output(path, "wb");
