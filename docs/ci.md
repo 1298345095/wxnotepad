@@ -1030,6 +1030,11 @@ this reproduced the native release assertion in a persistent Wayland session.
 Keep the real release check and its original three-second budget, alongside all
 timestamp assertions and the 60-second case timeout. Windows keeps its original
 response path. This preparation change does not add CI repetitions.
+The independent timestamp clock oracle retains native CRT sampling and local-time
+conversion, including process-local `TZ` and `tm_isdst` behavior. Replacing that
+conversion with `chrono::current_zone()` can select the system zone instead and
+change the expected interval. Keep this distinction when reviewing modernization
+suggestions against the native acceptance case.
 
 The whole-window transparency cases additionally start test-only Picom with
 its XRender backend inside the same private Xvfb/Openbox session. They require
