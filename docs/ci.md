@@ -185,6 +185,11 @@ polling errors and UTC/elapsed timing before further COM queries or expensive
 window capture; it then supplements the file with the existing readiness query.
 Ordinary native failure output distinguishes an expired folder-readiness wait,
 PIDL construction failure and a failed selection API call with its HRESULT.
+An expired readiness wait also reports the final poll's window count/HRESULT and
+each enumerated window's last native stage/HRESULT, ReadyState/Busy, interface/path
+presence, exact expected-path spelling match and filesystem identity error.
+These values come from the existing poll calls; they do not establish when an
+unobserved window became ready or add a selection attempt after timeout.
 These records do not distinguish a successful API call with no visible effect
 from a selection subsequently cleared by Explorer, and absent logs do not prove
 success. The exact-item selection assertion and all original waits remain.
