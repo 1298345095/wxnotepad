@@ -1069,6 +1069,13 @@ returns. Otherwise a New acknowledgement can combine the empty document with an
 earlier enabled File menu item. The native menu-snapshot regression queues the
 real New packet during menu refresh and requires one consistent acknowledgement;
 it is appended after all existing CTest registrations to retain their partitions.
+The initial-paint guard applies while the frame is shown. Combined clipboard,
+search and tray startup can hide before the observer receives a draw or completed
+Wayland presentation. A hidden window will not produce that missing paint, so
+its state and command acknowledgements must still be published. Keep the paint
+guard for its next Show. The appended hidden-startup regression checks initial
+hidden publication, a real snapshot request while hidden and native restoration;
+the original packaged clipboard/tray case retains all of its checks and deadlines.
 The unchanged-state acknowledgement regression covers failed writes, recovery
 and a vetoed close; startup lifecycle and routed-directory tests continue to
 check the real native title without relaxing their assertions or deadlines.

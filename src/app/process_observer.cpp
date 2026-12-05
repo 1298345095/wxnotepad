@@ -232,7 +232,10 @@ void ProcessObserver::PublishNow() {
     if (!initialFramePainted_) initialFramePainted_ = NativeFramePresented(frame_);
     // A command can leave every tracked UI state unchanged. Keep its deferred
     // acknowledgement pending so the normal timer retries initial painting.
-    if (!initialFramePainted_) {
+    // Tray startup can hide before this observer sees a draw or completed
+    // presentation. Hidden windows have no paint to await; keep the guard for
+    // their next Show instead of withholding all hidden-state publications.
+    if (!initialFramePainted_ && frame_->IsShown()) {
         publishPending_ = true;
         return;
     }
