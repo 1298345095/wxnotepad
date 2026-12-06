@@ -67,6 +67,45 @@ private:
 #endif
 };
 
+void UnchangedHistory(const std::filesystem::path& directory) {
+    const auto file = directory / "unquoted-history.ini";
+    const auto path = TestFiles::Filename(file);
+    const auto recent = TestFiles::Filename(directory / "recent sentinel.txt");
+    {
+        wxFFile output(path, "wb");
+        const wxString text = wxString(wxUniChar(0xfeff)) +
+                              "[Settings]\nSaveSettings=0\nSaveRecentFiles=65\n"
+                              "[Settings2]\nRelativeFileMRU=0\n[Recent Files]\n01=" +
+                              recent + "\n";
+        Require(output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Close(),
+                "write the original valid unquoted Unicode history fixture");
+    }
+    SettingsStore settings(path);
+    Require(settings.values.recentFiles == std::vector<wxString>{recent},
+            "valid unquoted history loads its complete path before saving");
+    Require(settings.Save(true), "explicit preference save leaves history for its independent policy");
+    IniDocument stored(path);
+    Require(stored.Load() && stored.FindValue("01", "Recent Files") == recent,
+            "F7 retains the existing unquoted history representation");
+    const auto before = TestFiles::Bytes(file);
+    const auto beforeTime = std::filesystem::last_write_time(file);
+    {
+        const DenyRead denied(path);
+        Require(settings.Save(false), "unchanged unquoted history after F7 does not reopen the INI");
+    }
+    Require(TestFiles::Bytes(file) == before && std::filesystem::last_write_time(file) == beforeTime,
+            "unchanged unquoted history retains its exact bytes and modification time");
+    Require(SettingsStore(path).values.recentFiles == std::vector<wxString>{recent},
+            "restarting after a skipped write retains the complete recent-file history");
+    const auto added = TestFiles::Filename(directory / "added.txt");
+    settings.AddRecentFile(added);
+    Require(settings.Save(false) && stored.Load(), "a real history change still saves the merged history");
+    Require(stored.ReadHistory("Recent Files", OriginalSettingLimits::MinRecentFiles, true) ==
+                    std::vector<wxString>({added, recent}) &&
+                stored.FindValue("02", "Recent Files") == "\"" + recent + "\"",
+            "a real history change retains both paths and the established quoted save format");
+}
+
 void NoReadAndRetry(const wxString& path, const std::filesystem::path& file) {
     SettingsStore settings(path);
     {
@@ -150,6 +189,7 @@ public:
             else
                 UnchangedSave(path, file);
             NoReadAndRetry(path, file);
+            UnchangedHistory(file.parent_path());
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
             std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
