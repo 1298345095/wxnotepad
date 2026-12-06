@@ -29,6 +29,8 @@ ERROR_FRAGMENTS = {
     "zh_TW": "選擇儲存目的檔案。",
 }
 X11_MAP_TIMEOUT_SECONDS = 15
+STARTUP_ID_QUERY_TIMEOUT_SECONDS = 2
+STARTUP_ID_CAPTURE_PAUSES_SECONDS = (0.0, 0.05, 0.2, 0.75, 2.0)
 
 
 def answer_save(fixture, app, code, choice, window):
@@ -315,6 +317,55 @@ def force_new(fixture):
     )
 
 
+def startup_id_query(command):
+    started = time.monotonic()
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=STARTUP_ID_QUERY_TIMEOUT_SECONDS)
+        return {
+            "command": command,
+            "elapsed": time.monotonic() - started,
+            "returncode": result.returncode,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        }
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"command": command, "elapsed": time.monotonic() - started, "capture_error": repr(error)}
+
+
+def retain_startup_id_failure(fixture, app, identifier, window, property_value, before, error):
+    try:
+        started = time.monotonic()
+        record = {
+            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "pid": app.process.pid,
+            "returncode": app.process.poll(),
+            "identifier": identifier,
+            "failed_property": property_value,
+            "original_exception": repr(error),
+            "before_window": before.get("frame_x11_window"),
+            "queried_window": window,
+            "acknowledged_state": dict(app.state),
+        }
+        report = fixture.logs / "desktop-startup-failure.json"
+        # Freeze the failed read before subsequent queries can observe a change.
+        report.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        record["native_context"] = [
+            startup_id_query(["xprop", "-id", window, "_NET_WM_PID", "WM_CLASS", "WM_STATE", "_NET_WM_STATE"]),
+            startup_id_query(["xwininfo", "-id", window, "-tree"]),
+            startup_id_query(["xdotool", "search", "--pid", str(app.process.pid)]),
+            startup_id_query(["xprop", "-root", "_NET_ACTIVE_WINDOW"]),
+        ]
+        record["follow_up"] = []
+        for pause in STARTUP_ID_CAPTURE_PAUSES_SECONDS:
+            time.sleep(pause)
+            query = startup_id_query(["xprop", "-id", window, "_NET_STARTUP_ID"])
+            query["elapsed_since_failure"] = time.monotonic() - started
+            record["follow_up"].append(query)
+            report.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    except Exception as capture_error:
+        error.add_note(f"Startup ID failure capture: {capture_error!r}")
+
+
 def startup_id(fixture):
     import gi
 
@@ -357,7 +408,11 @@ def startup_id(fixture):
             window = app.state["frame_x11_window"]
             assert int(window) > 0
             property_value = subprocess.check_output(["xprop", "-id", window, "_NET_STARTUP_ID"], text=True)
-            assert identifier in property_value, (identifier, property_value)
+            try:
+                assert identifier in property_value, (identifier, property_value)
+            except AssertionError as error:
+                retain_startup_id_failure(fixture, app, identifier, window, property_value, before, error)
+                raise
             record["native_frame_window"] = window
             record["native_startup_id"] = property_value
         elif identifier:

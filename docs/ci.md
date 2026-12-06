@@ -1090,6 +1090,17 @@ the external sample even though the clean document's native Save item is disable
 Preparation uses the existing 15-second state-observation helper; the original
 Save, exact disk-byte/length assertions and 60-second case timeout are retained.
 
+The desktop startup-ID case retains `desktop-startup-failure.json` beside its
+owned application logs if the original X11 property assertion fails. It freezes
+the failed value and acknowledged state, then reads the native window identity,
+hierarchy, owned PID windows, active-window property and five later startup-ID
+values. Each native query is capped at two seconds. These follow-up reads cannot
+make the case pass: the original assertion and exception are retained, alongside
+all actions, case timeouts and CI concurrency. Capture errors annotate that same
+failure. The records help distinguish a transient property gap, a changed native
+window and an identifier that was never applied; none is inferred from absence
+alone.
+
 If `original_shebang_settings` fails, it copies the existing native dialog state
 and Weston scene snapshots, observer files, owned fixtures and configuration into
 `shebang-settings-<pid>/` in that shard's display reports before temporary cleanup.
