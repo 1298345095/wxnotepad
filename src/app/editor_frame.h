@@ -20,6 +20,7 @@ class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
 class ApplicationTrayIcon;
+class PasteBoard;
 enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
@@ -40,11 +41,13 @@ public:
     explicit EditorFrame(SettingsStore* settings = nullptr, std::optional<bool> alwaysOnTopOverride = std::nullopt,
                          bool startInTray = false, InitialWindowPlacement placement = InitialWindowPlacement::Saved);
     ~EditorFrame() override;
+    void StartPasteBoard();
     void Iconize(bool iconize = true) override;
     void RestoreFromTray(bool activate = true);
     void MinimizeToTray();
 #ifdef __WXMSW__
     bool MSWTranslateMessage(WXMSG* message) override;
+    WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override;
     bool Destroy() override;
 #endif
     EditorControl* Editor() const { return editor_; }
@@ -162,6 +165,7 @@ private:
     bool transparencyFailed_ = false;
     bool HandleEscapeKey(int modifiers);
     void ExitApplication();
+    std::unique_ptr<PasteBoard> pasteBoard_;
     std::shared_ptr<ApplicationTrayIcon> trayIcon_;
     void CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published);
     bool trayFallback_ = false;

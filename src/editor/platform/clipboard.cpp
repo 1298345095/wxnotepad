@@ -4,6 +4,7 @@
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <wx/window.h>
+#include <wx/weakref.h>
 #include <cstring>
 #include <limits>
 #include <tuple>
@@ -51,7 +52,9 @@ constexpr char PlainTextFormat[] = "application/x-wxnotepad-plain-text";
 struct GtkClipboardText {
     std::string bytes;
     size_t plainLength = 0;
+    wxWeakRef<wxWindow> publisher;
 };
+GtkClipboardText* ownedText = nullptr;
 struct StartupClipboardSnapshot {
     EditorClipboard::StartupReadResult result;
     const std::function<bool()>& selectionEmpty;
@@ -221,6 +224,7 @@ bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::I
     // GTK owns each successful publication until its clear callback. Preserve
     // ScintillaGTK's LF + NUL rectangle marker and its full target length.
     auto value = std::make_unique<GtkClipboardText>();
+    value->publisher = &owner;
     value->bytes = text.AsView();
     value->plainLength = value->bytes.size();
     if (text.rectangular) {
@@ -258,6 +262,7 @@ bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::I
         },
         [](GtkClipboard*, gpointer owner) {
             const std::unique_ptr<GtkClipboardText> released(static_cast<GtkClipboardText*>(owner));
+            if (ownedText == released.get()) ownedText = nullptr;
             WXNOTE_TRACE("clipboard.cleared", "\towner=%p\tlength=%llu", owner,
                          static_cast<unsigned long long>(released->bytes.size()));
         },
@@ -265,6 +270,7 @@ bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::I
     gtk_target_table_free(targets, count);
     gtk_target_list_unref(list);
     if (copied) {
+        ownedText = value.get();
         WXNOTE_TRACE("clipboard.owned", "\ttarget=%p\towner=%p\tformat=GTK-text\tlength=%llu",
                      static_cast<void*>(&owner), static_cast<void*>(value.get()),
                      static_cast<unsigned long long>(value->bytes.size()));
@@ -328,6 +334,19 @@ bool EditorClipboard::WriteRtf([[maybe_unused]] wxWindow& owner, std::string rtf
     value->SetData(rtf.size(), rtf.data());
     return wxTheClipboard->SetData(value.release());
 #endif
+#endif
+}
+
+bool EditorClipboard::IsOwnedBy([[maybe_unused]] wxWindow& owner) {
+#ifdef __WXMSW__
+    const auto publisher = ::GetClipboardOwner();
+    return publisher &&
+           ::GetAncestor(publisher, GA_ROOT) == ::GetAncestor(static_cast<HWND>(owner.GetHandle()), GA_ROOT);
+#elif defined(__WXGTK__)
+    return ownedText && ownedText->publisher &&
+           wxGetTopLevelParent(ownedText->publisher.get()) == wxGetTopLevelParent(&owner);
+#else
+    return false;
 #endif
 }
 
