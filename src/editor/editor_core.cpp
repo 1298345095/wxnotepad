@@ -899,18 +899,18 @@ void EditorControl::Core::PasteWithEncoding(bool defaultEncoding) {
     if (text) PasteText(*text, defaultEncoding, PastePlacement::Selection);
 }
 
-StartupClipboardResult EditorControl::Core::ImportStartupClipboard() {
+StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     auto text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); });
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
-    PasteText(text.value, false, PastePlacement::AppendWithNewlines);
+    PasteText(text.value, false, pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines);
     return StartupClipboardResult::Imported;
 }
 
 void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement) {
     if (defaultEncoding) text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text)).ToStdString(wxConvUTF8);
-    const bool append = placement == PastePlacement::AppendWithNewlines;
+    const bool append = placement != PastePlacement::Selection;
     const bool autoIndent = window_.AutoIndentEnabled();
     if (append) window_.SetAutoIndent(false);
     {
@@ -926,7 +926,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, bool defa
         else if (text.lineCopy)
             shape = PasteShape::line;
         InsertPasteShape(text.text, shape);
-        if (append) window_.Send(Message::NewLine);
+        if (append) {
+            // /c always inserts a final newline; pinned PasteBoardTimer only
+            // inserts one when the final document byte is not already an EOL.
+            const int last = pdoc->CharAt(pdoc->Length() - 1);
+            if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
+                window_.Send(Message::NewLine);
+        }
     }
     if (append) {
         window_.SetAutoIndent(autoIndent);

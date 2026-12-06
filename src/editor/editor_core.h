@@ -59,7 +59,7 @@ public:
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
     void PasteWithEncoding(bool defaultEncoding);
-    StartupClipboardResult ImportStartupClipboard();
+    StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
     void TickScroll();
     void TickWiden();
@@ -79,7 +79,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
-    enum class PastePlacement { Selection, AppendWithNewlines };
+    enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     void PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;

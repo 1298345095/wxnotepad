@@ -142,6 +142,7 @@ public:
     bool CopyAdd();
     void SwapClipboard(bool defaultEncoding = false);
     StartupClipboardResult ImportStartupClipboard();
+    StartupClipboardResult CapturePasteBoardClipboard();
     void Cut();
     void CopyLine();
     void CutLine();

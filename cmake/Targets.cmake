@@ -231,6 +231,7 @@ add_library(app_shell STATIC
     src/app/editor_frame_toolbar.cpp
     src/app/editor_frame.cpp
     src/app/file_change_monitor.cpp
+    src/app/paste_board.cpp
     src/app/editor_frame_file_watching.cpp
     src/app/editor_frame_commands.cpp
     src/app/editor_frame_transliteration.cpp

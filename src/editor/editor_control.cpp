@@ -321,6 +321,10 @@ StartupClipboardResult EditorControl::ImportStartupClipboard() {
     return core_->ImportStartupClipboard();
 }
 
+StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
+    return core_->ImportStartupClipboard(true);
+}
+
 void EditorControl::SwapClipboard(bool defaultEncoding) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty)) {
