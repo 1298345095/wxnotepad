@@ -23,6 +23,8 @@ struct StartupReadResult {
 
 bool Write(wxWindow& owner, const Scintilla::Internal::SelectionText& text);
 bool WriteRtf(wxWindow& owner, std::string rtf);
+// Whether the live native text offer belongs to this editor window.
+bool IsOwnedBy(wxWindow& owner);
 bool HasText() noexcept;
 bool HasData(wxWindow& owner);
 // True when a nonempty native clipboard was successfully cleared.

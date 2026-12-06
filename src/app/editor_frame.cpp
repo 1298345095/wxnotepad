@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include "app/tray_icon.h"
+#include "app/paste_board.h"
 #include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/settings.h>
@@ -325,6 +326,7 @@ void EditorFrame::BindDocumentEvents() {
 }
 
 EditorFrame::~EditorFrame() {
+    pasteBoard_.reset();
     trayIcon_.reset();
 #ifdef __WXGTK__
     FinishInitialWindowPosition();
@@ -335,6 +337,12 @@ EditorFrame::~EditorFrame() {
     const auto window = static_cast<HWND>(GetHandle());
     if (!::GetMenu(window)) ::SetMenu(window, static_cast<HMENU>(GetMenuBar()->GetHMenu()));
 #endif
+}
+
+void EditorFrame::StartPasteBoard() {
+    pasteBoard_ = std::make_unique<PasteBoard>(*this);
+    UpdateDocumentState();
+    if (const auto error = pasteBoard_->Error(); !error.empty()) SetStatusText(error);
 }
 
 void EditorFrame::Iconize(bool iconize) {
@@ -420,6 +428,14 @@ void EditorFrame::ExitApplication() {
 bool EditorFrame::Destroy() {
     if (explorerSelections_) explorerSelections_->Close();
     return wxFrame::Destroy();
+}
+
+WXLRESULT EditorFrame::MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) {
+    if (message == WM_CLIPBOARDUPDATE && pasteBoard_) {
+        pasteBoard_->Changed();
+        return 0;
+    }
+    return wxFrame::MSWWindowProc(message, wParam, lParam);
 }
 
 bool EditorFrame::MSWTranslateMessage(WXMSG* message) {
@@ -832,6 +848,7 @@ void EditorFrame::UpdateDocumentState() {
     // TRANSLATORS: Window title arguments: modified marker ("* " or empty), document name/path or untitled name,
     // and optional read-only file/mode annotation.
     SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
+    if (pasteBoard_) SetTitle(GetTitle() + " [" + pasteBoard_->Label() + "]");
     if (trayIcon_) trayIcon_->UpdateTitle(GetTitle());
     const wxString encoding = DocumentEncodingLabel(document_);
     SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
