@@ -1,0 +1,163 @@
+#include "settings/settings_store.h"
+#include "file_helpers.h"
+#include <wx/wx.h>
+#include <wx/ffile.h>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <stdexcept>
+#ifdef __WXMSW__
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace {
+void Require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+void UnchangedSave(const wxString& path, const std::filesystem::path& file) {
+    // Deliberately retain the user's UTF-8/LF spelling and unknown section.
+    const std::string original = "; user comment\n[Settings]\nWordWrap=1\n[Unrelated]\nKeep=value\n";
+    TestFiles::WriteBytes(file, original);
+    SettingsStore settings(path);
+    const auto oldTime = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
+    std::filesystem::last_write_time(file, oldTime);
+    const auto observedTime = std::filesystem::last_write_time(file);
+    Require(settings.Save(false), "unchanged automatic save succeeds");
+    Require(TestFiles::Bytes(file) == original, "unchanged automatic save retains the exact original bytes");
+    Require(std::filesystem::last_write_time(file) == observedTime,
+            "unchanged automatic save does not replace the INI");
+    settings.values.wordWrap = false;
+    settings.values.wordWrap = true;
+    Require(settings.Save(false) && TestFiles::Bytes(file) == original &&
+                std::filesystem::last_write_time(file) == observedTime,
+            "changing a preference back to its loaded value also skips the write");
+}
+
+class DenyRead final {
+public:
+    explicit DenyRead(const wxString& path) : path_(path) {
+#ifdef __WXMSW__
+        handle_ = CreateFileW(path.wc_str(), GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(handle_ != INVALID_HANDLE_VALUE, "deny subsequent INI readers with the real Windows sharing mode");
+#else
+        Require(stat(path.fn_str(), &before_) == 0 && chmod(path.fn_str(), S_IWUSR) == 0,
+                "deny subsequent INI readers with the real owner permissions");
+#endif
+    }
+    ~DenyRead() {
+#ifdef __WXMSW__
+        CloseHandle(handle_);
+#else
+        chmod(path_.fn_str(), before_.st_mode);
+#endif
+    }
+    DenyRead(const DenyRead&) = delete;
+    DenyRead& operator=(const DenyRead&) = delete;
+
+private:
+    wxString path_;
+#ifdef __WXMSW__
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    struct stat before_{};
+#endif
+};
+
+void NoReadAndRetry(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    {
+        const DenyRead denied(path);
+        Require(settings.Save(false), "unchanged save does not reopen the INI for reading");
+        settings.values.wordWrap = false;
+        Require(!settings.Save(false), "a real change still rejects an unreadable INI");
+    }
+    Require(settings.Save(false) && !SettingsStore(path).values.wordWrap,
+            "a failed save keeps its change pending for a successful retry");
+    Require(TestFiles::Bytes(file).starts_with("\xff\xfe"), "changed settings retain the established save encoding");
+    Require(settings.Save(true), "F7-style explicit save remains available without further changes");
+}
+
+void PositionsAndHistories(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    settings.values.saveFindReplace = true;
+    settings.values.saveRecentFiles = true;
+    const wxSize screen(1920, 1080);
+    WindowPosition window{{23, 41, 640, 480}, false, true, screen};
+    settings.CaptureWindowPosition(window);
+    settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+    Require(settings.Save(false), "window and dialog geometry is persisted");
+    {
+        const DenyRead denied(path);
+        settings.CaptureWindowPosition(window);
+        settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+        Require(settings.Save(false), "identical captured positions do not reopen the INI");
+        window.normal.SetWidth(641);
+        settings.CaptureWindowPosition(window);
+        Require(!settings.Save(false), "a changed window width still attempts its real save");
+    }
+    Require(settings.Save(false) && SettingsStore(path).LoadWindowPosition(screen, true)->normal.width == 641,
+            "geometry-only failed saves are retried without losing their dirty state");
+    settings.values.recentFind = {"pending query"};
+    settings.values.recentReplace = {"pending replacement"};
+    settings.AddRecentFile(TestFiles::Filename(file.parent_path() / "recent.txt"));
+    Require(settings.Save(true), "explicit preference save succeeds while histories are pending");
+    Require(SettingsStore(path).values.recentFind.empty(), "explicit save retains the existing no-history policy");
+    Require(settings.Save(false), "automatic save still persists histories after F7");
+    const SettingsStore restarted(path);
+    Require(restarted.values.recentFind == settings.values.recentFind &&
+                restarted.values.recentReplace == settings.values.recentReplace &&
+                restarted.values.recentFiles == settings.values.recentFiles,
+            "search, replacement and file history retain their independent persistence");
+    const DenyRead denied(path);
+    Require(settings.Save(false), "saved histories do not cause another INI read");
+}
+
+void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    const std::string external = "; external edit\n[Settings]\nWordWrap=0\n[External]\nKeep=untouched\n";
+    TestFiles::WriteBytes(file, external);
+    Require(settings.Save(false) && TestFiles::Bytes(file) == external,
+            "an unchanged local instance leaves external edits untouched");
+    settings.values.showToolbar = !settings.values.showToolbar;
+    Require(settings.Save(false), "a real local edit still merges the current file");
+    Require(TestFiles::Bytes(file).size() > external.size() &&
+                SettingsStore(path).values.showToolbar == settings.values.showToolbar,
+            "the changed setting is persisted with the established encoding");
+    IniDocument loaded(path);
+    Require(loaded.Load() && loaded.ReadString("Keep", {}, "External") == "untouched",
+            "real saves preserve external unknown sections");
+    const auto missing = file.parent_path() / "explicit.ini";
+    SettingsStore fresh(TestFiles::Filename(missing));
+    Require(fresh.Save(false) && !std::filesystem::exists(missing), "a clean unused store does not create an INI");
+    Require(fresh.Save(true) && std::filesystem::is_regular_file(missing), "explicit F7 still creates a missing INI");
+}
+} // namespace
+
+class UnchangedSettingsApp final : public wxApp {
+public:
+    bool OnInit() override { return true; }
+    int OnRun() override {
+        try {
+            const wxLogNull quiet;
+            const auto file = TestFiles::TemporaryDirectory("unchanged-settings.ini");
+            const auto path = TestFiles::Filename(file);
+            if (argc == 2 && argv[1] == "--read-only")
+                TestFiles::WriteBytes(file, "[Settings]\nWordWrap=1\n");
+            else
+                UnchangedSave(path, file);
+            NoReadAndRetry(path, file);
+            PositionsAndHistories(path, file);
+            ExternalAndExplicit(path, file);
+            std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
+            return 0;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "FAIL: %s\n", error.what());
+            return 1;
+        }
+    }
+};
+wxIMPLEMENT_APP(UnchangedSettingsApp);

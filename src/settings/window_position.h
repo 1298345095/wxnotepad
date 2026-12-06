@@ -17,4 +17,5 @@ struct WindowPosition {
 struct FindReplacePosition {
     wxPoint offset{0, 0};
     int clientWidthDialogUnits = 0;
+    bool operator==(const FindReplacePosition&) const = default;
 };

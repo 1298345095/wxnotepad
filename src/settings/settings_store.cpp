@@ -120,7 +120,7 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
 
 SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const OriginalSettings defaults;
-    document_.Load();
+    const bool loaded = document_.Load();
     values.saveSettings = document_.ReadBool("SaveSettings", defaults.saveSettings);
     values.autoSave.flags = document_.ReadInt("AutoSaveOption", defaults.autoSave.flags);
     values.autoSave.periodMilliseconds =
@@ -320,6 +320,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedFonts_ = values.fonts;
     ReadSchemeExtensions(document_, values);
     loadedExtensions_ = values.schemeExtensions;
+    if (loaded) savedValues_ = values;
 }
 
 void SettingsStore::WriteExtensions() {
@@ -452,7 +453,7 @@ void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
     values.recentFiles.clear();
     if (values.saveRecentFiles && document_.Load()) {
         WriteRecentFiles({});
-        document_.Save();
+        if (document_.Save() && savedValues_) savedValues_->recentFiles.clear();
     }
     AddRecentFile(currentPath);
 }
@@ -463,7 +464,8 @@ void SettingsStore::ClearSearchHistory(bool replacement) {
     // immediately, independently of ordinary preference/exit saving.
     if (values.saveFindReplace && document_.Load()) {
         document_.ReplaceHistorySection(replacement ? "Recent Replace" : "Recent Find", {});
-        document_.Save();
+        if (document_.Save() && savedValues_)
+            (replacement ? savedValues_->recentReplace : savedValues_->recentFind).clear();
     }
 }
 
@@ -646,7 +648,61 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     return true;
 }
 
+namespace {
+FindReplacePosition ReadFindReplacePosition(const IniDocument& document, const wxString& section) {
+    return {{document.ReadInt("FindReplaceDlgPosX", 0, section), document.ReadInt("FindReplaceDlgPosY", 0, section)},
+            std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section))};
+}
+} // namespace
+
+bool SettingsStore::HasPendingChanges() const {
+    if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
+    if (values.saveFindReplace &&
+        (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
+        return true;
+    if (values.saveRecentFiles && values.recentFiles != savedValues_->recentFiles) return true;
+    // Keep the existing save/error path when runtime preferences did change,
+    // even if ordinary preference persistence is currently disabled.
+    if (!values.saveSettings) return values != *savedValues_;
+    if (values != *savedValues_) {
+        // History has its own independent save policy, including explicit F7.
+        auto preferences = values;
+        preferences.recentFiles = savedValues_->recentFiles;
+        preferences.recentFind = savedValues_->recentFind;
+        preferences.recentReplace = savedValues_->recentReplace;
+        if (preferences != *savedValues_) return true;
+    }
+    if (values.stickyWindowPosition) return false;
+    if (windowPosition_) {
+        const auto& current = *windowPosition_;
+        const auto saved = LoadWindowPosition(current.screen, current.coordinates);
+        if (!saved || saved->normal.GetSize() != current.normal.GetSize() || saved->maximized != current.maximized ||
+            (current.coordinates && (saved->normal.GetPosition() != current.normal.GetPosition() ||
+                                     LastWindowPosition() != current.normal.GetPosition())))
+            return true;
+    }
+    return std::ranges::any_of(findReplacePositions_, [this](const auto& entry) {
+        return entry.second != ReadFindReplacePosition(document_, entry.first);
+    });
+}
+
+void SettingsStore::RememberSavedValues(bool explicitSave) {
+    auto recentFiles = savedValues_ ? std::move(savedValues_->recentFiles) : std::vector<wxString>{};
+    auto recentFind = savedValues_ ? std::move(savedValues_->recentFind) : std::vector<wxString>{};
+    auto recentReplace = savedValues_ ? std::move(savedValues_->recentReplace) : std::vector<wxString>{};
+    savedValues_ = values;
+    if (explicitSave || !values.saveRecentFiles) savedValues_->recentFiles = std::move(recentFiles);
+    if (explicitSave || !values.saveFindReplace) {
+        savedValues_->recentFind = std::move(recentFind);
+        savedValues_->recentReplace = std::move(recentReplace);
+    }
+}
+
 bool SettingsStore::Save(bool explicitSave) {
+    // A clean automatic save needs no filesystem access. Explicit saves still
+    // read/merge/create the file, and changed saves retain failure/retry handling.
+    if (!explicitSave && !HasPendingChanges()) return true;
+    savePending_ = true;
     const OriginalSettings defaults;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
@@ -676,6 +732,10 @@ bool SettingsStore::Save(bool explicitSave) {
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }
+    if (saved) {
+        RememberSavedValues(explicitSave);
+        savePending_ = false;
+    }
     return saved;
 }
 
@@ -689,6 +749,7 @@ bool SettingsStore::SaveUILanguage(int language) {
     document_.WriteInt("UILanguage", normalized, -1, "Settings2");
     if (!document_.Save()) return false;
     values.uiLanguage = normalized;
+    if (savedValues_) savedValues_->uiLanguage = normalized;
     return true;
 }
 
@@ -706,6 +767,10 @@ bool SettingsStore::SaveWindowRouting(bool reuseWindow, bool singleFileInstance)
     if (!document_.Save()) return false;
     values.reuseWindow = reuseWindow;
     values.singleFileInstance = singleFileInstance;
+    if (savedValues_) {
+        savedValues_->reuseWindow = reuseWindow;
+        savedValues_->singleFileInstance = singleFileInstance;
+    }
     return true;
 }
 
@@ -756,6 +821,7 @@ bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2");
     if (!document_.Save()) return false;
     values.stickyWindowPosition = sticky;
+    if (savedValues_) savedValues_->stickyWindowPosition = sticky;
     return true;
 }
 
@@ -763,8 +829,7 @@ FindReplacePosition SettingsStore::LoadFindReplacePosition(wxSize screen) const 
     const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
     if (const auto found = findReplacePositions_.find(section); found != findReplacePositions_.end())
         return found->second;
-    return {{document_.ReadInt("FindReplaceDlgPosX", 0, section), document_.ReadInt("FindReplaceDlgPosY", 0, section)},
-            std::max(0, document_.ReadInt("FindReplaceDlgSizeX", 0, section))};
+    return ReadFindReplacePosition(document_, section);
 }
 
 void SettingsStore::CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates) {
@@ -827,6 +892,9 @@ void SettingsStore::WriteSchemeTabs(size_t index) {
 bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
     if (!document_.Load()) return false;
-    WriteSchemeTabs(static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language))));
-    return document_.Save();
+    const auto index = static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language)));
+    WriteSchemeTabs(index);
+    if (!document_.Save()) return false;
+    if (savedValues_) savedValues_->schemeTabs[index] = values.schemeTabs[index];
+    return true;
 }

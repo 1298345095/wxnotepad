@@ -122,6 +122,7 @@ struct EncodingOptions {
     bool loadNFOasOEM = true;
     bool noEncodingTags = false;
     bool noFileVariables = false;
+    bool operator==(const EncodingOptions&) const = default;
 };
 struct DetectedEncoding {
     std::optional<FileEncoding> encoding;

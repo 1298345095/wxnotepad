@@ -24,6 +24,7 @@ struct OriginalTabs {
     int indentWidth = 4;
     bool tabsAsSpaces = false;
     bool useGlobal = true;
+    bool operator==(const OriginalTabs&) const = default;
 };
 
 enum class ColorMode { System = 0, Light = 1, Dark = 2 };
@@ -140,4 +141,5 @@ struct OriginalSettings {
     int wordWrapSymbols = 2;
     // wxnotepad opt-in; false retains original growth-only width tracking.
     bool autoShrinkScrollWidth = false;
+    bool operator==(const OriginalSettings&) const = default;
 };

@@ -47,6 +47,7 @@ struct WordCompletionSettings {
     int minNumberLength = 3;
     int fillUpMask = CompletionFillUp::Default;
     wxString fillUpPunctuation = ";,()[]{}\\/";
+    bool operator==(const WordCompletionSettings&) const = default;
 };
 enum class WordCompletionCondition { Normal, CharacterAdded, CharacterDeleted };
 struct WordCompletionState {
