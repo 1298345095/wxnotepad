@@ -1,6 +1,7 @@
 """One-shot clipboard startup through real packaged editors and a native publisher."""
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -89,8 +90,37 @@ def shortcut(app, keys):
     app.choose(identity)
 
 
+def retain_import_length_failure(app, destination, original, expected, error):
+    report = destination.with_name(destination.stem + "-length-failure.json")
+    captured = destination.with_name(destination.stem + "-length-failure.bin")
+    details = {
+        "failed_state": dict(app.state),
+        "original_hex": original.hex(),
+        "expected_hex": expected.hex(),
+        "original_failure": repr(error),
+        "capture_method": "Save As after the original length assertion failed; pre-capture state is frozen above",
+    }
+    try:
+        report.write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8")
+        app.send("save", str(captured))
+        details["saved_hex"] = captured.read_bytes().hex()
+        details["state_after_capture"] = dict(app.state)
+    except Exception as capture_error:
+        details["capture_error"] = repr(capture_error)
+        error.add_note(f"Clipboard import length capture: {capture_error!r}")
+    try:
+        report.write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8")
+        error.add_note(f"Clipboard import length failure evidence: {report}")
+    except Exception as capture_error:
+        error.add_note(f"Clipboard import length report: {capture_error!r}")
+
+
 def saved_history(app, destination, original, expected, caret=None):
-    assert app.state["length"] == str(len(expected)), summary(app.state)
+    try:
+        assert app.state["length"] == str(len(expected)), summary(app.state)
+    except AssertionError as error:
+        retain_import_length_failure(app, destination, original, expected, error)
+        raise
     assert (app.state["dirty"], app.state["can_undo"], app.state["can_redo"]) == ("1", "1", "0"), summary(app.state)
     assert app.state["auto_indent"] == "1", summary(app.state)
     if caret is not None:
