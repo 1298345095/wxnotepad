@@ -104,8 +104,18 @@ measurements at 150% DPI, including normal and outer rectangles, work area,
 combination order and document length. The English process matrix exercises both
 prefixes, optional colons, all aliases and those combinations. Focused Simplified
 Chinese and Traditional Chinese cases check aliases and localized feedback.
-Existing position, default-key,
-history, monitor-removal and new-window tests retain their acceptance.
+Existing position, default-key, history, monitor-removal and new-window tests
+retain their acceptance.
+
+The isolated X11 monitor/history case adds overlapping RandR logical monitors
+inside a 1600-pixel physical primary. GDK advertises the 1600-pixel primary work
+area, while Openbox constrains a full-area request to the widest 1050-pixel
+logical monitor. Native request and frame-extent captures establish these two
+different observations. The multi-monitor tracer uses the default layout:
+its primary x-coordinate is 616, versus 606 for the saved secondary, and its
+rectangle fits the native WM bounds. It checks secondary sticky history,
+primary startup override, and startup after logical-monitor removal. Full-area
+outer geometry is checked on the ordinary X11 primary and real Windows displays.
 
 Bare `/p` selects original default printing. In ordinary original startup `/pt`
 is the top-half placement form. When the original's Notepad replacement action
@@ -113,9 +123,14 @@ is active, its entire P branch selects printing and `/pt` instead consumes an
 ignored printer-name operand and requests a print dialog. That replacement
 mode and command-line printing remain outside this ticket, under #333.
 
-The original numeric parser accepts four or five comma-list values; a missing
-fifth value means ordinary state and nonpositive dimensions request system
-defaults. The already-delivered five-field contract remains strict: signed-int
+The original `Helpers.cpp::ParseCommaList` scans at most five Windows `wcstol`
+decimal values and requires four successful conversions. It accepts commas or
+whitespace between numbers and ignores the remainder after the fifth conversion.
+A missing fifth value means ordinary state; any nonzero fifth value means
+maximized. Windows `long` conversion saturates values outside its signed 32-bit
+range. Nonpositive dimensions become `CW_USEDEFAULT`, and that sentinel in any
+coordinate/dimension selects default placement. The already-delivered five-field
+contract remains strict: signed-int
 coordinates, positive signed-int width/height, maximized exactly `0` or `1`, and
 no upper-edge integer overflow. `-pos:` and `-p:` also accept that existing
 five-field operand. Bare `-p` is not claimed as a numeric placement alias.
