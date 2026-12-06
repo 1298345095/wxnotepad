@@ -162,6 +162,7 @@ class Fixture:
 
     def verify(self, app, layout, form, *, advanced=True, exact_position=True):
         prepare_geometry(app)
+        assert app.state["menu_top.0.label"] == {1033: "&File", 2052: "文件(&F)", 1028: "檔案(&F)"}[self.language]
         assert app.state["length"] == str(len(self.original))
         assert app.state["dirty"] == "0" and app.state["focus"] == "1"
         assert app.state["maximized"] == "0"
