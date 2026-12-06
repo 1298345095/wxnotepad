@@ -79,11 +79,10 @@ struct EditorFrame::FullScreenPlacement {
 };
 #endif
 
-EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray)
-    : wxFrame(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
-              wxSize(900, 600)),
-      editor_(new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption)),
-      settings_(settings), alwaysOnTopOverride_(alwaysOnTopOverride),
+EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray,
+                         InitialWindowPlacement placement)
+    : systemDefaultPosition_(placement == InitialWindowPlacement::SystemDefault),
+      editor_(CreateInitialEditor(settings)), settings_(settings), alwaysOnTopOverride_(alwaysOnTopOverride),
       indentation_(settings ? settings->values : defaults_), wordWrap_(*editor_),
       document_(*editor_, settings ? settings->values.encoding : EncodingOptions{},
                 settings ? SyntaxDetectionOptions{settings->values.autoSelect, settings->values.noCgiGuess,
@@ -97,6 +96,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
       fileWatchingOptions_(settings ? settings->values.fileWatching : FileWatchingOptions{}),
       fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
 #ifdef __WXGTK__
+    creatingNativeFrame_ = false;
     InitializeInitialWindowPosition();
 #endif
     // Establish the single editor child before preferences calculate wrapped geometry.
@@ -119,10 +119,32 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     ApplyBarVisibility();
     search_.SetWrapConfirmation([this](SearchDirection direction) { return SearchMessage(direction); });
     BindDocumentEvents();
-    RestoreWindowPosition();
+    if (placement == InitialWindowPlacement::Saved)
+        RestoreWindowPosition();
+    else
+        // Original LoadSettings ignores the saved rectangle for every advanced placement.
+        CaptureNormalWindowPosition();
     UpdateDocumentState();
     editor_->SetFocus();
 }
+
+EditorControl* EditorFrame::CreateInitialEditor(SettingsStore* settings) {
+    // Two-phase creation lets the system-default override participate in the
+    // native CreateWindow call, before a native window or its editor exists.
+    Create(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
+           wxSize(900, 600));
+    return new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption);
+}
+
+#ifdef __WXMSW__
+void EditorFrame::MSWGetCreateWindowCoords(const wxPoint& position, const wxSize& size, int& x, int& y, int& width,
+                                           int& height) const {
+    wxFrame::MSWGetCreateWindowCoords(position, size, x, y, width, height);
+    // wxTopLevelWindow deliberately substitutes its own size for wxDefaultSize.
+    // Original /p0 and /po pass CW_USEDEFAULT for all four creation coordinates.
+    if (systemDefaultPosition_) x = y = width = height = CW_USEDEFAULT;
+}
+#endif
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
 #ifdef __WXGTK__

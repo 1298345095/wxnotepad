@@ -1171,6 +1171,11 @@ msgstr ""
 "-o  僅本次啟動始終置頂。\n"
 "-o0, -o-, -oo  僅本次啟動關閉始終置頂。"
 
+#. TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
+#: src/app/main.cpp
+msgid "-p0, -po  System default window placement.\n-pd, -ps  Default right layout; append l for the left layout.\n-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\nAppend m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\nSuffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
+msgstr "-p0、-po  使用系統預設視窗位置。\n-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
+
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
 #: src/app/main.cpp
 msgid "-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1)."
@@ -6252,6 +6257,11 @@ msgstr "WJ — 單詞連接符號(&W)"
 #: src/app/main.cpp
 msgid "Wayland applies size and maximized state; coordinates and default positioning are unavailable."
 msgstr "Wayland 套用視窗大小和最大化狀態；座標和預設定位無法使用。"
+
+#. TRANSLATORS: Advanced startup placement on Wayland requests size only; the compositor owns global position.
+#: src/app/window_position.cpp
+msgid "Wayland manages window position and alignment; only the size was requested."
+msgstr "Wayland 管理視窗位置與對齊方式；此處僅要求了視窗大小。"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Web Source Code"
