@@ -105,7 +105,7 @@ std::vector<std::vector<std::string>> FileFixtures(std::string_view capability) 
     return rows;
 }
 
-int Menu(EditorFrame* frame, int command) {
+int Menu(const EditorFrame* frame, int command) {
     return frame->GetMenuBar()->FindMenuItem("Tools", command == 40213 ? "Chinese Traditional to Simplified"
                                                                        : "Chinese Simplified to Traditional");
 }
@@ -172,10 +172,12 @@ void SavedBytes(EditorFrame* frame, std::string_view capability) {
 void NativeAnsiEncodedFiles(EditorFrame* frame, std::string_view capability, const std::filesystem::path& path,
                             FileEncoding encoding) {
     auto* editor = frame->Editor();
+    const char* format = "gbk";
+    if (encoding == FileEncoding::Utf8)
+        format = "utf8-nobom";
+    else if (encoding == FileEncoding::Gb18030)
+        format = "gb18030";
     for (const auto& fields : FileFixtures(capability)) {
-        const auto format = encoding == FileEncoding::Utf8      ? "utf8-nobom"
-                            : encoding == FileEncoding::Gb18030 ? "gb18030"
-                                                                : "gbk";
         if (fields[2] != format) continue;
         const auto before = Unhex(fields[6]);
         Progress(std::format("{} native ANSI {} baseline", capability, fields[1]));

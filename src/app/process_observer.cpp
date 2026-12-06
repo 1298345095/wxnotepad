@@ -30,7 +30,7 @@
 
 namespace {
 #ifdef __WXGTK__
-bool NativeFramePresented(EditorFrame* frame) {
+bool NativeFramePresented(const EditorFrame* frame) {
     auto* widget = GTK_WIDGET(frame->GetHandle());
     if (!GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) return true;
     auto* window = gtk_widget_get_window(widget);
@@ -130,7 +130,7 @@ ProcessObserver::ProcessObserver(EditorFrame& frame, wxString directory)
         wxEVT_TIMER,
         [this](wxTimerEvent&) {
             if (!frame_ || !dispatching_ || wxTheApp->IsScheduledForDestruction(frame_)) return;
-            auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
+            const auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
             if (tree && tree->IsShownOnScreen()) Publish();
         },
         modalPublisher_.GetId());
@@ -168,7 +168,7 @@ void ProcessObserver::OnFrameDestroyed(wxWindowDestroyEvent& event) {
 // Opt-in external observation of this actual, shown application. No alternate
 // editor host or hidden operation path: Open/Save are the frame's commands.
 namespace {
-wxString ObservePosition(EditorFrame* frame) {
+wxString ObservePosition(const EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const auto caret = editor->Send(GetCurrentPos);
@@ -179,8 +179,8 @@ wxString ObservePosition(EditorFrame* frame) {
         text += wxString::Format(_(" | Sel %lld"), static_cast<long long>(selected));
     return text;
 }
-wxString ObserveMetadata(EditorFrame* frame) {
-    auto* status = frame->GetStatusBar();
+wxString ObserveMetadata(const EditorFrame* frame) {
+    const auto* status = frame->GetStatusBar();
     auto eol = status->GetStatusText(StatusField::Eol);
     eol.Replace("+", "");
     return status->GetStatusText(StatusField::Encoding) + " | " + status->GetStatusText(StatusField::Scheme) +
@@ -197,10 +197,10 @@ wxString ObserveFoldHeaders(EditorControl& editor) {
     }
     return state;
 }
-void ObserveSchemeTree(EditorFrame* frame, wxString& contents) {
+void ObserveSchemeTree(const EditorFrame* frame, wxString& contents) {
     // Observe the real modal tree for external native-key drivers. This seam
     // provides no selection command and never applies a language itself.
-    if (auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame), wxTreeCtrl);
+    if (const auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame), wxTreeCtrl);
         tree && tree->IsShownOnScreen()) {
         size_t row = 0;
         const auto visit = [tree, &contents, &row](auto&& self, wxTreeItemId parent) -> void {

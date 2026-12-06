@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "diagnostics/print.h"
+#include <string_view>
 #include <SciLexer.h>
 #include <array>
 #include "app/editor_frame.h"
@@ -57,7 +58,7 @@ std::string Text(EditorControl* editor) {
 }
 class Peer {
 public:
-    void OfferText(const std::string& bytes, const char* command = "utility-offer") {
+    void OfferText(std::string_view bytes, const char* command = "utility-offer") {
         {
             wxFFile file(directory_ + "/offer.txt", "wb");
             Require(file.IsOpened() && file.Write(bytes.data(), bytes.size()) == bytes.size(),
@@ -1069,7 +1070,7 @@ void UtilityShortcut(EditorFrame* frame, int key, bool control, bool alt = false
     frame->SetTitle(title);
 }
 
-void UtilityBytes(EditorControl* editor, const std::string& text, intptr_t anchor, intptr_t caret) {
+void UtilityBytes(EditorControl* editor, std::string_view text, intptr_t anchor, intptr_t caret) {
     using enum Scintilla::Message;
     TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
     editor->Send(AddText, text.size(), reinterpret_cast<intptr_t>(text.data()));
@@ -1399,7 +1400,7 @@ void PathTextCopies(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         }
         return result;
     };
-    const auto check = [&](const char* label, const std::string& expected, int shortcut = 0) {
+    const auto check = [&](const char* label, std::string_view expected, int shortcut = 0) {
         const int id = copy->FindItem(label);
         Require(id != wxNOT_FOUND, "original filename copy command exists");
         // Every command must replace owned shaped bytes, even for repeated names.

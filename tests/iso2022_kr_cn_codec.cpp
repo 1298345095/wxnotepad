@@ -6,6 +6,7 @@
 #include "file_helpers.h"
 #include <array>
 #include <fstream>
+#include <string_view>
 #include <stdexcept>
 
 namespace {
@@ -37,10 +38,10 @@ int main() {
                 if (!line.empty() && line.back() == '\r') line.pop_back();
                 const auto first = line.find('\t');
                 const auto second = line.find('\t', first + 1);
-                const auto bytes = TestFiles::Unhex(line.substr(0, first));
-                const auto expected =
-                    Iso2022Fixtures::ForHost(page, bytes, TestFiles::Unhex(line.substr(first + 1, second - first - 1)),
-                                             TestFiles::Unhex(line.substr(second + 1)));
+                const auto bytes = TestFiles::Unhex(std::string_view(line).substr(0, first));
+                const auto expected = Iso2022Fixtures::ForHost(
+                    page, bytes, TestFiles::Unhex(std::string_view(line).substr(first + 1, second - first - 1)),
+                    TestFiles::Unhex(std::string_view(line).substr(second + 1)));
                 const auto& text = expected.text;
                 const auto& saved = expected.saved;
                 NativeByteRanges raw;

@@ -16,7 +16,7 @@ void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
 }
 using TestFiles::Unhex;
-void OriginalFixtures(EditorFrame* frame) {
+void OriginalFixtures(const EditorFrame* frame) {
     auto* editor = frame->Editor();
     std::ifstream stream(std::filesystem::path(WIDTH_KANA_REFERENCE));
     Require(bool(stream), "independent original reference opens");
@@ -86,7 +86,7 @@ void OriginalSelectionStates(EditorFrame* frame) {
         std::string name, shape;
         fields >> command >> name >> shape;
         const auto before = ReadState(fields);
-        const auto text = before.text;
+        const auto& text = before.text;
         TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::CrLf);
         editor->Send(AddText, text.size(), reinterpret_cast<intptr_t>(text.data()));
         editor->Send(EmptyUndoBuffer);

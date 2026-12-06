@@ -4,6 +4,7 @@
 #include "file_helpers.h"
 #include <cstdio>
 #include <fstream>
+#include <string_view>
 #include <stdexcept>
 
 namespace {
@@ -15,7 +16,7 @@ void DecodeFixtures(const std::filesystem::path& fixtures, int page) {
     while (std::getline(stream, row)) {
         const auto separator = row.find('\t');
         const auto input = row.substr(0, separator);
-        const auto expected = TestFiles::Unhex(row.substr(separator + 1));
+        const auto expected = TestFiles::Unhex(std::string_view(row).substr(separator + 1));
         const auto actual = page == 65000 ? DecodeUtf7(TestFiles::Unhex(input)) : DecodeHz(TestFiles::Unhex(input));
         if (actual != expected) throw std::runtime_error(prefix + " native/original decoding differs at " + input);
     }
@@ -49,8 +50,8 @@ int main() {
         std::string row;
         while (std::getline(stream, row)) {
             const auto separator = row.find('\t');
-            const auto text = TestFiles::Unhex(row.substr(0, separator));
-            const auto expected = TestFiles::Unhex(row.substr(separator + 1));
+            const auto text = TestFiles::Unhex(std::string_view(row).substr(0, separator));
+            const auto expected = TestFiles::Unhex(std::string_view(row).substr(separator + 1));
             if (EncodeHz(text).bytes != expected)
                 throw std::runtime_error("native HZ state/NUL/mixed EOL encoding differs at " +
                                          row.substr(0, separator));

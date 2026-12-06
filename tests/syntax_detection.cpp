@@ -10,7 +10,7 @@ void Require(bool condition, const char* message) {
 }
 
 void Check(const wxString& path, std::string_view text, std::optional<SyntaxLanguage> expected,
-           SyntaxDetectionOptions options = {}) {
+           const SyntaxDetectionOptions& options = {}) {
     const auto actual = DetectLanguage(path, text, options);
     if (actual ? expected && actual->schemeLanguage == *expected : !expected) return;
     throw std::runtime_error("syntax detection mismatch for " + path.utf8_string() + ": expected " +

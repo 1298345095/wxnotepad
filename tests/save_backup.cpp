@@ -133,12 +133,12 @@ void RequireTimestamp(const fs::path& file, const wxString& basename, const wxSt
 }
 
 void NamedBackup(EditorFrame& frame) {
-    auto* menu = frame.GetMenuBar();
+    const auto* menu = frame.GetMenuBar();
     const int command = menu->FindMenuItem("File", "Save Backup");
     Require(command != wxNOT_FOUND, "File menu offers Save Backup");
-    auto* item = menu->FindItem(command);
+    const auto* item = menu->FindItem(command);
     Require(!std::unique_ptr<wxAcceleratorEntry>(item->GetAccel()), "Save Backup has no shortcut");
-    auto* file = menu->GetMenu(menu->FindMenu("File"));
+    const auto* file = menu->GetMenu(menu->FindMenu("File"));
     size_t position = 0;
     while (position < file->GetMenuItemCount() && file->FindItemByPosition(position) != item)
         ++position;
@@ -187,7 +187,7 @@ struct FallbackFixture {
 };
 
 void NamedFallback(EditorFrame& frame, const FallbackFixture& fixture) {
-    auto* menu = frame.GetMenuBar();
+    const auto* menu = frame.GetMenuBar();
     const auto command = menu->FindMenuItem("File", "Save Backup");
     const auto directory = BackupFixtureDirectory(fixture.directory) / "missing";
     const auto moved = directory.parent_path() / "moved";
@@ -219,7 +219,7 @@ void NamedFallback(EditorFrame& frame, const FallbackFixture& fixture) {
 
 void UntitledBackup(EditorFrame& frame) {
     Require(frame.NewDocument(), "opens empty Untitled for testing");
-    auto* menu = frame.GetMenuBar();
+    const auto* menu = frame.GetMenuBar();
     const auto command = menu->FindMenuItem("File", "Save Backup");
     frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(menu->FindItem(command)->IsEnabled(), "empty Untitled keeps the original command enabled");
@@ -586,7 +586,8 @@ public:
         TestFiles::WriteBytes(ini, autosaveSettings);
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         settings_->values.warnLineEndings = false;
-        settings_->values.fixLineEndings = settings_->values.fixTrailingBlanks = true;
+        settings_->values.fixTrailingBlanks = true;
+        settings_->values.fixLineEndings = true;
         settings_->values.fileWatching.mode = FileWatchingMode::None;
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();

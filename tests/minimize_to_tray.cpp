@@ -31,7 +31,7 @@ namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
-int TraySetting(EditorFrame* frame) {
+int TraySetting(const EditorFrame* frame) {
     return frame->GetMenuBar()->FindMenuItem(wxGetTranslation("Sett&ings"), wxGetTranslation("Minimi&ze to Tray"));
 }
 void Command(EditorFrame* frame, int id) {
@@ -76,7 +76,7 @@ void AwaitPresentation(EditorFrame* frame) {
     });
     Await([&] { return presented; }, "owned tray lifecycle frame is actually presented");
 }
-void CheckRetainedTopmost(EditorFrame* frame);
+void CheckRetainedTopmost(const EditorFrame* frame);
 void CheckEscapeAndFullScreen(EditorFrame* frame) {
     AwaitPresentation(frame);
     const int action = frame->GetMenuBar()->FindMenuItem("Settings", "Minimize wxnotepad");
@@ -97,7 +97,7 @@ void CheckEscapeAndFullScreen(EditorFrame* frame) {
         CheckRetainedTopmost(frame);
     }
 }
-void CheckRetainedTopmost(EditorFrame* frame) {
+void CheckRetainedTopmost(const EditorFrame* frame) {
 #ifdef __WXMSW__
     Require((GetWindowLongPtrW(static_cast<HWND>(frame->GetHandle()), GWL_EXSTYLE) & WS_EX_TOPMOST) != 0,
             "tray restoration preserves the actual native always-on-top style");
@@ -128,7 +128,7 @@ void CheckRetainedTopmost(EditorFrame* frame) {
 }
 #ifdef __WXGTK__
 using Variant = std::unique_ptr<GVariant, decltype(&g_variant_unref)>;
-bool NativeWindowVisible(EditorFrame* frame) {
+bool NativeWindowVisible(const EditorFrame* frame) {
     auto* widget = GTK_WIDGET(frame->GetHandle());
     if (!GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) return !frame->IsIconized();
     auto* surface = gdk_wayland_window_get_wl_surface(gtk_widget_get_window(widget));
@@ -174,7 +174,7 @@ std::set<std::string> TrayItems() {
     const char* item = nullptr;
     std::set<std::string> result;
     while (g_variant_iter_next(&iterator, "&s", &item))
-        result.insert(item);
+        result.emplace(item);
     return result;
 }
 const char* MenuEntryLabel(size_t index, int uiLanguage) {
@@ -758,13 +758,13 @@ void CheckPreference(int uiLanguage) {
     wxYield();
     const int id = TraySetting(frame);
     Require(id != wxNOT_FOUND, "Window Options exposes the original Minimize to Tray command");
-    auto* item = frame->GetMenuBar()->FindItem(id);
+    const auto* item = frame->GetMenuBar()->FindItem(id);
     const auto expected = uiLanguage == 2052   ? wxString::FromUTF8("最小化到托盘(&Z)")
                           : uiLanguage == 1028 ? wxString::FromUTF8("最小化到狀態列(&Z)")
                                                : wxString("Minimi&ze to Tray");
     Require(item->GetItemLabel() == expected,
             "native tray preference uses the pinned English/Simplified/Traditional caption");
-    auto* windowOptions = item->GetMenu();
+    const auto* windowOptions = item->GetMenu();
     const auto trayPosition =
         windowOptions->GetMenuItemCount() > 2 && windowOptions->FindItemByPosition(1) == item ? 1U : 2U;
     Require(windowOptions->GetParent() && windowOptions->FindItemByPosition(trayPosition) == item,
@@ -804,32 +804,7 @@ public:
             uiLanguage = static_cast<int>(language);
             AppLocalization::Initialize(static_cast<uint16_t>(language));
         }
-        CallAfter([this, uiLanguage] {
-            try {
-                if (argc > 1 && wxString(argv[1]) != "preference") {
-#ifdef __WXGTK__
-                    if (wxString(argv[1]) == "nohost" || wxString(argv[1]) == "rejected")
-                        CheckNoHost(wxString(argv[1]) == "rejected");
-                    else if (wxString(argv[1]) == "lifecycle")
-                        CheckCloseAndExit();
-                    else if (wxString(argv[1]) == "hostloss")
-                        CheckHostLoss();
-                    else
-                        CheckHost(wxString(argv[1]) == "menu",
-                                  wxString(argv[1]) == "native" || wxString(argv[1]) == "nativemenu", uiLanguage);
-#else
-                    CheckWindowsTray();
-#endif
-                } else
-                    CheckPreference(uiLanguage);
-                std::puts(
-                    "PASS: original tray preference imports, toggles, saves and restores through public commands");
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "FAIL: %s\n", error.what());
-                result_ = 1;
-            }
-            ExitMainLoop();
-        });
+        CallAfter([this, uiLanguage] { RunScenario(uiLanguage); });
         return true;
     }
     int OnRun() override {
@@ -838,6 +813,31 @@ public:
     }
 
 private:
+    void RunScenario(int uiLanguage) {
+        try {
+            if (argc > 1 && wxString(argv[1]) != "preference") {
+#ifdef __WXGTK__
+                if (wxString(argv[1]) == "nohost" || wxString(argv[1]) == "rejected")
+                    CheckNoHost(wxString(argv[1]) == "rejected");
+                else if (wxString(argv[1]) == "lifecycle")
+                    CheckCloseAndExit();
+                else if (wxString(argv[1]) == "hostloss")
+                    CheckHostLoss();
+                else
+                    CheckHost(wxString(argv[1]) == "menu",
+                              wxString(argv[1]) == "native" || wxString(argv[1]) == "nativemenu", uiLanguage);
+#else
+                CheckWindowsTray();
+#endif
+            } else
+                CheckPreference(uiLanguage);
+            std::puts("PASS: original tray preference imports, toggles, saves and restores through public commands");
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "FAIL: %s\n", error.what());
+            result_ = 1;
+        }
+        ExitMainLoop();
+    }
     int result_ = 0;
 };
 wxIMPLEMENT_APP(TrayTest);

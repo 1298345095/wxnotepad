@@ -5,7 +5,8 @@
 #include <string>
 
 namespace {
-void Check(const wxString& path, std::string_view text, SyntaxLanguage expected, SyntaxDetectionOptions options = {}) {
+void Check(const wxString& path, std::string_view text, SyntaxLanguage expected,
+           const SyntaxDetectionOptions& options = {}) {
     const auto actual = DetectLanguage(path, text, options);
     if (actual && actual->schemeLanguage == expected) return;
     throw std::runtime_error("full catalog detection mismatch for " + path.utf8_string() + ": expected " +

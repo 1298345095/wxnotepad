@@ -78,7 +78,7 @@ void Require(bool condition, const char* message) {
 using TestEditor::Text;
 using TestFiles::Bytes;
 using TestFiles::Filename;
-void Add(EditorFrame* frame, const std::string& text) {
+void Add(EditorFrame* frame, std::string_view text) {
     frame->Editor()->Send(Scintilla::Message::AddText, text.size(), reinterpret_cast<intptr_t>(text.data()));
 }
 using NativeDialogs::FileCommandDriver;

@@ -532,7 +532,7 @@ public:
         technology_ = technology;
         auto* popup = new CompletionPopup(Host(parent.GetID()));
         list_ = new CompletionList(popup, id);
-        popup->Bind(wxEVT_MOUSEWHEEL, [list = list_](wxMouseEvent& event) {
+        popup->Bind(wxEVT_MOUSEWHEEL, [list = list_](const wxMouseEvent& event) {
             wxMouseEvent routed(event);
             routed.SetEventObject(list);
             list->GetEventHandler()->ProcessEvent(routed);
@@ -679,7 +679,7 @@ public:
         SetName("Color CallTip");
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         Bind(wxEVT_PAINT, &CallTipPopup::Paint, this);
-        Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent& event) {
+        Bind(wxEVT_LEFT_DOWN, [this](const wxMouseEvent& event) {
             if (!core_) return;
             core_->ct.MouseClick(Scintilla::Internal::Point(event.GetX(), event.GetY()));
             core_->CallTipClick();

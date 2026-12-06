@@ -23,7 +23,7 @@ using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
-wxChoice* Choice(wxDialog* dialog, const char* name) {
+wxChoice* Choice(const wxDialog* dialog, const char* name) {
     auto* choice = wxDynamicCast(wxWindow::FindWindowByName(name, dialog), wxChoice);
     Require(choice, "native wrap choice exists");
     return choice;
@@ -51,43 +51,41 @@ public:
     int Enter(wxDialog* dialog) override {
         if (dialog->GetTitle() == "Word Wrap Settings")
             wxTheApp->CallAfter([this, dialog] {
-                NativeKeys::AfterPresentation(dialog, [this, dialog](bool presented) {
-                    try {
-                        Require(presented, "owned wrap settings dialog is presented");
-#ifdef __WXMSW__
-                        Require(static_cast<int>(GetDpiForWindow(static_cast<HWND>(dialog->GetHandle()))) ==
-                                    dialog->GetDPI().y,
-                                "wrap dialog DPI agrees with its actual native window");
-#endif
-                        Require(dialog->GetDPI() == dialog->GetParent()->GetDPI(),
-                                "wrap dialog uses its parent frame's active DPI");
-                        const auto area = wxDisplay(wxDisplay::GetFromWindow(dialog)).GetClientArea();
-                        Require(area.Contains(dialog->GetScreenRect()),
-                                "wrap settings fits the active native work area");
-                        for (auto* child : dialog->GetChildren())
-                            if (child->IsShown() &&
-                                (wxDynamicCast(child, wxChoice) || wxDynamicCast(child, wxCheckBox) ||
-                                 wxDynamicCast(child, wxButton)))
-                                Require(dialog->GetScreenRect().Contains(child->GetScreenRect()),
-                                        "every native wrap control and button fits the dialog at the active DPI");
-                        if (!reportedDpi_) {
-                            std::println("wrap dialog dpi={:d}x{:d} size={:d}x{:d} work_area={:d}x{:d}",
-                                         dialog->GetDPI().x, dialog->GetDPI().y, dialog->GetSize().x,
-                                         dialog->GetSize().y, area.width, area.height);
-                            reportedDpi_ = true;
-                        }
-                        action_(dialog);
-                    } catch (...) {
-                        failure = std::current_exception();
-                        dialog->EndModal(wxID_CANCEL);
-                    }
-                });
+                NativeKeys::AfterPresentation(
+                    dialog, [this, dialog](bool presented) { RespondToPresentation(dialog, presented); });
             });
         return wxID_NONE;
     }
     std::exception_ptr failure;
 
 private:
+    void RespondToPresentation(wxDialog* dialog, bool presented) {
+        try {
+            Require(presented, "owned wrap settings dialog is presented");
+#ifdef __WXMSW__
+            Require(static_cast<int>(GetDpiForWindow(static_cast<HWND>(dialog->GetHandle()))) == dialog->GetDPI().y,
+                    "wrap dialog DPI agrees with its actual native window");
+#endif
+            Require(dialog->GetDPI() == dialog->GetParent()->GetDPI(),
+                    "wrap dialog uses its parent frame's active DPI");
+            const auto area = wxDisplay(wxDisplay::GetFromWindow(dialog)).GetClientArea();
+            Require(area.Contains(dialog->GetScreenRect()), "wrap settings fits the active native work area");
+            for (const auto* child : dialog->GetChildren())
+                if (child->IsShown() && (wxDynamicCast(child, wxChoice) || wxDynamicCast(child, wxCheckBox) ||
+                                         wxDynamicCast(child, wxButton)))
+                    Require(dialog->GetScreenRect().Contains(child->GetScreenRect()),
+                            "every native wrap control and button fits the dialog at the active DPI");
+            if (!reportedDpi_) {
+                std::println("wrap dialog dpi={:d}x{:d} size={:d}x{:d} work_area={:d}x{:d}", dialog->GetDPI().x,
+                             dialog->GetDPI().y, dialog->GetSize().x, dialog->GetSize().y, area.width, area.height);
+                reportedDpi_ = true;
+            }
+            action_(dialog);
+        } catch (...) {
+            failure = std::current_exception();
+            dialog->EndModal(wxID_CANCEL);
+        }
+    }
     std::function<void(wxDialog*)> action_;
     inline static bool reportedDpi_ = false;
 };
@@ -503,57 +501,7 @@ public:
         settings_->values.showMenu = false;
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
-            const bool exitSave = argc > 1 && argv[1] == "--exit";
-            try {
-                Require(ready, "owned editor frame is presented before native wrap actions");
-#ifdef __WXMSW__
-                if (wxGetenv("WXNOTEPAD_WRAP_DPI96"))
-                    Require(frame->GetDPI().y == 96 && frame->Editor()->GetDPI().y == 96,
-                            "complementary native frame and editor both report the requested 96 DPI");
-#endif
-                if (argc > 1 && argv[1] == "--reference") {
-                    OriginalReference(frame, argv[2]);
-                } else if (exitSave) {
-                    Visit(frame, [](wxDialog* dialog) {
-                        Choose(dialog, "Wrap mode", 2);
-                        Choose(dialog, "Wrap indent", 3);
-                        Choose(dialog, "Wrap symbol before", 1);
-                        Choose(dialog, "Wrap symbol after", 3);
-                        Check(dialog, "Wrap select subline", true);
-                        Check(dialog, "Wrap highlight subline", false);
-                        NativeSearch::Click(dialog, wxID_OK);
-                    });
-                } else if (argc > 1) {
-                    Require(frame->Editor()->Send(Message::GetWrapMode) == wxAtoi(argv[1]) &&
-                                std::to_underlying(settings_->values.wordWrapIndent) == wxAtoi(argv[2]),
-                            "imported and restarted original wrap settings normalize correctly");
-                    if (argc > 3) {
-                        Require(frame->Editor()->Send(Message::GetWrapVisualFlags) == 5 &&
-                                    frame->Editor()->Send(Message::GetWrapVisualFlagsLocation) == 1 &&
-                                    frame->Editor()->Send(Message::GetMarginOptions) == 1 &&
-                                    frame->Editor()->Send(Message::GetCaretLineHighlightSubLine) == 0,
-                                "restart restores complete symbols, subline selection and highlighting");
-                    }
-                    if (wxAtoi(argv[1]) == 0) {
-                        Toggle(frame);
-                        Require(frame->Editor()->Send(Message::GetWrapMode) == 2,
-                                "restart with WordWrap disabled retains the selected nonzero mode");
-                        Toggle(frame);
-                    }
-                    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now"));
-                } else
-                    Exercise(frame, *settings_);
-                result_ = 0;
-            } catch (const std::exception& error) {
-                DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
-            }
-            if (exitSave)
-                frame->Close(true);
-            else
-                frame->Destroy();
-            ExitMainLoop();
-        });
+        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) { RunPresentedScenario(frame, ready); });
         return true;
     }
     int OnRun() override {
@@ -563,6 +511,57 @@ public:
     int OnExit() override { return result_; }
 
 private:
+    void RunPresentedScenario(EditorFrame* frame, bool ready) {
+        const bool exitSave = argc > 1 && argv[1] == "--exit";
+        try {
+            Require(ready, "owned editor frame is presented before native wrap actions");
+#ifdef __WXMSW__
+            if (wxGetenv("WXNOTEPAD_WRAP_DPI96"))
+                Require(frame->GetDPI().y == 96 && frame->Editor()->GetDPI().y == 96,
+                        "complementary native frame and editor both report the requested 96 DPI");
+#endif
+            if (argc > 1 && argv[1] == "--reference") {
+                OriginalReference(frame, argv[2]);
+            } else if (exitSave) {
+                Visit(frame, [](wxDialog* dialog) {
+                    Choose(dialog, "Wrap mode", 2);
+                    Choose(dialog, "Wrap indent", 3);
+                    Choose(dialog, "Wrap symbol before", 1);
+                    Choose(dialog, "Wrap symbol after", 3);
+                    Check(dialog, "Wrap select subline", true);
+                    Check(dialog, "Wrap highlight subline", false);
+                    NativeSearch::Click(dialog, wxID_OK);
+                });
+            } else if (argc > 1) {
+                Require(frame->Editor()->Send(Message::GetWrapMode) == wxAtoi(argv[1]) &&
+                            std::to_underlying(settings_->values.wordWrapIndent) == wxAtoi(argv[2]),
+                        "imported and restarted original wrap settings normalize correctly");
+                if (argc > 3) {
+                    Require(frame->Editor()->Send(Message::GetWrapVisualFlags) == 5 &&
+                                frame->Editor()->Send(Message::GetWrapVisualFlagsLocation) == 1 &&
+                                frame->Editor()->Send(Message::GetMarginOptions) == 1 &&
+                                frame->Editor()->Send(Message::GetCaretLineHighlightSubLine) == 0,
+                            "restart restores complete symbols, subline selection and highlighting");
+                }
+                if (wxAtoi(argv[1]) == 0) {
+                    Toggle(frame);
+                    Require(frame->Editor()->Send(Message::GetWrapMode) == 2,
+                            "restart with WordWrap disabled retains the selected nonzero mode");
+                    Toggle(frame);
+                }
+                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Save Settings Now"));
+            } else
+                Exercise(frame, *settings_);
+            result_ = 0;
+        } catch (const std::exception& error) {
+            DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
+        }
+        if (exitSave)
+            frame->Close(true);
+        else
+            frame->Destroy();
+        ExitMainLoop();
+    }
     int result_ = 1;
     std::unique_ptr<SettingsStore> settings_;
 };

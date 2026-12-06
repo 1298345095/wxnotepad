@@ -4,6 +4,7 @@
 #include "multibyte_encoding_workflow_helpers.h"
 #include <array>
 #include <fstream>
+#include <string_view>
 #include <sstream>
 
 namespace {
@@ -34,10 +35,10 @@ void Fixtures(EditorFrame* frame) {
             const auto first = line.find('\t');
             const auto second = line.find('\t', first + 1);
             Require(first != std::string::npos && second != std::string::npos, "original case has three byte fields");
-            const auto input = TestFiles::Unhex(line.substr(0, first));
-            const auto expected = Iso2022Fixtures::ForHost(codec.page, input,
-                                                           TestFiles::Unhex(line.substr(first + 1, second - first - 1)),
-                                                           TestFiles::Unhex(line.substr(second + 1)));
+            const auto input = TestFiles::Unhex(std::string_view(line).substr(0, first));
+            const auto expected = Iso2022Fixtures::ForHost(
+                codec.page, input, TestFiles::Unhex(std::string_view(line).substr(first + 1, second - first - 1)),
+                TestFiles::Unhex(std::string_view(line).substr(second + 1)));
             const auto& text = expected.text;
             const auto& saved = expected.saved;
             TestFiles::WriteBytes(path, input);

@@ -6,6 +6,7 @@
 #include "file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_scroll_helpers.h"
+#include <string_view>
 #include <wx/wx.h>
 #include <wx/filename.h>
 #include <wx/file.h>
@@ -19,7 +20,7 @@ using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
-void Write(const wxString& path, const std::string& bytes) {
+void Write(const wxString& path, std::string_view bytes) {
     wxFile file(path, wxFile::write);
     Require(file.IsOpened() && file.Write(bytes.data(), bytes.size()) == bytes.size() && file.Close(),
             "fixture write must succeed");

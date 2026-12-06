@@ -618,9 +618,34 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
 }
 
 wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
-    return mode == ColorMode::System ? wxApp::Appearance::System
-           : mode == ColorMode::Dark ? wxApp::Appearance::Dark
-                                     : wxApp::Appearance::Light;
+    if (mode == ColorMode::System) return wxApp::Appearance::System;
+    if (mode == ColorMode::Dark) return wxApp::Appearance::Dark;
+    return wxApp::Appearance::Light;
+}
+
+void EditorFrame::ChooseColorMode(ColorMode mode) {
+    auto& preferences = settings_ ? settings_->values : defaults_;
+    if (preferences.colorMode == mode && !colorModeUnavailable_) return;
+    const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
+    if (wxTheApp->SetAppearance(NativeAppearance(effectiveNativeMode)) == wxApp::AppearanceResult::Failure) {
+        UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        ReportColorModeFailure();
+        return;
+    }
+    colorModeUnavailable_ = false;
+    appliedNativeColorMode_ = effectiveNativeMode;
+    preferences.colorMode = mode;
+    RefreshColorMode();
+    // SetAppearance updates native controls. Propagate to every owned
+    // top-level window, including modeless Find and open modal dialogs.
+    for (auto* window : wxTopLevelWindows) {
+        window->SendSysColourChangedEvents();
+#ifdef __WXMSW__
+        // Child native styles have changed synchronously before restoring checks.
+        SynchronizeNativeCheckboxStates(*window);
+#endif
+    }
+    UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
 void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
@@ -630,34 +655,7 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
           std::pair{ColorMode::Dark, _("&Dark")}}) {
         const int id = wxWindow::NewControlId();
         modes->AppendRadioItem(id, label);
-        Bind(
-            wxEVT_MENU,
-            [this, mode](wxCommandEvent&) {
-                auto& preferences = settings_ ? settings_->values : defaults_;
-                if (preferences.colorMode == mode && !colorModeUnavailable_) return;
-                const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
-                if (wxTheApp->SetAppearance(NativeAppearance(effectiveNativeMode)) ==
-                    wxApp::AppearanceResult::Failure) {
-                    UpdateWindowUI(wxUPDATE_UI_RECURSE);
-                    ReportColorModeFailure();
-                    return;
-                }
-                colorModeUnavailable_ = false;
-                appliedNativeColorMode_ = effectiveNativeMode;
-                preferences.colorMode = mode;
-                RefreshColorMode();
-                // SetAppearance updates native controls. Propagate to every owned
-                // top-level window, including modeless Find and open modal dialogs.
-                for (auto* window : wxTopLevelWindows) {
-                    window->SendSysColourChangedEvents();
-#ifdef __WXMSW__
-                    // Child native styles have changed synchronously before restoring checks.
-                    SynchronizeNativeCheckboxStates(*window);
-#endif
-                }
-                UpdateWindowUI(wxUPDATE_UI_RECURSE);
-            },
-            id);
+        Bind(wxEVT_MENU, [this, mode](wxCommandEvent&) { ChooseColorMode(mode); }, id);
         Bind(
             wxEVT_UPDATE_UI,
             [this, mode](wxUpdateUIEvent& event) {
@@ -670,10 +668,10 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
 }
 
 void EditorFrame::RefreshColorMode() {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = settings_ ? settings_->values : defaults_;
     const bool contrast = SystemHighContrast();
-    const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
-    if (!colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {
+    if (const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
+        !colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {
         if (wxTheApp->SetAppearance(NativeAppearance(desiredNativeMode)) == wxApp::AppearanceResult::Ok) {
             appliedNativeColorMode_ = desiredNativeMode;
         } else if (!contrast &&

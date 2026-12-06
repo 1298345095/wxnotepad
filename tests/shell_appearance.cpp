@@ -10,6 +10,7 @@
 #include "syntax/syntax_scheme.h"
 #include <wx/toolbar.h>
 #include <wx/statusbr.h>
+#include <algorithm>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -36,7 +37,7 @@ void CheckApplicationIcons(const EditorFrame* frame) {
                 "application icon retains every original size without fallback scaling");
     }
 }
-void OriginalToolbarAlpha(wxToolBar* toolbar) {
+void OriginalToolbarAlpha(const wxToolBar* toolbar) {
     using namespace ToolbarArtReference;
     const auto icon = toolbar->FindById(wxID_NEW)
                           ->GetNormalBitmapBundle()
@@ -78,8 +79,8 @@ void ClipboardOffer(std::unique_ptr<wxDataObject> data) {
 void NativeSelectionColours(EditorControl* editor) {
     const auto foreground = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT);
     const auto background = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
-    for (const auto [element, expected] : {std::pair{Scintilla::Element::SelectionText, foreground},
-                                           std::pair{Scintilla::Element::SelectionBack, background}}) {
+    for (const auto& [element, expected] : {std::pair{Scintilla::Element::SelectionText, foreground},
+                                            std::pair{Scintilla::Element::SelectionBack, background}}) {
         const auto colour =
             static_cast<uint32_t>(editor->Send(Scintilla::Message::GetElementColour, static_cast<uintptr_t>(element)));
         const uint32_t native = 0xFF000000U | expected.Red() | (expected.Green() << 8U) | (expected.Blue() << 16U);
@@ -128,8 +129,7 @@ void NativeFoldMargin(EditorControl* editor) {
     const auto highlight = wxSystemSettings::GetColour(wxSYS_COLOUR_3DHIGHLIGHT);
     const auto fill = highlight == *wxWHITE ? chrome : highlight;
     const auto pixels = FoldMarginPixels(editor);
-    Require(std::count(pixels.begin(), pixels.end(), fill) >= 2 &&
-                std::count(pixels.begin(), pixels.end(), highlight) >= 2,
+    Require(std::ranges::count(pixels, fill) >= 2 && std::ranges::count(pixels, highlight) >= 2,
             "painted folding margin follows the native wxSTC chrome colors");
 }
 void CheckDisabledArtwork(const wxToolBarToolBase* tool, int command, int size, const wxColour& background) {
@@ -172,7 +172,7 @@ void CheckDisabledArtwork(const wxToolBarToolBase* tool, int command, int size, 
             "disabled Dark artwork retains visible foreground contrast against native chrome");
 }
 
-void DisabledArtworkColours(wxToolBar* toolbar) {
+void DisabledArtworkColours(const wxToolBar* toolbar) {
     if (!wxSystemSettings::GetAppearance().IsDark()) return;
     const auto foreground = wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT);
     const auto background = wxSystemSettings::GetColour(wxSYS_COLOUR_3DFACE);
@@ -226,7 +226,7 @@ void CheckDocumentStatus(EditorFrame* frame) {
     wxColour background;
     background.SetRGB(
         static_cast<unsigned>(editor->Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::Default))));
-    Require(std::count(pixels.begin(), pixels.end(), background) == 4,
+    Require(std::ranges::count(pixels, background) == 4,
             "original profile paints all fold-margin pixels uniformly with the document background");
     for (const auto [text, size] : {std::pair{"", "0 bytes"}, std::pair{"a", "1 byte"}, std::pair{"ab", "2 bytes"}}) {
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text));
@@ -417,7 +417,7 @@ void CheckToolbarLayout(EditorFrame* frame) {
                 "native toolbar order and separators match the delivered original commands");
     }
     for (size_t index = 0; index < toolbar->GetToolsCount(); ++index) {
-        auto* tool = toolbar->GetToolByPos(static_cast<int>(index));
+        const auto* tool = toolbar->GetToolByPos(static_cast<int>(index));
         if (tool->IsSeparator()) continue;
         Require(frame->GetMenuBar()->FindItem(tool->GetId()) && !tool->GetShortHelp().empty(),
                 "each toolbar tool owns an existing real menu command and tooltip");
@@ -593,10 +593,10 @@ void CheckCommandIdentity(EditorFrame* frame) {
     NativeSearch::Command(frame, rebuild);
 }
 
-void CheckMultipleSelectionStatus(EditorFrame* frame) {
+void CheckMultipleSelectionStatus(const EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
-    auto* status = frame->GetStatusBar();
+    const auto* status = frame->GetStatusBar();
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
     editor->Send(SetRectangularSelectionAnchor, 1);
     editor->Send(SetRectangularSelectionCaret, 9);

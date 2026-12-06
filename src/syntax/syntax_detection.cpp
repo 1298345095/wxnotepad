@@ -392,6 +392,22 @@ wxString AsciiFileExtension(const wxString& path) {
     return extension;
 }
 
+std::optional<SyntaxLanguage> UnassociatedFilenameLanguage(const wxString& name, const wxString& lowerName) {
+    using enum SyntaxLanguage;
+    if (lowerName.StartsWith("readme")) return PlainText;
+    if (lowerName.StartsWith("makefile") || lowerName.StartsWith("kbuild")) return Makefile;
+    for (const auto* build : {"mozconfig", "apkbuild", "pkgbuild"}) {
+        if (name.CmpNoCase(build) == 0) return Bash;
+    }
+    if (lowerName == "cakefile") return CoffeeScript;
+    if (lowerName == "jamroot" || lowerName.StartsWith("jamfile")) return Jamfile;
+    if (lowerName == "emakefile") return Erlang;
+    if (lowerName.StartsWith("kconfig") || lowerName.StartsWith("doxyfile")) return Config;
+    for (const auto* ruby : {"rakefile", "podfile", "steepfile"})
+        if (name.CmpNoCase(ruby) == 0) return Ruby;
+    return std::nullopt;
+}
+
 std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const SyntaxExtensions& extensions,
                                                      const wxString& favoriteSchemes) {
     using enum SyntaxLanguage;
@@ -411,18 +427,7 @@ std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const
             return ApacheConfig;
         return *language;
     }
-    if (lowerName.StartsWith("readme")) return PlainText;
-    if (lowerName.StartsWith("makefile") || lowerName.StartsWith("kbuild")) return Makefile;
-    for (const auto* build : {"mozconfig", "apkbuild", "pkgbuild"}) {
-        if (name.CmpNoCase(build) == 0) return Bash;
-    }
-    if (lowerName == "cakefile") return CoffeeScript;
-    if (lowerName == "jamroot" || lowerName.StartsWith("jamfile")) return Jamfile;
-    if (lowerName == "emakefile") return Erlang;
-    if (lowerName.StartsWith("kconfig") || lowerName.StartsWith("doxyfile")) return Config;
-    for (const auto* ruby : {"rakefile", "podfile", "steepfile"})
-        if (name.CmpNoCase(ruby) == 0) return Ruby;
-    return std::nullopt;
+    return UnassociatedFilenameLanguage(name, lowerName);
 }
 } // namespace
 

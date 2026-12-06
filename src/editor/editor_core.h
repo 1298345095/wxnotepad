@@ -39,7 +39,7 @@ public:
     bool CanPasteText(bool clipboardHasText) const noexcept;
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     std::string NativeSelectedBytes(bool binary);
-    std::string NativeBytesAfter(intptr_t position);
+    std::string NativeBytesAfter(intptr_t position) const;
     void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
     void RequestDamage(const wxRect* rect) noexcept;
@@ -64,9 +64,9 @@ public:
     void TickScroll();
     void TickWiden();
     void TickDwell();
-    void Scroll(wxScrollWinEvent& event);
-    void Wheel(wxMouseEvent& event);
-    void Mouse(wxMouseEvent& event);
+    void Scroll(const wxScrollWinEvent& event);
+    void Wheel(const wxMouseEvent& event);
+    void Mouse(const wxMouseEvent& event);
     void MouseDeparted();
     void CaptureLost();
     void SyncSystemCaret();

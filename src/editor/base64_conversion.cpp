@@ -94,7 +94,7 @@ std::string Hex(std::string_view bytes, Scintilla::EndOfLine eol) {
     return output;
 }
 std::string ImageExtension(const wxString& path) {
-    const auto wide = path.ToStdWstring();
+    const auto& wide = path.ToStdWstring();
 #ifdef __WXMSW__
     const wchar_t* suffix = PathFindExtensionW(wide.c_str());
     if (*suffix == L'.') ++suffix;

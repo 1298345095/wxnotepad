@@ -15,7 +15,7 @@ namespace NativeFonts {
 // Drive the platform font chooser itself, including its initial native values.
 class Chooser final : public wxModalDialogHook, public wxTimer {
 public:
-    Chooser(EditorFrame* frame, int expectedPoints, wxString family, bool cancel, wxColour colour = {},
+    Chooser(EditorFrame* frame, int expectedPoints, wxString family, bool cancel, const wxColour& colour = {},
             bool styleChooser = false)
         : frame_(frame), expectedPoints_(expectedPoints), family_(std::move(family)), cancel_(cancel), colour_(colour),
           styleChooser_(styleChooser) {

@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "editor/editor_control.h"
+#include <string_view>
 #include <array>
 #include "app/editor_frame.h"
 #include "editor_test_helpers.h"
@@ -19,7 +20,7 @@ void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
 using TestFiles::Filename;
-void Write(const std::filesystem::path& path, const std::string& bytes) {
+void Write(const std::filesystem::path& path, std::string_view bytes) {
     std::ofstream stream(path, std::ios::binary);
     stream.write(bytes.data(), bytes.size());
 }

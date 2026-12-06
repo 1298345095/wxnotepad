@@ -126,7 +126,7 @@ private:
     int textHeight_ = 0;
 };
 #endif
-int StatusFieldAtPoint(wxStatusBar& status, const wxPoint& position) {
+int StatusFieldAtPoint(const wxStatusBar& status, const wxPoint& position) {
     for (int field = 0; field < StatusField::Count; ++field) {
         wxRect rectangle;
         if (status.GetFieldRect(field, rectangle) && rectangle.Contains(position)) return field;
@@ -189,6 +189,11 @@ wxString DocumentSize(intptr_t bytes) {
     }
     return wxString::Format("%.2f %s", size, units[unit]);
 }
+const char* EolLabel(Scintilla::EndOfLine mode) {
+    if (mode == Scintilla::EndOfLine::CrLf) return "CR+LF";
+    if (mode == Scintilla::EndOfLine::Cr) return "CR";
+    return "LF";
+}
 AppCommand EolCommand(Scintilla::EndOfLine mode) {
     using enum AppCommand;
     if (mode == Scintilla::EndOfLine::CrLf) return EolCrLf;
@@ -217,8 +222,8 @@ void EditorFrame::UpdatePositionStatus() {
     const auto character = count.chrgText.cpMin + 1;
     const auto column = count.chrgText.cpMax + 1;
     const auto revision = editor_->DocumentRevision();
-    const auto tabWidth = editor_->Send(GetTabWidth);
-    if (statusLine_ != line || statusRevision_ != revision || statusTabWidth_ != tabWidth) {
+    if (const auto tabWidth = editor_->Send(GetTabWidth);
+        statusLine_ != line || statusRevision_ != revision || statusTabWidth_ != tabWidth) {
         count.chrg.cpMin = caret;
         count.chrg.cpMax = editor_->Send(GetLineEndPosition, line);
         editor_->Send(CountCharactersAndColumns, 0, reinterpret_cast<intptr_t>(&count));
@@ -239,12 +244,17 @@ void EditorFrame::UpdatePositionStatus() {
     const bool selected = selectionStart != selectionEnd;
     const bool rectangle = editor_->Send(SelectionIsRectangle) != 0;
     const wxString characters = selected && rectangle ? wxString("--") : Number(editor_->SelectionCharacterCount());
-    const wxString bytes = selected && rectangle ? wxString("--") : Number(selected ? SelectionBytes(*editor_) : 0);
+    wxString bytes;
+    if (selected && rectangle)
+        bytes = "--";
+    else
+        bytes = Number(selected ? SelectionBytes(*editor_) : 0);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; selected Unicode characters / bytes; rectangular counts use "--".
     set(StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
-    const auto lines = selected ? last - first + (editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
+    const auto lines =
+        selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
     set(StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
     const auto& marking = editor_->Occurrences();
@@ -255,7 +265,7 @@ void EditorFrame::UpdatePositionStatus() {
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
         LanguageName(document_.EffectiveLanguage()) + (document_.LanguageOverride() ? _(" (override)") : wxString{}));
     const auto eol = static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode));
-    set(StatusField::Eol, eol == Scintilla::EndOfLine::CrLf ? "CR+LF" : eol == Scintilla::EndOfLine::Cr ? "CR" : "LF");
+    set(StatusField::Eol, EolLabel(eol));
     set(StatusField::Overtype, editor_->Send(GetOvertype) ? "OVR" : "INS");
     set(StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
     set(StatusField::DocumentSize, DocumentSize(editor_->Send(GetLength)));
@@ -322,6 +332,46 @@ void EditorFrame::UpdateStatusWidths() {
     if (!fits) ApplyNarrowNativeLayout(status);
 }
 
+void EditorFrame::HandleStatusDoubleClick(const wxStatusBar& status, const wxPoint& position) {
+    int id = wxNOT_FOUND;
+    switch (StatusFieldAtPoint(status, position)) {
+    case StatusField::Line:
+        id = std::to_underlying(AppCommand::GoToLine);
+        break;
+    case StatusField::Matches:
+        id = wxID_FIND;
+        break;
+    case StatusField::Encoding:
+        id = std::to_underlying(AppCommand::ChooseEncoding);
+        break;
+    case StatusField::Scheme: {
+        // Pinned Notepad4.cpp StatusItem_Lexer opens CSV Options directly.
+        if (document_.Language() == SyntaxLanguage::Csv)
+            ChooseCsvLanguage();
+        else if (wxMenu* scheme = nullptr;
+                 GetMenuBar()->FindItem(std::to_underlying(AppCommand::SyntaxScheme), &scheme))
+            PopupMenu(scheme);
+        break;
+    }
+    case StatusField::Overtype:
+        editor_->Send(Scintilla::Message::EditToggleOvertype);
+        UpdatePositionStatus();
+        break;
+    case StatusField::Eol: {
+        const auto mode = static_cast<Scintilla::EndOfLine>(editor_->Send(Scintilla::Message::GetEOLMode));
+        id = std::to_underlying(NextEolCommand(mode));
+        break;
+    }
+    default:
+        break;
+    }
+    if (id != wxNOT_FOUND) {
+        wxCommandEvent command(wxEVT_MENU, id);
+        GetEventHandler()->ProcessEvent(command);
+    }
+    editor_->SetFocus();
+}
+
 void EditorFrame::CreatePositionStatus() {
 #ifdef __WXGTK__
     auto ownedStatus = std::make_unique<BaselineStatusBar>(this);
@@ -336,48 +386,11 @@ void EditorFrame::CreatePositionStatus() {
         UpdateStatusWidths();
         event.Skip();
     });
-    status->Bind(wxEVT_LEFT_DCLICK, [this, status](wxMouseEvent& event) {
-        int id = wxNOT_FOUND;
-        switch (StatusFieldAtPoint(*status, event.GetPosition())) {
-        case StatusField::Line:
-            id = std::to_underlying(AppCommand::GoToLine);
-            break;
-        case StatusField::Matches:
-            id = wxID_FIND;
-            break;
-        case StatusField::Encoding:
-            id = std::to_underlying(AppCommand::ChooseEncoding);
-            break;
-        case StatusField::Scheme: {
-            // Pinned Notepad4.cpp StatusItem_Lexer opens CSV Options directly.
-            if (document_.Language() == SyntaxLanguage::Csv)
-                ChooseCsvLanguage();
-            else if (wxMenu* scheme = nullptr;
-                     GetMenuBar()->FindItem(std::to_underlying(AppCommand::SyntaxScheme), &scheme))
-                PopupMenu(scheme);
-            break;
-        }
-        case StatusField::Overtype:
-            editor_->Send(Scintilla::Message::EditToggleOvertype);
-            UpdatePositionStatus();
-            break;
-        case StatusField::Eol: {
-            const auto mode = static_cast<Scintilla::EndOfLine>(editor_->Send(Scintilla::Message::GetEOLMode));
-            id = std::to_underlying(NextEolCommand(mode));
-            break;
-        }
-        default:
-            break;
-        }
-        if (id != wxNOT_FOUND) {
-            wxCommandEvent command(wxEVT_MENU, id);
-            GetEventHandler()->ProcessEvent(command);
-        }
-        editor_->SetFocus();
-    });
+    status->Bind(wxEVT_LEFT_DCLICK,
+                 [this, status](const wxMouseEvent& event) { HandleStatusDoubleClick(*status, event.GetPosition()); });
     status->Bind(wxEVT_LEFT_UP, [this, status](wxMouseEvent& event) {
-        wxRect rectangle;
-        if (status->GetFieldRect(StatusField::Zoom, rectangle) && rectangle.Contains(event.GetPosition())) {
+        if (wxRect rectangle;
+            status->GetFieldRect(StatusField::Zoom, rectangle) && rectangle.Contains(event.GetPosition())) {
             wxCommandEvent command(wxEVT_MENU, std::to_underlying(AppCommand::ZoomLevel));
             GetEventHandler()->ProcessEvent(command);
         } else if (status->GetFieldRect(StatusField::Eol, rectangle) && rectangle.Contains(event.GetPosition())) {

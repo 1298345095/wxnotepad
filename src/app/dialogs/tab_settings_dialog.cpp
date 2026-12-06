@@ -22,6 +22,41 @@ struct TabControls {
         spaces->Enable(enabled);
     }
 };
+TabControls AddTabSettingsGroup(wxDialog& dialog, wxBoxSizer& groups, const char* name, const OriginalTabs& value,
+                                wxCheckBox** inherit, const wxString& inheritLabel) {
+    const auto label = wxGetTranslation(name);
+    auto* box = new wxStaticBoxSizer(wxVERTICAL, &dialog, label);
+    auto* owner = box->GetStaticBox();
+    auto* tab = new wxSpinCtrl(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1,
+                               OriginalSettingLimits::MaxTabWidth);
+    tab->SetName(wxString(name) + " Tab Width");
+    AppLocalization::SetAccessibleName(*tab, wxString::Format(_("%s tab width"), label));
+    auto* indent = new wxSpinCtrl(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 0,
+                                  OriginalSettingLimits::MaxTabWidth);
+    indent->SetName(wxString(name) + " Indentation Width");
+    AppLocalization::SetAccessibleName(*indent, wxString::Format(_("%s indentation width"), label));
+    auto* spaces = new wxCheckBox(owner, wxID_ANY, _("Tabs as Spaces"));
+    spaces->SetName(wxString(name) + " Tabs as Spaces");
+    AppLocalization::SetAccessibleName(*spaces, wxString::Format(_("%s tabs as spaces"), label));
+    const int gap = dialog.FromDIP(DialogLayout::GapDip);
+    auto fields = std::make_unique<wxFlexGridSizer>(3, gap, gap);
+    fields->Add(new wxStaticText(owner, wxID_ANY, _("Tab Width (1–256):")), 0, wxALIGN_CENTER_VERTICAL);
+    fields->Add(tab, 0, wxEXPAND);
+    fields->Add(spaces, 0, wxALIGN_CENTER_VERTICAL);
+    fields->Add(new wxStaticText(owner, wxID_ANY, _("Indentation Width (0–256):")), 0, wxALIGN_CENTER_VERTICAL);
+    fields->Add(indent, 0, wxEXPAND);
+    if (inherit) {
+        *inherit = new wxCheckBox(owner, wxID_ANY, inheritLabel);
+        fields->Add(*inherit, 0, wxALIGN_CENTER_VERTICAL);
+    } else {
+        fields->AddSpacer(0);
+    }
+    box->Add(fields.release(), 0, wxEXPAND | wxALL, gap);
+    groups.Add(box, 0, wxEXPAND | wxALL, gap);
+    TabControls controls{tab, indent, spaces};
+    controls.Set(value, true);
+    return controls;
+}
 } // namespace
 
 bool ShowTabSettingsDialog(wxWindow* parent, OriginalSettings& preferences, SyntaxLanguage language,
@@ -29,49 +64,17 @@ bool ShowTabSettingsDialog(wxWindow* parent, OriginalSettings& preferences, Synt
     wxDialog dialog(parent, wxID_ANY, _("Tab Settings"));
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto groups = std::make_unique<wxBoxSizer>(wxVERTICAL);
-    const auto addGroup = [groups = groups.get(), &dialog](const char* name, const OriginalTabs& value,
-                                                           wxCheckBox** inherit, const wxString& inheritLabel) {
-        const auto label = wxGetTranslation(name);
-        auto* box = new wxStaticBoxSizer(wxVERTICAL, &dialog, label);
-        auto* owner = box->GetStaticBox();
-        auto* tab = new wxSpinCtrl(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1,
-                                   OriginalSettingLimits::MaxTabWidth);
-        tab->SetName(wxString(name) + " Tab Width");
-        AppLocalization::SetAccessibleName(*tab, wxString::Format(_("%s tab width"), label));
-        auto* indent = new wxSpinCtrl(owner, wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 0,
-                                      OriginalSettingLimits::MaxTabWidth);
-        indent->SetName(wxString(name) + " Indentation Width");
-        AppLocalization::SetAccessibleName(*indent, wxString::Format(_("%s indentation width"), label));
-        auto* spaces = new wxCheckBox(owner, wxID_ANY, _("Tabs as Spaces"));
-        spaces->SetName(wxString(name) + " Tabs as Spaces");
-        AppLocalization::SetAccessibleName(*spaces, wxString::Format(_("%s tabs as spaces"), label));
-        const int gap = dialog.FromDIP(DialogLayout::GapDip);
-        auto fields = std::make_unique<wxFlexGridSizer>(3, gap, gap);
-        fields->Add(new wxStaticText(owner, wxID_ANY, _("Tab Width (1–256):")), 0, wxALIGN_CENTER_VERTICAL);
-        fields->Add(tab, 0, wxEXPAND);
-        fields->Add(spaces, 0, wxALIGN_CENTER_VERTICAL);
-        fields->Add(new wxStaticText(owner, wxID_ANY, _("Indentation Width (0–256):")), 0, wxALIGN_CENTER_VERTICAL);
-        fields->Add(indent, 0, wxEXPAND);
-        if (inherit) {
-            *inherit = new wxCheckBox(owner, wxID_ANY, inheritLabel);
-            fields->Add(*inherit, 0, wxALIGN_CENTER_VERTICAL);
-        } else {
-            fields->AddSpacer(0);
-        }
-        box->Add(fields.release(), 0, wxEXPAND | wxALL, gap);
-        groups->Add(box, 0, wxEXPAND | wxALL, gap);
-        TabControls controls{tab, indent, spaces};
-        controls.Set(value, true);
-        return controls;
-    };
     auto& scheme = preferences.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language)))];
     wxCheckBox* useGlobal;
     wxCheckBox* useScheme;
-    const auto global = addGroup(wxTRANSLATE("Global"), preferences.globalTabs, nullptr, {});
-    const auto schemeControls = addGroup(wxTRANSLATE("Scheme"), scheme, &useGlobal, _("Use Global Tab Settings"));
+    const auto global =
+        AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("Global"), preferences.globalTabs, nullptr, {});
+    const auto schemeControls =
+        AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("Scheme"), scheme, &useGlobal, _("Use Global Tab Settings"));
     const auto initialFile = indentation.Effective(language);
     const auto initialScheme = scheme;
-    const auto file = addGroup(wxTRANSLATE("File"), initialFile, &useScheme, _("Use Scheme Tab Settings"));
+    const auto file = AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("File"), initialFile, &useScheme,
+                                          _("Use Scheme Tab Settings"));
     useGlobal->SetValue(scheme.useGlobal);
     useScheme->SetValue(!indentation.HasFileSettings());
     bool synchronizing = false;
