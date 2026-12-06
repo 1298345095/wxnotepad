@@ -40,6 +40,7 @@ private:
     bool closePending_ = false;
     bool commandPending_ = false;
     bool dispatching_ = false;
+    bool capturing_ = false;
 #ifdef __WXGTK__
     bool initialFramePainted_ = false;
 #endif

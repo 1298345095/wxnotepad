@@ -7,7 +7,29 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+RELOCATION_TIMEOUT_SECONDS = 5.0
+RELOCATION_POLL_SECONDS = 0.05
+
+
+def relocate_portable(source, destination):
+    deadline = time.monotonic() + RELOCATION_TIMEOUT_SECONDS
+    while True:
+        try:
+            source.rename(destination)
+            return
+        except PermissionError as error:
+            if os.name != "nt" or getattr(error, "winerror", None) not in (5, 32):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                time.sleep(min(RELOCATION_POLL_SECONDS, remaining))
+                if time.monotonic() < deadline:
+                    continue
+            error.add_note("Portable relocation exceeded the 5-second Windows sharing retry deadline.")
+            raise
 
 
 def configuration(path, value, language=1033):
@@ -55,7 +77,7 @@ def main():
         observe(executable, caller, portable / relative, config, f'"{relative}"', environment)
         moved = root / "portable moved"
         assert portable.resolve().parent == root and moved.resolve().parent == root
-        portable.rename(moved)
+        relocate_portable(portable, moved)
         executable = moved / source.name
         config = moved / "Notepad4.ini"
         observe(executable, caller, moved / relative, config, f'"{relative}"', environment)

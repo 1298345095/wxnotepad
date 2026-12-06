@@ -103,3 +103,10 @@ endforeach()
 # Register in the final subdirectory to preserve existing CTest order.
 add_gui_program(observer_restart tests/observer_restart.cpp app_shell)
 add_subdirectory(tests/observer_restart)
+
+# Append the new regression without changing existing runner partitions.
+add_gui_program(observer_menu_snapshot tests/observer_menu_snapshot.cpp app_shell)
+add_subdirectory(tests/observer_menu_snapshot)
+
+add_gui_program(observer_hidden_startup tests/observer_hidden_startup.cpp app_shell)
+add_subdirectory(tests/observer_hidden_startup)
