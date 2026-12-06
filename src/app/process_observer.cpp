@@ -197,6 +197,25 @@ wxString ObserveFoldHeaders(EditorControl& editor) {
     }
     return state;
 }
+void ObserveSchemeTree(EditorFrame* frame, wxString& contents) {
+    // Observe the real modal tree for external native-key drivers. This seam
+    // provides no selection command and never applies a language itself.
+    if (auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame), wxTreeCtrl);
+        tree && tree->IsShownOnScreen()) {
+        size_t row = 0;
+        const auto visit = [tree, &contents, &row](auto&& self, wxTreeItemId parent) -> void {
+            wxTreeItemIdValue cookie;
+            for (auto item = tree->GetFirstChild(parent, cookie); item.IsOk();
+                 item = tree->GetNextChild(parent, cookie)) {
+                contents += wxString::Format("scheme_tree.%zu.label\t", row) + tree->GetItemText(item) + "\n";
+                if (item == tree->GetSelection()) contents += wxString::Format("scheme_tree_selected\t%zu\n", row);
+                ++row;
+                if (tree->IsExpanded(item)) self(self, item);
+            }
+        };
+        visit(visit, tree->GetRootItem());
+    }
+}
 } // namespace
 
 void ProcessObserver::Publish() {
@@ -341,23 +360,7 @@ void ProcessObserver::PublishNow() {
     contents += "fold_headers\t" + ObserveFoldHeaders(*frame_->Editor()) + "\n";
     const auto scheme = frame_->DocumentLanguageOverride();
     contents += "scheme_override\t" + (scheme ? LanguageName(*scheme) : wxString()) + "\n";
-    // Observe the real modal tree for external native-key drivers. This seam
-    // provides no selection command and never applies a language itself.
-    if (auto* tree = wxDynamicCast(wxWindow::FindWindowByName("Syntax schemes", frame_), wxTreeCtrl);
-        tree && tree->IsShownOnScreen()) {
-        size_t row = 0;
-        const auto visit = [&](auto&& self, wxTreeItemId parent) -> void {
-            wxTreeItemIdValue cookie;
-            for (auto item = tree->GetFirstChild(parent, cookie); item.IsOk();
-                 item = tree->GetNextChild(parent, cookie)) {
-                contents += wxString::Format("scheme_tree.%zu.label\t", row) + tree->GetItemText(item) + "\n";
-                if (item == tree->GetSelection()) contents += wxString::Format("scheme_tree_selected\t%zu\n", row);
-                ++row;
-                if (tree->IsExpanded(item)) self(self, item);
-            }
-        };
-        visit(visit, tree->GetRootItem());
-    }
+    ObserveSchemeTree(frame_, contents);
     std::array<char, 256> font{};
     constexpr auto defaultStyle = static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::Default));
     frame_->Editor()->Send(StyleGetFont, defaultStyle, reinterpret_cast<intptr_t>(font.data()));

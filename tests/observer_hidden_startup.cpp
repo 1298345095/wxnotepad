@@ -23,13 +23,11 @@ class HiddenStartupFixture : public NativeFixture::ObserverFixture {
 public:
     bool Start() {
         AppLocalization::Initialize(1033);
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(directory_.Path() / "settings.ini"));
-        settings_->values.warnLineEndings = false;
-        frame_ = std::make_unique<EditorFrame>(settings_.get());
-        const auto path = directory_.Path() / "source.txt";
+        CreateFrame();
+        const auto path = Directory() / "source.txt";
         TestFiles::WriteBytes(path, "hidden startup");
-        Require(frame_->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open real hidden document");
-        Require(!frame_->IsShown(), "fixture starts with an actual hidden frame");
+        Require(Frame().Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open real hidden document");
+        Require(!Frame().IsShown(), "fixture starts with an actual hidden frame");
         StartObservation([this] { Check(); });
         return true;
     }
@@ -39,29 +37,29 @@ private:
 
     void Check() noexcept {
         try {
-            Require(std::chrono::steady_clock::now() < deadline_,
+            Require(std::chrono::steady_clock::now() < Deadline(),
                     "hidden startup observation and restoration complete");
             const wxLogNull quietRead;
-            wxFFile file(TestFiles::Filename(directory_.Path() / "state"), "rb");
+            wxFFile file(TestFiles::Filename(Directory() / "state"), "rb");
             wxString state;
             if (!file.IsOpened() || !file.ReadAll(&state)) return;
             Require(state.Contains("length\t14\n") && state.Contains("result\tok\n"),
                     "published state preserves the real document");
             if (phase_ == Phase::Initial && state.StartsWith("sequence\t0\n")) {
-                Require(state.Contains("\nshown\t0\n") && !frame_->IsShown(), "initial snapshot observes hidden frame");
-                TestFiles::WriteBytes(directory_.Path() / "command", "1\nsnapshot\n");
+                Require(state.Contains("\nshown\t0\n") && !Frame().IsShown(), "initial snapshot observes hidden frame");
+                TestFiles::WriteBytes(Directory() / "command", "1\nsnapshot\n");
                 phase_ = Phase::Acknowledgement;
             } else if (phase_ == Phase::Acknowledgement && state.StartsWith("sequence\t1\n")) {
-                Require(state.Contains("\nshown\t0\n") && !frame_->IsShown(),
+                Require(state.Contains("\nshown\t0\n") && !Frame().IsShown(),
                         "snapshot command acknowledges while frame is still hidden");
-                frame_->Show();
+                Frame().Show();
                 phase_ = Phase::Restored;
             } else if (phase_ == Phase::Restored && state.Contains("\nshown\t1\n")) {
-                Require(frame_->IsShown(), "restored snapshot observes the real shown frame");
+                Require(Frame().IsShown(), "restored snapshot observes the real shown frame");
 #ifdef __WXGTK__
-                Require(gtk_widget_get_mapped(GTK_WIDGET(frame_->GetHandle())), "restored native GTK frame is mapped");
+                Require(gtk_widget_get_mapped(GTK_WIDGET(Frame().GetHandle())), "restored native GTK frame is mapped");
 #endif
-                result_ = 0;
+                Succeed();
                 std::puts("PASS: hidden startup publishes and acknowledges before real window restoration");
                 Finish();
             }

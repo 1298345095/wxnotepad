@@ -103,6 +103,10 @@ private:
     void BindFileCommands(int readOnly, int openGbk, int openUtf16);
     bool HandleEditingCommandKey(const wxKeyEvent& event);
     void BindInitialWindowEvents(bool startInTray);
+    void BindInitialShowEvent(bool startInTray);
+#ifdef __WXGTK__
+    void BindStartupTrayPaint();
+#endif
     void InitializeColorMode(const OriginalSettings& preferences);
     void RestoreEditorPreferences(const OriginalSettings& preferences);
     void BindDocumentEvents();
@@ -148,6 +152,7 @@ private:
     bool HandleEscapeKey(int modifiers);
     void ExitApplication();
     std::shared_ptr<ApplicationTrayIcon> trayIcon_;
+    void CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published);
     bool trayFallback_ = false;
 #ifdef __WXGTK__
     bool startupPaintPending_ = false;
@@ -278,8 +283,10 @@ private:
     void ChooseUILanguage(uint16_t language);
     bool LaunchWindow(bool currentFile);
     bool HandleCommandKey(const wxKeyEvent& event);
+    bool HandlePositionKey(const wxKeyEvent& event);
     void ModifyNumber(bool increase);
     bool HandleInsertionKey(const wxKeyEvent& event);
+    bool HandleDateTimeKey(const wxKeyEvent& event);
     bool HandleCaseConversionKey(const wxKeyEvent& event);
     bool HandleTabConversionKey(const wxKeyEvent& event);
     void ConvertTabs(bool toTabs, bool onlyIndent);

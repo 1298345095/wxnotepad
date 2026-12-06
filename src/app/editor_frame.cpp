@@ -126,18 +126,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
 #ifdef __WXGTK__
-    if (startInTray) {
-        startupPaintPending_ = true;
-        Bind(wxEVT_PAINT, [this](wxPaintEvent& event) {
-            event.Skip();
-            // GTK's initial map/configure is asynchronous. Let the first paint
-            // commit before hiding the frame or requesting native minimization.
-            if (std::exchange(startupPaintPending_, false) && trayMinimizePending_)
-                CallAfter([this] {
-                    if (std::exchange(trayMinimizePending_, false)) MinimizeToTray();
-                });
-        });
-    }
+    if (startInTray) BindStartupTrayPaint();
 #endif
     Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
         if (event.IsIconized() && !trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
@@ -148,6 +137,37 @@ void EditorFrame::BindInitialWindowEvents(bool startInTray) {
         }
         event.Skip();
     });
+    BindInitialShowEvent(startInTray);
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+#ifdef __WXGTK__
+        if (initialWindowRectangle_ && initialWindowRectangle_->requested) ApplyInitialWindowRectangle(false);
+#endif
+        CaptureNormalWindowPosition();
+        ApplyPendingWindowPosition();
+        event.Skip();
+    });
+    Bind(wxEVT_MOVE, [this](wxMoveEvent& event) {
+        CaptureNormalWindowPosition();
+        event.Skip();
+    });
+}
+
+#ifdef __WXGTK__
+void EditorFrame::BindStartupTrayPaint() {
+    startupPaintPending_ = true;
+    Bind(wxEVT_PAINT, [this](wxPaintEvent& event) {
+        event.Skip();
+        // GTK's initial map/configure is asynchronous. Let the first paint
+        // commit before hiding the frame or requesting native minimization.
+        if (std::exchange(startupPaintPending_, false) && trayMinimizePending_)
+            CallAfter([this] {
+                if (std::exchange(trayMinimizePending_, false)) MinimizeToTray();
+            });
+    });
+}
+#endif
+
+void EditorFrame::BindInitialShowEvent(bool startInTray) {
     // Pinned InitInstance skips startup fullscreen for /i without changing its saved policy.
     Bind(wxEVT_SHOW, [this, firstShow = !startInTray](wxShowEvent& event) mutable {
         if (event.IsShown()) {
@@ -162,18 +182,6 @@ void EditorFrame::BindInitialWindowEvents(bool startInTray) {
             if (std::exchange(firstShow, false) && (fullScreenMode & FullScreenMode_OnStartup))
                 CallAfter([this] { SetFullScreen(true); });
         }
-        event.Skip();
-    });
-    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
-#ifdef __WXGTK__
-        if (initialWindowRectangle_ && initialWindowRectangle_->requested) ApplyInitialWindowRectangle(false);
-#endif
-        CaptureNormalWindowPosition();
-        ApplyPendingWindowPosition();
-        event.Skip();
-    });
-    Bind(wxEVT_MOVE, [this](wxMoveEvent& event) {
-        CaptureNormalWindowPosition();
         event.Skip();
     });
 }
@@ -367,16 +375,20 @@ void EditorFrame::MinimizeToTray() {
     trayIcon_->Publish(GetTitle(), [frame, requested](bool published) {
         if (frame)
             frame->CallAfter([frame, requested, published] {
-                if (!frame || !frame->trayIcon_ || requested.lock() != frame->trayIcon_) return;
-                if (published)
-                    frame->Hide();
-                else {
-                    frame->trayIcon_.reset();
-                    frame->trayFallback_ = true;
-                    frame->wxFrame::Iconize();
-                }
+                if (frame) frame->CompleteTrayPublication(requested, published);
             });
     });
+}
+
+void EditorFrame::CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published) {
+    if (!trayIcon_ || requested.lock() != trayIcon_) return;
+    if (published)
+        Hide();
+    else {
+        trayIcon_.reset();
+        trayFallback_ = true;
+        wxFrame::Iconize();
+    }
 }
 
 void EditorFrame::RestoreFromTray(bool activate) {

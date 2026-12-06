@@ -28,7 +28,6 @@
 #endif
 
 namespace {
-int uiLanguage = 1033;
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
@@ -145,7 +144,7 @@ bool NativeWindowVisible(EditorFrame* frame) {
 Variant Call(const char* destination, const char* path, const char* interface, const char* method,
              GVariant* parameters) {
     g_variant_ref_sink(parameters);
-    auto request = std::async(std::launch::async, [=] {
+    auto request = std::async(std::launch::async, [destination, path, interface, method, parameters] {
         GError* error = nullptr;
         auto* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &error);
         GVariant* result =
@@ -178,7 +177,57 @@ std::set<std::string> TrayItems() {
         result.insert(item);
     return result;
 }
-void CheckHost(bool menu, bool native = false) {
+const char* MenuEntryLabel(size_t index, int uiLanguage) {
+    return index == 0 ? (uiLanguage == 2052   ? "打开 wxnotepad"
+                         : uiLanguage == 1028 ? "開啟 wxnotepad"
+                                              : "Open wxnotepad")
+                      : (uiLanguage == 2052   ? "退出 wxnotepad"
+                         : uiLanguage == 1028 ? "離開 wxnotepad"
+                                              : "Exit wxnotepad");
+}
+int RestoreMenuId(GVariant* children, int uiLanguage) {
+    int restore = 0;
+    for (size_t index = 0; index < 3; ++index) {
+        Variant child(g_variant_get_child_value(children, index), g_variant_unref);
+        Variant node(g_variant_get_variant(child.get()), g_variant_unref);
+        Variant properties(g_variant_get_child_value(node.get(), 1), g_variant_unref);
+        const char* label = nullptr;
+        if (index == 1) {
+            const char* type = nullptr;
+            Require(g_variant_lookup(properties.get(), "type", "&s", &type) && std::string_view(type) == "separator",
+                    "original tray menu separates restoration from exit");
+        } else {
+            const char* expected = MenuEntryLabel(index, uiLanguage);
+            const bool hasLabel = g_variant_lookup(properties.get(), "label", "&s", &label);
+            if (!hasLabel || std::string_view(label) != expected)
+                std::fprintf(stderr, "Actual native tray label=%s expected=%s language=%d\n",
+                             label ? label : "(absent)", expected, uiLanguage);
+            Require(hasLabel && std::string_view(label) == expected,
+                    "original tray menu exposes the delivered restoration and exit labels");
+            if (index == 0) {
+                Variant id(g_variant_get_child_value(node.get(), 0), g_variant_unref);
+                restore = g_variant_get_int32(id.get());
+            }
+        }
+    }
+    return restore;
+}
+void RestoreFromMenu(const std::string& destination, const std::string& path, int uiLanguage) {
+    auto location = Call(destination.c_str(), path.c_str(), "org.freedesktop.DBus.Properties", "Get",
+                         g_variant_new("(ss)", "org.kde.StatusNotifierItem", "Menu"));
+    Variant boxed(g_variant_get_child_value(location.get(), 0), g_variant_unref);
+    Variant value(g_variant_get_variant(boxed.get()), g_variant_unref);
+    const std::string menuPath = g_variant_get_string(value.get(), nullptr);
+    auto layout = Call(destination.c_str(), menuPath.c_str(), "com.canonical.dbusmenu", "GetLayout",
+                       g_variant_new("(ii@as)", 0, -1, g_variant_new_strv(nullptr, 0)));
+    Variant root(g_variant_get_child_value(layout.get(), 1), g_variant_unref);
+    Variant children(g_variant_get_child_value(root.get(), 2), g_variant_unref);
+    Require(g_variant_n_children(children.get()) == 3, "actual tray menu contains Open, separator and Exit");
+    const int restore = RestoreMenuId(children.get(), uiLanguage);
+    Call(destination.c_str(), menuPath.c_str(), "com.canonical.dbusmenu", "Event",
+         g_variant_new("(isvu)", restore, "clicked", g_variant_new_int32(0), 0U));
+}
+void CheckHost(bool menu, bool native, int uiLanguage) {
     const auto before = TrayItems();
     auto* frame = new EditorFrame;
     frame->Show();
@@ -195,50 +244,9 @@ void CheckHost(bool menu, bool native = false) {
     Require(split != std::string::npos, "KDE watcher publishes the real item service and object path");
     const auto destination = item.substr(0, split);
     const auto path = item.substr(split);
-    if (menu) {
-        auto location = Call(destination.c_str(), path.c_str(), "org.freedesktop.DBus.Properties", "Get",
-                             g_variant_new("(ss)", "org.kde.StatusNotifierItem", "Menu"));
-        Variant boxed(g_variant_get_child_value(location.get(), 0), g_variant_unref);
-        Variant value(g_variant_get_variant(boxed.get()), g_variant_unref);
-        const std::string menuPath = g_variant_get_string(value.get(), nullptr);
-        auto layout = Call(destination.c_str(), menuPath.c_str(), "com.canonical.dbusmenu", "GetLayout",
-                           g_variant_new("(ii@as)", 0, -1, g_variant_new_strv(nullptr, 0)));
-        Variant root(g_variant_get_child_value(layout.get(), 1), g_variant_unref);
-        Variant children(g_variant_get_child_value(root.get(), 2), g_variant_unref);
-        Require(g_variant_n_children(children.get()) == 3, "actual tray menu contains Open, separator and Exit");
-        int restore = 0;
-        for (size_t index = 0; index < 3; ++index) {
-            Variant child(g_variant_get_child_value(children.get(), index), g_variant_unref);
-            Variant node(g_variant_get_variant(child.get()), g_variant_unref);
-            Variant properties(g_variant_get_child_value(node.get(), 1), g_variant_unref);
-            const char* label = nullptr;
-            if (index == 1) {
-                const char* type = nullptr;
-                Require(g_variant_lookup(properties.get(), "type", "&s", &type) &&
-                            std::string_view(type) == "separator",
-                        "original tray menu separates restoration from exit");
-            } else {
-                const char* expected = index == 0 ? (uiLanguage == 2052   ? "打开 wxnotepad"
-                                                     : uiLanguage == 1028 ? "開啟 wxnotepad"
-                                                                          : "Open wxnotepad")
-                                                  : (uiLanguage == 2052   ? "退出 wxnotepad"
-                                                     : uiLanguage == 1028 ? "離開 wxnotepad"
-                                                                          : "Exit wxnotepad");
-                const bool hasLabel = g_variant_lookup(properties.get(), "label", "&s", &label);
-                if (!hasLabel || std::string_view(label) != expected)
-                    std::fprintf(stderr, "Actual native tray label=%s expected=%s language=%d\n",
-                                 label ? label : "(absent)", expected, uiLanguage);
-                Require(hasLabel && std::string_view(label) == expected,
-                        "original tray menu exposes the delivered restoration and exit labels");
-                if (index == 0) {
-                    Variant id(g_variant_get_child_value(node.get(), 0), g_variant_unref);
-                    restore = g_variant_get_int32(id.get());
-                }
-            }
-        }
-        Call(destination.c_str(), menuPath.c_str(), "com.canonical.dbusmenu", "Event",
-             g_variant_new("(isvu)", restore, "clicked", g_variant_new_int32(0), 0U));
-    } else if (native) {
+    if (menu)
+        RestoreFromMenu(destination, path, uiLanguage);
+    else if (native) {
         wxString ready;
         Require(wxGetEnv("WXNOTEPAD_KDE_NATIVE_READY", &ready), "actual KDE input driver owns its readiness mailbox");
         wxFFile request(ready, "wb");
@@ -735,7 +743,7 @@ void CheckWindowsTray() {
     std::puts("PASS: actual Windows Shell icon, pointer activation, native popup Restore/Exit and save Cancel/Discard");
 }
 #endif
-void CheckPreference() {
+void CheckPreference(int uiLanguage) {
     const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("tray.ini"));
     {
         wxFFile file(path, "wb");
@@ -789,13 +797,14 @@ public:
     wxAppTraits* CreateTraits() override { return std::make_unique<TrayTestTraits>().release(); }
     bool OnInit() override {
         SetExitOnFrameDelete(false);
+        int uiLanguage = 1033;
         if (argc > 2) {
             long language = 0;
             Require(wxString(argv[2]).ToLong(&language), "tray UI language uses the original LANGID");
             uiLanguage = static_cast<int>(language);
             AppLocalization::Initialize(static_cast<uint16_t>(language));
         }
-        CallAfter([this] {
+        CallAfter([this, uiLanguage] {
             try {
                 if (argc > 1 && wxString(argv[1]) != "preference") {
 #ifdef __WXGTK__
@@ -807,12 +816,12 @@ public:
                         CheckHostLoss();
                     else
                         CheckHost(wxString(argv[1]) == "menu",
-                                  wxString(argv[1]) == "native" || wxString(argv[1]) == "nativemenu");
+                                  wxString(argv[1]) == "native" || wxString(argv[1]) == "nativemenu", uiLanguage);
 #else
                     CheckWindowsTray();
 #endif
                 } else
-                    CheckPreference();
+                    CheckPreference(uiLanguage);
                 std::puts(
                     "PASS: original tray preference imports, toggles, saves and restores through public commands");
             } catch (const std::exception& error) {

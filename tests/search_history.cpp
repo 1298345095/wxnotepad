@@ -95,7 +95,10 @@ public:
                 FindReplaceDialog* shownDialog = nullptr;
                 bool hiddenAtFindResult = false;
                 auto dialog = std::make_unique<FindReplaceDialog>(
-                    frame, *editor, search, [&](const FindResult&) { hiddenAtFindResult = !shownDialog->IsShown(); },
+                    frame, *editor, search,
+                    [&shownDialog, &hiddenAtFindResult](const FindResult&) {
+                        hiddenAtFindResult = !shownDialog->IsShown();
+                    },
                     [](wxKeyEvent& event) { event.Skip(); }, 0);
                 shownDialog = dialog.get();
                 constexpr int EditorPaintMarginDip = 32;

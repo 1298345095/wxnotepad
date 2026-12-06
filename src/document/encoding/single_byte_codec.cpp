@@ -30,8 +30,8 @@ constexpr std::array<char32_t, 128> dos720HighBytes = {{
 // Pinned original all-256 file captures preserve Windows' otherwise undefined
 // positions. Linux iconv rejects these positions; use the observed mappings.
 std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
-    if (const auto mac = OriginalMacByte(page, value)) return mac;
-    if (const auto iso = OriginalIsoByte(page, value)) return iso;
+    if (const auto mac = OriginalMacByte(page, value); mac.has_value()) return mac;
+    if (const auto iso = OriginalIsoByte(page, value); iso.has_value()) return iso;
     if (page == 720) return value < 128 ? value : dos720HighBytes[value - 128];
     switch (page) {
     // Independently captured Windows EBCDIC positions differ from Linux iconv.
@@ -85,6 +85,17 @@ std::optional<char32_t> OriginalWindowsByte(unsigned page, unsigned value) {
     }
     return std::nullopt;
 }
+std::optional<char32_t> CapturedSingleByte(unsigned page, unsigned value) {
+    // Original all-256 application captures establish these nominally
+    // undefined Windows bytes as same-valued C1 controls. Unix iconv
+    // rejects them (encoding_175 and encoding_303 fixtures).
+    if ((page == 1252 && (value == 0x81 || value == 0x8d || value == 0x8f || value == 0x90 || value == 0x9d)) ||
+        (page == 1250 && (value == 0x81 || value == 0x83 || value == 0x88 || value == 0x90 || value == 0x98)) ||
+        (page == 1251 && value == 0x98))
+        return value;
+    if (const auto extended = IsoExtensionByte(page, value); extended.has_value()) return extended;
+    return OriginalWindowsByte(page, value);
+}
 std::array<std::string, 256> MakeByteMappings(unsigned page) {
     std::array<std::string, 256> mappings;
 #ifndef __WXMSW__
@@ -95,16 +106,7 @@ std::array<std::string, 256> MakeByteMappings(unsigned page) {
                                                             : wxString::Format("CP%u", page));
 #endif
     for (size_t value = 0; value < mappings.size(); ++value) {
-        // Original all-256 application captures establish these nominally
-        // undefined Windows bytes as same-valued C1 controls. Unix iconv
-        // rejects them (encoding_175 and encoding_303 fixtures).
-        if ((page == 1252 && (value == 0x81 || value == 0x8d || value == 0x8f || value == 0x90 || value == 0x9d)) ||
-            (page == 1250 && (value == 0x81 || value == 0x83 || value == 0x88 || value == 0x90 || value == 0x98)) ||
-            (page == 1251 && value == 0x98))
-            mappings[value] = wxString(static_cast<wxUniChar>(value)).utf8_string();
-        else if (const auto extended = IsoExtensionByte(page, value))
-            mappings[value] = wxString(static_cast<wxUniChar>(*extended)).utf8_string();
-        else if (const auto original = OriginalWindowsByte(page, value))
+        if (const auto original = CapturedSingleByte(page, static_cast<unsigned>(value)); original.has_value())
             mappings[value] = wxString(static_cast<wxUniChar>(*original)).utf8_string();
         else {
 #ifdef __WXMSW__

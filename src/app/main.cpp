@@ -210,8 +210,19 @@ struct StartupOptions : WindowRequest {
         return true;
     }
 
+    bool ParseSchemeAlias(const wxString& option) {
+        if (option.CmpNoCase("d") != 0 && option.CmpNoCase("h") != 0 && option.CmpNoCase("x") != 0) return false;
+        scheme = option.CmpNoCase("d") == 0   ? SyntaxLanguage::PlainText
+                 : option.CmpNoCase("h") == 0 ? SyntaxLanguage::Html
+                                              : SyntaxLanguage::Xml;
+        schemeAlias = scheme;
+        schemeName.clear();
+        return true;
+    }
+
     bool ParseOriginalFlag(const wxString& option) {
         if (ParseCurrentEncoding(option)) return true;
+        if (ParseSchemeAlias(option)) return true;
         if (option.CmpNoCase("cr") == 0)
             eol = Scintilla::EndOfLine::Cr;
         else if (option.CmpNoCase("lf") == 0)
@@ -221,13 +232,7 @@ struct StartupOptions : WindowRequest {
         else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
                  option.CmpNoCase("rs") == 0)
             routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
-        else if (option.CmpNoCase("d") == 0 || option.CmpNoCase("h") == 0 || option.CmpNoCase("x") == 0) {
-            scheme = option.CmpNoCase("d") == 0   ? SyntaxLanguage::PlainText
-                     : option.CmpNoCase("h") == 0 ? SyntaxLanguage::Html
-                                                  : SyntaxLanguage::Xml;
-            schemeAlias = scheme;
-            schemeName.clear();
-        } else if (option.CmpNoCase("c") == 0)
+        else if (option.CmpNoCase("c") == 0)
             clipboardImport = true;
         else if (option.CmpNoCase("i") == 0)
             startInTray = true;
@@ -526,57 +531,59 @@ class NotepadApp final : public wxApp {
     }
 
     enum class StartupLoad { Load, Skip, Cancelled, Failed };
+    StartupLoad PrepareMissingStartupFile(EditorFrame& frame, StartupOptions& options, const wxString& path) {
+        const auto result = ConfirmCreateMissingFile(&frame, path, options.quietCreate);
+        if (result == MissingFileResult::Cancelled) {
+            frame.Destroy();
+            startupExitCode_ = 0;
+            return StartupLoad::Cancelled;
+        }
+        if (result == MissingFileResult::Failed) return StartupLoad::Failed;
+        const bool skipLoad = result != MissingFileResult::Created;
+        // Original FileLoad's Create branch initializes ANSI
+        // directly; an existing empty file goes through recoding.
+        if (const auto native = !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)
+                                    ? NativeEncodingChoice()
+                                    : std::nullopt)
+            options.source = *native;
+        return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
+    }
+
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
         bool skipLoad = options.startup.empty();
-        if (options.ordinaryFile && !options.startup.empty()) {
-            const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
-            // As in the original, present the owned editor before a startup
-            // file confirmation. Internal relaunch failures keep their contract.
-            if (!groupedClipboard) {
-                if (options.startInTray)
-                    frame.ShowWithoutActivating();
-                else
-                    frame.Show();
-            }
-            const wxFileName path(options.startup);
-            const bool directory = wxFileName::DirExists(path.GetFullPath());
-            const bool missing = !directory && !path.FileExists();
-            // Only grouped Wayland clipboard children defer ordinary file
-            // presentation so their actual file loads can run independently.
-            if (groupedClipboard && (directory || missing)) {
-                if (!AcquireStartupClipboardCapture(&frame)) return StartupLoad::Failed;
-                if (options.startInTray)
-                    frame.ShowWithoutActivating();
-                else
-                    frame.Show();
-            }
-            if (directory) {
-                // Original startup opens its file chooser in a directory target.
-                OpenFileDialog dialog(&frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
-                                      settings_->values.favoriteSchemes, settings_->values.schemeExtensions);
-                dialog.SetDirectory(path.GetFullPath());
-                if (const auto chosen = dialog.Choose())
-                    options.startup = *chosen;
-                else
-                    skipLoad = true;
-            } else if (missing) {
-                const auto result = ConfirmCreateMissingFile(&frame, path.GetFullPath(), options.quietCreate);
-                if (result == MissingFileResult::Cancelled) {
-                    frame.Destroy();
-                    startupExitCode_ = 0;
-                    return StartupLoad::Cancelled;
-                }
-                if (result == MissingFileResult::Failed) return StartupLoad::Failed;
-                skipLoad = result != MissingFileResult::Created;
-                // Original FileLoad's Create branch initializes ANSI
-                // directly; an existing empty file goes through recoding.
-                if (const auto native =
-                        !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)
-                            ? NativeEncodingChoice()
-                            : std::nullopt)
-                    options.source = *native;
-            }
+        if (!options.ordinaryFile || options.startup.empty()) return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
+        const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
+        // As in the original, present the owned editor before a startup
+        // file confirmation. Internal relaunch failures keep their contract.
+        if (!groupedClipboard) {
+            if (options.startInTray)
+                frame.ShowWithoutActivating();
+            else
+                frame.Show();
         }
+        const wxFileName path(options.startup);
+        const bool directory = wxFileName::DirExists(path.GetFullPath());
+        const bool missing = !directory && !path.FileExists();
+        // Only grouped Wayland clipboard children defer ordinary file
+        // presentation so their actual file loads can run independently.
+        if (groupedClipboard && (directory || missing)) {
+            if (!AcquireStartupClipboardCapture(&frame)) return StartupLoad::Failed;
+            if (options.startInTray)
+                frame.ShowWithoutActivating();
+            else
+                frame.Show();
+        }
+        if (directory) {
+            // Original startup opens its file chooser in a directory target.
+            OpenFileDialog dialog(&frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
+                                  settings_->values.favoriteSchemes, settings_->values.schemeExtensions);
+            dialog.SetDirectory(path.GetFullPath());
+            if (const auto chosen = dialog.Choose())
+                options.startup = *chosen;
+            else
+                skipLoad = true;
+        } else if (missing)
+            return PrepareMissingStartupFile(frame, options, path.GetFullPath());
         return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
     }
 
@@ -613,39 +620,45 @@ class NotepadApp final : public wxApp {
             frame->Hide();
             gdk_display_flush(gdk_display_get_default());
         }
-        if (importClipboard && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default())) {
-            if (!AcquireStartupClipboardCapture(frame)) return false;
-            // Wayland delivers the clipboard offer only after this surface
-            // receives keyboard focus. Start capturing that offer in the
-            // activation callback, before another window can take focus.
-            auto complete = [this, frame, options, opened, importClipboard]() mutable {
-                if (!CompleteInitialFrame(frame, options, opened, importClipboard)) {
-                    startupExitCode_ = 2;
-                    frame->Destroy();
-                    ExitMainLoop();
-                }
-            };
-            // A deferred dialog requires a fresh focused offer after answering;
-            // its previously shown frame was hidden before acquiring the lock.
-            if (!startupClipboardCapture_.DeferredForDialog() && frame->IsActive()) {
-                complete();
-                return true;
-            }
-            frame->Bind(wxEVT_ACTIVATE,
-                        [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
-                            event.Skip();
-                            if (event.GetActive() && pending) {
-                                pending = false;
-                                complete();
-                            }
-                        });
-            frame->Show();
-            frame->Editor()->SetFocus();
-            return true;
-        }
+        if (importClipboard && GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()))
+            return CompleteInitialFrameOnActivation(frame, options, opened, importClipboard);
 #endif
         return CompleteInitialFrame(frame, options, opened, importClipboard);
     }
+
+#ifdef __WXGTK__
+    bool CompleteInitialFrameOnActivation(EditorFrame* frame, StartupOptions& options, bool opened,
+                                          bool importClipboard) {
+        if (!AcquireStartupClipboardCapture(frame)) return false;
+        // Wayland delivers the clipboard offer only after this surface
+        // receives keyboard focus. Start capturing that offer in the
+        // activation callback, before another window can take focus.
+        auto complete = [this, frame, options, opened, importClipboard]() mutable {
+            if (!CompleteInitialFrame(frame, options, opened, importClipboard)) {
+                startupExitCode_ = 2;
+                frame->Destroy();
+                ExitMainLoop();
+            }
+        };
+        // A deferred dialog requires a fresh focused offer after answering;
+        // its previously shown frame was hidden before acquiring the lock.
+        if (!startupClipboardCapture_.DeferredForDialog() && frame->IsActive()) {
+            complete();
+            return true;
+        }
+        frame->Bind(wxEVT_ACTIVATE,
+                    [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
+                        event.Skip();
+                        if (event.GetActive() && pending) {
+                            pending = false;
+                            complete();
+                        }
+                    });
+        frame->Show();
+        frame->Editor()->SetFocus();
+        return true;
+    }
+#endif
 
     bool CompleteInitialFrame(EditorFrame* frame, StartupOptions& options, bool opened, bool importClipboard) {
         if (!AcquireStartupClipboardCapture(frame)) return false;

@@ -81,6 +81,19 @@ void ApplyHighContrast(EditorControl& editor) {
     editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::WhiteSpace), 0xff000000U | text);
     editor.Send(ResetElementColour, std::to_underlying(Scintilla::Element::WhiteSpaceBack));
 }
+void ApplyWhitespace(EditorControl& editor, const wxString& whitespace, unsigned foreground) {
+    for (const auto& [element, key] :
+         {std::pair{Scintilla::Element::WhiteSpace, "fore"}, std::pair{Scintilla::Element::WhiteSpaceBack, "back"}}) {
+        const auto alpha = element == Scintilla::Element::WhiteSpace
+                               ? std::clamp(StyleInteger(whitespace, "alpha", 255), 0, 255)
+                               : 255;
+        if (StyleProperty(whitespace, key).empty())
+            editor.Send(ResetElementColour, std::to_underlying(element));
+        else
+            editor.Send(SetElementColour, std::to_underlying(element),
+                        StyleColour(whitespace, key, foreground) | (static_cast<unsigned>(alpha) << 24U));
+    }
+}
 void ApplyChangeHistory(EditorControl& editor) {
     const auto history = editor.Fonts().GlobalStyle("Change History Marker");
     for (const auto id :
@@ -175,18 +188,7 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
     caretColour = StyleColour(caret, "back", caretColour);
     if (VerifyContrast(caretColour, background)) caretColour |= 0xff000000U;
     editor.Send(SetElementColour, std::to_underlying(Scintilla::Element::CaretAdditional), caretColour);
-    const auto whitespace = global("Whitespace");
-    for (const auto& [element, key] :
-         {std::pair{Scintilla::Element::WhiteSpace, "fore"}, std::pair{Scintilla::Element::WhiteSpaceBack, "back"}}) {
-        const auto alpha = element == Scintilla::Element::WhiteSpace
-                               ? std::clamp(StyleInteger(whitespace, "alpha", 255), 0, 255)
-                               : 255;
-        if (StyleProperty(whitespace, key).empty())
-            editor.Send(ResetElementColour, std::to_underlying(element));
-        else
-            editor.Send(SetElementColour, std::to_underlying(element),
-                        StyleColour(whitespace, key, foreground) | (static_cast<unsigned>(alpha) << 24U));
-    }
+    ApplyWhitespace(editor, global("Whitespace"), foreground);
     const auto ime = StyleColour(global("IME Indicator"), "fore", 0x00108010);
     for (int id = std::to_underlying(Scintilla::IndicatorNumbers::Ime);
          id <= std::to_underlying(Scintilla::IndicatorNumbers::ImeMax); ++id)

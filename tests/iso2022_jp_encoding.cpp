@@ -19,6 +19,57 @@ const std::array<Codec, 3> codecs = {{
 }};
 const std::filesystem::path fixtures(ISO2022_JP_FIXTURES);
 
+void FixtureFile(EditorFrame* frame, const std::filesystem::path& path, const Codec& codec, const char* suffix) {
+    std::ifstream input(fixtures / ("cp" + std::to_string(codec.page) + suffix));
+    Require(input.good(), "independent original case capture exists");
+    for (std::string row; std::getline(input, row);) {
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        const auto first = row.find('\t');
+        const auto second = row.find('\t', first + 1);
+        const auto bytes = TestFiles::Unhex(row.substr(0, first));
+        // Approved seven-bit explicit-source correction: the original
+        // .cases capture fell back to native ANSI for high-bit input.
+        // Keep that evidence intact; .explicit has independent numeric
+        // NLS expectations for the retained selected source identity.
+        if (std::string_view(suffix) == ".cases.txt" &&
+            std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
+            continue;
+        const auto expected =
+            Iso2022Fixtures::ForHost(codec.page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
+                                     TestFiles::Unhex(row.substr(second + 1)));
+        const auto& text = expected.text;
+        const auto& saved = expected.saved;
+        TestFiles::WriteBytes(path, bytes);
+        const auto opened = frame->Open(TestFiles::Filename(path), codec.encoding);
+        if (opened.status != OpenStatus::Opened || TestEditor::Text(frame) != text)
+            DiagnosticPrint::Print(stderr, "CP{} input {} Open {}: {}\n", codec.page, row.substr(0, first),
+                                   std::to_underlying(opened.status), opened.error.utf8_string());
+        Require(opened.status == OpenStatus::Opened && TestEditor::Text(frame) == text &&
+                    frame->DocumentEncoding() == codec.encoding,
+                "explicit original ESC/SO/SI, malformed, NUL and cross-line Open bytes");
+#ifndef __WXMSW__
+        if (std::string_view(suffix) == ".linux-explicit.txt") {
+            using enum Scintilla::Message;
+            TestEditor::Append(frame, "x");
+            frame->Editor()->Send(Undo);
+            frame->Editor()->Send(SetSel, 0, std::min<size_t>(2, text.size()));
+            const auto history = frame->Editor()->Send(GetUndoActions);
+            frame->Editor()->Send(SetReadOnly, 1);
+            Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
+                        TestEditor::Text(frame) == text && frame->Editor()->Send(GetReadOnly) &&
+                        frame->Editor()->Send(GetUndoActions) == history,
+                    "approved Linux literal raw spans survive edit/Undo, read-only Save and byte provenance");
+            TestEditor::RequireSelection(frame->Editor(), 0, static_cast<intptr_t>(std::min<size_t>(2, text.size())),
+                                         "raw Save preserves selection");
+            frame->Editor()->Send(SetReadOnly, 0);
+        }
+#endif
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
+                    !frame->DocumentIsModified(),
+                "ordinary Save writes independently captured canonical bytes and establishes save point");
+    }
+}
+
 void Fixtures(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("iso2022-jp-cases.txt");
     for (const auto& codec : codecs) {
@@ -28,55 +79,7 @@ void Fixtures(EditorFrame* frame) {
         constexpr auto explicitCases = ".linux-explicit.txt";
 #endif
         for (const auto* suffix : {".cases.txt", explicitCases}) {
-            std::ifstream input(fixtures / ("cp" + std::to_string(codec.page) + suffix));
-            Require(input.good(), "independent original case capture exists");
-            for (std::string row; std::getline(input, row);) {
-                if (!row.empty() && row.back() == '\r') row.pop_back();
-                const auto first = row.find('\t');
-                const auto second = row.find('\t', first + 1);
-                const auto bytes = TestFiles::Unhex(row.substr(0, first));
-                // Approved seven-bit explicit-source correction: the original
-                // .cases capture fell back to native ANSI for high-bit input.
-                // Keep that evidence intact; .explicit has independent numeric
-                // NLS expectations for the retained selected source identity.
-                if (std::string_view(suffix) == ".cases.txt" &&
-                    std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
-                    continue;
-                const auto expected = Iso2022Fixtures::ForHost(
-                    codec.page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
-                    TestFiles::Unhex(row.substr(second + 1)));
-                const auto& text = expected.text;
-                const auto& saved = expected.saved;
-                TestFiles::WriteBytes(path, bytes);
-                const auto opened = frame->Open(TestFiles::Filename(path), codec.encoding);
-                if (opened.status != OpenStatus::Opened || TestEditor::Text(frame) != text)
-                    DiagnosticPrint::Print(stderr, "CP{} input {} Open {}: {}\n", codec.page, row.substr(0, first),
-                                           std::to_underlying(opened.status), opened.error.utf8_string());
-                Require(opened.status == OpenStatus::Opened && TestEditor::Text(frame) == text &&
-                            frame->DocumentEncoding() == codec.encoding,
-                        "explicit original ESC/SO/SI, malformed, NUL and cross-line Open bytes");
-#ifndef __WXMSW__
-                if (std::string_view(suffix) == ".linux-explicit.txt") {
-                    using enum Scintilla::Message;
-                    TestEditor::Append(frame, "x");
-                    frame->Editor()->Send(Undo);
-                    frame->Editor()->Send(SetSel, 0, std::min<size_t>(2, text.size()));
-                    const auto history = frame->Editor()->Send(GetUndoActions);
-                    frame->Editor()->Send(SetReadOnly, 1);
-                    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
-                                TestEditor::Text(frame) == text && frame->Editor()->Send(GetReadOnly) &&
-                                frame->Editor()->Send(GetUndoActions) == history,
-                            "approved Linux literal raw spans survive edit/Undo, read-only Save and byte provenance");
-                    TestEditor::RequireSelection(frame->Editor(), 0,
-                                                 static_cast<intptr_t>(std::min<size_t>(2, text.size())),
-                                                 "raw Save preserves selection");
-                    frame->Editor()->Send(SetReadOnly, 0);
-                }
-#endif
-                Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == saved &&
-                            !frame->DocumentIsModified(),
-                        "ordinary Save writes independently captured canonical bytes and establishes save point");
-            }
+            FixtureFile(frame, path, codec, suffix);
         }
     }
 }

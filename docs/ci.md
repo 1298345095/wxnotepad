@@ -175,6 +175,16 @@ the failed paste is not answered with a successful result. The registered
 `native_windows_clipboard_peer_lifecycle` case checks this path with the real peer
 and verifies that it exits after acknowledging shutdown.
 
+If the packaged startup clipboard case fails its original imported-length
+assertion, it freezes that failed state, input bytes and expected bytes in
+`*-length-failure.json` before using the existing observation Save As command
+to retain `*-length-failure.bin` in the owned temporary fixture. Saved bytes use
+the current document encoding. Post-capture path/save-state metadata is labelled
+separately because Save As happens after failure. Capture errors annotate the
+same original AssertionError. These files enter the existing
+`Testing/Temporary/startup-clipboard/` evidence; inputs, assertions, normal
+execution, concurrency and the 120-second case deadline remain unchanged.
+
 Windows clipboard shape-read failures retain the command, failing native API and
 error code under `Testing/Temporary/failure-evidence/clipboard-peer-<pid>/native-read.txt`.
 The Explorer fixture's failure output includes the native child exit code and

@@ -83,6 +83,25 @@ def selections(root):
     }
 
 
+def runtime_tree_files(root, tree, languages):
+    required = []
+    cache = read_cmake_cache(root / tree)
+    for key, expected in {
+        "CMAKE_HOME_DIRECTORY": root,
+        "CMAKE_CACHEFILE_DIR": root / tree,
+        "VCPKG_INSTALLED_DIR": root / ".ci/vcpkg/installed",
+        "Python3_EXECUTABLE": Path(sys.executable),
+    }.items():
+        if key not in cache or Path(cache[key]).resolve() != expected.resolve():
+            raise ValueError(f"Runtime CMake path mismatch for {tree}: {key}")
+    for language in languages["languages"]:
+        if language["code"] != languages["source_language"]:
+            required += [
+                f"{tree}/locale/{language['code']}/LC_MESSAGES/{domain}.mo" for domain in (languages["domain"], "wxstd")
+            ]
+    return required
+
+
 def runtime_files(root):
     required = [
         ".ci/build/original-core/wxnotepad-source.json",
@@ -98,21 +117,7 @@ def runtime_files(root):
     languages = json.loads((root / "po/languages.json").read_text(encoding="utf-8"))
     for tree in TREES:
         required += [f"{tree}/CMakeCache.txt", f"{tree}/CTestTestfile.cmake", f"{tree}/wxnotepad.exe"]
-        cache = read_cmake_cache(root / tree)
-        for key, expected in {
-            "CMAKE_HOME_DIRECTORY": root,
-            "CMAKE_CACHEFILE_DIR": root / tree,
-            "VCPKG_INSTALLED_DIR": root / ".ci/vcpkg/installed",
-            "Python3_EXECUTABLE": Path(sys.executable),
-        }.items():
-            if key not in cache or Path(cache[key]).resolve() != expected.resolve():
-                raise ValueError(f"Runtime CMake path mismatch for {tree}: {key}")
-        for language in languages["languages"]:
-            if language["code"] != languages["source_language"]:
-                required += [
-                    f"{tree}/locale/{language['code']}/LC_MESSAGES/{domain}.mo"
-                    for domain in (languages["domain"], "wxstd")
-                ]
+        required += runtime_tree_files(root, tree, languages)
     required += [f"{TREES[1]}/{name}.exe" for name in ("editing_keys", "close_smoke", "open_targets")]
     files = {checked_path(root, name) for name in required}
     for path in files:
@@ -186,36 +191,41 @@ def pack(root, output):
     report(root, "pack", output, started, manifest)
 
 
+def checked_runtime_manifest(archive, root):
+    members = archive.getmembers()
+    names = [member.name for member in members]
+    if len(names) != len(set(names)) or MANIFEST not in names:
+        raise ValueError("Runtime archive must contain unique members and its manifest")
+    for member in members:
+        checked_path(root, member.name)
+        if not member.isfile():
+            raise ValueError(f"Runtime archive contains a non-regular member: {member.name}")
+    manifest_member = archive.getmember(MANIFEST)
+    if manifest_member.size > 4 * 1024 * 1024:
+        raise ValueError("Runtime manifest is unexpectedly large")
+    manifest = json.load(archive.extractfile(manifest_member))
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+        raise ValueError("Unsupported runtime manifest version")
+    recorded_identity = manifest.get("identity")
+    if not isinstance(recorded_identity, dict):
+        raise ValueError("Runtime manifest has no identity")
+    current = identity(root)
+    for key, value in current.items():
+        if recorded_identity.get(key) != value:
+            raise ValueError(f"Runtime {key} mismatch: archive={recorded_identity.get(key)!r}, current={value!r}")
+    files = manifest.get("files", {})
+    if not isinstance(files, dict) or not files or set(names) != {*files, MANIFEST}:
+        raise ValueError("Runtime archive members differ from its manifest")
+    return manifest, files
+
+
 def restore(root, source):
     root = root.resolve()
     started = time.monotonic()
     source = checked_path(root, source.resolve().relative_to(root).as_posix())
     checked_path(root, ".ci/reports/windows-test-bundle.json").parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(source, "r:gz") as archive:
-        members = archive.getmembers()
-        names = [member.name for member in members]
-        if len(names) != len(set(names)) or MANIFEST not in names:
-            raise ValueError("Runtime archive must contain unique members and its manifest")
-        for member in members:
-            checked_path(root, member.name)
-            if not member.isfile():
-                raise ValueError(f"Runtime archive contains a non-regular member: {member.name}")
-        manifest_member = archive.getmember(MANIFEST)
-        if manifest_member.size > 4 * 1024 * 1024:
-            raise ValueError("Runtime manifest is unexpectedly large")
-        manifest = json.load(archive.extractfile(manifest_member))
-        if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
-            raise ValueError("Unsupported runtime manifest version")
-        recorded_identity = manifest.get("identity")
-        if not isinstance(recorded_identity, dict):
-            raise ValueError("Runtime manifest has no identity")
-        current = identity(root)
-        for key, value in current.items():
-            if recorded_identity.get(key) != value:
-                raise ValueError(f"Runtime {key} mismatch: archive={recorded_identity.get(key)!r}, current={value!r}")
-        files = manifest.get("files", {})
-        if not isinstance(files, dict) or not files or set(names) != {*files, MANIFEST}:
-            raise ValueError("Runtime archive members differ from its manifest")
+        manifest, files = checked_runtime_manifest(archive, root)
         with tempfile.TemporaryDirectory(prefix="windows-runtime-", dir=root / ".ci") as staging:
             staging = Path(staging)
             for name, record in files.items():

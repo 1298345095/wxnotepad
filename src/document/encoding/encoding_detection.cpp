@@ -257,6 +257,13 @@ bool AcceptsEveryLegacyByte(unsigned page) {
                                   737U, 869U, 862U,   861U,   865U, 860U, 857U, 37U,  1140U, 500U, 870U, 875U, 1026U};
     return (page >= 1250 && page <= 1258) || std::ranges::find(pages, page) != pages.end();
 }
+std::optional<FileEncoding> MacCjkEncoding(unsigned page) {
+    for (const auto encoding : {FileEncoding::MacChineseSimplified, FileEncoding::MacChineseTraditional,
+                                FileEncoding::MacJapanese, FileEncoding::MacKorean}) {
+        if (FindFileEncodingInfo(encoding).codePage == page) return encoding;
+    }
+    return std::nullopt;
+}
 bool ValidLegacy(unsigned page, std::string_view bytes) {
     // Original strict weak/default/declaration validation rejects Macintosh
     // private-use slots, while explicit Open retains the captured mappings.
@@ -270,10 +277,7 @@ bool ValidLegacy(unsigned page, std::string_view bytes) {
     if (AcceptsEveryLegacyByte(page)) return true;
     if (page == 936) return DecodeGbk(bytes).has_value();
     if (page == 20932) return DecodeEucJp(bytes, true).has_value();
-    for (const auto encoding : {FileEncoding::MacChineseSimplified, FileEncoding::MacChineseTraditional,
-                                FileEncoding::MacJapanese, FileEncoding::MacKorean}) {
-        if (FindFileEncodingInfo(encoding).codePage == page) return DecodeMacCjk(bytes, encoding, true).has_value();
-    }
+    if (const auto encoding = MacCjkEncoding(page)) return DecodeMacCjk(bytes, *encoding, true).has_value();
     if (page == 932 || page == 949)
         return DecodeJapaneseKorean(bytes, page == 932 ? FileEncoding::Windows932 : FileEncoding::Windows949, true)
             .has_value();

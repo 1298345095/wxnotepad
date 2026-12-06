@@ -6,6 +6,28 @@ import sys
 from pathlib import Path
 
 
+def capture_hz_encode_cases(output, kernel, encoded):
+    page = 52936
+    rows = []
+    for text in (
+        "中文\r\n",
+        "A+~中😀\r\nA\0B\nC\r",
+        "中\u0080文",
+        "中\u0080A",
+        "\u0080",
+        "\u0080X",
+        "中~文",
+        "中+文",
+        "中😀文",
+        "中\0文",
+        "中\n文",
+    ):
+        data = text.encode("utf-16le")
+        size = kernel.WideCharToMultiByte(page, 0, data, len(data) // 2, encoded, len(encoded), None, None)
+        rows.append([text, c.string_at(encoded, size).hex()])
+    (output / "hz.encode-cases.json").write_text(json.dumps(rows), encoding="utf8")
+
+
 def main():
     output = Path(sys.argv[1]).resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -44,24 +66,7 @@ def main():
         size = kernel.WideCharToMultiByte(page, 0, data, len(data) // 2, encoded, len(encoded), None, None)
         (output / f"cp{page}.bmp.bin").write_bytes(c.string_at(encoded, size))
         if page == 52936:
-            rows = []
-            for text in (
-                "中文\r\n",
-                "A+~中😀\r\nA\0B\nC\r",
-                "中\u0080文",
-                "中\u0080A",
-                "\u0080",
-                "\u0080X",
-                "中~文",
-                "中+文",
-                "中😀文",
-                "中\0文",
-                "中\n文",
-            ):
-                data = text.encode("utf-16le")
-                size = kernel.WideCharToMultiByte(page, 0, data, len(data) // 2, encoded, len(encoded), None, None)
-                rows.append([text, c.string_at(encoded, size).hex()])
-            (output / "hz.encode-cases.json").write_text(json.dumps(rows), encoding="utf8")
+            capture_hz_encode_cases(output, kernel, encoded)
     for mode, prefix in (("ascii", b""), ("shifted", b"~{")):
         rows = [[value, decode(52936, prefix + value.to_bytes(2, "big"))] for value in range(65536)]
         (output / f"hz.{mode}.pairs.json").write_text(json.dumps(rows), encoding="utf8")

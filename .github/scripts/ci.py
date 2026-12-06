@@ -276,6 +276,19 @@ def load_test_timings(path):
         raise SystemExit(f"Invalid test timings {path}: {error}") from error
 
 
+def junit_test_timings(suite):
+    for case in suite.iter("testcase"):
+        if case.find("skipped") is not None:
+            continue
+        try:
+            seconds = float(case.get("time", "0"))
+        except ValueError:
+            continue
+        name = case.get("name")
+        if name and math.isfinite(seconds) and seconds > 0:
+            yield name, seconds
+
+
 def update_test_timings(path, timings, junit_files):
     if path is None:
         return
@@ -290,17 +303,9 @@ def update_test_timings(path, timings, junit_files):
         except (OSError, ET.ParseError) as error:
             print(f"Cannot read test timings from {junit}: {error}", file=sys.stderr, flush=True)
             continue
-        for case in suite.iter("testcase"):
-            if case.find("skipped") is not None:
-                continue
-            try:
-                seconds = float(case.get("time", "0"))
-            except ValueError:
-                continue
-            name = case.get("name")
-            if name and math.isfinite(seconds) and seconds > 0:
-                updated[name] = seconds
-                observations += 1
+        for name, seconds in junit_test_timings(suite):
+            updated[name] = seconds
+            observations += 1
     if observations:
         path.parent.mkdir(parents=True, exist_ok=True)
         pending = None
@@ -464,6 +469,16 @@ def require_windows_test_desktop(jobs, reports):
         )
 
 
+def run_windows_tests(command, cmake_dir, reports, report, report_directory, timings, history):
+    try:
+        run(command, reports / f"{report}-ctest.log")
+    finally:
+        temporary = cmake_dir / "Testing/Temporary"
+        if report_directory is not None and temporary.exists():
+            shutil.copytree(temporary, reports / f"{report}-ctest", dirs_exist_ok=True)
+        update_test_timings(timings, history, [reports / f"{report}-tests.xml"])
+
+
 def test(
     backend,
     cmake_dir,
@@ -512,13 +527,7 @@ def test(
         elif expression:
             command += ["-R", expression]
         print(f"Windows runner shard {shard_index}/{shard_count}: {len(partitions[0])} serial tests", flush=True)
-        try:
-            run(command, reports / f"{report}-ctest.log")
-        finally:
-            temporary = cmake_dir / "Testing/Temporary"
-            if report_directory is not None and temporary.exists():
-                shutil.copytree(temporary, reports / f"{report}-ctest", dirs_exist_ok=True)
-            update_test_timings(timings, history, [reports / f"{report}-tests.xml"])
+        run_windows_tests(command, cmake_dir, reports, report, report_directory, timings, history)
         return
 
     environment = dict(os.environ)
@@ -829,15 +838,19 @@ def _bundle_command(arguments):
     bundle(arguments.cmake_dir, executable, arguments.output_dir, report_dir=arguments.report_dir)
 
 
-def main():
-    parser = argument_parser()
-    arguments = parser.parse_args()
+def validate_arguments(parser, arguments):
     if getattr(arguments, "jobs", 1) < 1:
         parser.error("--jobs must be positive")
     if arguments.command == "test" and (
         arguments.shard_count < 1 or not 1 <= arguments.shard_index <= arguments.shard_count
     ):
         parser.error("--shard-count must be positive; --shard-index must be between 1 and --shard-count")
+
+
+def main():
+    parser = argument_parser()
+    arguments = parser.parse_args()
+    validate_arguments(parser, arguments)
     if arguments.command == "probe":
         program = arguments.program[1:] if arguments.program[:1] == ["--"] else arguments.program
         if not program or arguments.runs < 1 or not math.isfinite(arguments.timeout) or arguments.timeout <= 0:

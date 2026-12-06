@@ -296,6 +296,23 @@ void CurrentFilterReachability(EditorFrame* frame, SettingsStore& settings, cons
     std::println("PASS: {:d} current schemes and {:d} explicit favorites retain native filters, bytes and history",
                  currentCovered.size(), favoriteCovered.size());
 }
+#ifdef __WXGTK__
+void CheckCppFilter(const wxString& cppType) {
+    // Pinned stlCPP.cpp retains all 20 original extensions, including the previous eight.
+    Require(cppType == "C/C++ "
+                       "(*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.cppm;*.hxx;*.hh;*.inl;*.ixx;*.pch;*.idl;*.odl;*.midl;"
+                       "*.mm;*.xpm;*.cl;*.cu;*.cuh)",
+            "current catalog extension must not be duplicated in native filter patterns");
+    const auto cppPatterns = wxSplit(cppType.AfterFirst('(').BeforeLast(')'), ';');
+    const std::set<wxString> uniqueCppPatterns(cppPatterns.begin(), cppPatterns.end());
+    Require(cppPatterns.size() == 20 && uniqueCppPatterns.size() == cppPatterns.size(),
+            "the full original C/C++ native filter contains each pattern exactly once");
+    for (const auto* pattern : {"*.c", "*.cpp", "*.cxx", "*.cc", "*.h", "*.hpp", "*.hxx", "*.hh"})
+        Require(cppPatterns.Index(pattern, false) != wxNOT_FOUND,
+                "the full original C/C++ filter retains every previously accepted pattern");
+}
+#endif
+
 class SyntaxSaveApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -487,18 +504,7 @@ private:
             const auto forcedPython = directory / "forced-python.cpp";
             const auto cppType = SaveCommand(frame, wxID_SAVEAS, Filename(forcedPython), "Python");
 #ifdef __WXGTK__
-            // Pinned stlCPP.cpp retains all 20 original extensions, including the previous eight.
-            Require(cppType == "C/C++ "
-                               "(*.c;*.cpp;*.cxx;*.cc;*.h;*.hpp;*.cppm;*.hxx;*.hh;*.inl;*.ixx;*.pch;*.idl;*.odl;*.midl;"
-                               "*.mm;*.xpm;*.cl;*.cu;*.cuh)",
-                    "current catalog extension must not be duplicated in native filter patterns");
-            const auto cppPatterns = wxSplit(cppType.AfterFirst('(').BeforeLast(')'), ';');
-            const std::set<wxString> uniqueCppPatterns(cppPatterns.begin(), cppPatterns.end());
-            Require(cppPatterns.size() == 20 && uniqueCppPatterns.size() == cppPatterns.size(),
-                    "the full original C/C++ native filter contains each pattern exactly once");
-            for (const auto* pattern : {"*.c", "*.cpp", "*.cxx", "*.cc", "*.h", "*.hpp", "*.hxx", "*.hh"})
-                Require(cppPatterns.Index(pattern, false) != wxNOT_FOUND,
-                        "the full original C/C++ filter retains every previously accepted pattern");
+            CheckCppFilter(cppType);
 #endif
             Selected(frame, "Python", SCLEX_PYTHON);
             Require(Bytes(forcedPython) == source, "native Python type must preserve bytes despite .cpp");

@@ -24,6 +24,16 @@ public:
 protected:
     ~ObserverFixture() = default;
 
+    void CreateFrame() {
+        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(directory_.Path() / "settings.ini"));
+        settings_->values.warnLineEndings = false;
+        frame_ = std::make_unique<EditorFrame>(settings_.get());
+    }
+    EditorFrame& Frame() { return *frame_; }
+    const std::filesystem::path& Directory() const { return directory_.Path(); }
+    std::chrono::steady_clock::time_point Deadline() const { return deadline_; }
+    void Succeed() { result_ = 0; }
+
     template <class Poll> void StartObservation(Poll poll) {
         observer_ = std::make_unique<ProcessObserver>(*frame_, TestFiles::Filename(directory_.Path()));
         deadline_ = std::chrono::steady_clock::now() + ObservationTimeout;
@@ -37,17 +47,14 @@ protected:
         wxTheApp->ExitMainLoop();
     }
 
-    TestFiles::TemporaryRoot directory_;
-    std::unique_ptr<SettingsStore> settings_;
-    std::unique_ptr<EditorFrame> frame_;
-
 private:
     static constexpr int ObservationPollMilliseconds = 10;
     static constexpr auto ObservationTimeout = std::chrono::seconds(5);
+    TestFiles::TemporaryRoot directory_;
+    std::unique_ptr<SettingsStore> settings_;
+    std::unique_ptr<EditorFrame> frame_;
     std::unique_ptr<ProcessObserver> observer_;
     wxTimer timer_;
-
-protected:
     std::chrono::steady_clock::time_point deadline_;
     int result_ = 1;
 };
