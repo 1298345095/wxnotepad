@@ -13,6 +13,7 @@
 #include <optional>
 #include <functional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -91,7 +92,7 @@ class DocumentSession final {
 public:
     explicit DocumentSession(EditorControl& editor, EncodingOptions options = {}, SyntaxDetectionOptions detection = {},
                              AutoSaveOptions autoSave = {})
-        : autoSave_(autoSave), editor_(editor), encodingOptions_(options), detection_(detection) {}
+        : autoSave_(autoSave), editor_(editor), encodingOptions_(options), detection_(std::move(detection)) {}
     ~DocumentSession();
     const wxString& Path() const { return path_; }
     wxString FileNameText(FileNamePart part) const;
@@ -157,7 +158,7 @@ public:
     void SelectLanguage(std::optional<SyntaxLanguage> language, bool namedScheme = false);
     uint32_t CsvOptions() const { return csvOptions_; }
     void SetCsvOptions(uint32_t options);
-    void SetSyntaxDetectionOptions(SyntaxDetectionOptions options) { detection_ = options; }
+    void SetSyntaxDetectionOptions(SyntaxDetectionOptions options) { detection_ = std::move(options); }
 
 private:
     class BackupTimer final : public wxTimer {
