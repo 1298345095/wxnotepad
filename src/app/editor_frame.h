@@ -208,6 +208,7 @@ private:
     void AppendToolbarCommands(wxMenu* appearance);
     void AppendColorModeCommands(wxMenu* appearance);
     static wxApp::Appearance NativeAppearance(ColorMode mode);
+    void ChooseColorMode(ColorMode mode);
     void RefreshColorMode();
     void ReportColorModeFailure();
     bool colorModeRefreshPending_ = false;
@@ -218,6 +219,7 @@ private:
     void CustomizeToolbar();
     std::vector<int> toolbarButtons_;
     void CreatePositionStatus();
+    void HandleStatusDoubleClick(const wxStatusBar& status, const wxPoint& position);
     void ShowEditorContextMenu(wxContextMenuEvent& event);
     void ApplyBarVisibility();
     std::unique_ptr<wxMenu> CreateFileMenu();

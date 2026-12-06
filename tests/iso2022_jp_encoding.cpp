@@ -4,6 +4,7 @@
 #include "multibyte_encoding_workflow_helpers.h"
 #include <array>
 #include <fstream>
+#include <string_view>
 #include <sstream>
 
 namespace {
@@ -26,7 +27,7 @@ void FixtureFile(EditorFrame* frame, const std::filesystem::path& path, const Co
         if (!row.empty() && row.back() == '\r') row.pop_back();
         const auto first = row.find('\t');
         const auto second = row.find('\t', first + 1);
-        const auto bytes = TestFiles::Unhex(row.substr(0, first));
+        const auto bytes = TestFiles::Unhex(std::string_view(row).substr(0, first));
         // Approved seven-bit explicit-source correction: the original
         // .cases capture fell back to native ANSI for high-bit input.
         // Keep that evidence intact; .explicit has independent numeric
@@ -34,9 +35,9 @@ void FixtureFile(EditorFrame* frame, const std::filesystem::path& path, const Co
         if (std::string_view(suffix) == ".cases.txt" &&
             std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
             continue;
-        const auto expected =
-            Iso2022Fixtures::ForHost(codec.page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
-                                     TestFiles::Unhex(row.substr(second + 1)));
+        const auto expected = Iso2022Fixtures::ForHost(
+            codec.page, bytes, TestFiles::Unhex(std::string_view(row).substr(first + 1, second - first - 1)),
+            TestFiles::Unhex(std::string_view(row).substr(second + 1)));
         const auto& text = expected.text;
         const auto& saved = expected.saved;
         TestFiles::WriteBytes(path, bytes);

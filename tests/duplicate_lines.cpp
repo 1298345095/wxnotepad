@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include <string_view>
 #include <array>
 #include "file_helpers.h"
 #include "native_search_helpers.h"
@@ -43,7 +44,7 @@ void NonadjacentGroups(EditorFrame* frame) {
 void Range(EditorControl* editor, intptr_t anchor, intptr_t caret) {
     TestEditor::RequireSelection(editor, anchor, caret, "original selection direction and replacement extent");
 }
-void History(EditorControl* editor, const std::string& before, const std::string& after) {
+void History(EditorControl* editor, std::string_view before, std::string_view after) {
     using enum Scintilla::Message;
     Require(editor->Send(CanUndo) && editor->Send(GetModify),
             "ordinary replacement records history even for identical bytes");

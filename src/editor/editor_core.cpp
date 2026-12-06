@@ -175,7 +175,7 @@ public:
         const auto action = OnDragOver(x, y, result);
         editor_.ClearDropFeedback();
         if (action == wxDragNone || !GetData()) return wxDragNone;
-        auto* data = static_cast<wxDataObjectComposite*>(GetDataObject());
+        const auto* data = static_cast<wxDataObjectComposite*>(GetDataObject());
         if (data->GetReceivedFormat().GetType() == wxDF_FILENAME) {
             const auto& files = static_cast<wxFileDataObject*>(data->GetObject(wxDF_FILENAME))->GetFilenames();
             if (files.empty()) return wxDragNone;
@@ -398,10 +398,10 @@ EditorControl::Core::~Core() {
 
 uint64_t EditorControl::Core::SelectionRevision() const noexcept {
     const auto anchor = sel.MainAnchor();
-    const auto caret = sel.MainCaret();
-    if (anchor != observedAnchor_ || caret != observedCaret_) {
+    const auto caretPosition = sel.MainCaret();
+    if (anchor != observedAnchor_ || caretPosition != observedCaret_) {
         observedAnchor_ = anchor;
-        observedCaret_ = caret;
+        observedCaret_ = caretPosition;
         ++selectionRevision_;
     }
     return selectionRevision_;
@@ -648,7 +648,7 @@ void EditorControl::Core::TickDwell() {
     TickFor(TickReason::dwell);
 }
 
-void EditorControl::Core::Scroll(wxScrollWinEvent& event) {
+void EditorControl::Core::Scroll(const wxScrollWinEvent& event) {
     const bool vertical = event.GetOrientation() == wxVERTICAL;
     int position = event.GetPosition();
     const int current = vertical ? static_cast<int>(topLine) : xOffset;
@@ -675,7 +675,7 @@ void EditorControl::Core::Scroll(wxScrollWinEvent& event) {
     }
 }
 
-void EditorControl::Core::Wheel(wxMouseEvent& event) {
+void EditorControl::Core::Wheel(const wxMouseEvent& event) {
     // Pinned ScintillaWin sends wheel input to its active native completion list.
     if (ac.Active()) {
         auto* popup = static_cast<wxWindow*>(ac.lb->GetID());
@@ -714,7 +714,7 @@ void EditorControl::Core::Wheel(wxMouseEvent& event) {
     }
 }
 
-void EditorControl::Core::Mouse(wxMouseEvent& event) {
+void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     const core::Point point(event.GetX(), event.GetY());
     // Additional selection-shape payloads remain a separate migration slice.
     dragDropEnabled = sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1;
@@ -756,10 +756,10 @@ void EditorControl::Core::RepairFoldSelection() {
         }
         return static_cast<Sci::Position>(WndProc(PositionFromLine, line, 0));
     };
-    const auto caret = visibleEndpoint(sel.MainCaret());
+    const auto caretPosition = visibleEndpoint(sel.MainCaret());
     const auto anchor = visibleEndpoint(sel.MainAnchor());
-    if (caret != sel.MainCaret() || anchor != sel.MainAnchor()) {
-        SetSelection(caret, anchor);
+    if (caretPosition != sel.MainCaret() || anchor != sel.MainAnchor()) {
+        SetSelection(caretPosition, anchor);
         EnsureCaretVisible();
         UpdateSystemCaret();
     }
@@ -970,7 +970,7 @@ std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
     return result;
 }
 
-std::string EditorControl::Core::NativeBytesAfter(intptr_t position) {
+std::string EditorControl::Core::NativeBytesAfter(intptr_t position) const {
     // A native DBCS scalar consumes at most two bytes, each possibly stored as
     // a four-byte UTF-8 scalar in the migrated core.
     constexpr intptr_t characterLookaheadBytes = 8;

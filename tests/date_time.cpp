@@ -76,10 +76,9 @@ void WithinClock(const std::string& text, const char* prefix, bool utc, uint64_t
                 (!utc || text.back() == 'Z'),
             "native insertion uses exactly the original text format and configured prefix");
     std::tm calendar{};
-    const auto value = text.substr(std::strlen(prefix));
-    Require(std::sscanf(value.c_str(), utc ? "%d-%d-%dT%d:%d:%dZ" : "%d-%d-%d %d:%d:%d", &calendar.tm_year,
-                        &calendar.tm_mon, &calendar.tm_mday, &calendar.tm_hour, &calendar.tm_min,
-                        &calendar.tm_sec) == 6,
+    const auto* value = text.c_str() + std::strlen(prefix);
+    Require(std::sscanf(value, utc ? "%d-%d-%dT%d:%d:%dZ" : "%d-%d-%d %d:%d:%d", &calendar.tm_year, &calendar.tm_mon,
+                        &calendar.tm_mday, &calendar.tm_hour, &calendar.tm_min, &calendar.tm_sec) == 6,
             "native insertion has the original fixed datetime shape");
     calendar.tm_year -= 1900;
     --calendar.tm_mon;

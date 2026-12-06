@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include <string_view>
 #include <print>
 #include <array>
 #include "native_key_helpers.h"
@@ -39,7 +40,7 @@ void LineCommands(EditorFrame* frame) {
     Require(TestEditor::Text(frame) == "C\nAB", "Transpose swaps caret line content with preceding logical line");
     TestEditor::RequireSelection(editor, 2, 2, "Transpose collapses selection at current line start");
 }
-void History(EditorControl* editor, const std::string& before, const std::string& after) {
+void History(EditorControl* editor, std::string_view before, std::string_view after) {
     using enum Scintilla::Message;
     Require(editor->Send(CanUndo) && editor->Send(GetModify), "command records original history");
     editor->Send(Undo);

@@ -6,6 +6,7 @@
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <print>
@@ -83,7 +84,7 @@ void SaveWord(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto searchMenu = frame->GetMenuBar()->FindMenu("Search");
     Require(searchMenu != wxNOT_FOUND, "the original Search menu is available");
-    auto* menuItems = frame->GetMenuBar()->GetMenu(static_cast<size_t>(searchMenu));
+    const auto* menuItems = frame->GetMenuBar()->GetMenu(static_cast<size_t>(searchMenu));
     Require(menuItems->FindItemByPosition(1)->GetItemLabel() == "Sa&ve Find Text\tAlt+F3" &&
                 menuItems->FindItemByPosition(5)->GetItemLabel() == "Repl&ace Next\tF4" &&
                 menuItems->FindItemByPosition(6)->IsSeparator(),
@@ -101,12 +102,12 @@ void SaveWord(EditorFrame* frame) {
     RequireSelection(editor, 2, 6, "the Search menu uses the original indented line fallback");
 }
 
-wxTextCtrl* FindQuery(EditorFrame* frame) {
+wxTextCtrl* FindQuery(const EditorFrame* frame) {
     return wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
 }
 
-bool FindVisible(EditorFrame* frame) {
-    auto* query = FindQuery(frame);
+bool FindVisible(const EditorFrame* frame) {
+    const auto* query = FindQuery(frame);
     return query && query->GetParent()->IsShown();
 }
 
@@ -201,7 +202,7 @@ void SelectionLimit(EditorFrame* frame) {
     ReportStage("near-limit validation complete");
 }
 
-wxTextCtrl* Replacement(EditorFrame* frame) {
+wxTextCtrl* Replacement(const EditorFrame* frame) {
     return wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
 }
 
@@ -247,7 +248,7 @@ void DialogShortcut(wxWindow* field, int key, int modifiers = wxMOD_NONE) {
     wxYield();
 }
 
-wxCheckBox* SearchOption(EditorFrame* frame, const wxString& name) {
+wxCheckBox* SearchOption(const EditorFrame* frame, const wxString& name) {
     auto* checkbox = wxDynamicCast(wxWindow::FindWindowByName(name, frame), wxCheckBox);
     Require(checkbox, "native Find/Replace option exists");
     return checkbox;
@@ -262,7 +263,7 @@ void DialogSelectionCommands(EditorFrame* frame) {
     auto* matchCase = SearchOption(frame, "Match case");
     auto* wholeWord = SearchOption(frame, "Whole word");
     auto* regex = SearchOption(frame, "Regular expression");
-    auto* transform = SearchOption(frame, "Transform backslashes");
+    const auto* transform = SearchOption(frame, "Transform backslashes");
     NativeSearch::Toggle(matchCase, true);
     NativeSearch::Toggle(wholeWord, true);
     NativeSearch::Toggle(regex, true);
@@ -382,7 +383,7 @@ void DialogWildcardAndTransform(EditorFrame* frame) {
     TestEditor::ResetStream(editor, "a\r\nb x a\r\nb", 0, 4);
     NativeSearch::Command(frame, wxID_FIND);
     auto* query = FindQuery(frame);
-    auto* transform = SearchOption(frame, "Transform backslashes");
+    const auto* transform = SearchOption(frame, "Transform backslashes");
     Require(query && transform->GetValue(), "initial Find seeds the multiline query with transform enabled");
     DialogShortcut(query, WXK_F3, wxMOD_ALT);
     Require(!transform->GetValue(), "dialog Alt+F3 clears transform before searching the raw selection");
@@ -425,8 +426,8 @@ public:
 
     int Enter(wxDialog* dialog) override {
         if (dialog->GetName() != "Search feedback") return wxID_NONE;
-        for (auto* child : dialog->GetChildren()) {
-            if (auto* label = wxDynamicCast(child, wxStaticText)) messages.push_back(label->GetLabel());
+        for (const auto* child : dialog->GetChildren()) {
+            if (const auto* label = wxDynamicCast(child, wxStaticText)) messages.push_back(label->GetLabel());
         }
 #ifdef __WXGTK__
         response_.Respond(dialog, response, [this] { responseBeforeRelease |= !released; });
@@ -511,7 +512,7 @@ class ContinuationApp final : public wxApp {
             ExitMainLoop();
             return;
         }
-        const auto scenario = scenarios[next_++];
+        const auto& scenario = scenarios[next_++];
         const auto path =
             scenario.inspectSettings ? wxFileName::CreateTempFileName("wxnotepad-search-continuation") : wxString{};
         settings_ = std::make_unique<SettingsStore>(path);
@@ -565,10 +566,9 @@ class ContinuationApp final : public wxApp {
 public:
     bool OnInit() override {
         SetExitOnFrameDelete(false);
-        wxString mode;
-        if (wxGetEnv("WXNOTEPAD_SEARCH_FEEDBACK_RELEASE", &mode) && mode == "1") {
-            const auto scenario = std::find_if(scenarios.begin(), scenarios.end(),
-                                               [](const Scenario& item) { return item.run == FeedbackTransitions; });
+        if (wxString mode; wxGetEnv("WXNOTEPAD_SEARCH_FEEDBACK_RELEASE", &mode) && mode == "1") {
+            const auto scenario =
+                std::ranges::find_if(scenarios, [](const Scenario& item) { return item.run == FeedbackTransitions; });
             next_ = static_cast<size_t>(scenario - scenarios.begin());
         }
         Next();

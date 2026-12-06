@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "tab_settings_helpers.h"
+#include <string_view>
 #include <print>
 #include "file_helpers.h"
 #include <filesystem>
@@ -30,7 +31,7 @@ void Reset(EditorControl* editor, const char* text, intptr_t anchor, intptr_t ca
     editor->Send(SetSavePoint);
     editor->Send(SetSel, anchor, caret);
 }
-void History(EditorControl* editor, const std::string& edited, const std::string& original) {
+void History(EditorControl* editor, const std::string& edited, std::string_view original) {
     using enum Scintilla::Message;
     if (NativeSearch::Text(editor) != edited)
         std::println(stderr, "Actual='{}', expected='{}'", NativeSearch::Text(editor).c_str(), edited.c_str());

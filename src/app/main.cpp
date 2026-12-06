@@ -81,7 +81,7 @@ struct StartupOptions : WindowRequest {
     bool ParseInitialLocation(const wxString& value, bool displayColumns) {
         // Pinned Helpers.cpp::ParseCommaList64 accepts decimal prefixes and up
         // to three numbers, saturating overflows through the CRT conversion.
-        const auto text = value.ToStdWstring();
+        const auto& text = value.ToStdWstring();
         const wchar_t* current = text.c_str();
         std::array<intptr_t, 3> values{};
         size_t count = 0;
@@ -627,13 +627,13 @@ class NotepadApp final : public wxApp {
     }
 
 #ifdef __WXGTK__
-    bool CompleteInitialFrameOnActivation(EditorFrame* frame, StartupOptions& options, bool opened,
+    bool CompleteInitialFrameOnActivation(EditorFrame* frame, const StartupOptions& options, bool opened,
                                           bool importClipboard) {
         if (!AcquireStartupClipboardCapture(frame)) return false;
         // Wayland delivers the clipboard offer only after this surface
         // receives keyboard focus. Start capturing that offer in the
         // activation callback, before another window can take focus.
-        auto complete = [this, frame, options, opened, importClipboard]() mutable {
+        auto complete = [this, frame, options = options, opened, importClipboard]() mutable {
             if (!CompleteInitialFrame(frame, options, opened, importClipboard)) {
                 startupExitCode_ = 2;
                 frame->Destroy();
@@ -646,14 +646,13 @@ class NotepadApp final : public wxApp {
             complete();
             return true;
         }
-        frame->Bind(wxEVT_ACTIVATE,
-                    [frame, complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
-                        event.Skip();
-                        if (event.GetActive() && pending) {
-                            pending = false;
-                            complete();
-                        }
-                    });
+        frame->Bind(wxEVT_ACTIVATE, [complete = std::move(complete), pending = true](wxActivateEvent& event) mutable {
+            event.Skip();
+            if (event.GetActive() && pending) {
+                pending = false;
+                complete();
+            }
+        });
         frame->Show();
         frame->Editor()->SetFocus();
         return true;

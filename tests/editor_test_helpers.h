@@ -7,6 +7,7 @@
 #include <print>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <stdexcept>
 #include <utility>
 
@@ -25,7 +26,7 @@ inline std::string Text(EditorControl* editor) {
 inline std::string Text(EditorFrame* frame) {
     return Text(frame->Editor());
 }
-inline void Append(EditorFrame* frame, const std::string& text) {
+inline void Append(EditorFrame* frame, std::string_view text) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(GotoPos, editor->Send(GetLength));

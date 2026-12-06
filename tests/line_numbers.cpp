@@ -30,14 +30,14 @@ void Shortcut(wxWindow* window) {
     event->key.state = GDK_CONTROL_MASK | GDK_SHIFT_MASK;
     GdkKeymapKey* keys = nullptr;
     gint count = 0;
-    auto* keymap = gdk_keymap_get_for_display(gtk_widget_get_display(widget));
-    if (gdk_keymap_get_entries_for_keyval(keymap, event->key.keyval, &keys, &count) && count > 0) {
+    if (auto* keymap = gdk_keymap_get_for_display(gtk_widget_get_display(widget));
+        gdk_keymap_get_entries_for_keyval(keymap, event->key.keyval, &keys, &count) && count > 0) {
         event->key.hardware_keycode = keys[0].keycode;
         event->key.group = keys[0].group;
     }
     g_free(keys);
-    auto* top = GTK_WINDOW(wxGetTopLevelParent(window)->GetHandle());
-    if (!gtk_window_activate_key(top, &event->key)) gtk_widget_event(widget, event);
+    if (auto* top = GTK_WINDOW(wxGetTopLevelParent(window)->GetHandle()); !gtk_window_activate_key(top, &event->key))
+        gtk_widget_event(widget, event);
     gdk_event_free(event);
 #endif
     wxYield();
@@ -48,7 +48,7 @@ std::string Lines(int count) {
 intptr_t ColourValue(const wxColour& colour) {
     return colour.Red() | (colour.Green() << 8U) | (colour.Blue() << 16U);
 }
-void NativeMarginColours(EditorFrame* frame) {
+void NativeMarginColours(const EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr auto numberStyle = static_cast<uintptr_t>(Scintilla::StylesCommon::LineNumber);
     constexpr auto defaultStyle = static_cast<uintptr_t>(Scintilla::StylesCommon::Default);
@@ -129,7 +129,7 @@ void MenuAndShortcut(EditorFrame* frame) {
     Require(editor->Send(GetMarginWidthN, 0) > 0, "the shortcut must restore line numbers");
     std::puts("PASS: native Ctrl+Shift+N shares the menu setting");
 }
-void MarginGeometry(EditorFrame* frame) {
+void MarginGeometry(const EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     constexpr int GeometryFontSizePoints = 12;

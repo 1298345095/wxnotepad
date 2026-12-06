@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include <string_view>
 #include <print>
 #include <array>
 #include "editor/editor_control.h"
@@ -31,7 +32,7 @@ std::string Text(EditorControl* editor) {
     text.pop_back();
     return text;
 }
-void Write(const std::filesystem::path& path, const std::string& bytes) {
+void Write(const std::filesystem::path& path, std::string_view bytes) {
     std::ofstream file(path, std::ios::binary);
     file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }

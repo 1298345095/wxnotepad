@@ -18,6 +18,7 @@
 #include <wx/statusbr.h>
 #include <cstdio>
 #include <fstream>
+#include <string_view>
 #include <print>
 #include <stdexcept>
 #include <vector>
@@ -42,9 +43,9 @@ void Fixtures(EditorFrame* frame) {
         while (std::getline(stream, row)) {
             const auto first = row.find('\t');
             const auto second = row.find('\t', first + 1);
-            const auto input = TestFiles::Unhex(row.substr(0, first));
-            const auto text = TestFiles::Unhex(row.substr(first + 1, second - first - 1));
-            const auto saved = TestFiles::Unhex(row.substr(second + 1));
+            const auto input = TestFiles::Unhex(std::string_view(row).substr(0, first));
+            const auto text = TestFiles::Unhex(std::string_view(row).substr(first + 1, second - first - 1));
+            const auto saved = TestFiles::Unhex(std::string_view(row).substr(second + 1));
             TestFiles::WriteBytes(path, input);
             Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened &&
                         frame->DocumentEncoding() == codec.encoding && TestEditor::Text(frame) == text,
@@ -90,6 +91,7 @@ void Utf7Saves(EditorFrame* frame) {
     frame->Editor()->Send(AppendText, 6, reinterpret_cast<intptr_t>("A\0B\nC\r"));
     const auto text = TestEditor::Text(frame);
     frame->SelectEncoding(EncodingChoice(FileEncoding::Utf7));
+    // Snapshot the live path: Save Copy must leave the original identity unchanged.
     const auto before = frame->DocumentPath();
     Require(frame->SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved && TestFiles::Bytes(copy) == saved &&
                 frame->DocumentPath() == before && frame->DocumentIsModified(),

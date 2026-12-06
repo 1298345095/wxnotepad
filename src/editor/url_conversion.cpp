@@ -86,7 +86,7 @@ std::string ReadScheme(const std::string& text, size_t& prefixLength) {
     }
     return scheme;
 }
-std::string EncodePath(const std::string& text, const std::string& scheme, size_t prefixLength, std::string path) {
+std::string EncodePath(std::string_view text, std::string_view scheme, size_t prefixLength, std::string path) {
     const bool normalize = scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" ||
                            scheme == "news" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
     if (normalize) std::replace(path.begin(), path.end(), '\\', '/');

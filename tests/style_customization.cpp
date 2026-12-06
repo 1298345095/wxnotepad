@@ -89,8 +89,9 @@ public:
         for (auto* item = windows; item; item = item->next) {
             auto* widget = GTK_WIDGET(item->data);
             if (!gtk_widget_get_visible(widget)) continue;
-            const bool fileChooser = GTK_IS_FILE_CHOOSER(widget);
-            if (!fileChooser || wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))) != title_) continue;
+            if (const bool fileChooser = GTK_IS_FILE_CHOOSER(widget);
+                !fileChooser || wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))) != title_)
+                continue;
             if (path_.empty()) {
                 Stop();
                 ++shown;
@@ -115,7 +116,7 @@ private:
 };
 class ColourPicker final : public wxModalDialogHook, public wxTimer {
 public:
-    ColourPicker(wxColour original, wxColour wanted, bool cancel, bool addPalette = false)
+    ColourPicker(const wxColour& original, const wxColour& wanted, bool cancel, bool addPalette = false)
         : original_(original), wanted_(wanted), cancel_(cancel), addPalette_(addPalette) {
         Register();
         Start(30);
@@ -185,14 +186,14 @@ wxString ReadIni(const std::filesystem::path& path) {
     return wxString(bytes.data(), wxConvAuto(), bytes.size());
 }
 void FileButton(wxDialog& dialog, const wxString& name, const wxString& title, const wxString& path) {
-    auto* button = wxWindow::FindWindowByName(name, &dialog);
+    const auto* button = wxWindow::FindWindowByName(name, &dialog);
     Require(button, "original scheme import/export button exists");
     SchemeFile chooser(title, path);
     NativeSearch::Click(&dialog, button->GetId());
     chooser.Stop();
     Require(chooser.shown == 1, "scheme IO uses and answers its real native file dialog");
 }
-void Transaction(EditorFrame* frame, SettingsStore& settings) {
+void Transaction(EditorFrame* frame, const SettingsStore& settings) {
     auto* editor = frame->Editor();
     const int command = frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes...");
     Require(command != wxNOT_FOUND, "original Customize Schemes Ctrl+F12 command exists");
@@ -288,7 +289,7 @@ void ImportExport(EditorFrame* frame, SettingsStore& settings) {
     const auto originalStyle = settings.values.fonts.codeStyle;
     const auto originalExtension = SyntaxExtensionsFor(SyntaxLanguage::Cpp, settings.values.schemeExtensions);
     Picker picker;
-    picker.action = [frame, &imported, &exported](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
+    picker.action = [frame, &imported, &exported](wxDialog& dialog, wxTreeCtrl& tree, const wxTextCtrl& edit) {
         FileButton(dialog, "Import schemes", "Import Schemes", TestFiles::Filename(imported));
         SelectStyle(tree, "CSV File", "Column 1");
         Require(edit.GetValue() == "fore:#123456",
@@ -366,7 +367,7 @@ void DynamicSchemeImportExport(EditorFrame* frame) {
 #endif
         Picker picker;
         picker.action = [frame, name, style, sourceScheme, &imported, &exported,
-                         &accept](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
+                         &accept](wxDialog& dialog, wxTreeCtrl& tree, const wxTextCtrl& edit) {
             const auto editScheme = [frame, name, style, sourceScheme, &imported, &exported, &dialog, &tree, &edit] {
                 SelectStyle(tree, name, "Comment");
                 Require(edit.GetValue().Contains("fore:#608060"),
@@ -493,7 +494,7 @@ void RelativeFontChooser(EditorFrame* frame) {
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes..."));
     Require(picker.error.empty(), picker.error.utf8_str());
 }
-void ColourChoosers(EditorFrame* frame, SettingsStore& settings) {
+void ColourChoosers(EditorFrame* frame, const SettingsStore& settings) {
     const auto palette = settings.values.fonts.customColours;
     Picker picker;
     picker.action = [&settings](wxDialog& dialog, wxTreeCtrl& tree, wxTextCtrl& edit) {
@@ -605,7 +606,7 @@ void LocalizedLayout(EditorFrame* frame) {
         auto* font = wxWindow::FindWindowByName("Style font", &dialog);
         auto* ok = dialog.FindWindow(wxID_OK);
         Require(defaults && importButton && font && ok, "localized native original controls are visible");
-        for (auto* control :
+        for (const auto* control :
              {static_cast<wxWindow*>(&tree), static_cast<wxWindow*>(&edit), defaults, importButton, font, ok})
             Require(dialog.GetClientRect().Contains(control->GetRect()) && control->IsShown(),
                     "localized controls fit inside the resizable dialog");

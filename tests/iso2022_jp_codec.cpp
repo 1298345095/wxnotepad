@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdio>
 #include <fstream>
+#include <string_view>
 #include <stdexcept>
 
 namespace {
@@ -22,13 +23,13 @@ void DecodeFixtures(const std::filesystem::path& fixtures, unsigned page, FileEn
         if (!row.empty() && row.back() == '\r') row.pop_back();
         const auto first = row.find('\t');
         const auto second = row.find('\t', first + 1);
-        const auto bytes = TestFiles::Unhex(row.substr(0, first));
+        const auto bytes = TestFiles::Unhex(std::string_view(row).substr(0, first));
         if (std::string_view(suffix) == ".cases.txt" &&
             std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
             continue;
-        const auto expected =
-            Iso2022Fixtures::ForHost(page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
-                                     TestFiles::Unhex(row.substr(second + 1)));
+        const auto expected = Iso2022Fixtures::ForHost(
+            page, bytes, TestFiles::Unhex(std::string_view(row).substr(first + 1, second - first - 1)),
+            TestFiles::Unhex(std::string_view(row).substr(second + 1)));
         const auto& text = expected.text;
         const auto& saved = expected.saved;
         NativeByteRanges raw;

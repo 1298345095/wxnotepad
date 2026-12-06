@@ -79,7 +79,7 @@ wxDisplay RectangleDisplay(const wxRect& rectangle) {
 #endif
     return PositionDisplay(rectangle.GetPosition());
 }
-void PositionError(wxWindow* window, SettingsStore* settings) {
+void PositionError(wxWindow* window, const SettingsStore* settings) {
     if (!settings) return;
     wxMessageBox(wxString::Format(_("Could not write %s"), settings->Path()), _("Could not save settings"),
                  wxOK | wxICON_ERROR, window);

@@ -212,7 +212,7 @@ private:
 };
 
 void SaveSuggestedCopy(EditorFrame* frame, const std::filesystem::path& directory, const char* basename,
-                       const std::string& expected) {
+                       std::string_view expected) {
     const auto identity = frame->DocumentPath();
     const auto target = directory / basename;
     CopyChooser chooser;
