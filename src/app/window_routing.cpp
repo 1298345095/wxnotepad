@@ -154,6 +154,46 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
     return true;
 }
 
+std::optional<EncodingChoice> DecodeEncodingSetting(const wxString& text) {
+    long setting = 0;
+    if (!text.ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
+        setting > std::numeric_limits<int>::max())
+        return std::nullopt;
+    return DefaultEncodingChoice(static_cast<int>(setting));
+}
+
+bool DecodeRequestEncoding(const wxArrayString& parts, WindowRequest& request) {
+    if (!parts[RequestField::Encoding].empty()) {
+        request.encoding = DecodeEncodingSetting(parts[RequestField::Encoding]);
+        if (!request.encoding) return false;
+    }
+    if (!parts[RequestField::CurrentEncoding].empty()) {
+        request.currentEncoding = DecodeEncodingSetting(parts[RequestField::CurrentEncoding]);
+        if (!request.currentEncoding) return false;
+    }
+    if (!parts[RequestField::EndOfLine].empty()) {
+        long mode = 0;
+        if (!parts[RequestField::EndOfLine].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
+            mode > std::to_underlying(Scintilla::EndOfLine::Lf))
+            return false;
+        request.eol = static_cast<Scintilla::EndOfLine>(mode);
+    }
+    if (!parts[RequestField::Scheme].empty()) {
+        unsigned long scheme = 0;
+        if (!parts[RequestField::Scheme].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count))
+            return false;
+        request.scheme = static_cast<SyntaxLanguage>(scheme);
+    }
+    if (parts[RequestField::Source] == "ANSI")
+        request.source = DocumentLoad::NativeAnsiSource{};
+    else if (!parts[RequestField::Source].empty()) {
+        const auto source = DecodeEncodingSetting(parts[RequestField::Source]);
+        if (!source) return false;
+        request.source = *source;
+    }
+    return true;
+}
+
 std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     if (packet.length() > MaximumPacketBytes) return std::nullopt;
     const auto parts = wxSplit(packet, '\n', '\0');
@@ -161,41 +201,7 @@ std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
     const auto path = wxBase64Decode(parts[RequestField::Path]);
     WindowRequest request;
     request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
-    const auto encoding = [](const wxString& text) -> std::optional<EncodingChoice> {
-        long setting = 0;
-        if (!text.ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
-            setting > std::numeric_limits<int>::max())
-            return std::nullopt;
-        return DefaultEncodingChoice(static_cast<int>(setting));
-    };
-    if (!parts[RequestField::Encoding].empty()) {
-        request.encoding = encoding(parts[RequestField::Encoding]);
-        if (!request.encoding) return std::nullopt;
-    }
-    if (!parts[RequestField::CurrentEncoding].empty()) {
-        request.currentEncoding = encoding(parts[RequestField::CurrentEncoding]);
-        if (!request.currentEncoding) return std::nullopt;
-    }
-    if (!parts[RequestField::EndOfLine].empty()) {
-        long mode = 0;
-        if (!parts[RequestField::EndOfLine].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
-            mode > std::to_underlying(Scintilla::EndOfLine::Lf))
-            return std::nullopt;
-        request.eol = static_cast<Scintilla::EndOfLine>(mode);
-    }
-    if (!parts[RequestField::Scheme].empty()) {
-        unsigned long scheme = 0;
-        if (!parts[RequestField::Scheme].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count))
-            return std::nullopt;
-        request.scheme = static_cast<SyntaxLanguage>(scheme);
-    }
-    if (parts[RequestField::Source] == "ANSI")
-        request.source = DocumentLoad::NativeAnsiSource{};
-    else if (!parts[RequestField::Source].empty()) {
-        const auto source = encoding(parts[RequestField::Source]);
-        if (!source) return std::nullopt;
-        request.source = *source;
-    }
+    if (!DecodeRequestEncoding(parts, request)) return std::nullopt;
     if (!DecodeRequestLocation(parts, request) ||
         (parts[RequestField::QuietCreate] != "0" && parts[RequestField::QuietCreate] != "1"))
         return std::nullopt;

@@ -52,6 +52,60 @@ struct GtkClipboardText {
     std::string bytes;
     size_t plainLength = 0;
 };
+struct StartupClipboardSnapshot {
+    EditorClipboard::StartupReadResult result;
+    const std::function<bool()>& selectionEmpty;
+    bool received = false;
+};
+void ReceiveStartupContents(GtkClipboard*, GtkSelectionData* data, gpointer context) {
+    auto& state = *static_cast<StartupClipboardSnapshot*>(context);
+    const int length = data ? gtk_selection_data_get_length(data) : -1;
+    if (length >= 0) {
+        const auto* bytes = reinterpret_cast<const char*>(gtk_selection_data_get_data(data));
+        auto& value = state.result.value;
+        value.rectangular = length > 2 && bytes[length - 1] == '\0' && bytes[length - 2] == '\n';
+        if (length) value.text.assign(bytes, length - (value.rectangular ? 1 : 0));
+        state.result.status = EditorClipboard::StartupReadStatus::Ready;
+    }
+    state.received = true;
+}
+void ReceiveStartupText(GtkClipboard*, const gchar* text, gpointer context) {
+    auto& state = *static_cast<StartupClipboardSnapshot*>(context);
+    if (text) {
+        state.result.value.text = text;
+        state.result.status = EditorClipboard::StartupReadStatus::Ready;
+    }
+    state.received = true;
+}
+void ReceiveStartupTargets(GtkClipboard* clipboard, GdkAtom* targets, gint count, gpointer context) {
+    auto& state = *static_cast<StartupClipboardSnapshot*>(context);
+    // No selection/targets is the ordinary empty-clipboard case.
+    // Failure below means an advertised text target could not be read.
+    if (!targets || count <= 0 || !gtk_targets_include_text(targets, count)) {
+        state.result.status = EditorClipboard::StartupReadStatus::NoText;
+        state.received = true;
+        return;
+    }
+    const auto utf8 = gdk_atom_intern_static_string("UTF8_STRING");
+    const auto plain = gdk_atom_intern_static_string("text/plain;charset=utf-8");
+    const auto line = gdk_atom_intern_static_string("MSDEVLineSelect");
+    const auto vsLine = gdk_atom_intern_static_string("VisualStudioEditorOperationsLineCutCopyClipboardTag");
+    GdkAtom textTarget = GDK_NONE;
+    bool lineCopy = false;
+    for (gint index = 0; index < count; ++index) {
+        const auto target = targets[index];
+        if (target == utf8 || (target == plain && textTarget == GDK_NONE)) textTarget = target;
+        lineCopy |= target == line || target == vsLine;
+    }
+    state.result.value.lineCopy = state.selectionEmpty() && lineCopy;
+    // GTK builds TARGETS from the current Wayland offer locally. Queue
+    // its receive here, before returning or yielding to another window;
+    // independent wait-for-target calls can lose that offer on focus loss.
+    if (textTarget != GDK_NONE)
+        gtk_clipboard_request_contents(clipboard, textTarget, &ReceiveStartupContents, context);
+    else
+        gtk_clipboard_request_text(clipboard, &ReceiveStartupText, context);
+}
 bool GtkHasData() {
     GdkAtom* targets = nullptr;
     gint count = 0;
@@ -330,68 +384,8 @@ EditorClipboard::StartupReadResult EditorClipboard::ReadStartup([[maybe_unused]]
     wxTheClipboard->UsePrimarySelection(false);
     wxClipboardLocker lock;
     if (!lock) return {};
-    struct Snapshot {
-        StartupReadResult result;
-        const std::function<bool()>& selectionEmpty;
-        bool received = false;
-    } snapshot{{}, selectionEmpty};
-    gtk_clipboard_request_targets(
-        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
-        +[](GtkClipboard* clipboard, GdkAtom* targets, gint count, gpointer context) {
-            auto& state = *static_cast<Snapshot*>(context);
-            // No selection/targets is the ordinary empty-clipboard case.
-            // Failure below means an advertised text target could not be read.
-            if (!targets || count <= 0 || !gtk_targets_include_text(targets, count)) {
-                state.result.status = StartupReadStatus::NoText;
-                state.received = true;
-                return;
-            }
-            const auto utf8 = gdk_atom_intern_static_string("UTF8_STRING");
-            const auto plain = gdk_atom_intern_static_string("text/plain;charset=utf-8");
-            const auto line = gdk_atom_intern_static_string("MSDEVLineSelect");
-            const auto vsLine = gdk_atom_intern_static_string("VisualStudioEditorOperationsLineCutCopyClipboardTag");
-            GdkAtom textTarget = GDK_NONE;
-            bool lineCopy = false;
-            for (gint index = 0; index < count; ++index) {
-                const auto target = targets[index];
-                if (target == utf8 || (target == plain && textTarget == GDK_NONE)) textTarget = target;
-                lineCopy |= target == line || target == vsLine;
-            }
-            state.result.value.lineCopy = state.selectionEmpty() && lineCopy;
-            // GTK builds TARGETS from the current Wayland offer locally. Queue
-            // its receive here, before returning or yielding to another window;
-            // independent wait-for-target calls can lose that offer on focus loss.
-            if (textTarget != GDK_NONE) {
-                gtk_clipboard_request_contents(
-                    clipboard, textTarget,
-                    +[](GtkClipboard*, GtkSelectionData* data, gpointer context) {
-                        auto& state = *static_cast<Snapshot*>(context);
-                        const int length = data ? gtk_selection_data_get_length(data) : -1;
-                        if (length >= 0) {
-                            const auto* bytes = reinterpret_cast<const char*>(gtk_selection_data_get_data(data));
-                            auto& value = state.result.value;
-                            value.rectangular = length > 2 && bytes[length - 1] == '\0' && bytes[length - 2] == '\n';
-                            if (length) value.text.assign(bytes, length - (value.rectangular ? 1 : 0));
-                            state.result.status = StartupReadStatus::Ready;
-                        }
-                        state.received = true;
-                    },
-                    context);
-            } else {
-                gtk_clipboard_request_text(
-                    clipboard,
-                    +[](GtkClipboard*, const gchar* text, gpointer context) {
-                        auto& state = *static_cast<Snapshot*>(context);
-                        if (text) {
-                            state.result.value.text = text;
-                            state.result.status = StartupReadStatus::Ready;
-                        }
-                        state.received = true;
-                    },
-                    context);
-            }
-        },
-        &snapshot);
+    StartupClipboardSnapshot snapshot{{}, selectionEmpty};
+    gtk_clipboard_request_targets(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), &ReceiveStartupTargets, &snapshot);
     class ClipboardEventLoop final : public wxGUIEventLoop {
     public:
         explicit ClipboardEventLoop(const bool& received) : received_(received) {}

@@ -7,6 +7,27 @@ from pathlib import Path
 from report_paths import report_path
 
 
+def scalar_mappings(data, designation):
+    rows = []
+    for scalar, encoded in data:
+        value = bytes.fromhex(encoded)
+        if value == b"?":
+            continue
+        if len(value) == 7:
+            assert value[:5] in (
+                bytes([0x1B, 0x24, 0x29, designation, 0x0E]),
+                bytes([0x1B, 0x24, 0x2A, 0x48, 0x0E]),
+            )
+            packed = 0x8000 | int.from_bytes(value[5:], "big")
+            if value[2] == 0x2A:
+                packed |= 0x10000
+        else:
+            assert len(value) == 1
+            packed = value[0]
+        rows.append((scalar, packed))
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
@@ -20,23 +41,7 @@ def main():
     ]
     for page, designation in ((50225, 0x43), (50227, 0x41), (50229, 0x47)):
         data = json.loads((args.capture / f"cp{page}.encode.json").read_text(encoding="utf8"))
-        rows = []
-        for scalar, encoded in data:
-            value = bytes.fromhex(encoded)
-            if value == b"?":
-                continue
-            if len(value) == 7:
-                assert value[:5] in (
-                    bytes([0x1B, 0x24, 0x29, designation, 0x0E]),
-                    bytes([0x1B, 0x24, 0x2A, 0x48, 0x0E]),
-                )
-                packed = 0x8000 | int.from_bytes(value[5:], "big")
-                if value[2] == 0x2A:
-                    packed |= 0x10000
-            else:
-                assert len(value) == 1
-                packed = value[0]
-            rows.append((scalar, packed))
+        rows = scalar_mappings(data, designation)
         lines.append(f"constexpr std::array<Iso2022ScalarMapping, {len(rows)}> iso2022Page{page} = {{{{")
         for index in range(0, len(rows), 6):
             lines.append(

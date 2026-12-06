@@ -40,8 +40,8 @@ void Fixtures(EditorFrame* frame) {
         Require(bool(stream), "independent original/native file samples open");
         std::string row;
         while (std::getline(stream, row)) {
-            const auto first = row.find('	');
-            const auto second = row.find('	', first + 1);
+            const auto first = row.find('\t');
+            const auto second = row.find('\t', first + 1);
             const auto input = TestFiles::Unhex(row.substr(0, first));
             const auto text = TestFiles::Unhex(row.substr(first + 1, second - first - 1));
             const auto saved = TestFiles::Unhex(row.substr(second + 1));

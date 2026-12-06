@@ -96,7 +96,7 @@ inline std::optional<char32_t> OriginalIsoUndefinedByte(unsigned page, unsigned 
 
 // Historical defined mappings differ from current iconv ISO and KOI8 tables.
 inline std::optional<char32_t> OriginalIsoByte(unsigned page, unsigned value) {
-    if (const auto undefined = OriginalIsoUndefinedByte(page, value)) return undefined;
+    if (const auto undefined = OriginalIsoUndefinedByte(page, value); undefined.has_value()) return undefined;
     switch (page) {
     case 28597:
         if (value == 0xa1) return 0x02bd;

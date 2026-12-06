@@ -34,21 +34,19 @@ public:
         // Suppress automatic idle menu refresh, leaving the real observer's
         // explicit UpdateWindowUI as the source of this controlled capture.
         wxUpdateUIEvent::SetUpdateInterval(-1);
-        settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(directory_.Path() / "settings.ini"));
-        settings_->values.warnLineEndings = false;
-        frame_ = std::make_unique<EditorFrame>(settings_.get());
-        const auto path = directory_.Path() / "source.txt";
+        CreateFrame();
+        const auto path = Directory() / "source.txt";
         TestFiles::WriteBytes(path, "target.txt:2:6");
-        Require(frame_->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open real named source");
-        const auto* menus = frame_->GetMenuBar();
+        Require(Frame().Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open real named source");
+        const auto* menus = Frame().GetMenuBar();
         selection_ = menus->FindMenuItem("Tools", "Open File, Folder, Link, etc.");
         fileFolder_ = menus->FindMenuItem("File", "Open Containing Folder");
         toolsFolder_ = menus->FindMenuItem("Tools", "Open Containing Folder");
         Require(selection_ != wxNOT_FOUND && fileFolder_ != wxNOT_FOUND && toolsFolder_ != wxNOT_FOUND &&
                     fileFolder_ != toolsFolder_,
                 "native target commands exist in both menus");
-        frame_->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { UpdateMenu(event); });
-        frame_->Show();
+        Frame().Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { UpdateMenu(event); });
+        Frame().Show();
         StartObservation([this] { Check(); });
         return true;
     }
@@ -63,7 +61,7 @@ private:
         try {
             // File's containing-folder item has already observed the named
             // document. Publish a real New request before Tools is refreshed.
-            TestFiles::WriteBytes(directory_.Path() / "command", "1\nmenu\n" + std::to_string(wxID_NEW) + "\n");
+            TestFiles::WriteBytes(Directory() / "command", "1\nmenu\n" + std::to_string(wxID_NEW) + "\n");
             wxMilliSleep(ReentryPauseMilliseconds);
             for (int iteration = 0; iteration < NativeDispatchIterations; ++iteration) {
 #ifdef __WXGTK__
@@ -81,7 +79,7 @@ private:
         if (pumping_) return;
         try {
             const wxLogNull quietRead;
-            wxFFile file(TestFiles::Filename(directory_.Path() / "state"), "rb");
+            wxFFile file(TestFiles::Filename(Directory() / "state"), "rb");
             wxString state;
             if (file.IsOpened()) file.ReadAll(&state);
             if (state.StartsWith("sequence\t1\n")) {
@@ -94,10 +92,10 @@ private:
                 Require(disabled(fileFolder_), "acknowledged New disables File containing-folder command");
                 Require(disabled(selection_) && disabled(toolsFolder_),
                         "the same snapshot disables both Tools target commands");
-                result_ = 0;
+                Succeed();
                 std::puts("PASS: real New acknowledgement contains consistent document and menu state");
                 Finish();
-            } else if (std::chrono::steady_clock::now() >= deadline_) {
+            } else if (std::chrono::steady_clock::now() >= Deadline()) {
                 throw NativeFixture::Failure("real observer must acknowledge queued New");
             }
         } catch (const std::exception& error) {

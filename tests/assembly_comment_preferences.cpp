@@ -111,7 +111,7 @@ void Preferences(EditorFrame* frame, SettingsStore& settings) {
         for (const bool space : {false, true}) {
             std::string ini = "[Settings]\nSaveSettings=0\nWordWrap=0\nDetectIndentation=0\nKeepUnknown=73\n";
             ini += space ? "AutoInsertMask=511\n" : "AutoInsertMask=255\n";
-            if (fixture.imported) ini += "AsmLineCommentChar=" + std::to_string(*fixture.imported) + "\n";
+            if (fixture.imported.has_value()) ini += "AsmLineCommentChar=" + std::to_string(*fixture.imported) + "\n";
             TestFiles::WriteBytes(path, ini);
             SettingsStore imported(TestFiles::Filename(path));
             settings.values = imported.values;

@@ -5,6 +5,7 @@
 #include "UniConversion.h"
 #include <algorithm>
 #include <array>
+#include <utility>
 #include <span>
 
 namespace {
@@ -15,6 +16,41 @@ std::span<const Iso2022ScalarMapping> Mappings(FileEncoding encoding) {
     if (encoding == FileEncoding::Iso2022CnSimplified) return iso2022Page50227;
     return iso2022Page50229;
 }
+class KrCnOutput {
+    const char designation;
+    unsigned designated = 0;
+    bool shifted = false;
+
+public:
+    std::string bytes;
+    explicit KrCnOutput(FileEncoding encoding)
+        : designation(encoding == FileEncoding::Iso2022Kr             ? 'C'
+                      : encoding == FileEncoding::Iso2022CnSimplified ? 'A'
+                                                                      : 'G') {}
+    void Unshift() {
+        if (shifted) bytes += '\x0f';
+        shifted = false;
+    }
+    void AppendScalar(unsigned encoded, unsigned scalar) {
+        constexpr unsigned DoubleByte = 0x8000;
+        if (encoded & DoubleByte) {
+            const unsigned plane = encoded & 0x10000 ? 2 : 1;
+            if (designated != plane) {
+                bytes += plane == 2 ? "\x1b$*H" : "\x1b$)";
+                if (plane == 1) bytes += designation;
+                designated = plane;
+            }
+            if (!shifted) bytes += '\x0e';
+            shifted = true;
+            bytes += static_cast<char>((encoded >> 8) & 0x7f);
+            bytes += static_cast<char>(encoded & 0xff);
+        } else {
+            Unshift();
+            bytes += static_cast<char>(encoded);
+            if (scalar > 0xffff) bytes += '?';
+        }
+    }
+};
 #endif
 } // namespace
 
@@ -30,19 +66,13 @@ LegacyEncoded EncodeIso2022KrCn(std::string_view utf8, FileEncoding encoding, co
     return {EncodingConversion::EncodeWindowsZeroFlags(utf8, FindFileEncodingInfo(encoding).codePage), false};
 #else
     const auto mappings = Mappings(encoding);
-    const char designation = encoding == FileEncoding::Iso2022Kr             ? 'C'
-                             : encoding == FileEncoding::Iso2022CnSimplified ? 'A'
-                                                                             : 'G';
-    std::string bytes;
-    unsigned designated = 0;
-    bool shifted = false;
+    KrCnOutput output(encoding);
     size_t rawIndex = 0;
     for (size_t offset = 0; offset < utf8.size();) {
         if (rawIndex < raw.size() && static_cast<size_t>(raw[rawIndex].start) == offset) {
-            if (shifted) bytes += '\x0f';
-            shifted = false;
+            output.Unshift();
             const auto end = static_cast<size_t>(raw[rawIndex++].end);
-            bytes += utf8.substr(offset, end - offset);
+            output.bytes += utf8.substr(offset, end - offset);
             offset = end;
             continue;
         }
@@ -52,26 +82,9 @@ LegacyEncoded EncodeIso2022KrCn(std::string_view utf8, FileEncoding encoding, co
         const auto found = std::lower_bound(mappings.begin(), mappings.end(), scalar,
                                             [](const auto& item, unsigned value) { return item.scalar < value; });
         const auto encoded = found != mappings.end() && found->scalar == scalar ? found->encoded : unsigned{'?'};
-        constexpr unsigned DoubleByte = 0x8000;
-        if (encoded & DoubleByte) {
-            const unsigned plane = encoded & 0x10000 ? 2 : 1;
-            if (designated != plane) {
-                bytes += plane == 2 ? "\x1b$*H" : "\x1b$)";
-                if (plane == 1) bytes += designation;
-                designated = plane;
-            }
-            if (!shifted) bytes += '\x0e';
-            shifted = true;
-            bytes += static_cast<char>((encoded >> 8) & 0x7f);
-            bytes += static_cast<char>(encoded & 0xff);
-        } else {
-            if (shifted) bytes += '\x0f';
-            shifted = false;
-            bytes += static_cast<char>(encoded);
-            if (scalar > 0xffff) bytes += '?';
-        }
+        output.AppendScalar(encoded, scalar);
         offset += width;
     }
-    return {bytes, false};
+    return {std::move(output.bytes), false};
 #endif
 }

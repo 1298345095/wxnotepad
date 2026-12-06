@@ -31,21 +31,8 @@ std::string_view InterpreterToken(std::string_view text, size_t& position) {
     return text.substr(name, position - name);
 }
 
-// Adapted from Notepad4 89b8b36 Styles.cpp::Style_SniffShebang.
-// The original prefix/token rules accept py*/ipy* and do not parse env options or quotes.
-std::optional<SyntaxLanguage> SniffInterpreter(std::string_view text) {
+std::optional<SyntaxLanguage> InterpreterLanguage(std::string_view letters) {
     using enum SyntaxLanguage;
-    text = text.substr(0, SyntaxDetectionLimits::PrefixBytes);
-    if (!text.starts_with("#!")) return std::nullopt;
-    size_t position = 2;
-    auto name = InterpreterToken(text, position);
-    if (name.starts_with("env") || name.starts_with("winpty")) name = InterpreterToken(text, position);
-    std::string letters;
-    for (const auto ch : name) {
-        const char lower = static_cast<char>(ch | 0x20);
-        if (lower < 'a' || lower > 'z') break;
-        letters += lower;
-    }
     if (letters.starts_with("py") || letters.starts_with("ipy")) return Python;
     if (letters.starts_with("tcsh") || letters.starts_with("csh")) return CShell;
     for (const auto* shell : {"bash", "dash", "ash", "zsh", "ksh", "sh"}) {
@@ -64,6 +51,23 @@ std::optional<SyntaxLanguage> SniffInterpreter(std::string_view text) {
     if (letters.starts_with("node")) return JavaScript;
     if (letters.starts_with("lua") || letters.starts_with("wlua")) return Lua;
     return std::nullopt;
+}
+
+// Adapted from Notepad4 89b8b36 Styles.cpp::Style_SniffShebang.
+// The original prefix/token rules accept py*/ipy* and do not parse env options or quotes.
+std::optional<SyntaxLanguage> SniffInterpreter(std::string_view text) {
+    text = text.substr(0, SyntaxDetectionLimits::PrefixBytes);
+    if (!text.starts_with("#!")) return std::nullopt;
+    size_t position = 2;
+    auto name = InterpreterToken(text, position);
+    if (name.starts_with("env") || name.starts_with("winpty")) name = InterpreterToken(text, position);
+    std::string letters;
+    for (const auto ch : name) {
+        const char lower = static_cast<char>(ch | 0x20);
+        if (lower < 'a' || lower > 'z') break;
+        letters += lower;
+    }
+    return InterpreterLanguage(letters);
 }
 
 } // namespace
@@ -120,94 +124,150 @@ bool OriginalCppKeyword(std::string_view text, size_t group = CppPreprocessorKey
     return std::string_view(keywords).find(keyword) != std::string_view::npos;
 }
 
-// Pinned Styles.cpp::Style_AutoDetect; use the original lexical priorities.
-std::optional<SyntaxLanguage> SniffOriginalContent(std::string_view text, bool dotFile) {
-    using enum SyntaxLanguage;
-    text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
-    text = text.substr(0, text.find(char{}));
-    const bool shebang = text.starts_with("#!");
+struct ContentEvidence {
     int cppCount = 0;
     int sharpCount = 0;
     bool maybeIni = false;
     bool maybeJson = false;
     bool notJson = false;
     unsigned shellWord = 0;
-    size_t position = 0;
-    auto character = [&](size_t index) { return index < text.size() ? text[index] : char{}; };
-    auto skipIndentation = [&](size_t& index) {
-        while (character(index) == ' ' || character(index) == '	')
-            ++index;
-    };
-    while (position < text.size()) {
-        if (character(position) == '[') {
-            maybeIni = true;
-        } else if (text.substr(position).starts_with("---") && Space(character(position + 3))) {
-            position += 3;
-            skipIndentation(position);
-            const char next = character(position);
-            if (Space(next) || next == '#' || next == '%') return Yaml;
-        } else {
-            skipIndentation(position);
-            const char next = character(position);
-            if (next == '#') {
-                if (!(position == 0 && shebang)) {
-                    ++position;
-                    skipIndentation(position);
-                    if (OriginalCppKeyword(text.substr(position)))
-                        ++cppCount;
-                    else
-                        ++sharpCount;
-                }
-            } else if (next == '/') {
-                ++position;
-                if (character(position) == '/' || character(position) == '*') {
-                    ++cppCount;
-                    if (!sharpCount) return Cpp;
-                }
-            } else if (next == '{' || next == '}' || next == '[') {
-                maybeJson = true;
-            } else if (next == '"') {
-                maybeJson |= maybeIni;
-            } else {
-                notJson |= next != char{};
-                if (shellWord != 3) {
-                    const auto tail = text.substr(position);
-                    if (tail.starts_with("if") || tail.starts_with("fi") || tail.starts_with("do")) {
-                        if (static_cast<unsigned char>(character(position + 2)) <= ' ')
-                            shellWord |= next == 'f' ? 2U : 1U;
-                        else if (tail.starts_with("done") && static_cast<unsigned char>(character(position + 4)) <= ' ')
-                            shellWord |= 2U;
-                    }
-                }
-            }
+};
+
+char ContentCharacter(std::string_view text, size_t index) {
+    return index < text.size() ? text[index] : char{};
+}
+void SkipContentIndentation(std::string_view text, size_t& position) {
+    while (ContentCharacter(text, position) == ' ' || ContentCharacter(text, position) == '\t')
+        ++position;
+}
+void CollectShellEvidence(std::string_view text, size_t position, ContentEvidence& evidence) {
+    if (evidence.shellWord == 3) return;
+    const auto tail = text.substr(position);
+    if (!(tail.starts_with("if") || tail.starts_with("fi") || tail.starts_with("do"))) return;
+    if (static_cast<unsigned char>(ContentCharacter(text, position + 2)) <= ' ')
+        evidence.shellWord |= ContentCharacter(text, position) == 'f' ? 2U : 1U;
+    else if (tail.starts_with("done") && static_cast<unsigned char>(ContentCharacter(text, position + 4)) <= ' ')
+        evidence.shellWord |= 2U;
+}
+
+std::optional<SyntaxLanguage> CollectContentLine(std::string_view text, size_t& position, bool shebang,
+                                                 ContentEvidence& evidence) {
+    if (ContentCharacter(text, position) == '[') {
+        evidence.maybeIni = true;
+        return std::nullopt;
+    }
+    if (text.substr(position).starts_with("---") && Space(ContentCharacter(text, position + 3))) {
+        position += 3;
+        SkipContentIndentation(text, position);
+        const char next = ContentCharacter(text, position);
+        if (Space(next) || next == '#' || next == '%') return SyntaxLanguage::Yaml;
+        return std::nullopt;
+    }
+    SkipContentIndentation(text, position);
+    const char next = ContentCharacter(text, position);
+    switch (next) {
+    case '#':
+        if (!(position == 0 && shebang)) {
+            ++position;
+            SkipContentIndentation(text, position);
+            if (OriginalCppKeyword(text.substr(position)))
+                ++evidence.cppCount;
+            else
+                ++evidence.sharpCount;
         }
+        break;
+    case '/':
+        ++position;
+        if (ContentCharacter(text, position) == '/' || ContentCharacter(text, position) == '*') {
+            ++evidence.cppCount;
+            if (!evidence.sharpCount) return SyntaxLanguage::Cpp;
+        }
+        break;
+    case '{':
+    case '}':
+    case '[':
+        evidence.maybeJson = true;
+        break;
+    case '"':
+        evidence.maybeJson |= evidence.maybeIni;
+        break;
+    default:
+        evidence.notJson |= next != char{};
+        CollectShellEvidence(text, position, evidence);
+        break;
+    }
+    return std::nullopt;
+}
+
+// Pinned Styles.cpp::Style_AutoDetect; use the original lexical priorities.
+std::optional<SyntaxLanguage> SniffOriginalContent(std::string_view text, bool dotFile) {
+    using enum SyntaxLanguage;
+    text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
+    text = text.substr(0, text.find(char{}));
+    const bool shebang = text.starts_with("#!");
+    ContentEvidence evidence;
+    size_t position = 0;
+    while (position < text.size()) {
+        if (const auto detected = CollectContentLine(text, position, shebang, evidence)) return detected;
         position = text.find_first_of("\r\n", position);
         if (position == std::string_view::npos) break;
-        while (character(position) == '\r' || character(position) == '\n')
+        while (ContentCharacter(text, position) == '\r' || ContentCharacter(text, position) == '\n')
             ++position;
     }
-    if (cppCount > sharpCount && !(shebang || dotFile)) return Cpp;
-    if (sharpCount) return shebang || shellWord == 3 ? Bash : Config;
-    if (maybeJson && !notJson) return Json;
-    if (maybeIni) return Ini;
+    if (evidence.cppCount > evidence.sharpCount && !(shebang || dotFile)) return Cpp;
+    if (evidence.sharpCount) return shebang || evidence.shellWord == 3 ? Bash : Config;
+    if (evidence.maybeJson && !evidence.notJson) return Json;
+    if (evidence.maybeIni) return Ini;
     if (dotFile) return Config;
-    if (maybeJson) return Cpp;
+    if (evidence.maybeJson) return Cpp;
+    return std::nullopt;
+}
+
+std::optional<SyntaxLanguage> SniffRebol(std::string_view text) {
+    const auto head = text.substr(0, 8);
+    if (head.size() < 6 || !(head[5] == ' ' || head[5] == '\t' || head[5] == '[')) return std::nullopt;
+    std::string word(head.substr(0, 5));
+    for (char& ch : word)
+        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+    return word == "rebol" ? std::optional{SyntaxLanguage::Rebol} : std::nullopt;
+}
+
+std::optional<SyntaxLanguage> SniffMatlabLine(std::string_view text, bool first) {
+    using enum SyntaxLanguage;
+    switch (text.front()) {
+    case '#': {
+        if (first && text.starts_with("#!")) return std::nullopt;
+        auto word = text.substr(1);
+        while (!word.empty() && (word.front() == ' ' || word.front() == '\t'))
+            word.remove_prefix(1);
+        return OriginalCppKeyword(word) ? Cpp : Octave;
+    }
+    case '(':
+        if (text.starts_with("(*")) return Mathematica;
+        break;
+    case '@':
+        return OriginalCppKeyword(text.substr(1), CppObjectiveCDirectives) ? Cpp : Matlab;
+    case '/':
+        if (text.starts_with("//") || text.starts_with("/*")) return Cpp;
+        break;
+    case 'f':
+        if (text.starts_with("function") && text.size() > 8 && (Space(text[8]) || text[8] == '[')) return Matlab;
+        break;
+    case 'c':
+        if (text.starts_with("classdef") && text.size() > 8 && Space(text[8])) return Matlab;
+        break;
+    case '%':
+        return Matlab;
+    default:
+        break;
+    }
     return std::nullopt;
 }
 
 // Style_MatchLexer tests ambiguous one-letter suffixes before associations,
 // including before configured favorites and extension overrides.
 std::optional<SyntaxLanguage> SniffAmbiguousSuffix(const wxString& extension, std::string_view text) {
-    using enum SyntaxLanguage;
-    if (extension == "r") {
-        const auto head = text.substr(0, 8);
-        if (head.size() >= 6 && (head[5] == ' ' || head[5] == '	' || head[5] == '[')) {
-            std::string word(head.substr(0, 5));
-            for (char& ch : word)
-                if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
-            if (word == "rebol") return Rebol;
-        }
-    }
+    if (extension == "r") return SniffRebol(text);
     if (extension != "m") return std::nullopt;
     text = text.substr(0, SyntaxDetectionLimits::DocTypeBytes);
     const auto* first = text.data();
@@ -215,34 +275,7 @@ std::optional<SyntaxLanguage> SniffAmbiguousSuffix(const wxString& extension, st
         while (!text.empty() && Space(text.front()))
             text.remove_prefix(1);
         if (text.empty() || text.front() == char{}) break;
-        switch (text.front()) {
-        case '#':
-            if (!(text.data() == first && text.starts_with("#!"))) {
-                auto word = text.substr(1);
-                while (!word.empty() && (word.front() == ' ' || word.front() == '	'))
-                    word.remove_prefix(1);
-                return OriginalCppKeyword(word) ? Cpp : Octave;
-            }
-            break;
-        case '(':
-            if (text.starts_with("(*")) return Mathematica;
-            break;
-        case '@':
-            return OriginalCppKeyword(text.substr(1), CppObjectiveCDirectives) ? Cpp : Matlab;
-        case '/':
-            if (text.starts_with("//") || text.starts_with("/*")) return Cpp;
-            break;
-        case 'f':
-            if (text.starts_with("function") && text.size() > 8 && (Space(text[8]) || text[8] == '[')) return Matlab;
-            break;
-        case 'c':
-            if (text.starts_with("classdef") && text.size() > 8 && Space(text[8])) return Matlab;
-            break;
-        case '%':
-            return Matlab;
-        default:
-            break;
-        }
+        if (const auto detected = SniffMatlabLine(text, text.data() == first)) return detected;
         const auto newline = text.find_first_of("\r\n");
         if (newline == std::string_view::npos) break;
         text.remove_prefix(newline + 1);
@@ -350,6 +383,15 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
 } // namespace
 
 namespace {
+wxString AsciiFileExtension(const wxString& path) {
+    auto extension = FileExtension(path);
+    for (size_t index = 0; index < extension.length(); ++index) {
+        const auto ch = extension[index].GetValue();
+        if (ch >= 'A' && ch <= 'Z') extension[index] = ch + ('a' - 'A');
+    }
+    return extension;
+}
+
 std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const SyntaxExtensions& extensions,
                                                      const wxString& favoriteSchemes) {
     using enum SyntaxLanguage;
@@ -359,11 +401,7 @@ std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const
     if (const auto originalExtension = FileExtension(path);
         name.StartsWith(".") && (originalExtension.StartsWith("bash") || originalExtension == "profile"))
         return Bash;
-    wxString extension = FileExtension(path);
-    for (size_t index = 0; index < extension.length(); ++index) {
-        const auto ch = extension[index].GetValue();
-        if (ch >= 'A' && ch <= 'Z') extension[index] = ch + ('a' - 'A');
-    }
+    const auto extension = AsciiFileExtension(path);
     // Original MySQL settings use the generic Config scheme and remain eligible
     // for shebang/XML sniffing, rather than the Ini Config File association.
     const auto lowerName = name.Lower();

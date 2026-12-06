@@ -24,7 +24,7 @@ int main() {
         for (const auto& [alias, page] : std::array<std::pair<const char*, unsigned>, 3>{
                  {{"iso2022kr", 50225}, {"xcp50227", 50227}, {"iso2022cn", 50229}}}) {
             const auto source = MatchSourceEncoding(alias);
-            Require(source.encoding && !source.unsupportedCodePage &&
+            Require(source.encoding && !source.unsupportedCodePage.has_value() &&
                         FindFileEncodingInfo(*source.encoding).codePage == page &&
                         EncodingSetting(EncodingChoice(*source.encoding)) == static_cast<int>(page) &&
                         DefaultEncodingChoice(static_cast<int>(page)) == EncodingChoice(*source.encoding),

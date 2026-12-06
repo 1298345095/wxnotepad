@@ -63,6 +63,26 @@ void OpenOriginalFixture(EditorFrame* frame, const std::string& name, const std:
             "explicit original scheme installs its dedicated lexer");
 }
 
+void OriginalColumn(EditorControl* editor, const std::array<std::string, 7>& fields, size_t column, Message message) {
+    const auto& name = fields[0];
+    const auto& state = fields[1];
+    std::string line;
+    std::istringstream values(fields[column]);
+    size_t index = 0;
+    while (std::getline(values, line, ',')) {
+        const auto expected = std::stol(line);
+        const auto actual = editor->Send(message, index);
+        if (actual != expected) {
+            std::println(stderr, "fixture_hex={} state_hex={} line={} column={} expected={} actual={}",
+                         TestLog::Hex(name), TestLog::Hex(state), index, column, expected, actual);
+            throw TestEditor::Failure("every independent original fold level and line state matches");
+        }
+        ++index;
+    }
+    Require(index == static_cast<size_t>(editor->Send(Message::GetLineCount)),
+            "original folds and line states cover the whole document");
+}
+
 size_t OriginalStates(EditorFrame* frame, const std::filesystem::path& reference, PendingPaint& paint) {
     std::ifstream input(reference);
     Require(input.is_open(), "independently captured original style/fold fixture opens");
@@ -95,20 +115,7 @@ size_t OriginalStates(EditorFrame* frame, const std::filesystem::path& reference
         TestLanguages::OriginalStyleBytes(editor, styles, name, state, "every independent original style byte matches");
         for (const auto& [column, message] :
              {std::pair{size_t{5}, Message::GetFoldLevel}, std::pair{size_t{6}, Message::GetLineState}}) {
-            std::istringstream values(fields[column]);
-            size_t index = 0;
-            while (std::getline(values, line, ',')) {
-                const auto expected = std::stol(line);
-                const auto actual = editor->Send(message, index);
-                if (actual != expected) {
-                    std::println(stderr, "fixture_hex={} state_hex={} line={} column={} expected={} actual={}",
-                                 TestLog::Hex(name), TestLog::Hex(state), index, column, expected, actual);
-                    throw TestEditor::Failure("every independent original fold level and line state matches");
-                }
-                ++index;
-            }
-            Require(index == static_cast<size_t>(editor->Send(Message::GetLineCount)),
-                    "original folds and line states cover the whole document");
+            OriginalColumn(editor, fields, column, message);
         }
         ++rows;
     }

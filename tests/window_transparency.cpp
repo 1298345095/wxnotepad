@@ -462,51 +462,54 @@ void CloseOwned(EditorFrame* frame) {
     Await([&alive] { return !alive; }, "ordinary native close destroys the owned configured frame");
 }
 
+void CheckStartupOpacity(EditorFrame* main, bool available, const char* value, unsigned alpha) {
+    for (int mode : {0, 1, 2}) {
+        const auto path =
+            TestFiles::TemporaryDirectory("startup-" + std::string(value) + "-" + std::to_string(mode) + ".ini");
+        TestFiles::WriteBytes(path, "[Settings]\nTransparentMode=" + std::to_string(mode) +
+                                        "\n[Settings2]\nOpacityLevel=" + value + "\nKeep=untouched\n");
+        SettingsStore preferences(TestFiles::Filename(path));
+        auto* frame = new EditorFrame(&preferences);
+        frame->Show();
+        if (available)
+            Activate(frame);
+        else
+            Await([frame] { return frame->IsShownOnScreen(); }, "unsupported configured frame is natively shown");
+        ObserveOpacity(frame, available && mode == 1 ? Opacity{true, alpha} : Opacity{});
+        if (mode == 0 && available) {
+            Activate(main);
+            ObserveOpacity(frame, {});
+            Activate(frame);
+            ObserveOpacity(frame, {});
+        }
+        if (mode == 2 && available) {
+            Activate(main);
+            ObserveOpacity(frame, {true, alpha});
+            Activate(frame);
+            ObserveOpacity(frame, {});
+        }
+        frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+        Require(frame->GetMenuBar()->FindItem(Command(frame, _("&Transparent Mode\tCtrl+0")))->IsChecked() ==
+                        (available && mode == 1) &&
+                    frame->GetMenuBar()->FindItem(Command(frame, _("Transparent on Los&ing Focus")))->IsChecked() ==
+                        (available && mode == 2),
+                "startup mode restores original menu checks only when native whole-window opacity is available");
+        CloseOwned(frame);
+        IniDocument saved(TestFiles::Filename(path));
+        Require(saved.Load() && saved.ReadString("OpacityLevel", "missing", "Settings2") == value &&
+                    saved.ReadString("Keep", "missing", "Settings2") == "untouched",
+                "closing preserves original load-only opacity literals and adjacent settings");
+    }
+}
+
 void CheckConfiguration(EditorFrame* main) {
     const bool available = main->GetMenuBar()->FindItem(Command(main, _("&Transparent Mode\tCtrl+0")))->IsEnabled();
     // Literal alpha values come from the independent pinned-original VM capture,
     // original-03/observations.json, including invalid Settings2 values.
     const std::array<std::pair<const char*, unsigned>, 7> values{
         {{"0", 0U}, {"1", 2U}, {"50", 127U}, {"75", 191U}, {"100", 255U}, {"-1", 191U}, {"101", 191U}}};
-    for (const auto& [value, alpha] : values) {
-        for (int mode : {0, 1, 2}) {
-            const auto path =
-                TestFiles::TemporaryDirectory("startup-" + std::string(value) + "-" + std::to_string(mode) + ".ini");
-            TestFiles::WriteBytes(path, "[Settings]\nTransparentMode=" + std::to_string(mode) +
-                                            "\n[Settings2]\nOpacityLevel=" + value + "\nKeep=untouched\n");
-            SettingsStore preferences(TestFiles::Filename(path));
-            auto* frame = new EditorFrame(&preferences);
-            frame->Show();
-            if (available)
-                Activate(frame);
-            else
-                Await([frame] { return frame->IsShownOnScreen(); }, "unsupported configured frame is natively shown");
-            ObserveOpacity(frame, available && mode == 1 ? Opacity{true, alpha} : Opacity{});
-            if (mode == 0 && available) {
-                Activate(main);
-                ObserveOpacity(frame, {});
-                Activate(frame);
-                ObserveOpacity(frame, {});
-            }
-            if (mode == 2 && available) {
-                Activate(main);
-                ObserveOpacity(frame, {true, alpha});
-                Activate(frame);
-                ObserveOpacity(frame, {});
-            }
-            frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-            Require(frame->GetMenuBar()->FindItem(Command(frame, _("&Transparent Mode\tCtrl+0")))->IsChecked() ==
-                            (available && mode == 1) &&
-                        frame->GetMenuBar()->FindItem(Command(frame, _("Transparent on Los&ing Focus")))->IsChecked() ==
-                            (available && mode == 2),
-                    "startup mode restores original menu checks only when native whole-window opacity is available");
-            CloseOwned(frame);
-            IniDocument saved(TestFiles::Filename(path));
-            Require(saved.Load() && saved.ReadString("OpacityLevel", "missing", "Settings2") == value &&
-                        saved.ReadString("Keep", "missing", "Settings2") == "untouched",
-                    "closing preserves original load-only opacity literals and adjacent settings");
-        }
-    }
+    for (const auto& [value, alpha] : values)
+        CheckStartupOpacity(main, available, value, alpha);
     for (const bool saveOnExit : {false, true}) {
         for (const bool explicitSave : {false, true}) {
             const auto path = TestFiles::TemporaryDirectory("lifecycle-" + std::to_string(saveOnExit) + "-" +

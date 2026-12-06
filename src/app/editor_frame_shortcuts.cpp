@@ -39,16 +39,7 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
             return true;
         }
     }
-    if (event.GetModifiers() == (wxMOD_CONTROL | wxMOD_SHIFT)) {
-        if (event.GetKeyCode() == 'P') {
-            DefaultWindowPosition();
-            return true;
-        }
-        if (event.GetKeyCode() == 'K') {
-            CopyWindowPosition();
-            return true;
-        }
-    }
+    if (HandlePositionKey(event)) return true;
     if (HandleSelectionActionKey(event)) return true;
     if (event.GetKeyCode() == WXK_F12 && !event.HasAnyModifiers()) {
         ShowSyntaxScheme();
@@ -62,6 +53,19 @@ bool EditorFrame::HandleCommandKey(const wxKeyEvent& event) {
     if (HandleInsertionKey(event)) return true;
     if (HandleEditingCommandKey(event)) return true;
     return HandleSearchKey(event) || HandleNavigationKey(event) || HandleViewKey(event) || HandleDocumentKey(event);
+}
+
+bool EditorFrame::HandlePositionKey(const wxKeyEvent& event) {
+    if (event.GetModifiers() != (wxMOD_CONTROL | wxMOD_SHIFT)) return false;
+    if (event.GetKeyCode() == 'P') {
+        DefaultWindowPosition();
+        return true;
+    }
+    if (event.GetKeyCode() == 'K') {
+        CopyWindowPosition();
+        return true;
+    }
+    return false;
 }
 
 bool EditorFrame::HandleEditingCommandKey(const wxKeyEvent& event) {
@@ -118,6 +122,10 @@ bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
         ShowInsertTagDialog(this, *editor_);
         return true;
     }
+    return HandleDateTimeKey(event);
+}
+
+bool EditorFrame::HandleDateTimeKey(const wxKeyEvent& event) {
     if (event.GetKeyCode() == WXK_F5 && event.ShiftDown() && !event.ControlDown()) {
         if (!event.AltDown() && !event.MetaDown()) UpdateTimestamps();
         return true;

@@ -28,6 +28,28 @@ bool GeometrySettled([[maybe_unused]] wxDialog* dialog,
 #endif
     return true;
 }
+bool CaptureGeometrySettled(wxDialog* dialog, int widenedWidth, bool coordinates, const wxPoint& target) {
+    if (!GeometrySettled(dialog, widenedWidth)) return false;
+    if (!coordinates) return dialog->GetSize().x > dialog->GetMinSize().x;
+    return dialog->GetPosition() == target &&
+           dialog->GetScreenRect().Contains(dialog->ClientToScreen(wxPoint(dialog->GetClientSize().x - 2, 2)));
+}
+void ResetPosition(EditorFrame* frame, wxDialog* dialog, wxButton* reset, const wxString& path, const wxString& section,
+                   int saveSettings, bool coordinates) {
+    if (coordinates) NativeSearch::Click(dialog, reset->GetId());
+    NativeSearch::Command(frame, saveSettings);
+    IniDocument ini(path);
+    ini.Load();
+    Require(!ini.FindValue("FindReplaceDlgPosX", section) && !ini.FindValue("FindReplaceDlgPosY", section) &&
+                ini.ReadInt("FindReplaceDlgSizeX", 0, section) > 0,
+            "Reset Position removes saved offsets while retaining horizontal size");
+    const int clear = frame->GetMenuBar()->FindMenuItem("Settings", "Clear Position History");
+    NativeSearch::Command(frame, clear);
+    ini.Load();
+    Require(!ini.FindValue("FindReplaceDlgSizeX", section) &&
+                !ini.FindValue("FindReplaceDlgPosX", "Window Position 1x1"),
+            "Clear Position History removes all shared dialog position and width records");
+}
 void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int expectedWidth) {
     NativeSearch::Command(frame, wxID_FIND);
     auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
@@ -51,14 +73,8 @@ void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int exp
         const int widenedWidth = dialog->GetSize().x + dialog->FromDIP(80);
         dialog->SetSize(wxSize(widenedWidth, dialog->GetSize().y));
         if (coordinates) dialog->Move(target);
-        Await(
-            [&] {
-                if (!GeometrySettled(dialog, widenedWidth)) return false;
-                if (!coordinates) return dialog->GetSize().x > dialog->GetMinSize().x;
-                return dialog->GetPosition() == target && dialog->GetScreenRect().Contains(dialog->ClientToScreen(
-                                                              wxPoint(dialog->GetClientSize().x - 2, 2)));
-            },
-            "actual native dialog move and horizontal resize settle");
+        Await([&] { return CaptureGeometrySettled(dialog, widenedWidth, coordinates, target); },
+              "actual native dialog move and horizontal resize settle");
         query->SetValue("unsubmitted draft 中文");
         if (coordinates) NativeSearch::Click(dialog, save->GetId());
         const auto position = dialog->GetPosition();
@@ -86,19 +102,7 @@ void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int exp
         Require(std::abs(dialog->GetClientSize().x - expectedWidth) <= 2,
                 "fresh process restores the observed client width from native dialog units");
         if (mode == "reset") {
-            if (coordinates) NativeSearch::Click(dialog, reset->GetId());
-            NativeSearch::Command(frame, saveSettings);
-            IniDocument ini(path);
-            ini.Load();
-            Require(!ini.FindValue("FindReplaceDlgPosX", section) && !ini.FindValue("FindReplaceDlgPosY", section) &&
-                        ini.ReadInt("FindReplaceDlgSizeX", 0, section) > 0,
-                    "Reset Position removes saved offsets while retaining horizontal size");
-            const int clear = frame->GetMenuBar()->FindMenuItem("Settings", "Clear Position History");
-            NativeSearch::Command(frame, clear);
-            ini.Load();
-            Require(!ini.FindValue("FindReplaceDlgSizeX", section) &&
-                        !ini.FindValue("FindReplaceDlgPosX", "Window Position 1x1"),
-                    "Clear Position History removes all shared dialog position and width records");
+            ResetPosition(frame, dialog, reset, path, section, saveSettings, coordinates);
         }
     } else if (mode == "offscreen") {
         const auto work = wxDisplay(frame).GetClientArea();

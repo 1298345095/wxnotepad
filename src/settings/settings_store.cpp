@@ -77,6 +77,28 @@ wxString ParseOriginalIniString(wxString value, size_t maxUtf16Units) {
     // IniGetString's original WCHAR buffers reserve one UTF-16 unit for NUL.
     return Utf16::Prefix(value, maxUtf16Units);
 }
+void ReadSchemeTabs(const IniDocument& document, OriginalSettings& values) {
+    for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
+        const auto language = static_cast<SyntaxLanguage>(index);
+        if (SyntaxSettingsLanguage(language) != language) continue;
+        const auto* section = SyntaxSettingsSection(language);
+        auto& tabs = values.schemeTabs[index];
+        tabs.tabWidth =
+            std::clamp(document.ReadInt("TabWidth", tabs.tabWidth, section), 1, OriginalSettingLimits::MaxTabWidth);
+        tabs.indentWidth = std::clamp(document.ReadInt("IndentWidth", tabs.indentWidth, section), 0,
+                                      OriginalSettingLimits::MaxTabWidth);
+        tabs.tabsAsSpaces = document.ReadInt("TabsAsSpaces", tabs.tabsAsSpaces, section) != 0;
+        tabs.useGlobal = document.ReadInt("UseGlobalTabSettings", tabs.useGlobal, section) != 0;
+    }
+}
+void ReadSchemeExtensions(const IniDocument& document, OriginalSettings& values) {
+    for (const auto& scheme : SyntaxCatalog()) {
+        if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
+        if (const auto extension = document.FindValue(SyntaxSettingsSection(scheme.language), "File Extensions");
+            extension && !extension->empty())
+            values.schemeExtensions[scheme.language] = *extension;
+    }
+}
 } // namespace
 
 SettingsStore::SettingsStore() : SettingsStore(ConfigurationPath()) {
@@ -289,30 +311,14 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         static_cast<uint8_t>(document_.ReadInt("BackspaceUnindents", defaults.backspaceUnindents));
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
-    for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
-        const auto language = static_cast<SyntaxLanguage>(index);
-        if (SyntaxSettingsLanguage(language) != language) continue;
-        const auto* section = SyntaxSettingsSection(language);
-        auto& tabs = values.schemeTabs[index];
-        tabs.tabWidth =
-            std::clamp(document_.ReadInt("TabWidth", tabs.tabWidth, section), 1, OriginalSettingLimits::MaxTabWidth);
-        tabs.indentWidth = std::clamp(document_.ReadInt("IndentWidth", tabs.indentWidth, section), 0,
-                                      OriginalSettingLimits::MaxTabWidth);
-        tabs.tabsAsSpaces = document_.ReadInt("TabsAsSpaces", tabs.tabsAsSpaces, section) != 0;
-        tabs.useGlobal = document_.ReadInt("UseGlobalTabSettings", tabs.useGlobal, section) != 0;
-    }
+    ReadSchemeTabs(document_, values);
     const auto theme = static_cast<StyleTheme>(std::clamp(document_.ReadInt("StyleTheme", 0, "Styles"), 0, 1));
     values.fonts = LoadStyleProfile(theme);
     const int legacyMode = wxFileExists(path) ? (theme == StyleTheme::Dark ? 2 : 1) : 0;
     values.colorMode =
         static_cast<ColorMode>(std::clamp(document_.ReadInt("ColorMode", legacyMode, "wxnotepad"), 0, 2));
     loadedFonts_ = values.fonts;
-    for (const auto& scheme : SyntaxCatalog()) {
-        if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
-        if (const auto extension = document_.FindValue(SyntaxSettingsSection(scheme.language), "File Extensions");
-            extension && !extension->empty())
-            values.schemeExtensions[scheme.language] = *extension;
-    }
+    ReadSchemeExtensions(document_, values);
     loadedExtensions_ = values.schemeExtensions;
 }
 

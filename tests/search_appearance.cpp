@@ -104,7 +104,7 @@ void CheckTransparency(EditorFrame* frame, wxDialog* dialog, wxCheckBox* option,
     wxDialog child(dialog, wxID_ANY, "Owned search modal child");
     child.SetSize(child.FromDIP(wxSize(240, 120)));
     std::exception_ptr modalFailure;
-    child.CallAfter([&] {
+    child.CallAfter([&child, dialog, expectedAlpha, &modalFailure] {
         try {
             Activate(&child);
             Await([&] { return Alpha(dialog) == expectedAlpha; },
@@ -121,6 +121,32 @@ void CheckTransparency(EditorFrame* frame, wxDialog* dialog, wxCheckBox* option,
     Await([&] { return Alpha(dialog) == -1; }, "returning from the modal child restores the query dialog");
     NativeSearch::Toggle(option, false);
 }
+void CheckFonts(EditorFrame* frame, SettingsStore& settings, wxTextCtrl* query, wxCheckBox* mono) {
+    const auto nativeFont = query->GetFont();
+    query->SetValue("draft 中文 \\1");
+    NativeSearch::Toggle(mono, true);
+    const auto codeFont = DefaultStyleFont(settings.values.fonts, true);
+    Require(query->GetFont().GetFaceName() == codeFont.GetFaceName(), "Find uses the global code font");
+    auto* findHistory = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
+    auto* replaceHistory = wxDynamicCast(wxWindow::FindWindowByName("Replace history", frame), wxChoice);
+    Require(findHistory && replaceHistory && findHistory->GetFont() == query->GetFont() &&
+                replaceHistory->GetFont() == query->GetFont(),
+            "native search history choices follow the same original monospaced combo font");
+    Require(query->GetFont().GetFractionalPointSize() == 13 && query->GetFont().GetWeight() == wxFONTWEIGHT_NORMAL &&
+                query->GetFont().GetStyle() == wxFONTSTYLE_NORMAL,
+            "original mono uses global text base size with the code face and normal attributes, "
+            "independent of zoom");
+    NativeSearch::Command(frame, wxID_REPLACE);
+    auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
+    Require(query->GetValue() == "draft 中文 \\1" && replacement->GetFont() == query->GetFont(),
+            "Find/Replace switch retains draft and both edit fonts");
+    NativeSearch::Toggle(mono, false);
+    Require(query->GetFont() == nativeFont && replacement->GetFont() == nativeFont,
+            "disabling monospaced restores the native dialog font");
+    Require(findHistory->GetFont() == nativeFont && replaceHistory->GetFont() == nativeFont,
+            "disabling monospaced restores native fonts in both history selectors");
+    NativeSearch::Toggle(mono, true);
+}
 class AppearanceApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -130,19 +156,7 @@ public:
             try {
                 TestFiles::TemporaryRoot cleanup;
                 const auto path = TestFiles::Filename(cleanup.Path() / "Notepad4.ini");
-                {
-                    wxFFile file(path, "wb");
-                    const auto opacity = argc > 2 && wxString(argv[2]) == "default"
-                                             ? wxString{}
-                                             : wxString::Format("FindReplaceOpacityLevel=%d\n",
-                                                                argc > 2 ? wxAtoi(wxString(argv[2])) : 101);
-                    file.Write(wxString::Format(
-                        "[Settings]\nSelectOption=0\nFindReplaceOption=66\nTransparentMode=0\n"
-                        "[Settings2]\nOpacityLevel=41\n%s"
-                        "[Global Styles]\nDefault Code Style=font:DejaVu Sans Mono; size:17; bold; italic\n"
-                        "Default Text Style=font:DejaVu Sans; size:13\n",
-                        opacity));
-                }
+                WriteSettings(path);
                 SettingsStore settings(path);
                 frame = new EditorFrame(&settings);
                 frame->Show();
@@ -170,47 +184,11 @@ public:
                     Require(!transparency->IsEnabled() && transparency->GetValue() &&
                                 !transparency->GetToolTipText().empty(),
                             "unavailable backend retains the imported preference and explains its limitation");
-                const auto nativeFont = query->GetFont();
-                query->SetValue("draft 中文 \\1");
-                NativeSearch::Toggle(mono, true);
-                const auto codeFont = DefaultStyleFont(settings.values.fonts, true);
-                Require(query->GetFont().GetFaceName() == codeFont.GetFaceName(), "Find uses the global code font");
-                auto* findHistory = wxDynamicCast(wxWindow::FindWindowByName("Find history", frame), wxChoice);
-                auto* replaceHistory = wxDynamicCast(wxWindow::FindWindowByName("Replace history", frame), wxChoice);
-                Require(findHistory && replaceHistory && findHistory->GetFont() == query->GetFont() &&
-                            replaceHistory->GetFont() == query->GetFont(),
-                        "native search history choices follow the same original monospaced combo font");
-                Require(query->GetFont().GetFractionalPointSize() == 13 &&
-                            query->GetFont().GetWeight() == wxFONTWEIGHT_NORMAL &&
-                            query->GetFont().GetStyle() == wxFONTSTYLE_NORMAL,
-                        "original mono uses global text base size with the code face and normal attributes, "
-                        "independent of zoom");
-                NativeSearch::Command(frame, wxID_REPLACE);
-                auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
-                Require(query->GetValue() == "draft 中文 \\1" && replacement->GetFont() == query->GetFont(),
-                        "Find/Replace switch retains draft and both edit fonts");
-                NativeSearch::Toggle(mono, false);
-                Require(query->GetFont() == nativeFont && replacement->GetFont() == nativeFont,
-                        "disabling monospaced restores the native dialog font");
-                Require(findHistory->GetFont() == nativeFont && replaceHistory->GetFont() == nativeFont,
-                        "disabling monospaced restores native fonts in both history selectors");
-                NativeSearch::Toggle(mono, true);
+                CheckFonts(frame, settings, query, mono);
                 if (transparency->IsEnabled()) NativeSearch::Toggle(transparency, false);
                 const int save = frame->GetMenuBar()->FindMenuItem(_("Sett&ings"), _("Save Settings &Now"));
                 NativeSearch::Command(frame, save);
-                SettingsStore restored(path);
-                Require(restored.values.findReplaceOption == (transparency->IsEnabled() ? 68 : 70),
-                        "appearance writes only its original bits and preserves the no-wrap option");
-                Require(restored.values.transparentMode == TransparentMode::Off,
-                        "dialog transparency never changes the main-window preference");
-                Require(restored.values.opacityLevel == 41,
-                        "dialog appearance retains the independent main-window opacity percentage");
-                IniDocument saved(path);
-                saved.Load();
-                if (argc <= 2 || wxString(argv[2]) != "default")
-                    Require(saved.ReadInt("FindReplaceOpacityLevel", -999, "Settings2") ==
-                                (argc > 2 ? wxAtoi(wxString(argv[2])) : 101),
-                            "Save Settings Now preserves original load-only opacity configuration bytes");
+                CheckSavedAppearance(path, transparency);
                 Require(NativeSearch::Text(editor) == "alp!ha beta\nsecond\n" &&
                             editor->Send(Scintilla::Message::GetAnchor) == 9 &&
                             editor->Send(Scintilla::Message::GetCurrentPos) == 2 &&
@@ -237,6 +215,33 @@ public:
     }
 
 private:
+    void WriteSettings(const wxString& path) {
+        wxFFile file(path, "wb");
+        const auto opacity =
+            argc > 2 && wxString(argv[2]) == "default"
+                ? wxString{}
+                : wxString::Format("FindReplaceOpacityLevel=%d\n", argc > 2 ? wxAtoi(wxString(argv[2])) : 101);
+        file.Write(wxString::Format("[Settings]\nSelectOption=0\nFindReplaceOption=66\nTransparentMode=0\n"
+                                    "[Settings2]\nOpacityLevel=41\n%s"
+                                    "[Global Styles]\nDefault Code Style=font:DejaVu Sans Mono; size:17; bold; italic\n"
+                                    "Default Text Style=font:DejaVu Sans; size:13\n",
+                                    opacity));
+    }
+    void CheckSavedAppearance(const wxString& path, wxCheckBox* transparency) {
+        SettingsStore restored(path);
+        Require(restored.values.findReplaceOption == (transparency->IsEnabled() ? 68 : 70),
+                "appearance writes only its original bits and preserves the no-wrap option");
+        Require(restored.values.transparentMode == TransparentMode::Off,
+                "dialog transparency never changes the main-window preference");
+        Require(restored.values.opacityLevel == 41,
+                "dialog appearance retains the independent main-window opacity percentage");
+        IniDocument saved(path);
+        saved.Load();
+        if (argc <= 2 || wxString(argv[2]) != "default")
+            Require(saved.ReadInt("FindReplaceOpacityLevel", -999, "Settings2") ==
+                        (argc > 2 ? wxAtoi(wxString(argv[2])) : 101),
+                    "Save Settings Now preserves original load-only opacity configuration bytes");
+    }
     int result_ = 1;
 };
 } // namespace

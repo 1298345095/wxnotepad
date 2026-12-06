@@ -14,6 +14,33 @@ namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void DecodeFixtures(const std::filesystem::path& fixtures, unsigned page, FileEncoding encoding, const char* suffix) {
+    const auto stem = "cp" + std::to_string(page);
+    std::ifstream input(fixtures / (stem + suffix));
+    Require(input.good(), "independent original/NLS decoding fixture exists");
+    for (std::string row; std::getline(input, row);) {
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        const auto first = row.find('\t');
+        const auto second = row.find('\t', first + 1);
+        const auto bytes = TestFiles::Unhex(row.substr(0, first));
+        if (std::string_view(suffix) == ".cases.txt" &&
+            std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
+            continue;
+        const auto expected =
+            Iso2022Fixtures::ForHost(page, bytes, TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
+                                     TestFiles::Unhex(row.substr(second + 1)));
+        const auto& text = expected.text;
+        const auto& saved = expected.saved;
+        NativeByteRanges raw;
+        const auto decoded = DecodeIso2022(bytes, page, &raw);
+        if (decoded != text)
+            DiagnosticPrint::Print(stderr, "CP{} decode input={} actual bytes={} expected bytes={}\n", page,
+                                   row.substr(0, first), decoded ? decoded->size() : 0, text.size());
+        Require(decoded == text, "numeric source decoder matches independent original and NLS state bytes");
+        Require(EncodeIso2022Jp(text, encoding, raw).bytes == saved,
+                "each decoded state saves independently captured original/NLS canonical bytes");
+    }
+}
 } // namespace
 
 int main() {
@@ -38,32 +65,7 @@ int main() {
             constexpr auto explicitCases = ".linux-explicit.txt";
 #endif
             for (const auto* suffix : {".cases.txt", explicitCases}) {
-                std::ifstream input(fixtures / (stem + suffix));
-                Require(input.good(), "independent original/NLS decoding fixture exists");
-                for (std::string row; std::getline(input, row);) {
-                    if (!row.empty() && row.back() == '\r') row.pop_back();
-                    const auto first = row.find('\t');
-                    const auto second = row.find('\t', first + 1);
-                    const auto bytes = TestFiles::Unhex(row.substr(0, first));
-                    if (std::string_view(suffix) == ".cases.txt" &&
-                        std::ranges::any_of(bytes, [](unsigned char ch) { return ch >= 128; }))
-                        continue;
-                    const auto expected =
-                        Iso2022Fixtures::ForHost(static_cast<unsigned>(pages[index]), bytes,
-                                                 TestFiles::Unhex(row.substr(first + 1, second - first - 1)),
-                                                 TestFiles::Unhex(row.substr(second + 1)));
-                    const auto& text = expected.text;
-                    const auto& saved = expected.saved;
-                    NativeByteRanges raw;
-                    const auto decoded = DecodeIso2022(bytes, static_cast<unsigned>(pages[index]), &raw);
-                    if (decoded != text)
-                        DiagnosticPrint::Print(stderr, "CP{} decode input={} actual bytes={} expected bytes={}\n",
-                                               pages[index], row.substr(0, first), decoded ? decoded->size() : 0,
-                                               text.size());
-                    Require(decoded == text, "numeric source decoder matches independent original and NLS state bytes");
-                    Require(EncodeIso2022Jp(text, *source.encoding, raw).bytes == saved,
-                            "each decoded state saves independently captured original/NLS canonical bytes");
-                }
+                DecodeFixtures(fixtures, static_cast<unsigned>(pages[index]), *source.encoding, suffix);
             }
             for (const auto* suffix : {".bmp", ".loss"}) {
                 const auto encoded =

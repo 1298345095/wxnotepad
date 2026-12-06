@@ -21,7 +21,7 @@ struct Designation {
     Plane shifted;
 };
 constexpr std::array designations = {
-    Designation{"&@$B", Plane::Jis, Plane::Jis},        Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
+    Designation{"\x1b&@\x1b$B", Plane::Jis, Plane::Jis},  Designation{"\x1b(B", Plane::Ascii, Plane::Ascii},
     Designation{"\x1b(J", Plane::Ascii, Plane::Kana},     Designation{"\x1b(I", Plane::Kana, Plane::Kana},
     Designation{"\x1b$@", Plane::Jis, Plane::Jis},        Designation{"\x1b$B", Plane::Jis, Plane::Jis},
     Designation{"\x1b$(@", Plane::Jis, Plane::Jis},       Designation{"\x1b$(B", Plane::Jis, Plane::Jis},
@@ -54,6 +54,75 @@ std::string DecodePlane(std::string_view bytes, Plane plane) {
     if (plane == Plane::Cns1 || plane == Plane::Cns2) return DecodeChineseCns(bytes, false).value();
     return DecodeCapturedPlane(bytes);
 }
+void AppendRaw(std::string& result, NativeByteRanges* raw, std::string_view part) {
+    for (const unsigned char ch : part) {
+        const auto position = static_cast<intptr_t>(result.size());
+        if (raw && ch >= 0x80) {
+            if (!raw->empty() && raw->back().end == position)
+                raw->back().end = position + 1;
+            else
+                raw->push_back({position, position + 1});
+        }
+        result += static_cast<char>(ch);
+    }
+}
+struct InputState {
+    Plane active = Plane::Ascii;
+    Plane shifted = Plane::Ascii;
+    bool initialShifts = true;
+};
+bool ConsumeControl(std::string_view bytes, size_t& offset, InputState& state, std::string& result) {
+    const auto ch = static_cast<unsigned char>(bytes[offset]);
+    if (state.initialShifts && (ch == ShiftIn || ch == ShiftOut)) {
+        state.active = ch == ShiftOut ? state.shifted : Plane::Ascii;
+        ++offset;
+        return true;
+    }
+    state.initialShifts = false;
+    if (ch == Escape) {
+        for (const auto& designation : designations) {
+            if (!bytes.substr(offset).starts_with(designation.bytes)) continue;
+            offset += designation.bytes.size();
+            state.active = designation.active;
+            state.shifted = designation.shifted;
+            state.initialShifts = true;
+            return true;
+        }
+        state.active = state.shifted = Plane::Ascii;
+        result += static_cast<char>(Escape);
+        ++offset;
+        return true;
+    }
+    if ((state.active == Plane::Ascii && ch == ShiftOut) || (state.active != Plane::Ascii && ch == ShiftIn)) {
+        state.active = ch == ShiftOut ? state.shifted : Plane::Ascii;
+        state.initialShifts = true;
+        ++offset;
+        return true;
+    }
+    return false;
+}
+bool AppendMultibyteRun(std::string_view bytes, size_t& offset, Plane active, std::string& result,
+                        NativeByteRanges* raw) {
+    auto end = offset;
+    while (end + 1 < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftIn && bytes[end + 1] != '\0')
+        end += 2;
+    std::string transformed(bytes.substr(offset, end - offset));
+    const bool secondPlane = active == Plane::Cns2 || active == Plane::Jis212;
+    for (size_t index = 0; index < transformed.size(); ++index) {
+        const auto value = static_cast<unsigned char>(transformed[index]);
+        transformed[index] = static_cast<char>(secondPlane && index % 2 ? value & 0x7f : value | 0x80);
+    }
+    result += DecodePlane(transformed, active);
+    offset = end;
+    if (offset < bytes.size() && bytes[offset] != Escape && bytes[offset] != ShiftIn) {
+        // NLS stops the entire remaining conversion at a NUL trail,
+        // except the final incomplete pair which remains raw text.
+        if (offset + 2 < bytes.size() && bytes[offset + 1] == '\0') return false;
+        if (bytes[offset] != ShiftOut) AppendRaw(result, raw, bytes.substr(offset, 1));
+        ++offset;
+    }
+    return true;
+}
 #endif
 } // namespace
 
@@ -72,62 +141,21 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
 #else
     (void)page;
     std::string result;
-    const auto appendRaw = [&](std::string_view part) {
-        for (const unsigned char ch : part) {
-            const auto position = static_cast<intptr_t>(result.size());
-            if (raw && ch >= 0x80) {
-                if (!raw->empty() && raw->back().end == position)
-                    raw->back().end = position + 1;
-                else
-                    raw->push_back({position, position + 1});
-            }
-            result += static_cast<char>(ch);
-        }
-    };
-    Plane active = Plane::Ascii;
-    Plane shifted = Plane::Ascii;
-    bool initialShifts = true;
+    InputState state;
     size_t offset = 0;
     while (offset < bytes.size()) {
         const auto ch = static_cast<unsigned char>(bytes[offset]);
-        if (initialShifts && (ch == ShiftIn || ch == ShiftOut)) {
-            active = ch == ShiftOut ? shifted : Plane::Ascii;
-            ++offset;
-            continue;
-        }
-        initialShifts = false;
-        if (ch == Escape) {
-            bool found = false;
-            for (const auto& designation : designations) {
-                if (!bytes.substr(offset).starts_with(designation.bytes)) continue;
-                offset += designation.bytes.size();
-                active = designation.active;
-                shifted = designation.shifted;
-                initialShifts = found = true;
-                break;
-            }
-            if (found) continue;
-            active = shifted = Plane::Ascii;
-            result += static_cast<char>(Escape);
-            ++offset;
-            continue;
-        }
-        if ((active == Plane::Ascii && ch == ShiftOut) || (active != Plane::Ascii && ch == ShiftIn)) {
-            active = ch == ShiftOut ? shifted : Plane::Ascii;
-            initialShifts = true;
-            ++offset;
-            continue;
-        }
-        if (active == Plane::Ascii) {
+        if (ConsumeControl(bytes, offset, state, result)) continue;
+        if (state.active == Plane::Ascii) {
             auto end = offset + 1;
             while (end < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftOut)
                 ++end;
             // Linux retains undesignated high-bit fragments as marked raw bytes.
-            appendRaw(bytes.substr(offset, end - offset));
+            AppendRaw(result, raw, bytes.substr(offset, end - offset));
             offset = end;
-        } else if (active == Plane::Kana) {
+        } else if (state.active == Plane::Kana) {
             if (!ch) {
-                active = Plane::Ascii;
+                state.active = Plane::Ascii;
                 continue;
             }
             const auto kana = ch & 0x7f;
@@ -135,25 +163,8 @@ std::optional<std::string> DecodeIso2022(std::string_view bytes, unsigned page, 
                 kana >= 0x21 && kana <= 0x5f ? static_cast<wchar_t>(0xff61 + kana - 0x21) : L'\u30fb';
             result += EncodingConversion::FromWide(wxMBConvUTF8(), std::wstring_view(&scalar, 1)).value();
             ++offset;
-        } else {
-            auto end = offset;
-            while (end + 1 < bytes.size() && bytes[end] != Escape && bytes[end] != ShiftIn && bytes[end + 1] != '\0')
-                end += 2;
-            std::string transformed(bytes.substr(offset, end - offset));
-            const bool secondPlane = active == Plane::Cns2 || active == Plane::Jis212;
-            for (size_t index = 0; index < transformed.size(); ++index) {
-                const auto value = static_cast<unsigned char>(transformed[index]);
-                transformed[index] = static_cast<char>(secondPlane && index % 2 ? value & 0x7f : value | 0x80);
-            }
-            result += DecodePlane(transformed, active);
-            offset = end;
-            if (offset < bytes.size() && bytes[offset] != Escape && bytes[offset] != ShiftIn) {
-                // NLS stops the entire remaining conversion at a NUL trail,
-                // except the final incomplete pair which remains raw text.
-                if (offset + 2 < bytes.size() && bytes[offset + 1] == '\0') return result;
-                if (bytes[offset] != ShiftOut) appendRaw(bytes.substr(offset, 1));
-                ++offset;
-            }
+        } else if (!AppendMultibyteRun(bytes, offset, state.active, result, raw)) {
+            return result;
         }
     }
     return result;

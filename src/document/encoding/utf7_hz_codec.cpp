@@ -40,6 +40,21 @@ std::optional<std::string> DecodeGb2312(std::string_view bytes) {
     }
     return DecodeUtf16Be(wide);
 }
+bool ConsumeHzEscape(std::string_view bytes, size_t& offset, bool& shifted, std::string& gb2312) {
+    if (bytes[offset] != '~' || offset + 1 >= bytes.size()) return false;
+    const char next = bytes[offset + 1];
+    if (next == '{' || next == '}') {
+        shifted = next == '{';
+        ++offset;
+        return true;
+    }
+    if (next == '~' || next == '\n') {
+        if (next == '~') gb2312 += '~';
+        ++offset;
+        return true;
+    }
+    return false;
+}
 } // namespace
 
 std::optional<std::string> DecodeUtf7(std::string_view bytes) {
@@ -119,19 +134,7 @@ std::optional<std::string> DecodeHz(std::string_view bytes) {
     bool shifted = false;
     for (size_t offset = 0; offset < bytes.size(); ++offset) {
         const auto first = static_cast<unsigned char>(bytes[offset]);
-        if (first == '~' && offset + 1 < bytes.size()) {
-            const char next = bytes[offset + 1];
-            if (next == '{' || next == '}') {
-                shifted = next == '{';
-                ++offset;
-                continue;
-            }
-            if (next == '~' || next == '\n') {
-                if (next == '~') gb2312 += '~';
-                ++offset;
-                continue;
-            }
-        }
+        if (ConsumeHzEscape(bytes, offset, shifted, gb2312)) continue;
         if (shifted && offset + 1 < bytes.size() && bytes[offset + 1] != '\0') {
             gb2312 += static_cast<char>(first | 0x80);
             gb2312 += static_cast<char>(static_cast<unsigned char>(bytes[++offset]) | 0x80);
@@ -150,7 +153,7 @@ LegacyEncoded EncodeHz(std::string_view utf8) {
         const auto scalar = static_cast<unsigned>(Scintilla::Internal::UnicodeFromUTF8(lead));
         if (scalar < 128) {
             gb2312 += static_cast<char>(scalar);
-        } else if (const auto value = Mapped(hzEncode, scalar)) {
+        } else if (const auto value = Mapped(hzEncode, scalar); value.has_value()) {
             if (*value > 255) gb2312 += static_cast<char>(*value >> 8);
             gb2312 += static_cast<char>(*value);
         } else {

@@ -143,6 +143,20 @@ bool HasNativeHost(GDBusConnection* connection) {
         if (std::string_view(name).starts_with(HostNamePrefix)) return true;
     return false;
 }
+bool IsRegistered(GVariant* reply, GDBusConnection* connection) {
+    bool registered = false;
+    if (HasHost(reply) && HasNativeHost(connection)) {
+        Variant properties(g_variant_get_child_value(reply, 0), g_variant_unref);
+        gchar** items = nullptr;
+        if (g_variant_lookup(properties.get(), "RegisteredStatusNotifierItems", "^as", &items)) {
+            const std::string identity = std::string(g_dbus_connection_get_unique_name(connection)) + ItemPath;
+            for (size_t index = 0; items[index]; ++index)
+                registered |= identity == items[index];
+            g_strfreev(items);
+        }
+    }
+    return registered;
+}
 } // namespace
 
 struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
@@ -307,21 +321,7 @@ struct ApplicationTrayIcon::Impl final : std::enable_shared_from_this<Impl> {
                 std::unique_ptr<std::weak_ptr<Impl>> weak(static_cast<std::weak_ptr<Impl>*>(data));
                 Variant reply(g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, nullptr),
                               g_variant_unref);
-                if (auto self = weak->lock()) {
-                    bool registered = false;
-                    if (HasHost(reply.get()) && HasNativeHost(self->connection)) {
-                        Variant properties(g_variant_get_child_value(reply.get(), 0), g_variant_unref);
-                        gchar** items = nullptr;
-                        if (g_variant_lookup(properties.get(), "RegisteredStatusNotifierItems", "^as", &items)) {
-                            const std::string identity =
-                                std::string(g_dbus_connection_get_unique_name(self->connection)) + ItemPath;
-                            for (size_t index = 0; items[index]; ++index)
-                                registered |= identity == items[index];
-                            g_strfreev(items);
-                        }
-                    }
-                    self->Finish(registered);
-                }
+                if (auto self = weak->lock()) self->Finish(IsRegistered(reply.get(), self->connection));
             },
             new std::weak_ptr<Impl>(weak_from_this()));
     }

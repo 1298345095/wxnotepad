@@ -10,6 +10,25 @@ namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+void CheckClearHistory(SettingsStore& settings, EditorFrame* frame, wxDialog* dialog, wxTextCtrl* query,
+                       wxTextCtrl* replacement, const wxString& action) {
+    const bool replace = action == "clear-replace";
+    query->SetValue("draft query");
+    replacement->SetValue("draft replacement");
+    auto* clear = wxDynamicCast(
+        wxWindow::FindWindowByName(replace ? "Clear replace history" : "Clear find history", frame), wxButton);
+    Require(clear, "real frame exposes the chosen Clear History action");
+    NativeSearch::Click(dialog, clear->GetId());
+    IniDocument disk(settings.Path());
+    Require(disk.Load(), "read actual INI immediately after Clear History");
+    Require(disk.ReadHistory(replace ? "Recent Replace" : "Recent Find", 32).empty() == settings.values.saveFindReplace,
+            "Clear History immediately removes only the enabled saved history section");
+    Require(!disk.ReadHistory(replace ? "Recent Find" : "Recent Replace", 32).empty() &&
+                !disk.ReadHistory("Recent Files", 32).empty(),
+            "Clear History preserves the other saved history and recent files");
+    Require(query->GetValue() == "draft query" && replacement->GetValue() == "draft replacement",
+            "clearing stored history preserves both current draft fields");
+}
 class HistorySettingsApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -37,24 +56,7 @@ public:
                         "Replace close bit imports independently through actual frame/configuration lifecycle");
                 auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
                 if (action.StartsWith("clear-")) {
-                    const bool replace = action == "clear-replace";
-                    query->SetValue("draft query");
-                    replacement->SetValue("draft replacement");
-                    auto* clear = wxDynamicCast(
-                        wxWindow::FindWindowByName(replace ? "Clear replace history" : "Clear find history", frame),
-                        wxButton);
-                    Require(clear, "real frame exposes the chosen Clear History action");
-                    NativeSearch::Click(dialog, clear->GetId());
-                    IniDocument disk(settings_->Path());
-                    Require(disk.Load(), "read actual INI immediately after Clear History");
-                    Require(disk.ReadHistory(replace ? "Recent Replace" : "Recent Find", 32).empty() ==
-                                settings_->values.saveFindReplace,
-                            "Clear History immediately removes only the enabled saved history section");
-                    Require(!disk.ReadHistory(replace ? "Recent Find" : "Recent Replace", 32).empty() &&
-                                !disk.ReadHistory("Recent Files", 32).empty(),
-                            "Clear History preserves the other saved history and recent files");
-                    Require(query->GetValue() == "draft query" && replacement->GetValue() == "draft replacement",
-                            "clearing stored history preserves both current draft fields");
+                    CheckClearHistory(*settings_, frame, dialog, query, replacement, action);
                 } else if (action.StartsWith("submit-")) {
                     const bool replace = action == "submit-replace";
                     NativeSearch::Click(dialog, wxID_CANCEL);
