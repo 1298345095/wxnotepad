@@ -44,8 +44,9 @@ def print_error(executable, root, case):
 
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1"
     root.mkdir(parents=True, exist_ok=False)
-    source = root / "A.txt"
-    source.write_bytes(b"The missing-printer request must never print this file.\r\n")
+    source = root / ("MISSING 文件測試.txt" if case == "file-missing" else "A.txt")
+    if case != "file-missing":
+        source.write_bytes(b"The missing-printer request must never print this file.\r\n")
     config = root / "Notepad4.ini"
     config.write_text("[Settings2]\nUILanguage=1033\n", encoding="utf-8")
     arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/pt", str(source)]
@@ -55,11 +56,15 @@ def print_error(executable, root, case):
         arguments.append(UNKNOWN_PRINTER)
         expected = f'The printer "{UNKNOWN_PRINTER}" is not available.'
         expected_title = "Print"
+    elif case == "file-missing":
+        arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/p", str(source)]
+        expected = "Choose an existing file to open."
+        expected_title = "Could not open file"
     result = {
         "case": case,
         "expected_cases": [case],
         "arguments": arguments,
-        "source_before": digest(source),
+        "source_before": digest(source) if source.exists() else None,
         "executable_sha256": digest(executable),
         "completed_case_count": 0,
     }
@@ -72,21 +77,28 @@ def print_error(executable, root, case):
             dialog = Native(process).dialog()
             result["feedback_title"] = native.title(dialog)
             result["feedback"] = native.texts(dialog)
-            native.click(dialog, "OK", posted=True)
+            if result["feedback_title"] == "Create file?":
+                native.answer(process, "cancel", window=dialog)
+            else:
+                native.click(dialog, "OK", posted=True)
             result["exit_code"] = process.wait(timeout=10)
             assert expected in result["feedback"] and result["feedback_title"] == expected_title, result
             assert result["exit_code"] == 2, "invalid /pt requests end the request"
             result["completed_case_count"] = 1
     finally:
-        result["source_after"] = digest(source)
+        result["source_after"] = digest(source) if source.exists() else None
         result["forced_cleanup"] = process is not None and process.poll() is None
         result["processes_started"] = int(process is not None)
         result["processes_ended"] = int(process is not None and process.poll() is not None)
         if result["forced_cleanup"]:
             process.terminate()
             process.wait(timeout=10)
+        result["output_files"] = [str(path) for path in root.rglob("*.pdf")]
+        if result["source_before"] != result["source_after"]:
+            result["completed_case_count"] = 0
         (root / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         assert result["source_before"] == result["source_after"]
+        assert not result["output_files"]
     print("PASS:", case, "reports its exact feedback and exits failure")
 
 
@@ -475,7 +487,16 @@ def main():
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
     parser.add_argument(
         "--case",
-        choices=("default", "named", "named-four", "isolated", "not-receiver", "pt-missing", "pt-unknown"),
+        choices=(
+            "default",
+            "named",
+            "named-four",
+            "isolated",
+            "not-receiver",
+            "pt-missing",
+            "pt-unknown",
+            "file-missing",
+        ),
         default="default",
     )
     parser.add_argument("--printer", default=NAMED_VIRTUAL_PRINTER)

@@ -645,6 +645,10 @@ class NotepadApp final : public wxApp {
     }
 
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
+#ifdef __WXMSW__
+        // Printing reads its exact existing target; it never offers file creation or a chooser.
+        if (options.startupPrint) return StartupLoad::Load;
+#endif
         bool skipLoad = options.startup.empty();
         if (!options.ordinaryFile || options.startup.empty()) return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
         const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
@@ -709,6 +713,13 @@ class NotepadApp final : public wxApp {
                 if (result.status == OpenStatus::Failed)
                     // TRANSLATORS: wxnotepad title for failure to load the requested file.
                     wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, frame);
+#ifdef __WXMSW__
+                if (options.startupPrint) {
+                    frame->Destroy();
+                    startupExitCode_ = 2;
+                    return true;
+                }
+#endif
             }
         }
         if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
@@ -843,6 +854,11 @@ public:
             settings_ = std::make_unique<SettingsStore>();
         options = StartupOptions{};
         const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
+#ifdef __WXMSW__
+        if (options.startupPrint && options.startup.empty() && options.missingParameter.empty() &&
+            !options.unsupportedSourceCodePage.has_value())
+            options.missingParameter = "/p";
+#endif
         bool parseFeedback = options.unsupportedSourceCodePage.has_value() || !options.missingParameter.empty();
 #ifdef __WXMSW__
         parseFeedback = parseFeedback || options.invalidPrintArguments;
