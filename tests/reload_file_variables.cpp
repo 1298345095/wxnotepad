@@ -430,7 +430,32 @@ public:
                 Require(frame->DocumentPath().empty() && !frame->DocumentIsModified(),
                         "untitled Alt+F8 leaves the document unchanged");
                 std::puts("PASS: approved Reload menu and untitled native Alt+F8");
+#ifdef __WXMSW__
+                int ime = wxNOT_FOUND;
+                if (language == 1033 && settings_->values.encoding.noFileVariables &&
+                    settings_->values.encoding.noEncodingTags) {
+                    ime = frame->GetMenuBar()->FindMenuItem(wxGetTranslation("Sett&ings"),
+                                                            wxGetTranslation("Use &Inline Mode IME"));
+                    Require(ime != wxNOT_FOUND && frame->GetMenuBar()->IsChecked(ime),
+                            "actual Advanced Settings exposes the initially inline IME choice");
+                    NativeSearch::Command(frame, ime);
+                    Require(frame->Editor()->Send(Scintilla::Message::GetIMEInteraction) ==
+                                    std::to_underlying(Scintilla::IMEInteraction::Windowed) &&
+                                !frame->GetMenuBar()->IsChecked(ime),
+                            "actual Advanced command switches live native IME to Windowed");
+                }
+#endif
                 ReloadConfiguredFile(frame, *settings_);
+#ifdef __WXMSW__
+                if (ime != wxNOT_FOUND) {
+                    frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+                    Require(frame->Editor()->Send(Scintilla::Message::GetIMEInteraction) ==
+                                    std::to_underlying(Scintilla::IMEInteraction::Windowed) &&
+                                !frame->GetMenuBar()->IsChecked(ime),
+                            "Alt+F8 and ordinary Open preserve the live native IME selection");
+                    std::puts("PASS: Advanced IME choice survives native Alt+F8 and ordinary Open");
+                }
+#endif
                 CancelReload(frame);
                 CancelEncodingLoss(frame);
                 SaveDecisions(frame);
