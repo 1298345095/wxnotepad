@@ -2107,6 +2107,7 @@ msgid "Could not preserve the destination's file permissions."
 msgstr ""
 
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
+#. TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
 #: src/app/editor_print_job.cpp
 #, c-format
 msgid "Could not print \"%s\"."
@@ -5856,6 +5857,11 @@ msgstr ""
 #. TRANSLATORS: New wxnotepad help; preserve the literal option terminators - and --.
 #: src/app/main.cpp
 msgid "Use - or -- to end options and open the remaining single file path."
+msgstr ""
+
+#. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+#: src/app/main.cpp
+msgid "Use /pt <file> <printer> with exactly two arguments."
 msgstr ""
 
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.

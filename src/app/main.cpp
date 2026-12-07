@@ -51,6 +51,7 @@ struct StartupOptions : WindowRequest {
 #ifdef __WXMSW__
     bool notepadReplacement = false;
     bool printDefault = false;
+    bool invalidPrintArguments = false;
     bool unsupportedNotepadPrint = false;
 #endif
     std::optional<std::pair<bool, bool>> routing;
@@ -297,8 +298,13 @@ struct StartupOptions : WindowRequest {
         if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
             if (option.CmpNoCase("p") == 0)
                 printDefault = true;
-            else
+            else {
+                if (argc - index != 2 || wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
+                    invalidPrintArguments = true;
+                    return false;
+                }
                 unsupportedNotepadPrint = true;
+            }
             return true;
         }
 #endif
@@ -520,6 +526,13 @@ class NotepadApp final : public wxApp {
 
     bool ShowStartupMessage(const StartupOptions& options) {
 #ifdef __WXMSW__
+        if (options.invalidPrintArguments) {
+            // TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+            wxMessageBox(_("Use /pt <file> <printer> with exactly two arguments."), _("Command Line Error"),
+                         wxOK | wxICON_ERROR);
+            startupExitCode_ = 2;
+            return true;
+        }
         if (options.unsupportedNotepadPrint) {
             // User-approved #333 scope: record original startup printing for a future ticket.
             wxMessageBox(
@@ -820,7 +833,11 @@ public:
             settings_ = std::make_unique<SettingsStore>();
         options = StartupOptions{};
         const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
-        if (!parsed && !options.unsupportedSourceCodePage.has_value() && options.missingParameter.empty()) return false;
+        bool parseFeedback = options.unsupportedSourceCodePage.has_value() || !options.missingParameter.empty();
+#ifdef __WXMSW__
+        parseFeedback = parseFeedback || options.invalidPrintArguments;
+#endif
+        if (!parsed && !parseFeedback) return false;
 #ifdef __WXMSW__
         WindowsSystemIntegration::Initialize(settings_->Path());
 #endif

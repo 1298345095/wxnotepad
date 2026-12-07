@@ -2235,6 +2235,7 @@ msgid "Could not preserve the destination's file permissions."
 msgstr "无法保留目标文件的权限。"
 
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
+#. TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
 #: src/app/editor_print_job.cpp
 #, c-format
 msgid "Could not print \"%s\"."
@@ -6118,6 +6119,11 @@ msgstr "使用内嵌模式输入法(&I)"
 #: src/app/main.cpp
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr "使用单独的 - 或 -- 结束选项，并将剩余内容作为单个文件路径打开。"
+
+#. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+#: src/app/main.cpp
+msgid "Use /pt <file> <printer> with exactly two arguments."
+msgstr "请使用 /pt <文件> <打印机>，且仅提供这两个参数。"
 
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp

@@ -36,6 +36,40 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def missing_printer(executable, root):
+    from localization_native import Dialogs
+
+    assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1"
+    root.mkdir(parents=True, exist_ok=False)
+    source = root / "A.txt"
+    source.write_bytes(b"The missing-printer request must never print this file.\r\n")
+    config = root / "Notepad4.ini"
+    config.write_text("[Settings2]\nUILanguage=1033\n", encoding="utf-8")
+    arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/pt", str(source)]
+    result = {"arguments": arguments, "source_before": digest(source), "executable_sha256": digest(executable)}
+    process = None
+    try:
+        with (root / "application.log").open("xb") as log:
+            process = subprocess.Popen(arguments, cwd=root, stdout=log, stderr=subprocess.STDOUT)
+            result["pid"] = process.pid
+            native = Dialogs(root)
+            dialog = native.wait(process, "Command Line Error")
+            result["feedback"] = native.texts(dialog)
+            native.click(dialog, "OK", posted=True)
+            result["exit_code"] = process.wait(timeout=10)
+            assert "Use /pt <file> <printer> with exactly two arguments." in result["feedback"], result
+            assert result["exit_code"] == 2, "invalid /pt arguments end the request"
+    finally:
+        result["source_after"] = digest(source)
+        result["forced_cleanup"] = process is not None and process.poll() is None
+        if result["forced_cleanup"]:
+            process.terminate()
+            process.wait(timeout=10)
+        (root / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        assert result["source_before"] == result["source_after"]
+    print("PASS: /pt without its printer reports the exact argument contract and exits failure")
+
+
 def capture(executable, root):
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1", (
         "real printing requires the explicitly isolated Windows VM"
@@ -124,8 +158,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
+    parser.add_argument("--case", choices=("default", "pt-missing"), default="default")
+    parser.add_argument("--unique-evidence", action="store_true")
     args = parser.parse_args()
-    capture(args.executable.resolve(), args.output.resolve())
+    run = capture if args.case == "default" else missing_printer
+    output = args.output.resolve()
+    if args.unique_evidence:
+        output /= f"{os.getpid()}-{time.monotonic_ns()}"
+    run(args.executable.resolve(), output)
 
 
 if __name__ == "__main__":

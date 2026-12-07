@@ -159,3 +159,6 @@ if(WIN32)
     add_dependencies(ime_mode_change wxnotepad_catalogs)
     add_subdirectory(tests/ime_mode_change)
 endif()
+
+# Append startup-printing acceptance after every pre-existing registration.
+add_subdirectory(tests/startup_printing)
