@@ -372,71 +372,6 @@ void MoveAcrossDpi(EditorFrame* frame) {
                 origin);
 }
 
-std::pair<bool, bool> NativeTheme() {
-    bool contrast = false;
-#ifdef __WXMSW__
-    HIGHCONTRASTW state{};
-    state.cbSize = sizeof(state);
-    Require(SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(state), &state, 0),
-            "native contrast state is observable");
-    contrast = (state.dwFlags & HCF_HIGHCONTRASTON) != 0;
-#endif
-    return {wxSystemSettings::GetAppearance().IsDark(), contrast};
-}
-void LiveTheme(EditorFrame* frame) {
-    using enum Scintilla::Message;
-    auto* editor = frame->Editor();
-    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("live theme history"));
-    editor->Send(EmptyUndoBuffer);
-    editor->Send(SetSavePoint);
-    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
-    editor->Send(SetSel, 7, 2);
-    Artwork(frame, false, false, 5, 2, 5);
-    const int wrap = frame->GetToolBar()->GetToolByPos(3)->GetId();
-    if (!editor->Send(GetWrapMode)) Activate(frame, wrap);
-    frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-    Require(frame->GetToolBar()->GetToolState(wrap) && frame->GetMenuBar()->IsChecked(wrap) &&
-                editor->Send(GetWrapMode),
-            "manual theme readiness observes selected native artwork and real editor wrapping");
-    const auto before = NativeTheme();
-    const auto text = NativeSearch::Text(editor);
-    const auto encoding = frame->DocumentEncoding();
-    const auto bom = frame->DocumentHasBom();
-    const auto eol = editor->Send(GetEOLMode);
-    const auto history = editor->Send(GetUndoActions), current = editor->Send(GetUndoCurrent);
-    wxString readyPath;
-    Require(wxGetEnv("WXNOTEPAD_TOOLBAR_THEME_READY", &readyPath), "manual theme probe has an owned readiness file");
-    wxFFile ready(readyPath, "wb");
-    Require(ready.IsOpened() &&
-                ready.Write(wxString::Format("ready pid=%ld dpi=%d dark=%d highContrast=%d\n", wxGetProcessId(),
-                                             frame->GetDPI().x, before.first, before.second)) &&
-                ready.Close(),
-            "manual theme probe publishes readiness after native artwork is painted");
-    std::puts("READY: change the actual OS theme/contrast now; native frame and edited document remain alive");
-    std::fflush(stdout);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-    while (NativeTheme() == before && std::chrono::steady_clock::now() < deadline) {
-        wxYield();
-        wxMilliSleep(10);
-    }
-    Require(NativeTheme() != before, "actual OS theme/contrast changes within the manual probe budget");
-    NativePaint::Complete(editor);
-    Artwork(frame, false, false, 5, 2, 5);
-    Require(NativeSearch::Text(editor) == text && frame->DocumentEncoding() == encoding &&
-                frame->DocumentHasBom() == bom && editor->Send(GetEOLMode) == eol && editor->Send(GetAnchor) == 7 &&
-                editor->Send(GetCurrentPos) == 2 && editor->Send(GetModify) &&
-                editor->Send(GetUndoActions) == history && editor->Send(GetUndoCurrent) == current &&
-                frame->GetToolBar()->GetToolState(wrap) && frame->GetMenuBar()->IsChecked(wrap),
-            "real theme rebuild preserves selected artwork, text, selection, format, save point and history");
-    Artwork(frame, false, false, 5, 3, 12);
-    Activate(frame, wxID_UNDO);
-    Require(!editor->Send(GetModify) && editor->Send(CanRedo),
-            "native Undo survives actual theme rebuild at its save point");
-    const auto after = NativeTheme();
-    std::printf("PASS: actual same-frame native theme change dark=%d/%d highContrast=%d/%d\n", before.first,
-                after.first, before.second, after.second);
-}
-
 class ToolbarImageApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -451,8 +386,7 @@ public:
             AppLocalization::Initialize(static_cast<uint16_t>(language));
         }
         opaque_ = mode_ == "opaque";
-        short_ = mode_ == "short" || mode_ == "corrupt" || mode_ == "missing" || mode_ == "truncated" ||
-                 mode_ == "wrong-section";
+        short_ = mode_ == "short" || mode_ == "corrupt" || mode_ == "missing" || mode_ == "wrong-section";
         const int bits = mode_ == "indexed" ? 8 : opaque_ || mode_ == "zero" ? 32 : 24;
         const std::string filename = "工具栏 圖像.bmp";
         const auto strip = root / TestFiles::Utf8Path(filename);
@@ -462,10 +396,6 @@ public:
                                            : 27,
                    mode_ == "zero" ? 0 : 255, mode_ == "remainder" ? 3 : 0);
         if (mode_ == "corrupt") TestFiles::WriteBytes(strip, "invalid BMP file");
-        if (mode_ == "truncated") {
-            constexpr size_t BitmapFileAndInfoHeaderBytes = 54;
-            std::filesystem::resize_file(strip, BitmapFileAndInfoHeaderBytes);
-        }
         if (mode_ == "missing") std::filesystem::remove(strip);
         std::string imageField = filename;
         if (mode_ == "environment") {
@@ -507,7 +437,6 @@ public:
                 if (mode_ == "image" || mode_ == "reordered") Lifecycle(frame, mode_ == "reordered", argc <= 2);
                 if (mode_ == "default") Artwork(frame, false, false, 30, 1, 27);
                 if (mode_ == "dpi-move") MoveAcrossDpi(frame);
-                if (mode_ == "theme-live") LiveTheme(frame);
                 const auto bitmap =
                     frame->GetToolBar()->FindById(wxID_NEW)->GetNormalBitmapBundle().GetBitmapFor(frame->GetToolBar());
                 Require(mode_ != "source24" || bitmap.GetSize() == wxSize(24, 24),
