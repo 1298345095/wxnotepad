@@ -1,4 +1,5 @@
 #include "native_key_helpers.h"
+#include "native_ime_helpers.h"
 #include "app/localization.h"
 #include "app/status_fields.h"
 #include "file_helpers.h"
@@ -10,40 +11,19 @@
 namespace {
 using Scintilla::Message;
 using Clock = std::chrono::steady_clock;
+using NativeIme::Composition;
 constexpr auto PhaseTimeout = std::chrono::seconds(5);
 constexpr int PollMilliseconds = 30;
-
-std::string Composition(HIMC context, DWORD field) {
-    const auto bytes = ImmGetCompositionStringW(context, field, nullptr, 0);
-    if (bytes <= 0) return {};
-    std::wstring text(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
-    const auto copied = ImmGetCompositionStringW(context, field, text.data(), bytes);
-    if (copied <= 0) return {};
-    text.resize(static_cast<size_t>(copied) / sizeof(wchar_t));
-    return wxString(text).utf8_string();
-}
 
 class ImeModeChangeApp final : public wxApp {
 public:
     bool OnInit() override {
         wxLog::SetActiveTarget(new wxLogStderr);
-        if (!wxGetenv("WXNOTEPAD_TEST_PINYIN")) {
-            std::puts("SKIP: real Microsoft Pinyin mode changes require WXNOTEPAD_TEST_PINYIN=1");
-            result_ = 77;
-            return true;
-        }
-        const int count = GetKeyboardLayoutList(0, nullptr);
-        std::vector<HKL> layouts(static_cast<size_t>(count));
-        GetKeyboardLayoutList(count, layouts.data());
-        HKL chinese = nullptr;
-        for (const auto layout : layouts)
-            if (LOWORD(reinterpret_cast<uintptr_t>(layout)) == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
-                chinese = layout;
-        if (!chinese) {
-            std::puts("SKIP: an installed Simplified Chinese input method is required");
-            result_ = 77;
-            return true;
-        }
+        const auto chinese =
+            NativeIme::PreparePinyinLayout(result_, NativeIme::LayoutMatch::Last,
+                                           "SKIP: real Microsoft Pinyin mode changes require WXNOTEPAD_TEST_PINYIN=1",
+                                           "SKIP: an installed Simplified Chinese input method is required");
+        if (!chinese) return true;
         previousLayout_ = ActivateKeyboardLayout(chinese, 0);
         technology_ = argc > 1 ? wxAtoi(argv[1]) : 0;
         initiallyInline_ = argc > 2 ? wxAtoi(argv[2]) != 0 : true;
@@ -225,10 +205,7 @@ private:
     void Finish(int result) {
         result_ = result;
         timer_.Stop();
-        if (const auto context = ImmGetContext(window_)) {
-            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-            ImmReleaseContext(window_, context);
-        }
+        NativeIme::CancelComposition(window_);
         RemoveWindowSubclass(window_, Observe, 1);
         frame_->Destroy();
         if (previousLayout_) ActivateKeyboardLayout(previousLayout_, 0);
