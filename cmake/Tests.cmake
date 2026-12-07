@@ -133,3 +133,9 @@ if(WIN32)
     add_gui_program(run_admin_failure tests/run_admin_failure.cpp app_shell)
 endif()
 add_subdirectory(tests/run_admin)
+
+# Append Windows integration cases after every existing subdirectory registration.
+if(WIN32)
+    add_gui_program(system_integration tests/system_integration.cpp app_shell)
+    add_subdirectory(tests/system_integration)
+endif()

@@ -54,6 +54,7 @@ wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 | `ns` | Match an existing window only for the same file. |
 | `r` | Reuse an available window. |
 | `rs` | Reuse without a file; otherwise match only the same file. |
+| `z notepad.exe` | Windows Notepad replacement compatibility: consume the debugged executable, then open the remaining single filename. Printing through `/p` or `/pt` in this context is explicitly unsupported and exits with failure. Ordinary placement switches outside `/z` keep their existing meanings. |
 | `?` | Show help in the configured interface language. |
 
 `g` and `G` are case sensitive. Zero means the first line; a negative line or a

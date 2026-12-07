@@ -886,6 +886,11 @@ msgstr "选择语法高亮(&S)...\tF12"
 msgid "&System"
 msgstr "跟随系统(&S)"
 
+#. TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&System Integration..."
+msgstr "系统集成(&S)..."
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_TABSETTINGS.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Tab Settings..."
@@ -1258,6 +1263,10 @@ msgstr "ActionScript"
 msgid "Add to Favorites"
 msgstr "添加到收藏夹"
 
+#: src/app/windows_system_integration.cpp
+msgid "Add wxnotepad to Windows Explorer's context menu."
+msgstr "将 wxnotepad 添加到 Windows 资源管理器右键菜单。"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Alias"
 msgstr "别名"
@@ -1318,6 +1327,10 @@ msgstr "Apache 配置"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Appea&rance"
 msgstr "外观(&R)"
+
+#: src/app/windows_system_integration.cpp
+msgid "Application name:"
+msgstr "应用程序名称："
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Applies to literal searches. Use word boundaries in a regular expression."
@@ -1987,6 +2000,10 @@ msgstr "配置文件"
 msgid "Constant"
 msgstr "常量"
 
+#: src/app/windows_system_integration.cpp
+msgid "Context menu text:"
+msgstr "右键菜单文字："
+
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Continuation &indent:"
 msgstr "续行缩进(&I)："
@@ -2070,6 +2087,10 @@ msgstr "复制为富文本(&R)"
 #, c-format
 msgid "Could not access %s"
 msgstr "无法访问 %s"
+
+#: src/app/windows_system_integration.cpp
+msgid "Could not apply system integration settings: "
+msgstr "无法应用系统集成设置："
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
@@ -2227,6 +2248,10 @@ msgstr "无法读取文件属性：%s"
 msgid "Could not read file permissions: %s"
 msgstr "无法读取文件权限：%s"
 
+#: src/app/windows_system_integration.cpp
+msgid "Could not read system registration: "
+msgstr "无法读取系统注册信息："
+
 #: src/document/document_session.cpp
 msgid "Could not read the complete file."
 msgstr "无法完整读取文件。"
@@ -2278,6 +2303,15 @@ msgstr "无法保存文件"
 #: src/app/window_position.cpp
 msgid "Could not save settings"
 msgstr "无法保存设置"
+
+#: src/app/windows_system_integration.cpp
+msgid "Could not save the system recent-files preference."
+msgstr "无法保存系统最近文件选项。"
+
+#: src/app/windows_system_integration.cpp
+#, c-format
+msgid "Could not set application identity (0x%08lX)."
+msgstr "无法设置应用程序标识 (0x%08lX)。"
 
 #. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
 #: src/app/editor_frame_commands.cpp
@@ -2592,7 +2626,7 @@ msgid "EUC Korean"
 msgstr "EUC 韩语"
 
 #. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
-#: src/app/file_properties_links.cpp
+#: src/app/file_properties_links.cpp src/app/windows_system_integration.cpp
 msgid "Edit with wxnotepad"
 msgstr "使用 wxnotepad 编辑"
 
@@ -2621,6 +2655,10 @@ msgstr "启用定期备份(&P)。"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Enable LaTe&X Input Method"
 msgstr "启用 LaTeX 输入法(&X)"
+
+#: src/app/windows_system_integration.cpp
+msgid "Enable Taskbar Jump List."
+msgstr "启用任务栏跳转列表。"
 
 #: src/app/dialogs/enclose_selection_dialog.cpp
 msgid "Enclose Selection"
@@ -2708,6 +2746,10 @@ msgstr "示例列表"
 #: src/app/document_tools.cpp
 msgid "Execute &Document\tCtrl+L"
 msgstr "执行文档(&D)\tCtrl+L"
+
+#: src/app/windows_system_integration.cpp
+msgid "Existing registration uses another executable or application identity: "
+msgstr "现有注册使用其他可执行文件或应用程序标识："
 
 #. TRANSLATORS: Original IDS_ERR_PREVWINDISABLED; wxnotepad is the application name.
 #: src/app/window_routing.cpp
@@ -4469,6 +4511,10 @@ msgstr "打印缩放比例"
 msgid "Print zoom (%d%% to %d%%):"
 msgstr "打印缩放（%d%% 至 %d%%）："
 
+#: src/app/main.cpp
+msgid "Printing through Windows Notepad replacement is not supported yet."
+msgstr "暂不支持通过 Windows 记事本替代模式启动打印。"
+
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
@@ -4670,6 +4716,10 @@ msgstr "全部替换(&A)"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace &with:"
 msgstr "替换为(&H):"
+
+#: src/app/windows_system_integration.cpp
+msgid "Replace Windows Notepad via registry."
+msgstr "通过注册表替代 Windows 记事本。"
 
 #. TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -5395,6 +5445,14 @@ msgstr "符号表 *var"
 msgid "Syntax schemes"
 msgstr "语法高亮方案"
 
+#: src/app/windows_system_integration.cpp
+msgid "System Integration"
+msgstr "系统集成"
+
+#: src/app/windows_system_integration.cpp
+msgid "System Integration (requires Administrator privileges)"
+msgstr "系统集成（需要管理员权限）"
+
 #: src/app/language_commands.cpp
 msgid "System Language"
 msgstr "系统语言"
@@ -5402,6 +5460,10 @@ msgstr "系统语言"
 #: src/syntax/generated/style_profiles.h
 msgid "System Task and Function"
 msgstr "系统任务和函数"
+
+#: src/app/windows_system_integration.cpp
+msgid "System integration settings applied and read back successfully."
+msgstr "系统集成设置已应用并成功读取验证。"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_LINECOMMENT.
 #: src/app/editor_frame_edit_commands.cpp
@@ -5537,6 +5599,10 @@ msgstr "泰语 (TIS-620, Windows-874, ISO 8859-11)"
 msgid "The Korean Hanja dictionary is unavailable or failed."
 msgstr "韩语汉字词典不可用或转换失败。"
 
+#: src/app/windows_system_integration.cpp
+msgid "The Notepad replacement changed while this dialog was open. It was left unchanged."
+msgstr "对话框打开期间，记事本替代设置已被其他程序更改。该设置未作修改。"
+
 #: src/app/editor_frame_transliteration.cpp
 msgid "The Windows transliteration service is unavailable or failed."
 msgstr "Windows 转写服务不可用或执行失败。"
@@ -5630,6 +5696,10 @@ msgstr "文件不是有效的 UTF-8。未采用其他编码。"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "The line endings in this file are not consistent:"
 msgstr "该文件中的换行符不一致:"
+
+#: src/app/windows_system_integration.cpp
+msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
+msgstr "无法确认所选设置。对话框现已显示实际系统状态。"
 
 #. TRANSLATORS: New wxnotepad unsupported-source-encoding error; %u is its numeric code page.
 #: src/app/main.cpp src/document/document_session.cpp
@@ -6037,6 +6107,10 @@ msgstr "使用大工具栏(&G)"
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Use Scheme Tab Settings"
 msgstr "使用文件类型设置"
+
+#: src/app/windows_system_integration.cpp
+msgid "Use Tools > Run as Administrator to change these settings."
+msgstr "请使用“工具 > 以管理员身份运行”更改这些设置。"
 
 #. TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
 #: src/app/dialogs/find_replace_appearance.cpp
