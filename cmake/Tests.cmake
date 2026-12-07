@@ -152,3 +152,10 @@ add_subdirectory(tests/ime_settings)
 add_gui_program(reload_file_variables tests/reload_file_variables.cpp app_shell)
 add_dependencies(reload_file_variables wxnotepad_catalogs)
 add_subdirectory(tests/reload_file_variables)
+
+# Append the approved active-composition rule after all prior registrations.
+if(WIN32)
+    add_gui_program(ime_mode_change tests/ime_mode_change.cpp app_shell)
+    add_dependencies(ime_mode_change wxnotepad_catalogs)
+    add_subdirectory(tests/ime_mode_change)
+endif()

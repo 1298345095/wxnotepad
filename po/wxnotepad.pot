@@ -1851,6 +1851,11 @@ msgstr ""
 msgid "Comments"
 msgstr ""
 
+#. TRANSLATORS: IME mode cannot change while its current composition is active.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Commit or cancel the current IME input before switching modes."
+msgstr ""
+
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Complete &Word\tAlt+/"
 msgstr ""

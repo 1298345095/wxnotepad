@@ -1972,6 +1972,11 @@ msgstr "注释"
 msgid "Comments"
 msgstr "注释"
 
+#. TRANSLATORS: IME mode cannot change while its current composition is active.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Commit or cancel the current IME input before switching modes."
+msgstr "请先提交或取消当前输入法组合串，再切换模式。"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_COMPLETEWORD.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Complete &Word\tAlt+/"
@@ -6319,15 +6324,15 @@ msgstr "Windows-1256"
 msgid "Windows: /option, -option and --option."
 msgstr "Windows：/选项、-选项和 --选项。"
 
-#. TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS misleading original name.
-#: src/app/editor_frame_commands.cpp
-msgid "With File &Variables\tAlt+F8"
-msgstr "应用文件变量(&V)\tAlt+F8"
-
 #. TRANSLATORS: Open the source encoding chooser for this file (IDM_RECODE_SELECT).
 #: src/app/editor_frame_commands.cpp
 msgid "With &Encoding...\tF8"
 msgstr "指定编码(&W)...\tF8"
+
+#. TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS's misleading original name.
+#: src/app/editor_frame_commands.cpp
+msgid "With File &Variables\tAlt+F8"
+msgstr "应用文件变量(&V)\tAlt+F8"
 
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Word"
