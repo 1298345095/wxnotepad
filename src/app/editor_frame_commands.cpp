@@ -203,6 +203,8 @@ void EditorFrame::AppendReloadEncodingCommands(wxMenu* reload) {
     // TRANSLATORS: Open the source encoding chooser for this file (IDM_RECODE_SELECT).
     append(_("With &Encoding...\tF8"), [this] { return ReloadWithEncoding(); });
     reload->AppendSeparator();
+    // TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS's misleading original name.
+    append(_("With File &Variables\tAlt+F8"), [this] { return ReloadWithFileVariables(); });
     AppendLargeFileModeCommand(reload, true);
 }
 

@@ -6314,6 +6314,11 @@ msgstr "Windows-1256"
 msgid "Windows: /option, -option and --option."
 msgstr "Windows：/选项、-选项和 --选项。"
 
+#. TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS misleading original name.
+#: src/app/editor_frame_commands.cpp
+msgid "With File &Variables\tAlt+F8"
+msgstr "应用文件变量(&V)\tAlt+F8"
+
 #. TRANSLATORS: Open the source encoding chooser for this file (IDM_RECODE_SELECT).
 #: src/app/editor_frame_commands.cpp
 msgid "With &Encoding...\tF8"

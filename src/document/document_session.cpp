@@ -364,6 +364,9 @@ struct PlanDocumentLoad {
         return {intent.source, intent.decoding, {}, &intent.beforeReplace};
     }
     LoadPlan operator()(DocumentLoad::Reload) const { return {CurrentPath(), {}, document.CurrentEncoding()}; }
+    LoadPlan operator()(const DocumentLoad::ReloadWithFileVariables& intent) const {
+        return {CurrentPath(), {}, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead};
+    }
     LoadPlan operator()(DocumentLoad::ReloadWithEncoding intent) const { return {CurrentPath(), intent.encoding, {}}; }
     LoadPlan operator()(const DocumentLoad::ReloadAsUtf8& intent) const {
         return {CurrentPath(), FileEncoding::Utf8, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead};
@@ -657,6 +660,13 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
                                  const std::function<void()>& configureLoadedDocument) {
     const auto plan = std::visit(PlanDocumentLoad{*this}, intent);
     if (!plan.source) return {OpenStatus::Cancelled, {}};
+    auto options = encodingOptions_;
+    if (std::holds_alternative<DocumentLoad::ReloadWithFileVariables>(intent)) {
+        // Approved #366 behavior: enable metadata for this read without
+        // changing preferences, including while a native dialog is running.
+        options.noFileVariables = false;
+        options.noEncodingTags = false;
+    }
     // Notepad4 FileLoad compares the supplied spelling before canonicalizing the
     // load path. Do not turn distinct spellings or file-system aliases into reloads.
 #ifdef __WXMSW__
@@ -679,8 +689,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     const bool wasModified = IsModified();
     if (plan.decisionTiming == LoadDecisionTiming::BeforeRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
-    auto candidate =
-        ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding, plan.currentNativeCodePage);
+    auto candidate = ReadDocument(loadPath, plan.decoding, options, plan.weakEncoding, plan.currentNativeCodePage);
     if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
@@ -689,8 +698,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && wasModified && !IsModified()) {
         // Release the old decoded text before allocating another whole-file read.
         candidate.emplace<wxString>();
-        candidate =
-            ReadDocument(loadPath, plan.decoding, encodingOptions_, plan.weakEncoding, plan.currentNativeCodePage);
+        candidate = ReadDocument(loadPath, plan.decoding, options, plan.weakEncoding, plan.currentNativeCodePage);
         if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
     }
     auto& loaded = std::get<LoadedDocument>(candidate);

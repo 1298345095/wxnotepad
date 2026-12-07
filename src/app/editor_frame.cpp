@@ -1157,6 +1157,11 @@ OpenResult EditorFrame::ReloadWithEncoding() {
     return LoadFile(DocumentLoad::ReloadWithEncoding{*encoding});
 }
 
+OpenResult EditorFrame::ReloadWithFileVariables() {
+    return LoadFile(DocumentLoad::ReloadWithFileVariables{
+        [this] { return ConfirmDiscardChanges(_("Save changes to %s before reloading?")); }});
+}
+
 OpenResult EditorFrame::ReloadAsUtf8() {
     if (document_.Path().empty()) return {OpenStatus::Cancelled, {}};
     // Original CMD_RELOADUTF8 uses FileLoad(Reload), including FileSave(Ask)

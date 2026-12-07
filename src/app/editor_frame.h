@@ -67,6 +67,7 @@ public:
     OpenResult OpenAs(FileEncoding encoding);
     OpenResult Revert();
     OpenResult ReloadWithEncoding();
+    OpenResult ReloadWithFileVariables();
     OpenResult ReloadAsUtf8();
     OpenResult ReloadCurrentFile(bool followEnd = false);
     bool DocumentHasUtf8Bom() const { return document_.HasUtf8Bom(); }

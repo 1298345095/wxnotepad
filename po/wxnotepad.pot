@@ -6056,6 +6056,11 @@ msgstr ""
 msgid "With &Encoding...\tF8"
 msgstr ""
 
+#. TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS's misleading original name.
+#: src/app/editor_frame_commands.cpp
+msgid "With File &Variables\tAlt+F8"
+msgstr ""
+
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Word"
 msgstr ""
