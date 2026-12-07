@@ -6042,6 +6042,15 @@ msgstr ""
 msgid "Windows (CR+LF)"
 msgstr ""
 
+#. TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+#: src/app/main.cpp
+msgid ""
+"Windows Notepad replacement:\n"
+"/z <notepad.exe> /p <file>\n"
+"/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+"Prints an existing readable file in a separate window. /pt accepts two or four arguments; in the four-argument form the final two are ignored and may be empty."
+msgstr ""
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"
 msgstr ""

@@ -404,13 +404,13 @@ bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver, PrintT
     for (int index = 0; index < job.PageCount(); ++index) {
         const int page = index + 1;
         if ((dialog.Flags & PD_PAGENUMS) && (page < dialog.nFromPage || page > dialog.nToPage)) continue;
-        dc.StartPage();
+        if (::StartPage(dialog.hDC) <= 0) return false;
         const bool drawn = job.Draw(surface, area, index);
-        dc.EndPage();
+        if (::EndPage(dialog.hDC) <= 0) return false;
         if (!drawn) return false;
     }
+    if (::EndDoc(dialog.hDC) <= 0) return false;
     document.dc = nullptr;
-    dc.EndDoc();
     return true;
 }
 #endif

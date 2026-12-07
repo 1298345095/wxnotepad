@@ -6485,6 +6485,15 @@ msgstr "此桌面不支援整窗透明。"
 msgid "Windows (CR+LF)"
 msgstr "Windows (CR+LF)"
 
+#. TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+#: src/app/main.cpp
+msgid ""
+"Windows Notepad replacement:\n"
+"/z <notepad.exe> /p <file>\n"
+"/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+"Prints an existing readable file in a separate window. /pt accepts two or four arguments; in the four-argument form the final two are ignored and may be empty."
+msgstr "Windows 記事本取代：\n/z <notepad.exe> /p <檔案>\n/z <notepad.exe> /pt <檔案> <印表機> [<相容項1> <相容項2>]\n在獨立視窗中列印現存且可讀取的檔案。/pt 接受兩個或四個參數；四參數形式的最後兩個會被忽略，且允許為空。"
+
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"
 msgstr "Windows-1251"

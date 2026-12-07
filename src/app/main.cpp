@@ -510,6 +510,12 @@ wxString StartupHelp() {
 #ifdef __WXMSW__
     // TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
     text += "\n\n" + _("Windows: /option, -option and --option.");
+    // TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+    text += "\n\n" + _("Windows Notepad replacement:\n"
+                       "/z <notepad.exe> /p <file>\n"
+                       "/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+                       "Prints an existing readable file in a separate window. /pt accepts two or four arguments; "
+                       "in the four-argument form the final two are ignored and may be empty.");
 #else
     // TRANSLATORS: New wxnotepad help; -option and --option are option spellings, / is the literal path prefix.
     text += "\n\n" + _("Linux: -option and --option; / starts an absolute file path.");
@@ -726,7 +732,10 @@ class NotepadApp final : public wxApp {
         if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
         // Explicit No/fileless startup imports into the blank document. A
         // failed target load keeps the existing clean fallback instead.
-        const bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
+        bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
+#ifdef __WXMSW__
+        importClipboard = importClipboard && !options.startupPrint;
+#endif
 #ifdef __WXGTK__
         if (startupClipboardCapture_.DeferredForDialog()) {
             frame->Hide();
@@ -793,7 +802,11 @@ class NotepadApp final : public wxApp {
             frame->Show();
             frame->Editor()->SetFocus();
         }
-        if (options.pasteBoard) frame->StartPasteBoard();
+        bool startPasteBoard = options.pasteBoard;
+#ifdef __WXMSW__
+        startPasteBoard = startPasteBoard && !options.startupPrint;
+#endif
+        if (startPasteBoard) frame->StartPasteBoard();
         // The pinned original uses a separate "B" window class for /b:
         // ordinary reuse requests must not replace its current document.
         bool receiveOpenRequests = !options.pasteBoard;
