@@ -301,8 +301,7 @@ private:
     void AppendSettingsCommands(wxMenu* view);
     void AppendUILanguageCommands(wxMenu* settings);
     void ChooseUILanguage(uint16_t language);
-    bool LaunchWindow(bool currentFile, bool elevated = false, const wxString* relaunchPath = nullptr,
-                      bool cascade = true);
+    bool LaunchWindow(bool currentFile, bool elevated = false);
     bool HandleCommandKey(const wxKeyEvent& event);
     bool HandlePositionKey(const wxKeyEvent& event);
     void ModifyNumber(bool increase);

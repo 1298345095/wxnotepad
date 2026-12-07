@@ -175,12 +175,13 @@ bool EditorFrame::Restart() {
 #ifdef __WXMSW__
 bool EditorFrame::RunAsAdministrator() {
     if (WindowsElevation::IsElevated()) return false;
-    const wxString previousPath = document_.Path();
     // Original manual RelaunchElevated always uses FileSave(Ask), independent
     // of SaveBeforeRunningTools. Discard leaves the dirty original alive.
     if (!ConfirmDiscardChanges(_("Save changes to %s before restarting?"))) return false;
     SaveSettings(false);
-    if (!LaunchWindow(true, true, &previousPath, previousPath != document_.Path())) return false;
+    // Approved #332 correction: after Save As, hand off the successfully saved
+    // current path. The pinned original snapshots the old path before asking.
+    if (!LaunchWindow(true, true)) return false;
     if (!document_.IsModified()) {
         fileChangeMonitor_.Stop();
         Destroy();
@@ -243,12 +244,12 @@ void EditorFrame::SetStartupTitleExcerpt(const wxString& excerpt) {
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
-bool EditorFrame::LaunchWindow(bool currentFile, bool elevated, const wxString* relaunchPath, bool cascade) {
-    const wxString path = relaunchPath ? *relaunchPath : document_.Path();
+bool EditorFrame::LaunchWindow(bool currentFile, bool elevated) {
+    const auto& path = document_.Path();
     wxRect normal(wxPoint(0, 0), normalWindowPosition_.normal.GetSize());
 #ifdef __WXMSW__
     // Original Notepad4::GetRelaunchParameters(NewWindow | EmptyWindow).
-    const int cascadeOffsetPixels = cascade ? 10 : 0;
+    const int cascadeOffsetPixels = elevated ? 0 : 10;
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(placement);
     if (!GetWindowPlacement(static_cast<HWND>(GetHandle()), &placement)) return false;
@@ -261,8 +262,6 @@ bool EditorFrame::LaunchWindow(bool currentFile, bool elevated, const wxString* 
     if (normal.GetX() + normal.GetWidth() > monitor.rcWork.right ||
         normal.GetY() + normal.GetHeight() > monitor.rcWork.bottom)
         normal.SetPosition(wxPoint(monitor.rcMonitor.left, monitor.rcMonitor.top));
-#else
-    (void)cascade;
 #endif
     const wxString executable = wxStandardPaths::Get().GetExecutablePath();
     const wxString position = wxString::Format("%d,%d,%d,%d,%d", normal.GetX(), normal.GetY(), normal.GetWidth(),
