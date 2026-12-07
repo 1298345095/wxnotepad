@@ -211,7 +211,8 @@ void CheckMenu(EditorFrame* frame) {
 #ifdef __WXMSW__
     // Pinned Notepad4.rc: Font Quality follows Rendering Technology and has
     // its own Default command, separate from Scheme / Style Theme / Default.
-    Order(advanced, {"Rendering Technology", "Font Quality", "System Integration...", "Open Notepad4.ini"});
+    Order(advanced, {"Rendering Technology", "Font Quality", "Use Inline Mode IME", "System Integration...",
+                     "Open Notepad4.ini"});
     Order(Submenu(advanced, "Rendering Technology"), {"Legacy GDI", "Direct2D"});
     Order(Submenu(advanced, "Font Quality"), {"Default", "None", "Standard", "ClearType"});
 #else

@@ -5843,6 +5843,11 @@ msgid ""
 "Positions are one-based. A negative line jumps to the end; a negative column counts characters without expanding tabs."
 msgstr ""
 
+#. TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Use &Inline Mode IME"
+msgstr ""
+
 #. TRANSLATORS: New wxnotepad help; preserve the literal option terminators - and --.
 #: src/app/main.cpp
 msgid "Use - or -- to end options and open the remaining single file path."

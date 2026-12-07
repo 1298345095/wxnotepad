@@ -244,6 +244,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.fontQuality = std::clamp(document_.ReadInt("FontQuality", defaults.fontQuality),
                                     std::to_underlying(Scintilla::FontQuality::QualityDefault),
                                     std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
+    values.useInlineIME = document_.ReadBool("UseInlineIME", defaults.useInlineIME);
     int caretStyle = document_.ReadInt("CaretStyle", defaults.caret.lineWidth);
     values.caret.blockAfterSelection = caretStyle >= 100;
     caretStyle %= 100;
@@ -589,6 +590,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
 #ifdef __WXMSW__
     document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
     document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
+    document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
 #endif
     document_.WriteInt("CaretStyle",
                        values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +

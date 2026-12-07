@@ -6104,6 +6104,11 @@ msgstr ""
 "\n"
 "位置从 1 开始。负行号跳至文件末尾；负列号按字符计数，不展开制表符。"
 
+#. TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Use &Inline Mode IME"
+msgstr "使用内嵌模式输入法(&I)"
+
 #. TRANSLATORS: New wxnotepad help; preserve the literal option terminators - and --.
 #: src/app/main.cpp
 msgid "Use - or -- to end options and open the remaining single file path."
