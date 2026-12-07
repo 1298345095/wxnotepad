@@ -337,16 +337,17 @@ private:
 };
 
 #ifdef __WXMSW__
-bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver) {
+bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver, bool defaultPrinter = false) {
     // Match the original common dialog, including its Win11 native host and
     // driver-managed copies. The chosen HDC goes through the wxSTC-style bridge.
     constexpr WORD maxNativePage = 65535;
-    auto draft = CopyPrinterData(driver);
+    auto draft = defaultPrinter ? wxPrintData{} : CopyPrinterData(driver);
     auto& native = *static_cast<wxWindowsPrintNativeData*>(draft.GetNativeData());
     PRINTDLGW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = static_cast<HWND>(parent.GetHandle());
     dialog.Flags = PD_USEDEVMODECOPIES | PD_RETURNDC | (job.HasSelection() ? PD_SELECTION : PD_NOSELECTION);
+    if (defaultPrinter) dialog.Flags |= PD_RETURNDEFAULT;
     dialog.nMinPage = 1;
     dialog.nMaxPage = maxNativePage;
     dialog.nFromPage = 1;
@@ -529,4 +530,20 @@ void Print(wxWindow& parent, EditorControl& editor, const wxString& title, Print
     // TRANSLATORS: Title of the print failure message.
     wxMessageBox(message, _("Print"), wxOK | wxICON_ERROR, &parent);
 }
+
+#ifdef __WXMSW__
+bool PrintDefault(wxWindow& parent, EditorControl& editor, const wxString& title, PrintOptions& options) {
+    try {
+        wxPrintData driver;
+        PrintBuffer job(editor, title, options);
+        if (NativePrint(parent, job, driver, true)) return true;
+    } catch (const std::exception&) {
+        // Startup printing uses the same native job and error feedback as File / Print.
+    }
+    // TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
+    const auto message = wxString::Format(_("Could not print \"%s\"."), title);
+    wxMessageBox(message, _("Print"), wxOK | wxICON_ERROR, &parent);
+    return false;
+}
+#endif
 } // namespace EditorPrinting

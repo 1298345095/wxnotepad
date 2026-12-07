@@ -12,4 +12,7 @@ int InitializeMargins(PrintOptions& options);
 wxPrintData CopyPrinterData(const wxPrintData& original);
 void PageSetup(wxWindow& parent, PrintOptions& options, wxPrintData& driver);
 void Print(wxWindow& parent, EditorControl& editor, const wxString& title, PrintOptions& options, wxPrintData& driver);
+#ifdef __WXMSW__
+bool PrintDefault(wxWindow& parent, EditorControl& editor, const wxString& title, PrintOptions& options);
+#endif
 } // namespace EditorPrinting

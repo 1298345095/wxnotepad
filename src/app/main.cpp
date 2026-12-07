@@ -2,6 +2,7 @@
 #include "app/windows_system_integration.h"
 #endif
 #include "app/editor_frame.h"
+#include "app/editor_printing.h"
 #include "app/dialogs/document_dialogs.h"
 #include <utility>
 #include "app/localization.h"
@@ -49,6 +50,7 @@ struct StartupOptions : WindowRequest {
     bool startInTray = false;
 #ifdef __WXMSW__
     bool notepadReplacement = false;
+    bool printDefault = false;
     bool unsupportedNotepadPrint = false;
 #endif
     std::optional<std::pair<bool, bool>> routing;
@@ -293,7 +295,10 @@ struct StartupOptions : WindowRequest {
             return true;
         }
         if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
-            unsupportedNotepadPrint = true;
+            if (option.CmpNoCase("p") == 0)
+                printDefault = true;
+            else
+                unsupportedNotepadPrint = true;
             return true;
         }
 #endif
@@ -779,6 +784,13 @@ class NotepadApp final : public wxApp {
         startupClipboardCapture_.Complete();
 #ifdef __WXMSW__
         if (!WindowsElevation::AcknowledgeReady(options.elevationReady)) return false;
+        if (options.printDefault && opened) {
+            frame->CallAfter([this, frame] {
+                const auto title = wxFileName(frame->DocumentPath()).GetFullName();
+                if (EditorPrinting::PrintDefault(*frame, *frame->Editor(), title, settings_->values.printing))
+                    frame->Close();
+            });
+        }
 #endif
         return true;
     }
