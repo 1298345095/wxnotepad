@@ -195,7 +195,7 @@ def capture(executable, root, printer="", case="default"):
         arguments.append("/r" if isolated else "/n")
     arguments += ["--config", str(config)]
     if profile:
-        arguments += ["/e", "1252"]
+        arguments += ["/e", "cp1252"]
     arguments += ["/z", "notepad.exe"]
     arguments += ["/pt", str(source), printer] if printer else ["/p", str(source)]
     if four_operands:
