@@ -124,30 +124,8 @@ add_gui_program(toolbar_image tests/toolbar_image.cpp app_shell)
 add_dependencies(toolbar_image wxnotepad_catalogs)
 add_subdirectory(tests/toolbar_image)
 
+# Append Windows integration cases after every existing subdirectory registration.
 if(WIN32)
-    add_editor_test(system_integration original_system_integration_dialog 30)
-endif()
-
-if(WIN32)
-    foreach(language IN ITEMS 1033 2052 1028)
-        add_test(NAME original_system_integration_cancel_${language}
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/system_integration_process.py"
-                "$<TARGET_FILE:wxnotepad>" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Temporary/system-integration/${language}"
-                cancel --language ${language} --unique-evidence)
-        set_tests_properties(original_system_integration_cancel_${language} PROPERTIES TIMEOUT 60
-            ENVIRONMENT "WXNOTEPAD_INTEGRATION_TEST_VM=1")
-    endforeach()
-    add_test(NAME original_notepad_replacement_open
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
-            "$<TARGET_FILE:wxnotepad>")
-    set_tests_properties(original_notepad_replacement_open PROPERTIES TIMEOUT 60)
-endif()
-
-if(WIN32)
-    foreach(verb IN ITEMS p pt)
-        add_test(NAME original_notepad_replacement_print_${verb}_unavailable
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/notepad_replacement_process.py"
-                "$<TARGET_FILE:wxnotepad>" /${verb})
-        set_tests_properties(original_notepad_replacement_print_${verb}_unavailable PROPERTIES TIMEOUT 30)
-    endforeach()
+    add_gui_program(system_integration tests/system_integration.cpp app_shell)
+    add_subdirectory(tests/system_integration)
 endif()
