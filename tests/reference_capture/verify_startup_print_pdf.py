@@ -9,7 +9,10 @@ from verify_print_pdfs import pdf_pages
 
 def check(pdftotext, path):
     pages = pdf_pages(pdftotext, path)
-    markers = [[int(value) for value in re.findall(r"A381-LINE-(\d{4})", page)] for page in pages]
+    markers = [
+        [int(value) for value in re.findall(r"(?<!\w)A381-LINE-(\d{4}) alpha page-order sentinel", page)]
+        for page in pages
+    ]
     assert [value for page in markers for value in page] == list(range(1, 241)), (
         "startup printing must print every requested-file line once, in order",
         markers,

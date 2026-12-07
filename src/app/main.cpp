@@ -872,7 +872,7 @@ public:
         // Pinned ActivatePrevInst gives /c and /i independent editor processes.
         const auto routed =
 #ifdef __WXMSW__
-            !options.elevationReady.empty() ||
+            !options.elevationReady.empty() || options.startupPrint ||
 #endif
                     options.clipboardImport || options.pasteBoard || options.startInTray
                 ? WindowRouting::Result::NewWindow

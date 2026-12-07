@@ -89,7 +89,7 @@ def print_error(executable, root, case):
     print("PASS:", case, "reports its exact feedback and exits failure")
 
 
-def capture(executable, root, printer="", four_operands=False):
+def capture(executable, root, printer="", four_operands=False, isolated=False):
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1", (
         "real printing requires the explicitly isolated Windows VM"
     )
@@ -103,16 +103,17 @@ def capture(executable, root, printer="", four_operands=False):
     config = root / "Notepad4.ini"
     config.write_text(
         "[Settings]\nPrintHeader=3\nPrintFooter=1\nPrintZoom=100\n"
-        "[Settings2]\nUILanguage=1033\nReuseWindow=0\nSingleFileInstance=0\n",
+        "[Settings2]\nUILanguage=1033\n"
+        + ("ReuseWindow=1\nSingleFileInstance=1\n" if isolated else "ReuseWindow=0\nSingleFileInstance=0\n"),
         encoding="utf-8",
     )
     output = root / "output.pdf"
-    arguments = [str(executable), "/n", "--config", str(config), "/z", "notepad.exe"]
+    arguments = [str(executable), "/r" if isolated else "/n", "--config", str(config), "/z", "notepad.exe"]
     arguments += ["/pt", str(source), printer] if printer else ["/p", str(source)]
     if four_operands:
         assert printer, "compatibility metadata belongs to the named /pt form"
         arguments += ["", ""]
-    case = "named-four" if four_operands else "named" if printer else "default"
+    case = "isolated" if isolated else "named-four" if four_operands else "named" if printer else "default"
     result = {
         "case": case,
         "expected_cases": [case],
@@ -123,12 +124,80 @@ def capture(executable, root, printer="", four_operands=False):
         "completed_case_count": 0,
     }
     process = None
+    old_process = None
+    old_log = None
+    old_arguments = []
     try:
+        if isolated:
+            from resource_process import command, wait_state
+            from resources import native_edit
+
+            observed = root / "old-editor"
+            observed.mkdir()
+            old_arguments = [str(executable), "/n", "--config", str(config), "--observe", str(observed), str(source)]
+            old_log = (root / "old-editor.log").open("xb")
+            old_process = subprocess.Popen(old_arguments, cwd=root, stdout=old_log, stderr=subprocess.STDOUT)
+            result["old_pid"] = old_process.pid
+            initial = wait_state(observed, old_process, lambda state: state["sequence"] == "0")
+            native_edit(old_process, initial)
+            wait_state(
+                observed,
+                old_process,
+                lambda state: state["dirty"] == "1" and int(state["length"]) == source.stat().st_size + 1,
+            )
+            command(observed, "1\nmenu\nEdit\tSelect All\n")
+            before = wait_state(observed, old_process, lambda state: state["sequence"] == "1")
+            protected = (
+                "document_path",
+                "length",
+                "dirty",
+                "encoding",
+                "bom",
+                "selection_start",
+                "selection_end",
+                "caret_position",
+                "can_undo",
+                "can_redo",
+            )
+            result["old_before"] = {key: before[key] for key in protected}
+            assert before["can_undo"] == "1" and before["dirty"] == "1", before
         with (root / "application.log").open("xb") as log:
             process = subprocess.Popen(arguments, cwd=root, stdout=log, stderr=subprocess.STDOUT)
             result["pid"] = process.pid
             native = Native(process)
-            dialog = native.dialog()
+            if isolated:
+                from localization_native import Dialogs
+
+                old_native = Native(old_process)
+                dialog = None
+                deadline = time.monotonic() + 12
+                while time.monotonic() < deadline:
+                    old_dialogs = [
+                        window
+                        for window in old_native.windows()
+                        if old_native.class_name(window) == "#32770" and old_native.user.IsWindowVisible(window)
+                    ]
+                    if old_dialogs:
+                        result["unexpected_old_feedback"] = Dialogs(root).texts(old_dialogs[0])
+                        Dialogs(root).answer(old_process, "cancel", window=old_dialogs[0])
+                        result["exit_code"] = process.wait(timeout=10)
+                        raise AssertionError("startup printing reached the existing editor's save question")
+                    if process.poll() is not None:
+                        result["exit_code"] = process.returncode
+                        raise AssertionError("the printing sender exited without its own output dialog or job")
+                    dialogs = [
+                        window
+                        for window in native.windows()
+                        if native.class_name(window) == "#32770" and native.user.IsWindowVisible(window)
+                    ]
+                    if dialogs:
+                        assert len(dialogs) == 1
+                        dialog = dialogs[0]
+                        break
+                    time.sleep(0.03)
+                assert dialog, "the independent print process must reach its PDF output dialog"
+            else:
+                dialog = native.dialog()
             result["dialog_title"] = native.text(dialog)
             result["dialog_controls"] = native.controls(dialog)
             if native.text(dialog) == "Command Line Error":
@@ -179,6 +248,23 @@ def capture(executable, root, printer="", four_operands=False):
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(0.05)
+            if isolated:
+                result["completed_case_count"] = 0
+                command(observed, "2\nsnapshot\n\n")
+                after = wait_state(observed, old_process, lambda state: state["sequence"] == "2")
+                result["old_after"] = {key: after[key] for key in protected}
+                assert result["old_before"] == result["old_after"], result
+                for sequence, action, length, dirty in (
+                    (3, "Undo", source.stat().st_size, "0"),
+                    (4, "Redo", source.stat().st_size + 1, "1"),
+                    (5, "Undo", source.stat().st_size, "0"),
+                ):
+                    command(observed, f"{sequence}\nmenu\nEdit\t{action}\n")
+                    state = wait_state(observed, old_process, lambda state: state["sequence"] == str(sequence))
+                    assert int(state["length"]) == length and state["dirty"] == dirty, state
+                command(observed, "6\nclose\n\n")
+                assert old_process.wait(timeout=10) == 0
+                result["completed_case_count"] = 1
     finally:
         result["source_after"] = digest(source)
         result["output_exists"] = output.exists()
@@ -190,6 +276,36 @@ def capture(executable, root, printer="", four_operands=False):
         if result["forced_cleanup"]:
             process.terminate()
             process.wait(timeout=10)
+        children = []
+        if process is not None:
+            children.append(
+                {
+                    "role": "print",
+                    "arguments": arguments,
+                    "pid": process.pid,
+                    "exit_code": process.returncode,
+                    "forced_cleanup": result["forced_cleanup"],
+                }
+            )
+        if old_process is not None:
+            old_forced = old_process.poll() is None
+            if old_forced:
+                old_process.terminate()
+                old_process.wait(timeout=10)
+            children.append(
+                {
+                    "role": "existing",
+                    "arguments": old_arguments,
+                    "pid": old_process.pid,
+                    "exit_code": old_process.returncode,
+                    "forced_cleanup": old_forced,
+                }
+            )
+        if old_log is not None:
+            old_log.close()
+        result["children"] = children
+        result["processes_started"] = len(children)
+        result["processes_ended"] = sum(child["exit_code"] is not None for child in children)
         (root / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         assert result["source_before"] == result["source_after"], "startup printing must preserve source file bytes"
     print("PASS: /z /p produced a real PDF, preserved source bytes and exited without a remaining window")
@@ -200,7 +316,7 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
     parser.add_argument(
-        "--case", choices=("default", "named", "named-four", "pt-missing", "pt-unknown"), default="default"
+        "--case", choices=("default", "named", "named-four", "isolated", "pt-missing", "pt-unknown"), default="default"
     )
     parser.add_argument("--printer", default=NAMED_VIRTUAL_PRINTER)
     parser.add_argument("--unique-evidence", action="store_true")
@@ -208,12 +324,13 @@ def main():
     output = args.output.resolve()
     if args.unique_evidence:
         output /= f"{os.getpid()}-{time.monotonic_ns()}"
-    if args.case in ("default", "named", "named-four"):
+    if args.case in ("default", "named", "named-four", "isolated"):
         capture(
             args.executable.resolve(),
             output,
             args.printer if args.case != "default" else "",
             args.case == "named-four",
+            args.case == "isolated",
         )
     else:
         print_error(args.executable.resolve(), output, args.case)
