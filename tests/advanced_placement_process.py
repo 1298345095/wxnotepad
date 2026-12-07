@@ -361,7 +361,7 @@ def main():
     if args.scenario == "displays" and (sys.platform != "linux" or os.environ.get("GDK_BACKEND") != "x11"):
         return 77
     with tempfile.TemporaryDirectory(prefix="wxnotepad-advanced-position-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         fixture = Fixture(args.executable.resolve(), root, args.language)
         try:
             if args.scenario == "lifecycle":
