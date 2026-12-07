@@ -135,4 +135,7 @@ if(WIN32)
     add_test(NAME native_run_admin_medium_cannot_acknowledge COMMAND "${Python3_EXECUTABLE}" -X utf8
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_admin_ready_process.py" "$<TARGET_FILE:wxnotepad>")
     set_tests_properties(native_run_admin_medium_cannot_acknowledge PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+    # VM-only native failure probe; no UAC is expected. Keep this outside the
+    # unattended suite because an incorrect successful Save could request UAC.
+    add_gui_program(run_admin_failure tests/run_admin_failure.cpp app_shell)
 endif()
