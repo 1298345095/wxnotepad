@@ -1,6 +1,7 @@
 """VM-only real /z /p capture; verify its PDF with verify_startup_print_pdf.py."""
 
 import argparse
+import configparser
 import ctypes
 import hashlib
 import json
@@ -311,12 +312,171 @@ def capture(executable, root, printer="", four_operands=False, isolated=False):
     print("PASS: /z /p produced a real PDF, preserved source bytes and exited without a remaining window")
 
 
+def reverse_capture(executable, root):
+    from localization_native import Dialogs
+    from resource_process import command, wait_state
+
+    assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1"
+    assert default_printer() == VIRTUAL_PRINTER
+    root.mkdir(parents=True, exist_ok=False)
+    source = root / "请求 文件測試.txt"
+    ordinary = root / "普通打开 B.txt"
+    source.write_bytes(b"Reverse isolation keeps print target A loaded.\r\n")
+    ordinary.write_bytes(b"Ordinary opening must create its own B window.\r\n")
+    config = root / "Notepad4.ini"
+    config.write_text(
+        "[Settings]\nSaveSettings=1\n[Settings2]\nUILanguage=1033\nReuseWindow=1\nSingleFileInstance=1\n",
+        encoding="utf-8",
+    )
+    observed = root / "print-editor"
+    observed.mkdir()
+    opened = root / "ordinary-editor"
+    opened.mkdir()
+    result = {
+        "case": "not-receiver",
+        "expected_cases": ["not-receiver"],
+        "completed_case_count": 0,
+        "sources_before": {str(path): digest(path) for path in (source, ordinary)},
+        "expected_new_jobs": 0,
+    }
+    children = []
+
+    def start(role, arguments):
+        log = (root / f"{role}.log").open("xb")
+        process = subprocess.Popen(arguments, cwd=root, stdout=log, stderr=subprocess.STDOUT)
+        children.append((role, arguments, process, log))
+        return process
+
+    try:
+        arguments = [
+            str(executable),
+            "/n",
+            "--config",
+            str(config),
+            "--observe",
+            str(observed),
+            "/z",
+            "notepad.exe",
+            "/pt",
+            str(source),
+            NAMED_VIRTUAL_PRINTER,
+        ]
+        process = start("print", arguments)
+        result["pid"] = process.pid
+        result["arguments"] = arguments
+        native = Native(process)
+        save = native.dialog()
+        result["output_dialog"] = native.controls(save)
+        fields = [
+            child
+            for child in native.windows(save)
+            if native.class_name(child) == "Edit"
+            and native.user.GetDlgCtrlID(child) == 1001
+            and native.user.IsWindowVisible(child)
+            and native.user.IsWindowEnabled(child)
+        ]
+        assert len(fields) == 1, "the real PDF filename dialog is open"
+        cancel = [
+            child
+            for child in native.windows(save)
+            if native.class_name(child) == "Button"
+            and native.user.GetDlgCtrlID(child) == 2
+            and native.user.IsWindowVisible(child)
+            and native.user.IsWindowEnabled(child)
+        ]
+        assert len(cancel) == 1, "the actual PDF Cancel button is enabled"
+        assert native.post(cancel[0], BM_CLICK, 0, 0), ctypes.WinError(ctypes.get_last_error())
+        error = native.dialog(exclude=(save,))
+        dialogs = Dialogs(root)
+        result["cancel_feedback_title"] = dialogs.title(error)
+        result["cancel_feedback"] = dialogs.texts(error)
+        dialogs.click(error, "OK", posted=True)
+        assert result["cancel_feedback_title"] == "Print", result
+        assert f'Could not print "{source.name}".' in result["cancel_feedback"], result
+        assert process.poll() is None, "printer output cancellation preserves the loaded window"
+        before = wait_state(observed, process, lambda state: state["sequence"] == "0")
+        protected = (
+            "document_path",
+            "length",
+            "dirty",
+            "encoding",
+            "bom",
+            "selection_start",
+            "selection_end",
+            "can_undo",
+            "can_redo",
+        )
+        result["print_before_open"] = {key: before[key] for key in protected}
+        assert Path(before["document_path"]).samefile(source), before
+        result["alive_after_cancel"] = True
+        opening_arguments = [str(executable), "/r", "--config", str(config), "--observe", str(opened), str(ordinary)]
+        opening = start("ordinary-open", opening_arguments)
+        try:
+            state = wait_state(opened, opening, lambda state: state["sequence"] == "0")
+        except AssertionError:
+            result["ordinary_open_exit_code"] = opening.poll()
+            command(observed, "1\nsnapshot\n\n")
+            snapshot = wait_state(observed, process, lambda state: state["sequence"] == "1")
+            result["print_after_open"] = {key: snapshot[key] for key in protected}
+            raise
+        result["ordinary_open_state"] = state
+        assert Path(state["document_path"]).samefile(ordinary) and state["dirty"] == "0", state
+        assert opening.pid != process.pid
+        command(observed, "1\nsnapshot\n\n")
+        snapshot = wait_state(observed, process, lambda state: state["sequence"] == "1")
+        result["print_after_open"] = {key: snapshot[key] for key in protected}
+        assert result["print_before_open"] == result["print_after_open"], result
+        command(opened, "1\nclose\n\n")
+        assert opening.wait(timeout=10) == 0
+        result["print_closed_by_test_after_cancel"] = True
+        command(observed, "2\nclose\n\n")
+        assert process.wait(timeout=10) == 0
+        saved = config.read_bytes()
+        text = saved.decode("utf-16") if saved.startswith((b"\xff\xfe", b"\xfe\xff")) else saved.decode("utf-8-sig")
+        persisted = configparser.ConfigParser(interpolation=None)
+        persisted.read_string(text)
+        result["persisted_routing"] = {
+            key: persisted.get("Settings2", key) for key in ("ReuseWindow", "SingleFileInstance")
+        }
+        assert result["persisted_routing"] == {"ReuseWindow": "1", "SingleFileInstance": "1"}, result
+        result["completed_case_count"] = 1
+    finally:
+        result["children"] = []
+        for role, arguments, process, log in children:
+            forced = process.poll() is None
+            if forced:
+                process.terminate()
+                process.wait(timeout=10)
+            result["children"].append(
+                {
+                    "role": role,
+                    "arguments": arguments,
+                    "pid": process.pid,
+                    "exit_code": process.returncode,
+                    "forced_cleanup": forced,
+                }
+            )
+            log.close()
+        result["sources_after"] = {str(path): digest(path) for path in (source, ordinary)}
+        result["processes_started"] = len(children)
+        result["processes_ended"] = sum(item["exit_code"] is not None for item in result["children"])
+        result["output_files"] = [str(path) for path in root.rglob("*.pdf")]
+        if result["sources_before"] != result["sources_after"]:
+            result["completed_case_count"] = 0
+        (root / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        assert result["sources_before"] == result["sources_after"]
+        assert not result["output_files"], "cancelled output must not create a PDF"
+    print("PASS: a cancelled startup print window does not receive ordinary open requests")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
     parser.add_argument(
-        "--case", choices=("default", "named", "named-four", "isolated", "pt-missing", "pt-unknown"), default="default"
+        "--case",
+        choices=("default", "named", "named-four", "isolated", "not-receiver", "pt-missing", "pt-unknown"),
+        default="default",
     )
     parser.add_argument("--printer", default=NAMED_VIRTUAL_PRINTER)
     parser.add_argument("--unique-evidence", action="store_true")
@@ -332,6 +492,8 @@ def main():
             args.case == "named-four",
             args.case == "isolated",
         )
+    elif args.case == "not-receiver":
+        reverse_capture(args.executable.resolve(), output)
     else:
         print_error(args.executable.resolve(), output, args.case)
 

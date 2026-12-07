@@ -785,7 +785,11 @@ class NotepadApp final : public wxApp {
         if (options.pasteBoard) frame->StartPasteBoard();
         // The pinned original uses a separate "B" window class for /b:
         // ordinary reuse requests must not replace its current document.
-        if (!options.pasteBoard) {
+        bool receiveOpenRequests = !options.pasteBoard;
+#ifdef __WXMSW__
+        receiveOpenRequests = receiveOpenRequests && !options.startupPrint;
+#endif
+        if (receiveOpenRequests) {
             routing_ = std::make_unique<WindowRouting>(*frame);
             if (!routing_->IsOk()) return false;
         }
