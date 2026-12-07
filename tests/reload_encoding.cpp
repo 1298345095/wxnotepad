@@ -477,8 +477,9 @@ void QuickReloadView(EditorFrame* frame) {
     wxMenu* reload = nullptr;
     menus->FindItem(menus->FindMenuItem("File", "As UTF-8"), &reload);
     Require(reload != nullptr, "File must have a Reload submenu");
-    const std::array<const char*, 8> expected = {"As UTF-8",      asAnsi.label,       asOem.label, nullptr,
-                                                 asDefault.label, "With Encoding...", nullptr,     "Large File Mode"};
+    const std::array<const char*, 9> expected = {"As UTF-8", asAnsi.label,          asOem.label,
+                                                 nullptr,    asDefault.label,       "With Encoding...",
+                                                 nullptr,    "With File Variables", "Large File Mode"};
     const auto& items = reload->GetMenuItems();
     Require(items.GetCount() == expected.size(), "Reload must expose the scoped original entries");
     size_t index = 0;

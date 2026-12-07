@@ -116,8 +116,9 @@ void CheckMenu(EditorFrame* frame) {
     // Notepad4.rc at 89b8b36: the three source-codec commands precede
     // Default Encoding and With Encoding, retaining their original separator.
     auto* reload = Submenu(bar->GetMenu(0), "Reload");
-    Order(reload, {"As UTF-8", "As ANSI", "As OEM", "Default Encoding", "With Encoding...", "Large File Mode"});
-    Require(reload->GetMenuItemCount() == 8 && reload->FindItemByPosition(3)->IsSeparator() &&
+    Order(reload, {"As UTF-8", "As ANSI", "As OEM", "Default Encoding", "With Encoding...", "With File Variables",
+                   "Large File Mode"});
+    Require(reload->GetMenuItemCount() == 9 && reload->FindItemByPosition(3)->IsSeparator() &&
                 reload->FindItemByPosition(6)->IsSeparator(),
             "Reload retains the original separator between quick reload and the encoding chooser");
     Order(bar->GetMenu(2),
