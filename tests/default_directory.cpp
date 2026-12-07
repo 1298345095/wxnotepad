@@ -202,7 +202,7 @@ void Case(const std::filesystem::path& root, const wxString& raw, const wxString
     auto config = "[Settings]\nSaveSettings=0\nDefaultEncoding=0\nSaveRecentFiles=65\nWarnLineEndings=0\n"
                   "[Settings2]\nRelativeFileMRU=0\n" +
                   line + "\n";
-    if (!recent.empty()) config += "[Recent Files]\n01=" + Filename(recent).ToStdString(wxConvUTF8) + "\n";
+    if (!recent.empty()) config += "[Recent Files]\n01=\"" + Filename(recent).ToStdString(wxConvUTF8) + "\"\n";
     Configuration(ini, config);
     SettingsStore settings(Filename(ini));
     auto frame = std::make_unique<EditorFrame>(&settings);

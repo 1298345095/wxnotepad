@@ -6,4 +6,5 @@ struct CaretAppearance {
     bool overstrikeBlock = false;
     bool blockAfterSelection = false;
     int blinkPeriod = -1; // System default; zero disables blinking.
+    bool operator==(const CaretAppearance&) const = default;
 };

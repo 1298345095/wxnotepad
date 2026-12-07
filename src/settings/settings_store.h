@@ -40,6 +40,10 @@ public:
 
 private:
     IniDocument document_;
+    std::optional<OriginalSettings> savedValues_;
+    bool savePending_ = false;
+    bool HasPendingChanges() const;
+    void RememberSavedValues(bool explicitSave);
     std::optional<WindowPosition> windowPosition_;
     void WriteWindowPosition();
     std::map<wxString, FindReplacePosition> findReplacePositions_;

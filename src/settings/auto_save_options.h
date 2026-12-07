@@ -18,4 +18,5 @@ constexpr size_t MaximumManagedBackups = 6;
 struct AutoSaveOptions {
     int flags = AutoSaveOption::Default;
     uint32_t periodMilliseconds = AutoSaveOption::DefaultPeriodMilliseconds;
+    bool operator==(const AutoSaveOptions&) const = default;
 };

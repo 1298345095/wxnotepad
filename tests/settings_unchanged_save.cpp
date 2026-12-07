@@ -1,0 +1,311 @@
+#include "settings/settings_store.h"
+#include "file_helpers.h"
+#include <wx/wx.h>
+#include <wx/ffile.h>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <print>
+#include <stdexcept>
+#ifdef __WXMSW__
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace {
+class Failure final : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+void Require(bool condition, const char* message) {
+    if (!condition) throw Failure(message);
+}
+
+void UnchangedSave(const wxString& path, const std::filesystem::path& file) {
+    // Deliberately retain the user's UTF-8/LF spelling and unknown section.
+    const std::string original = "; user comment\n[Settings]\nWordWrap=1\n[Unrelated]\nKeep=value\n";
+    TestFiles::WriteBytes(file, original);
+    SettingsStore settings(path);
+    const auto oldTime = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24);
+    std::filesystem::last_write_time(file, oldTime);
+    const auto observedTime = std::filesystem::last_write_time(file);
+    Require(settings.Save(false), "unchanged automatic save succeeds");
+    Require(TestFiles::Bytes(file) == original, "unchanged automatic save retains the exact original bytes");
+    Require(std::filesystem::last_write_time(file) == observedTime,
+            "unchanged automatic save does not replace the INI");
+    settings.values.wordWrap = false;
+    settings.values.wordWrap = true;
+    Require(settings.Save(false) && TestFiles::Bytes(file) == original &&
+                std::filesystem::last_write_time(file) == observedTime,
+            "changing a preference back to its loaded value also skips the write");
+}
+
+class DenyRead final {
+public:
+    explicit DenyRead(const wxString& path) : path_(path) {
+#ifdef __WXMSW__
+        handle_ = CreateFileW(path.wc_str(), GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(handle_ != INVALID_HANDLE_VALUE, "deny subsequent INI readers with the real Windows sharing mode");
+#else
+        Require(stat(path.fn_str(), &before_) == 0 && chmod(path.fn_str(), S_IWUSR) == 0,
+                "deny subsequent INI readers with the real owner permissions");
+#endif
+    }
+    ~DenyRead() {
+#ifdef __WXMSW__
+        CloseHandle(handle_);
+#else
+        chmod(path_.fn_str(), before_.st_mode);
+#endif
+    }
+    DenyRead(const DenyRead&) = delete;
+    DenyRead& operator=(const DenyRead&) = delete;
+
+private:
+    wxString path_;
+#ifdef __WXMSW__
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+    struct stat before_{};
+#endif
+};
+
+void UnchangedHistory(const std::filesystem::path& directory) {
+    const auto file = directory / "unquoted-history.ini";
+    const auto path = TestFiles::Filename(file);
+    const auto recent = TestFiles::Filename(directory / "recent sentinel.txt");
+    {
+        wxFFile output(path, "wb");
+        const wxString text = wxString(wxUniChar(0xfeff)) +
+                              "[Settings]\nSaveSettings=0\nSaveRecentFiles=65\n"
+                              "[Settings2]\nRelativeFileMRU=0\n[Recent Files]\n01=" +
+                              recent + "\n";
+        Require(output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Close(),
+                "write the original valid unquoted Unicode history fixture");
+    }
+    SettingsStore settings(path);
+    Require(settings.values.recentFiles == std::vector<wxString>{recent},
+            "valid unquoted history loads its complete path before saving");
+    Require(settings.Save(true), "explicit preference save leaves history for its independent policy");
+    IniDocument stored(path);
+    Require(stored.Load() && stored.FindValue("01", "Recent Files") == recent,
+            "F7 retains the existing unquoted history representation");
+    const auto before = TestFiles::Bytes(file);
+    const auto beforeTime = std::filesystem::last_write_time(file);
+    {
+        const DenyRead denied(path);
+        Require(settings.Save(false), "unchanged unquoted history after F7 does not reopen the INI");
+    }
+    Require(TestFiles::Bytes(file) == before && std::filesystem::last_write_time(file) == beforeTime,
+            "unchanged unquoted history retains its exact bytes and modification time");
+    Require(SettingsStore(path).values.recentFiles == std::vector<wxString>{recent},
+            "restarting after a skipped write retains the complete recent-file history");
+    const auto added = TestFiles::Filename(directory / "added.txt");
+    settings.AddRecentFile(added);
+    Require(settings.Save(false) && stored.Load(), "a real history change still saves the merged history");
+    Require(stored.ReadHistory("Recent Files", OriginalSettingLimits::MinRecentFiles, true) ==
+                    std::vector<wxString>({added, recent}) &&
+                stored.FindValue("02", "Recent Files") == "\"" + recent + "\"",
+            "a real history change retains both paths and the established quoted save format");
+}
+
+void NoReadAndRetry(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    {
+        const DenyRead denied(path);
+        Require(settings.Save(false), "unchanged save does not reopen the INI for reading");
+        settings.values.wordWrap = false;
+        Require(!settings.Save(false), "a real change still rejects an unreadable INI");
+    }
+    Require(settings.Save(false) && !SettingsStore(path).values.wordWrap,
+            "a failed save keeps its change pending for a successful retry");
+    Require(TestFiles::Bytes(file).starts_with("\x{ff}\x{fe}"),
+            "changed settings retain the established save encoding");
+    Require(settings.Save(true), "F7-style explicit save remains available without further changes");
+}
+
+void PositionsAndHistories(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    settings.values.saveFindReplace = true;
+    settings.values.saveRecentFiles = true;
+    const wxSize screen(1920, 1080);
+    WindowPosition window{{23, 41, 640, 480}, false, true, screen};
+    settings.CaptureWindowPosition(window);
+    settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+    Require(settings.Save(false), "window and dialog geometry is persisted");
+    {
+        const DenyRead denied(path);
+        settings.CaptureWindowPosition(window);
+        settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+        Require(settings.Save(false), "identical captured positions do not reopen the INI");
+        window.normal.SetWidth(641);
+        settings.CaptureWindowPosition(window);
+        Require(!settings.Save(false), "a changed window width still attempts its real save");
+    }
+    Require(settings.Save(false) && SettingsStore(path).LoadWindowPosition(screen, true)->normal.width == 641,
+            "geometry-only failed saves are retried without losing their dirty state");
+    settings.values.recentFind = {"pending query"};
+    settings.values.recentReplace = {"pending replacement"};
+    settings.AddRecentFile(TestFiles::Filename(file.parent_path() / "recent.txt"));
+    Require(settings.Save(true), "explicit preference save succeeds while histories are pending");
+    Require(SettingsStore(path).values.recentFind.empty(), "explicit save retains the existing no-history policy");
+    Require(settings.Save(false), "automatic save still persists histories after F7");
+    const SettingsStore restarted(path);
+    Require(restarted.values.recentFind == settings.values.recentFind &&
+                restarted.values.recentReplace == settings.values.recentReplace &&
+                restarted.values.recentFiles == settings.values.recentFiles,
+            "search, replacement and file history retain their independent persistence");
+    const DenyRead denied(path);
+    Require(settings.Save(false), "saved histories do not cause another INI read");
+}
+
+void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file) {
+    SettingsStore settings(path);
+    const std::string external = "; external edit\n[Settings]\nWordWrap=0\n[External]\nKeep=untouched\n";
+    TestFiles::WriteBytes(file, external);
+    Require(settings.Save(false) && TestFiles::Bytes(file) == external,
+            "an unchanged local instance leaves external edits untouched");
+    settings.values.showToolbar = !settings.values.showToolbar;
+    Require(settings.Save(false), "a real local edit still merges the current file");
+    Require(TestFiles::Bytes(file).size() > external.size() &&
+                SettingsStore(path).values.showToolbar == settings.values.showToolbar,
+            "the changed setting is persisted with the established encoding");
+    IniDocument loaded(path);
+    Require(loaded.Load() && loaded.ReadString("Keep", {}, "External") == "untouched",
+            "real saves preserve external unknown sections");
+    const auto missing = file.parent_path() / "explicit.ini";
+    SettingsStore fresh(TestFiles::Filename(missing));
+    Require(fresh.Save(false) && !std::filesystem::exists(missing), "a clean unused store does not create an INI");
+    Require(fresh.Save(true) && std::filesystem::is_regular_file(missing), "explicit F7 still creates a missing INI");
+}
+
+template <class Group, class Field, class Value>
+void PersistedPreference(const wxString& path, Group OriginalSettings::* group, Field Group::* field,
+                         const Value& value, const char* message) {
+    SettingsStore settings(path);
+    Require((settings.values.*group).*field != value, "each preference sample changes its loaded value");
+    (settings.values.*group).*field = value;
+    Require(settings.Save(false), "an isolated nested preference change is saved automatically");
+    const SettingsStore restarted(path);
+    Require((restarted.values.*group).*field == value, message);
+    const DenyRead denied(path);
+    Require(settings.Save(false), "the saved nested preference does not trigger another INI read");
+}
+
+void PreferenceGroups(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "preference-groups.ini");
+    const auto check = [&]<class Group, class Field, class Value>(Group OriginalSettings::* group, Field Group::* field,
+                                                                  const Value& value, const char* message) {
+        PersistedPreference(path, group, field, value, message);
+    };
+    check(&OriginalSettings::printing, &PrintOptions::header, PrintHeader::Blank, "print header survives restart");
+    check(&OriginalSettings::printing, &PrintOptions::footer, PrintFooter::Blank, "print footer survives restart");
+    check(&OriginalSettings::printing, &PrintOptions::colour, Scintilla::PrintOption::BlackOnWhite,
+          "print colour mode survives restart");
+    check(&OriginalSettings::printing, &PrintOptions::zoom, 110, "print zoom survives restart");
+    check(&OriginalSettings::printing, &PrintOptions::margins, std::array{10, 20, 30, 40},
+          "all print margins survive restart");
+    check(&OriginalSettings::fileWatching, &FileWatchingOptions::mode, FileWatchingMode::ShowMessage,
+          "file monitoring mode survives restart");
+    check(&OriginalSettings::fileWatching, &FileWatchingOptions::checkInterval, 1100,
+          "file monitoring interval survives restart");
+    check(&OriginalSettings::fileWatching, &FileWatchingOptions::autoReloadDelay, 1200,
+          "automatic reload delay survives restart");
+    check(&OriginalSettings::fileWatching, &FileWatchingOptions::flags, FileWatchingOption_LogFile,
+          "file monitoring flags survive restart");
+    check(&OriginalSettings::fileWatching, &FileWatchingOptions::resetOnNewFile, true,
+          "file monitoring reset preference survives restart");
+    check(&OriginalSettings::autoSave, &AutoSaveOptions::flags, AutoSaveOption::Default | AutoSaveOption::Periodic,
+          "automatic backup flags survive restart");
+    check(&OriginalSettings::autoSave, &AutoSaveOptions::periodMilliseconds, 6000U,
+          "automatic backup period survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::defaultEncoding,
+          EncodingSetting(EncodingChoice(FileEncoding::Utf16Be, true)), "default file encoding survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::skipUnicodeDetection, false,
+          "Unicode detection preference survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::loadANSIasUTF8, false,
+          "ANSI loading preference survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::loadASCIIasUTF8, false,
+          "ASCII loading preference survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::loadNFOasOEM, false,
+          "NFO loading preference survives restart");
+    check(&OriginalSettings::encoding, &EncodingOptions::noEncodingTags, true,
+          "encoding tag preference survives restart");
+    check(&OriginalSettings::caret, &CaretAppearance::lineWidth, 2, "caret width survives restart");
+    check(&OriginalSettings::caret, &CaretAppearance::overstrikeBlock, true,
+          "overwrite caret preference survives restart");
+    check(&OriginalSettings::caret, &CaretAppearance::blockAfterSelection, true,
+          "selection caret preference survives restart");
+    check(&OriginalSettings::caret, &CaretAppearance::blinkPeriod, 500, "caret blink interval survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::ignoreCase, true,
+          "completion case preference survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::latexInputMethod, true,
+          "LaTeX input preference survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::completeOption, WordCompletionOption::CloseTags,
+          "completion flags survive restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::completeScope, WordCompletionScope::PlainText,
+          "completion scope survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::scanWordScope, WordCompletionScope::Comment,
+          "completion scanning scope survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::scanWordsTimeout, 600,
+          "completion scanning timeout survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::visibleItemCount, 20,
+          "completion list size survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::minWordLength, 2,
+          "completion minimum word length survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::minNumberLength, 4,
+          "completion minimum number length survives restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::fillUpMask, CompletionFillUp::Enter,
+          "completion acceptance keys survive restart");
+    check(&OriginalSettings::completion, &WordCompletionSettings::fillUpPunctuation, wxString("@"),
+          "completion punctuation survives restart");
+    check(&OriginalSettings::globalTabs, &OriginalTabs::tabWidth, 8, "global tab width survives restart");
+    check(&OriginalSettings::globalTabs, &OriginalTabs::indentWidth, 2, "global indent width survives restart");
+    check(&OriginalSettings::globalTabs, &OriginalTabs::tabsAsSpaces, true,
+          "global tabs-as-spaces preference survives restart");
+}
+
+void LoadOnlyPreference(const std::filesystem::path& directory) {
+    const auto file = directory / "load-only.ini";
+    const auto path = TestFiles::Filename(file);
+    TestFiles::WriteBytes(file, "[Settings2]\nNoFileVariables=1\n");
+    SettingsStore settings(path);
+    Require(settings.values.encoding.noFileVariables, "the original load-only file-variable preference is read");
+    settings.values.encoding.noFileVariables = false;
+    Require(settings.Save(false) && SettingsStore(path).values.encoding.noFileVariables,
+            "a temporary runtime override preserves the stored load-only preference");
+    const DenyRead denied(path);
+    Require(settings.Save(false), "a saved runtime override does not repeatedly reopen the INI");
+}
+} // namespace
+
+class UnchangedSettingsApp final : public wxApp {
+public:
+    bool OnInit() override { return true; }
+    int OnRun() override {
+        try {
+            const wxLogNull quiet;
+            const auto file = TestFiles::TemporaryDirectory("unchanged-settings.ini");
+            const auto path = TestFiles::Filename(file);
+            if (argc == 2 && argv[1] == "--read-only")
+                TestFiles::WriteBytes(file, "[Settings]\nWordWrap=1\n");
+            else
+                UnchangedSave(path, file);
+            NoReadAndRetry(path, file);
+            UnchangedHistory(file.parent_path());
+            PositionsAndHistories(path, file);
+            ExternalAndExplicit(path, file);
+            PreferenceGroups(file.parent_path());
+            LoadOnlyPreference(file.parent_path());
+            std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
+            return 0;
+        } catch (const std::exception& error) {
+            std::println(stderr, "FAIL: {}", error.what());
+            return 1;
+        }
+    }
+};
+wxIMPLEMENT_APP(UnchangedSettingsApp);

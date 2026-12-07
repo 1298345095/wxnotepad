@@ -13,4 +13,5 @@ struct FileWatchingOptions {
     int autoReloadDelay = 1000;
     int flags = FileWatchingOption_None;
     bool resetOnNewFile = false;
+    bool operator==(const FileWatchingOptions&) const = default;
 };

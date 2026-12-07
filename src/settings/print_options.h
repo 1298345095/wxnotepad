@@ -13,6 +13,7 @@ struct PrintOptions {
     Scintilla::PrintOption colour = Scintilla::PrintOption::ColourOnWhite;
     int zoom = 100;
     std::array<int, 4> margins = {-1, -1, -1, -1};
+    bool operator==(const PrintOptions&) const = default;
 };
 
 inline constexpr std::array PrintMarginKeys = {"PrintMarginLeft", "PrintMarginTop", "PrintMarginRight",
