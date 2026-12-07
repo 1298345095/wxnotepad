@@ -29,20 +29,28 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-notepad-replacement-") as dir
             "/z",
             str(Path(os.environ["WINDIR"]) / "System32/notepad.exe"),
             sys.argv[2],
-            str(sample),
         ]
+        if sys.argv[2] == "/pt":
+            arguments.append(str(sample))
         with (root / "print-error.log").open("wb") as log:
             child = subprocess.Popen(arguments, stdout=log, stderr=log)
             try:
                 dialog = native.wait(child, "Command Line Error")
-                assert "Printing through Windows Notepad replacement is not supported yet." in native.texts(dialog)
+                expected_error = (
+                    'Option "/p" requires a parameter.'
+                    if sys.argv[2] == "/p"
+                    else "Use /pt <file> <printer> with two or four arguments."
+                )
+                assert expected_error in native.texts(dialog)
                 native.click(dialog, "OK")
                 assert child.wait(10) == 2
             finally:
                 if child.poll() is None:
                     child.terminate()
                     child.wait(10)
-        print("PASS: Notepad replacement print verb reports unsupported and exits failure", sys.argv[2])
+        print(
+            "PASS: invalid Notepad replacement printing arguments report precise feedback and exit failure", sys.argv[2]
+        )
         raise SystemExit(0)
     app = Process(
         Path(sys.argv[1]).resolve(),
