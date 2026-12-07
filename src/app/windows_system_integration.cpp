@@ -129,6 +129,11 @@ LSTATUS SetRegistration(const wchar_t* path, bool enabled, const wxString& label
     Key key;
     auto status = RegCreateKeyExW(HKEY_CLASSES_ROOT, path, 0, nullptr, 0, KEY_WRITE, nullptr, &key.value, nullptr);
     if (status != ERROR_SUCCESS) return status;
+    // Check command-key access before changing existing registration names.
+    Key command;
+    status = RegCreateKeyExW(key.value, application ? L"shell\\open\\command" : L"command", 0, nullptr, 0, KEY_WRITE,
+                             nullptr, &command.value, nullptr);
+    if (status != ERROR_SUCCESS) return status;
     if (application) {
         status = String(key.value, L"FriendlyAppName", label);
         if (status == ERROR_SUCCESS) status = String(key.value, L"AppUserModelID", appId);
@@ -137,10 +142,7 @@ LSTATUS SetRegistration(const wchar_t* path, bool enabled, const wxString& label
         if (status == ERROR_SUCCESS) status = String(key.value, L"icon", Executable());
     }
     if (status != ERROR_SUCCESS) return status;
-    Key command;
-    status = RegCreateKeyExW(key.value, application ? L"shell\\open\\command" : L"command", 0, nullptr, 0, KEY_WRITE,
-                             nullptr, &command.value, nullptr);
-    return status == ERROR_SUCCESS ? String(command.value, nullptr, FileCommand()) : status;
+    return String(command.value, nullptr, FileCommand());
 }
 LSTATUS ReplaceNotepad(bool enabled) {
     Key key;

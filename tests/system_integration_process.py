@@ -5,6 +5,7 @@ import ctypes
 import json
 import os
 import sys
+import winreg
 from pathlib import Path
 
 from localization_native import Dialogs
@@ -106,19 +107,51 @@ def main():
                     entries.append(child)
             found = [child for child, label in zip(entries, native.accessible_names(window)) if label == name]
             assert len(found) == 1, (name, native.accessible_names(window))
-            return native.title(found[0])
+            # GetWindowText reads cached caption data across processes; WM_GETTEXT reads the real edit buffer.
+            length = native.user.SendMessageW(found[0], 0x000E, 0, 0)
+            text = ctypes.create_unicode_buffer(length + 1)
+            native.user.SendMessageW(found[0], 0x000D, len(text), ctypes.cast(text, ctypes.c_void_p).value)
+            return text.value
 
         before = snapshot()
         (args.evidence / "before.json").write_text(json.dumps(before, ensure_ascii=False, indent=2), encoding="utf-8")
         old_name = field_value(name_field)
         if args.mode == "denied":
+            registry_path = "Software" + chr(92) + "Classes" + chr(92) + "Applications" + chr(92) + "wxnotepad.exe"
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, registry_path, access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+            ) as key:
+                prior_machine_name = winreg.QueryValueEx(key, "FriendlyAppName")
             assert not selected(APPLICATION), "Prepare a stale application command and deny command writes"
             set_check(APPLICATION, True)
             native.set_input(window, name_field, "This failed change must not be stored")
             native.click(window, apply)
             assert any("Could not apply system integration settings:" in text for text in native.texts(window))
             assert not selected(APPLICATION), "Failed registration must show actual old command state"
-            assert field_value(name_field) == old_name, "Failed registration preserves prior friendly name"
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, registry_path, access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+            ) as key:
+                actual_machine_name = winreg.QueryValueEx(key, "FriendlyAppName")
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "Applications" + chr(92) + "wxnotepad.exe") as key:
+                actual_effective_name = winreg.QueryValueEx(key, "FriendlyAppName")
+            actual_ui_name = field_value(name_field)
+            (args.evidence / "denied-readback.json").write_text(
+                json.dumps(
+                    {
+                        "prior_ui_name": old_name,
+                        "prior_machine_name": prior_machine_name,
+                        "actual_machine_name": actual_machine_name,
+                        "actual_effective_name": actual_effective_name,
+                        "actual_ui_name": actual_ui_name,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            assert actual_ui_name == actual_effective_name[0], "Failure dialog reflects actual effective registration"
+            assert actual_machine_name == prior_machine_name, "Failed registration preserves actual OS friendly name"
+            assert actual_ui_name == old_name, "Failed registration preserves prior friendly name"
         elif args.mode == "readonly":
             assert all(not native.user.IsWindowEnabled(by_text(text)) for text in (CONTEXT, APPLICATION, REPLACEMENT))
             assert any(
