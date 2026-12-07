@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include "app/tray_icon.h"
+#include "app/paste_board.h"
 #include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/settings.h>
@@ -79,11 +80,10 @@ struct EditorFrame::FullScreenPlacement {
 };
 #endif
 
-EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray)
-    : wxFrame(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
-              wxSize(900, 600)),
-      editor_(new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption)),
-      settings_(settings), alwaysOnTopOverride_(alwaysOnTopOverride),
+EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray,
+                         InitialWindowPlacement placement)
+    : systemDefaultPosition_(placement == InitialWindowPlacement::SystemDefault),
+      editor_(CreateInitialEditor(settings)), settings_(settings), alwaysOnTopOverride_(alwaysOnTopOverride),
       indentation_(settings ? settings->values : defaults_), wordWrap_(*editor_),
       document_(*editor_, settings ? settings->values.encoding : EncodingOptions{},
                 settings ? SyntaxDetectionOptions{settings->values.autoSelect, settings->values.noCgiGuess,
@@ -97,6 +97,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
       fileWatchingOptions_(settings ? settings->values.fileWatching : FileWatchingOptions{}),
       fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
 #ifdef __WXGTK__
+    creatingNativeFrame_ = false;
     InitializeInitialWindowPosition();
 #endif
     // Establish the single editor child before preferences calculate wrapped geometry.
@@ -119,10 +120,32 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     ApplyBarVisibility();
     search_.SetWrapConfirmation([this](SearchDirection direction) { return SearchMessage(direction); });
     BindDocumentEvents();
-    RestoreWindowPosition();
+    if (placement == InitialWindowPlacement::Saved)
+        RestoreWindowPosition();
+    else
+        // Original LoadSettings ignores the saved rectangle for every advanced placement.
+        CaptureNormalWindowPosition();
     UpdateDocumentState();
     editor_->SetFocus();
 }
+
+EditorControl* EditorFrame::CreateInitialEditor(SettingsStore* settings) {
+    // Two-phase creation lets the system-default override participate in the
+    // native CreateWindow call, before a native window or its editor exists.
+    Create(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
+           wxSize(900, 600));
+    return new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption);
+}
+
+#ifdef __WXMSW__
+void EditorFrame::MSWGetCreateWindowCoords(const wxPoint& position, const wxSize& size, int& x, int& y, int& width,
+                                           int& height) const {
+    wxFrame::MSWGetCreateWindowCoords(position, size, x, y, width, height);
+    // wxTopLevelWindow deliberately substitutes its own size for wxDefaultSize.
+    // Original /p0 and /po pass CW_USEDEFAULT for all four creation coordinates.
+    if (systemDefaultPosition_) x = y = width = height = CW_USEDEFAULT;
+}
+#endif
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
 #ifdef __WXGTK__
@@ -325,6 +348,7 @@ void EditorFrame::BindDocumentEvents() {
 }
 
 EditorFrame::~EditorFrame() {
+    pasteBoard_.reset();
     trayIcon_.reset();
 #ifdef __WXGTK__
     FinishInitialWindowPosition();
@@ -335,6 +359,12 @@ EditorFrame::~EditorFrame() {
     const auto window = static_cast<HWND>(GetHandle());
     if (!::GetMenu(window)) ::SetMenu(window, static_cast<HMENU>(GetMenuBar()->GetHMenu()));
 #endif
+}
+
+void EditorFrame::StartPasteBoard() {
+    pasteBoard_ = std::make_unique<PasteBoard>(*this);
+    UpdateDocumentState();
+    if (const auto error = pasteBoard_->Error(); !error.empty()) SetStatusText(error);
 }
 
 void EditorFrame::Iconize(bool iconize) {
@@ -420,6 +450,14 @@ void EditorFrame::ExitApplication() {
 bool EditorFrame::Destroy() {
     if (explorerSelections_) explorerSelections_->Close();
     return wxFrame::Destroy();
+}
+
+WXLRESULT EditorFrame::MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) {
+    if (message == WM_CLIPBOARDUPDATE && pasteBoard_) {
+        pasteBoard_->Changed();
+        return 0;
+    }
+    return wxFrame::MSWWindowProc(message, wParam, lParam);
 }
 
 bool EditorFrame::MSWTranslateMessage(WXMSG* message) {
@@ -832,6 +870,7 @@ void EditorFrame::UpdateDocumentState() {
     // TRANSLATORS: Window title arguments: modified marker ("* " or empty), document name/path or untitled name,
     // and optional read-only file/mode annotation.
     SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
+    if (pasteBoard_) SetTitle(GetTitle() + " [" + pasteBoard_->Label() + "]");
     if (trayIcon_) trayIcon_->UpdateTitle(GetTitle());
     const wxString encoding = DocumentEncodingLabel(document_);
     SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);

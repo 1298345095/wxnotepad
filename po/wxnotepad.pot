@@ -969,6 +969,13 @@ msgid ""
 "-cr, -lf, -crlf, -cr-lf  Convert line endings."
 msgstr ""
 
+#. TRANSLATORS: Original continuous clipboard mode; keep -b and Wayland unchanged.
+#: src/app/main.cpp
+msgid ""
+"-b  Capture subsequent clipboard text in a new Paste Board window (Windows and X11).\n"
+"Continuous capture is unavailable on Wayland; ordinary Paste remains available."
+msgstr ""
+
 #. TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
 #: src/app/main.cpp
 msgid "-c  Import clipboard text once after opening the optional file, in a new window."
@@ -1002,6 +1009,16 @@ msgstr ""
 msgid ""
 "-o  Always On Top for this launch.\n"
 "-o0, -o-, -oo  Disable Always On Top for this launch."
+msgstr ""
+
+#. TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
+#: src/app/main.cpp
+msgid ""
+"-p0, -po  System default window placement.\n"
+"-pd, -ps  Default right layout; append l for the left layout.\n"
+"-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\n"
+"Append m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\n"
+"Suffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
 msgstr ""
 
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
@@ -1851,6 +1868,11 @@ msgstr ""
 msgid "Continuation &indent:"
 msgstr ""
 
+#. TRANSLATORS: /b remains a normal editable window when continuous capture is unavailable.
+#: src/app/paste_board.cpp
+msgid "Continuous clipboard capture is unavailable on Wayland. Use Paste to insert clipboard text."
+msgstr ""
+
 #: src/app/dialogs/modify_lines_dialog.cpp
 msgid "Continuous number (zero-based)."
 msgstr ""
@@ -2060,7 +2082,8 @@ msgid "Could not print \"%s\"."
 msgstr ""
 
 #. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
-#: src/app/main.cpp
+#. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
+#: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
 msgstr ""
 
@@ -2130,6 +2153,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
+msgstr ""
+
+#: src/app/paste_board.cpp
+msgid "Could not watch clipboard changes. Use Paste to insert clipboard text."
 msgstr ""
 
 #. TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
@@ -4151,6 +4178,20 @@ msgstr ""
 msgid "Pascal Source"
 msgstr ""
 
+#. TRANSLATORS: Persistent window-title annotation for original /b mode.
+#: src/app/paste_board.cpp
+msgid "Paste Board"
+msgstr ""
+
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable"
+msgstr ""
+
+#. TRANSLATORS: Wayland does not expose a desktop-wide background clipboard stream.
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable on Wayland"
+msgstr ""
+
 #. TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
 #: src/syntax/syntax_catalog.cpp
 msgid "Perl Script"
@@ -5817,6 +5858,11 @@ msgstr ""
 #. TRANSLATORS: Wayland cannot export or apply global window coordinates.
 #: src/app/main.cpp
 msgid "Wayland applies size and maximized state; coordinates and default positioning are unavailable."
+msgstr ""
+
+#. TRANSLATORS: Advanced startup placement on Wayland requests size only; the compositor owns global position.
+#: src/app/window_position.cpp
+msgid "Wayland manages window position and alignment; only the size was requested."
 msgstr ""
 
 #: src/syntax/syntax_catalog.cpp

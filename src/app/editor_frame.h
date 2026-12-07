@@ -20,6 +20,7 @@ class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
 class ApplicationTrayIcon;
+class PasteBoard;
 enum class ExpressionScope;
 class wxMenu;
 struct WindowRequest;
@@ -33,16 +34,20 @@ struct RestartDocumentOptions {
 class ExplorerSelections;
 #endif
 
+enum class InitialWindowPlacement { Saved, SystemDefault, Advanced };
+
 class EditorFrame final : public wxFrame {
 public:
     explicit EditorFrame(SettingsStore* settings = nullptr, std::optional<bool> alwaysOnTopOverride = std::nullopt,
-                         bool startInTray = false);
+                         bool startInTray = false, InitialWindowPlacement placement = InitialWindowPlacement::Saved);
     ~EditorFrame() override;
+    void StartPasteBoard();
     void Iconize(bool iconize = true) override;
     void RestoreFromTray(bool activate = true);
     void MinimizeToTray();
 #ifdef __WXMSW__
     bool MSWTranslateMessage(WXMSG* message) override;
+    WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override;
     bool Destroy() override;
 #endif
     EditorControl* Editor() const { return editor_; }
@@ -95,6 +100,11 @@ public:
     void SetStartupTitleExcerpt(const wxString& excerpt);
 
 private:
+    EditorControl* CreateInitialEditor(SettingsStore* settings);
+#ifdef __WXMSW__
+    void MSWGetCreateWindowCoords(const wxPoint& position, const wxSize& size, int& x, int& y, int& width,
+                                  int& height) const override;
+#endif
     OpenStatus OpenWindowRequest(const WindowRequest& request, const wxString& path);
     void AppendRoutingOption(wxMenu* menu, const wxString& label, bool reuse);
     void AppendWindowOptions(wxMenu* view);
@@ -110,6 +120,10 @@ private:
     void InitializeColorMode(const OriginalSettings& preferences);
     void RestoreEditorPreferences(const OriginalSettings& preferences);
     void BindDocumentEvents();
+    bool systemDefaultPosition_;
+#ifdef __WXGTK__
+    bool creatingNativeFrame_ = true;
+#endif
     EditorControl* editor_;
     SettingsStore* settings_;
     const wxString launchWorkingDirectory_ = wxGetCwd();
@@ -151,6 +165,7 @@ private:
     bool transparencyFailed_ = false;
     bool HandleEscapeKey(int modifiers);
     void ExitApplication();
+    std::unique_ptr<PasteBoard> pasteBoard_;
     std::shared_ptr<ApplicationTrayIcon> trayIcon_;
     void CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published);
     bool trayFallback_ = false;

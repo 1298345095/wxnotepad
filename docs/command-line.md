@@ -46,6 +46,7 @@ wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 | `G line[,column[,tab-width]]` | Jump using one-based display columns. The optional tab width affects this jump without changing the document's tab settings. |
 | `ro` | Enable the editor's read-only mode. Disk permissions remain unchanged. |
 | `c` | Import clipboard text once, after opening the optional file, in a new window. |
+| `b` | Start an independent Paste Board window and append subsequent clipboard text on Windows and X11. |
 | `pos x,y,width,height,maximized` | Set the normal outer window rectangle and maximized state (`0` or `1`). Width and height must be positive. Copy Window Position (Ctrl+Shift+K) produces this public five-field argument; it can be passed to another real application launch. |
 | `o` | Request Always On Top for this launch without changing the saved preference. |
 | `o0`, `o-`, `oo` | Disable Always On Top for this launch without changing the saved preference. |
@@ -171,6 +172,32 @@ retains the current document and skips those load-gated effects and search;
 the original post-cancel position jump still applies. A receiver-handled failure
 or cancellation is acknowledged once and the sending process exits zero, so use
 the visible load/error result rather than that exit code to determine success.
+
+`b` starts a separate Paste Board window, including with `r`, `ns` or `rs`.
+Ordinary window reuse never replaces a Paste Board document. Its initial
+clipboard is ignored; `b` with `c` still performs the one-shot import first.
+Windows uses native clipboard notifications and X11 uses native selection-owner
+notifications. Like the pinned original, capture checks every 100 ms after a
+publication has settled for more than 200 ms. Rapid publications coalesce to
+the latest offer; separate publications of identical text each append again.
+The window's own Copy does not trigger capture. Nontext offers are ignored.
+
+Each capture moves to the document end, inserts a newline if the document is
+nonempty, pastes through the existing native paste path, and adds a final newline
+only if the document does not already end in CR or LF. An empty text offer can
+therefore add the separator alone. Auto Indent is temporarily disabled and
+restored, and each capture is a single Undo action. Read-only mode consumes
+notifications without changing the document; releasing it does not replay old
+offers. New and Open change the capture destination. Minimized windows keep
+capturing; cancelling Close keeps the session, and actual exit removes its native
+listener. Captures never save automatically or create a clipboard history store.
+
+Wayland restricts clipboard offers to a surface with native keyboard focus.
+It cannot provide this desktop-wide background capture flow. A `b` window shows
+the translated **Paste Board unavailable on Wayland** title annotation and an
+explanation in the status bar. It remains editable; ordinary Paste and the
+activation-based one-shot `c` import remain available. Missing background content
+is not reported as a successful capture.
 
 `c` always starts a separate editor, including with `r`, `ns` or `rs`; existing
 documents are untouched. It moves to the document end, adds a newline when the

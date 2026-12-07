@@ -342,7 +342,9 @@ the temporary root before a filename is constructed. Do not compare a raw
 Open intentionally expands long names. This mistake recurred in PR #367's
 Select All fixture, where the same file appeared to have changed identity.
 Keep the exact path-preservation and disk-byte assertions; normalize fixture
-setup instead. When diagnosing Windows path failures, run the complete affected
+setup instead. Python fixtures likewise use `Path(temporary).resolve()` before
+constructing owned filenames or invoking the application; see `startup_csv_process.py`.
+When diagnosing Windows path failures, run the complete affected
 case with process-local `TEMP`, `TMP` and `TMPDIR` set to a real 8.3 alias, then
 compare with the same directory's long spelling. A string containing `~1`
 without a verified native alias is not a valid reproduction.

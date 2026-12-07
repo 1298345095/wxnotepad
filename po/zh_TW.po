@@ -1126,6 +1126,15 @@ msgstr ""
 "UTF 拼寫可加連字號，例如 -utf-16-be-signature。\n"
 "-cr, -lf, -crlf, -cr-lf  轉換換行符號。"
 
+#. TRANSLATORS: Original continuous clipboard mode; keep -b and Wayland unchanged.
+#: src/app/main.cpp
+msgid ""
+"-b  Capture subsequent clipboard text in a new Paste Board window (Windows and X11).\n"
+"Continuous capture is unavailable on Wayland; ordinary Paste remains available."
+msgstr ""
+"-b  在新的貼上板視窗中擷取後續剪貼簿文字（Windows 和 X11）。\n"
+"Wayland 上無法持續擷取；仍可使用一般貼上。"
+
 #. TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
 #: src/app/main.cpp
 msgid "-c  Import clipboard text once after opening the optional file, in a new window."
@@ -1170,6 +1179,11 @@ msgid ""
 msgstr ""
 "-o  僅本次啟動始終置頂。\n"
 "-o0, -o-, -oo  僅本次啟動關閉始終置頂。"
+
+#. TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
+#: src/app/main.cpp
+msgid "-p0, -po  System default window placement.\n-pd, -ps  Default right layout; append l for the left layout.\n-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\nAppend m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\nSuffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
+msgstr "-p0、-po  使用系統預設視窗位置。\n-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
 
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
 #: src/app/main.cpp
@@ -2060,6 +2074,11 @@ msgstr "常數"
 msgid "Continuation &indent:"
 msgstr "續行縮排(&I)："
 
+#. TRANSLATORS: /b remains a normal editable window when continuous capture is unavailable.
+#: src/app/paste_board.cpp
+msgid "Continuous clipboard capture is unavailable on Wayland. Use Paste to insert clipboard text."
+msgstr "Wayland 上無法持續擷取剪貼簿。請使用「貼上」插入剪貼簿文字。"
+
 #: src/app/dialogs/modify_lines_dialog.cpp
 msgid "Continuous number (zero-based)."
 msgstr "連續編號（從零開始）。"
@@ -2274,7 +2293,8 @@ msgid "Could not print \"%s\"."
 msgstr "無法列印「%s」。"
 
 #. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
-#: src/app/main.cpp
+#. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
+#: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
 msgstr "無法讀取剪貼簿文字。文件未變更。"
 
@@ -2345,6 +2365,10 @@ msgstr "無法顯示檔案內容"
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr "無法啟動另一個 wxnotepad 處理程序。"
+
+#: src/app/paste_board.cpp
+msgid "Could not watch clipboard changes. Use Paste to insert clipboard text."
+msgstr "無法監聽剪貼簿變更。請使用「貼上」插入剪貼簿文字。"
 
 #. TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
 #: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
@@ -4461,6 +4485,20 @@ msgstr "剖析錯誤"
 msgid "Pascal Source"
 msgstr "Pascal 原始碼"
 
+#. TRANSLATORS: Persistent window-title annotation for original /b mode.
+#: src/app/paste_board.cpp
+msgid "Paste Board"
+msgstr "貼上板"
+
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable"
+msgstr "無法使用貼上板"
+
+#. TRANSLATORS: Wayland does not expose a desktop-wide background clipboard stream.
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable on Wayland"
+msgstr "Wayland 上無法使用貼上板"
+
 #. TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
 #: src/syntax/syntax_catalog.cpp
 msgid "Perl Script"
@@ -6252,6 +6290,11 @@ msgstr "WJ — 單詞連接符號(&W)"
 #: src/app/main.cpp
 msgid "Wayland applies size and maximized state; coordinates and default positioning are unavailable."
 msgstr "Wayland 套用視窗大小和最大化狀態；座標和預設定位無法使用。"
+
+#. TRANSLATORS: Advanced startup placement on Wayland requests size only; the compositor owns global position.
+#: src/app/window_position.cpp
+msgid "Wayland manages window position and alignment; only the size was requested."
+msgstr "Wayland 管理視窗位置與對齊方式；此處僅要求了視窗大小。"
 
 #: src/syntax/syntax_catalog.cpp
 msgid "Web Source Code"

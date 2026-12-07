@@ -530,6 +530,13 @@ private:
             }
             text = wxString::FromUTF8(bytes.data(), bytes.size());
         }
+        if (command == "utility-offer-burst") {
+            // Two real publications in the same native request let /b's
+            // settling rule be observed without timing two IPC round trips.
+            text_->SetValue("burst intermediate");
+            text_->SelectAll();
+            text_->Copy();
+        }
         PublishShape(command, text, rectangle, line, vsLine);
     }
     void PublishShape([[maybe_unused]] const wxString& command, const wxString& text, bool rectangle, bool line,
