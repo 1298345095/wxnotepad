@@ -243,6 +243,7 @@ add_library(app_shell STATIC
     src/app/editor_printing.cpp
     src/app/editor_print_job.cpp
     src/app/native_launch.cpp
+    src/app/windows_elevation.cpp
     src/app/file_properties_links.cpp
     src/app/desktop_launch.cpp
     src/app/document_tools.cpp
