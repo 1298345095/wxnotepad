@@ -6299,8 +6299,8 @@ msgstr "使用單獨的 - 或 -- 結束選項，並將剩餘內容作為單一�
 
 #. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
 #: src/app/main.cpp
-msgid "Use /pt <file> <printer> with exactly two arguments."
-msgstr "請使用 /pt <檔案> <印表機>，且僅提供這兩個參數。"
+msgid "Use /pt <file> <printer> with two or four arguments."
+msgstr "請使用 /pt <檔案> <印表機>，共兩個或四個參數。"
 
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -6783,6 +6783,9 @@ msgstr "m4"
 
 #~ msgid "Text files (*.txt)"
 #~ msgstr "文字檔案 (*.txt)"
+
+#~ msgid "Use /pt <file> <printer> with exactly two arguments."
+#~ msgstr "請使用 /pt <檔案> <印表機>，且僅提供這兩個參數。"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"

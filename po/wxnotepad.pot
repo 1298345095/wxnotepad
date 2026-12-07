@@ -5861,7 +5861,7 @@ msgstr ""
 
 #. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
 #: src/app/main.cpp
-msgid "Use /pt <file> <printer> with exactly two arguments."
+msgid "Use /pt <file> <printer> with two or four arguments."
 msgstr ""
 
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.

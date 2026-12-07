@@ -299,12 +299,18 @@ struct StartupOptions : WindowRequest {
             if (option.CmpNoCase("p") == 0)
                 startupPrint = true;
             else {
-                if (argc - index != 2 || wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
+                constexpr int NamedPrintArguments = 2;
+                constexpr int NamedPrintArgumentsWithMetadata = 4;
+                const int count = argc - index;
+                if ((count != NamedPrintArguments && count != NamedPrintArgumentsWithMetadata) ||
+                    wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
                     invalidPrintArguments = true;
                     return false;
                 }
                 startup = argv[index++];
                 startupPrinter = argv[index++];
+                // Approved compatibility metadata is opaque, including empty strings.
+                index = argc;
                 ordinaryFile = true;
                 startupPrint = true;
             }
@@ -531,7 +537,7 @@ class NotepadApp final : public wxApp {
 #ifdef __WXMSW__
         if (options.invalidPrintArguments) {
             // TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
-            wxMessageBox(_("Use /pt <file> <printer> with exactly two arguments."), _("Command Line Error"),
+            wxMessageBox(_("Use /pt <file> <printer> with two or four arguments."), _("Command Line Error"),
                          wxOK | wxICON_ERROR);
             startupExitCode_ = 2;
             return true;

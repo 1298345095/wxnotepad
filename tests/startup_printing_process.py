@@ -48,7 +48,7 @@ def print_error(executable, root, case):
     config = root / "Notepad4.ini"
     config.write_text("[Settings2]\nUILanguage=1033\n", encoding="utf-8")
     arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/pt", str(source)]
-    expected = "Use /pt <file> <printer> with exactly two arguments."
+    expected = "Use /pt <file> <printer> with two or four arguments."
     expected_title = "Command Line Error"
     if case == "pt-unknown":
         arguments.append(UNKNOWN_PRINTER)
@@ -89,7 +89,7 @@ def print_error(executable, root, case):
     print("PASS:", case, "reports its exact feedback and exits failure")
 
 
-def capture(executable, root, printer=""):
+def capture(executable, root, printer="", four_operands=False):
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1", (
         "real printing requires the explicitly isolated Windows VM"
     )
@@ -109,7 +109,10 @@ def capture(executable, root, printer=""):
     output = root / "output.pdf"
     arguments = [str(executable), "/n", "--config", str(config), "/z", "notepad.exe"]
     arguments += ["/pt", str(source), printer] if printer else ["/p", str(source)]
-    case = "named" if printer else "default"
+    if four_operands:
+        assert printer, "compatibility metadata belongs to the named /pt form"
+        arguments += ["", ""]
+    case = "named-four" if four_operands else "named" if printer else "default"
     result = {
         "case": case,
         "expected_cases": [case],
@@ -129,6 +132,9 @@ def capture(executable, root, printer=""):
             result["dialog_title"] = native.text(dialog)
             result["dialog_controls"] = native.controls(dialog)
             if native.text(dialog) == "Command Line Error":
+                from localization_native import Dialogs
+
+                result["rejection_feedback"] = Dialogs(root).texts(dialog)
                 buttons = [
                     child
                     for child in native.windows(dialog)
@@ -193,15 +199,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
-    parser.add_argument("--case", choices=("default", "named", "pt-missing", "pt-unknown"), default="default")
+    parser.add_argument(
+        "--case", choices=("default", "named", "named-four", "pt-missing", "pt-unknown"), default="default"
+    )
     parser.add_argument("--printer", default=NAMED_VIRTUAL_PRINTER)
     parser.add_argument("--unique-evidence", action="store_true")
     args = parser.parse_args()
     output = args.output.resolve()
     if args.unique_evidence:
         output /= f"{os.getpid()}-{time.monotonic_ns()}"
-    if args.case in ("default", "named"):
-        capture(args.executable.resolve(), output, args.printer if args.case == "named" else "")
+    if args.case in ("default", "named", "named-four"):
+        capture(
+            args.executable.resolve(),
+            output,
+            args.printer if args.case != "default" else "",
+            args.case == "named-four",
+        )
     else:
         print_error(args.executable.resolve(), output, args.case)
 
