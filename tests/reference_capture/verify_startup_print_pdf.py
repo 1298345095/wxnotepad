@@ -8,6 +8,10 @@ from pathlib import Path
 
 from verify_print_pdfs import pdf_pages
 
+EMPTY_GUTTER_BOUNDS_POINTS = (78, 59, 13, 11)
+EMPTY_GUTTER_FONT_POINTS = 9
+LINE_NUMBER_COLOR = "#2b91af"
+
 
 def xml_pages(tool, path):
     return ET.fromstring(subprocess.check_output([tool, "-i", "-xml", "-stdout", "-zoom", "1", path]))
@@ -16,8 +20,21 @@ def xml_pages(tool, path):
 def check_empty(tool, path):
     tree = xml_pages(tool, path)
     assert len(tree.findall("page")) == 1, "a successfully read empty document prints one page"
-    assert not tree.findall(".//text"), "the empty target has no substituted text"
-    print("PASS: the actual empty input produces one empty PDF page")
+    nodes = tree.findall(".//text")
+    if nodes:
+        # This fixture keeps the default line-number margin, 100% zoom and
+        # 20 mm margins. Its empty first line still draws the blue gutter 1.
+        # Match that identified decoration, never arbitrary numeric body text.
+        assert len(nodes) == 1, "the empty target has only its configured line-number gutter"
+        node = nodes[0]
+        assert "".join(node.itertext()).strip() == "1", "the empty target has no substituted text"
+        bounds = tuple(int(node.attrib[key]) for key in ("left", "top", "width", "height"))
+        assert bounds == EMPTY_GUTTER_BOUNDS_POINTS, "the only text is in the configured line-number gutter"
+        font = tree.find(f'.//fontspec[@id="{node.attrib["font"]}"]')
+        assert font is not None, "the gutter has an identified font"
+        assert int(font.attrib["size"]) == EMPTY_GUTTER_FONT_POINTS, "the gutter retains its configured font size"
+        assert font.attrib["color"].lower() == LINE_NUMBER_COLOR, "the gutter retains its configured line-number color"
+    print("PASS: the actual empty input produces one page with no body text (only the configured gutter 1)")
 
 
 def check_profile(pdftotext, pdftohtml, path, reference):
