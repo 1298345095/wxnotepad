@@ -82,6 +82,23 @@ public:
     int OnExit() override { return result_; }
 
 private:
+    enum Phase {
+        PrepareInteraction,
+        CancelWithHeldEscape,
+        VerifyHeldEscapeCancellation,
+        CommitWithSpace,
+        VerifySpaceCommit,
+        VerifyCommitUndo,
+        VerifyCommitRedo,
+        CompleteWithMouse,
+        VerifyMouseCommit,
+        VerifyMouseUndo,
+        CompleteWithFocusLoss,
+        VerifyFocusCommit,
+        VerifyFocusUndo,
+        CancelWithCompletion,
+        VerifyCompletionCoexistence,
+    };
     static LRESULT CALLBACK Observe(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data) {
         auto* app = reinterpret_cast<ImeInteractionApp*>(data);
         if (message == WM_IME_COMPOSITION) {
@@ -182,7 +199,7 @@ private:
         try {
             Require(Clock::now() < deadline_, "native IME phase completes within its deadline");
             switch (phase_) {
-            case 0: {
+            case PrepareInteraction: {
                 if (GetForegroundWindow() != frame_->GetHandle() || GetFocus() != window_) return;
                 timer_.Stop();
                 Require(editor_->Send(Message::GetTechnology) == requestedTechnology_ &&
@@ -223,10 +240,10 @@ private:
                 Next();
                 break;
             }
-            case 1:
-            case 3:
-            case 7:
-            case 10: {
+            case CancelWithHeldEscape:
+            case CommitWithSpace:
+            case CompleteWithMouse:
+            case CompleteWithFocusLoss: {
                 auto spelling = preedit_;
                 std::erase(spelling, '\'');
                 if (spelling != "nihao") return;
@@ -253,25 +270,25 @@ private:
                                     : editor_->Send(Message::WrapCount, 0) == 1,
                         "only Inline preedit changes the normal document wrapping");
                 std::puts("PASS: real native preedit uses the selected interaction and candidate anchor");
-                if (phase_ == 10) {
+                if (phase_ == CompleteWithFocusLoss) {
                     focusFrame_->Show();
                     NativeFocus::Activate(static_cast<HWND>(focusFrame_->GetHandle()),
                                           static_cast<HWND>(focusTarget_->GetHandle()));
-                } else if (phase_ == 7) {
+                } else if (phase_ == CompleteWithMouse) {
                     const int x = static_cast<int>(editor_->Send(Message::PointXFromPosition, 0, 0)) + 1;
                     const int y = static_cast<int>(editor_->Send(Message::PointYFromPosition, 0, 0) +
                                                    editor_->Send(Message::TextHeight, 0) / 2);
                     SendMessageW(window_, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
                     SendMessageW(window_, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
                 } else {
-                    if (phase_ == 1)
+                    if (phase_ == CancelWithHeldEscape)
                         HeldEscape();
                     else
                         Key(VK_SPACE);
                 }
                 Next();
                 break;
-            case 2:
+            case VerifyHeldEscapeCancellation:
                 if (!ended_) return;
                 Require(TestEditor::Text(editor_) == prefix_ && !editor_->Send(Message::GetModify) &&
                             !editor_->Send(Message::CanUndo),
@@ -283,21 +300,21 @@ private:
                 Pinyin();
                 Next();
                 break;
-            case 4:
+            case VerifySpaceCommit:
                 if (committed_.empty() || !ended_) return;
                 Require(TestEditor::Text(editor_) == prefix_ + committed_,
                         "native result is committed exactly once with original Unicode bytes");
                 Key('Z', true);
                 Next();
                 break;
-            case 5:
+            case VerifyCommitUndo:
                 if (TestEditor::Text(editor_) != prefix_) return;
                 Require(!editor_->Send(Message::GetModify) && editor_->Send(Message::CanRedo),
                         "one native Undo restores the document before the committed word");
                 Key('Y', true);
                 Next();
                 break;
-            case 6:
+            case VerifyCommitRedo:
                 if (TestEditor::Text(editor_) != prefix_ + committed_) return;
                 Require(editor_->Send(Message::GetCurrentPos) ==
                                 static_cast<intptr_t>(prefix_.size() + committed_.size()) &&
@@ -309,7 +326,7 @@ private:
                 Pinyin();
                 Next();
                 break;
-            case 8:
+            case VerifyMouseCommit:
                 if (committed_.empty() || !ended_) return;
                 Require(TestEditor::Text(editor_) == prefix_ + committed_ &&
                             editor_->Send(Message::GetCurrentPos) == 0 && editor_->Send(Message::GetAnchor) == 0,
@@ -320,7 +337,7 @@ private:
                 editor_->Send(Message::Undo);
                 Next();
                 break;
-            case 9:
+            case VerifyMouseUndo:
                 if (TestEditor::Text(editor_) != prefix_) return;
                 Require(!editor_->Send(Message::GetModify), "one Undo removes the mouse-completed IME word");
                 std::puts("PASS: native mouse completion, click selection and single Undo");
@@ -329,7 +346,7 @@ private:
                 Pinyin();
                 Next();
                 break;
-            case 11:
+            case VerifyFocusCommit:
                 if (committed_.empty() || !ended_) return;
                 Require(TestEditor::Text(editor_) == prefix_ + committed_ && GetFocus() == focusTarget_->GetHandle(),
                         "native focus loss completes composition at its original position");
@@ -339,7 +356,7 @@ private:
                 editor_->Send(Message::Undo);
                 Next();
                 break;
-            case 12:
+            case VerifyFocusUndo:
                 if (TestEditor::Text(editor_) != prefix_) return;
                 Require(!editor_->Send(Message::GetModify), "one Undo removes the focus-completed IME word");
                 std::puts("PASS: native focus completion and single Undo");
@@ -352,7 +369,7 @@ private:
                 Pinyin();
                 Next();
                 break;
-            case 13: {
+            case CancelWithCompletion: {
                 auto spelling = preedit_;
                 std::erase(spelling, '\'');
                 if (spelling != "nihao") return;
@@ -362,7 +379,7 @@ private:
                 Next();
                 break;
             }
-            case 14:
+            case VerifyCompletionCoexistence:
                 if (!ended_) return;
                 Require(TestEditor::Text(editor_) == "al" && !editor_->Send(Message::GetModify),
                         "Pinyin cancellation preserves the completion root and save point");
@@ -398,7 +415,7 @@ private:
     wxTimer timer_;
     Clock::time_point deadline_;
     std::string prefix_, preedit_, committed_;
-    int phase_ = 0, ended_ = 0, result_ = 1;
+    int phase_ = PrepareInteraction, ended_ = 0, result_ = 1;
 };
 } // namespace
 wxIMPLEMENT_APP(ImeInteractionApp);
