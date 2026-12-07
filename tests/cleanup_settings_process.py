@@ -3,12 +3,12 @@
 import os
 import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
 from resource_process import command, wait_state
 from settings_process import Application
+from temporary_directory import TemporaryDirectory
 
 
 def main():
@@ -27,7 +27,7 @@ def main():
         (False, True): b"a\r\nb\nc\nlast",
         (True, True): b"a\nb\nc\nlast",
     }
-    with tempfile.TemporaryDirectory(prefix="wxnotepad-cleanup-settings-") as name:
+    with TemporaryDirectory(prefix="wxnotepad-cleanup-settings-", cleanup_timeout_seconds=10.0) as name:
         folder = Path(name)
         executable = folder / source.name
         shutil.copy2(source, executable)

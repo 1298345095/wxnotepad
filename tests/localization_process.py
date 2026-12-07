@@ -1135,9 +1135,7 @@ class Acceptance:
             assert set(self.observation.iterdir()) == previous
             assert document.read_bytes() == b"launch failure original\n"
         finally:
-            if sys.platform == "win32":
-                moved.rename(self.executable)
-            else:
+            if sys.platform != "win32":
                 self.executable.chmod(mode)
             try:
                 self.discard(app)

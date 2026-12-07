@@ -26,7 +26,7 @@ CAPTIONS = {
 }
 
 
-def native_hidden(app):
+def native_hidden(app, deadline=None):
     if sys.platform == "win32":
         user = ctypes.WinDLL("user32")
         user.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -41,6 +41,18 @@ def native_hidden(app):
         from weston_scene import mapped_toplevel
 
         scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
+        # The hidden flag can precede Wayland's unmap commit. Reuse only the
+        # caller's existing observation budget before the same native assertion.
+        # Callers without a deadline retain their original single-snapshot check.
+        while (
+            deadline is not None
+            and mapped_toplevel(scene, app.process.pid)
+            and (remaining := deadline - time.monotonic()) > 0
+        ):
+            time.sleep(min(0.01, remaining))
+            if (remaining := deadline - time.monotonic()) <= 0:
+                break
+            scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=min(2, remaining))
         assert not mapped_toplevel(scene, app.process.pid), "Tray startup withdraws the actual compositor window"
 
 
@@ -55,9 +67,10 @@ def startup(fixture):
     )
     requester = None
     try:
+        hidden_deadline = time.monotonic() + 4
         app.state = wait_state(app.folder, app.process, lambda state: state["shown"] == "0", timeout=4)
         assert native_publication(app), "Original /i publishes a real native restoration entry"
-        native_hidden(app)
+        native_hidden(app, hidden_deadline)
         assert app.state["length"] == "0" and app.state["document_path"] == ""
         assert menus(app.state)[menu_id(app.state, "Minimize to Tray")]["checked"] == "0"
         requester = incoming(fixture, ("-r",))
@@ -114,9 +127,10 @@ def file_startup(fixture):
         )
         requester = None
         try:
+            hidden_deadline = time.monotonic() + 4
             tray.state = wait_state(tray.folder, tray.process, lambda state: state["shown"] == "0", timeout=4)
             assert tray.process.pid != ordinary.process.pid and native_publication(tray)
-            native_hidden(tray)
+            native_hidden(tray, hidden_deadline)
             ordinary.send("snapshot")
             for field in ("document_path", "length", "dirty", "encoding", "caret_position", "shown"):
                 assert ordinary.state[field] == before[field], (field, ordinary.state, before)
@@ -208,7 +222,7 @@ def multiple_files(fixture):
             assert package_pids(fixture.executable) - before_processes == {app.process.pid for app in apps}
             assert {Path(app.state["document_path"]) for app in apps} == set(targets)
             for app in apps:
-                native_hidden(app)
+                native_hidden(app, deadline)
                 requester = incoming(fixture, ("-ns", app.state["document_path"]))
                 try:
                     assert requester.process.wait(timeout=4) == 0

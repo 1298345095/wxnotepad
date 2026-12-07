@@ -259,8 +259,19 @@ void Check(EditorFrame* frame) {
 #else
             peer->Raise();
 #endif
-            Await([frame, peer, active] { return AbovePeer(frame, peer) == active; },
-                  "owned normal peer proves effective native topmost and return to ordinary stacking");
+            Await(
+                [frame, peer, active] {
+                    if (AbovePeer(frame, peer) != active) return false;
+#ifdef __WXGTK__
+                    auto* native = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+                    GdkRectangle outer{};
+                    gdk_window_get_frame_extents(native, &outer);
+                    return frame->GetRect() == wxRect(outer.x, outer.y, outer.width, outer.height);
+#else
+                    return true;
+#endif
+                },
+                "owned normal peer proves effective native topmost and return to ordinary stacking");
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
             Require(menu->IsChecked() == active && toolbar->GetToolState(command) == active &&
                         toolbar->GetToolByPos(2)->IsToggled() == active,

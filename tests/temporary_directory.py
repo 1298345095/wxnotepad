@@ -6,8 +6,12 @@ import time
 
 
 class TemporaryDirectory(tempfile.TemporaryDirectory):
+    def __init__(self, *args, cleanup_timeout_seconds=5.0, **kwargs):
+        self.cleanup_timeout_seconds = cleanup_timeout_seconds
+        super().__init__(*args, **kwargs)
+
     def cleanup(self):
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + self.cleanup_timeout_seconds
         while True:
             try:
                 super().cleanup()
@@ -20,5 +24,7 @@ class TemporaryDirectory(tempfile.TemporaryDirectory):
                     time.sleep(min(0.05, remaining))
                     if time.monotonic() < deadline:
                         continue
-                error.add_note("Temporary directory cleanup exceeded the 5-second WinError 32 retry deadline.")
+                error.add_note(
+                    f"Temporary directory cleanup exceeded the {self.cleanup_timeout_seconds:g}-second WinError 32 retry deadline."
+                )
                 raise
