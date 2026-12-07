@@ -4492,7 +4492,7 @@ msgid "Preview"
 msgstr "预览"
 
 #. TRANSLATORS: Title of the print failure message.
-#: src/app/editor_print_job.cpp
+#: src/app/editor_print_job.cpp src/app/main.cpp
 msgid "Print"
 msgstr "打印"
 
@@ -5723,6 +5723,12 @@ msgstr "文件不是有效的 UTF-8。未采用其他编码。"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "The line endings in this file are not consistent:"
 msgstr "该文件中的换行符不一致:"
+
+#. TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+#: src/app/main.cpp
+#, c-format
+msgid "The printer \"%s\" is not available."
+msgstr "打印机“%s”不可用。"
 
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
 #: src/app/windows_system_integration.cpp

@@ -4311,7 +4311,7 @@ msgid "Preview"
 msgstr ""
 
 #. TRANSLATORS: Title of the print failure message.
-#: src/app/editor_print_job.cpp
+#: src/app/editor_print_job.cpp src/app/main.cpp
 msgid "Print"
 msgstr ""
 
@@ -5494,6 +5494,12 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "The line endings in this file are not consistent:"
+msgstr ""
+
+#. TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+#: src/app/main.cpp
+#, c-format
+msgid "The printer \"%s\" is not available."
 msgstr ""
 
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.

@@ -27,6 +27,7 @@
 #include <wx/msw/printdlg.h>
 #include <wx/msw/wrapwin.h>
 #include <commdlg.h>
+#include <winspool.h>
 #else
 #include <gtk/gtk.h>
 #include <wx/gtk/print.h>
@@ -532,6 +533,13 @@ void Print(wxWindow& parent, EditorControl& editor, const wxString& title, Print
 }
 
 #ifdef __WXMSW__
+bool IsPrinterAvailable(const wxString& printer) {
+    auto name = printer.ToStdWstring();
+    HANDLE handle = nullptr;
+    if (!OpenPrinterW(name.data(), &handle, nullptr)) return false;
+    return ClosePrinter(handle) != 0;
+}
+
 bool PrintDefault(wxWindow& parent, EditorControl& editor, const wxString& title, PrintOptions& options) {
     try {
         wxPrintData driver;

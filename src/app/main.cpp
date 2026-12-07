@@ -52,6 +52,7 @@ struct StartupOptions : WindowRequest {
     bool notepadReplacement = false;
     bool printDefault = false;
     bool invalidPrintArguments = false;
+    wxString startupPrinter;
     bool unsupportedNotepadPrint = false;
 #endif
     std::optional<std::pair<bool, bool>> routing;
@@ -303,6 +304,9 @@ struct StartupOptions : WindowRequest {
                     invalidPrintArguments = true;
                     return false;
                 }
+                startup = argv[index++];
+                startupPrinter = argv[index++];
+                ordinaryFile = true;
                 unsupportedNotepadPrint = true;
             }
             return true;
@@ -530,6 +534,13 @@ class NotepadApp final : public wxApp {
             // TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
             wxMessageBox(_("Use /pt <file> <printer> with exactly two arguments."), _("Command Line Error"),
                          wxOK | wxICON_ERROR);
+            startupExitCode_ = 2;
+            return true;
+        }
+        if (!options.startupPrinter.empty() && !EditorPrinting::IsPrinterAvailable(options.startupPrinter)) {
+            // TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+            wxMessageBox(wxString::Format(_("The printer \"%s\" is not available."), options.startupPrinter),
+                         _("Print"), wxOK | wxICON_ERROR);
             startupExitCode_ = 2;
             return true;
         }

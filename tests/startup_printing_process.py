@@ -17,6 +17,7 @@ VIRTUAL_PRINTER = "Microsoft Print to PDF"
 EM_SETSEL = 0x00B1
 EM_REPLACESEL = 0x00C2
 BM_CLICK = 0x00F5
+UNKNOWN_PRINTER = "WXNOTEPAD_381_PRINTER_DOES_NOT_EXIST"
 
 
 def default_printer():
@@ -36,7 +37,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def missing_printer(executable, root):
+def print_error(executable, root, case):
     from localization_native import Dialogs
 
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1"
@@ -46,28 +47,45 @@ def missing_printer(executable, root):
     config = root / "Notepad4.ini"
     config.write_text("[Settings2]\nUILanguage=1033\n", encoding="utf-8")
     arguments = [str(executable), "--config", str(config), "/z", "notepad.exe", "/pt", str(source)]
-    result = {"arguments": arguments, "source_before": digest(source), "executable_sha256": digest(executable)}
+    expected = "Use /pt <file> <printer> with exactly two arguments."
+    expected_title = "Command Line Error"
+    if case == "pt-unknown":
+        arguments.append(UNKNOWN_PRINTER)
+        expected = f'The printer "{UNKNOWN_PRINTER}" is not available.'
+        expected_title = "Print"
+    result = {
+        "case": case,
+        "expected_cases": [case],
+        "arguments": arguments,
+        "source_before": digest(source),
+        "executable_sha256": digest(executable),
+        "completed_case_count": 0,
+    }
     process = None
     try:
         with (root / "application.log").open("xb") as log:
             process = subprocess.Popen(arguments, cwd=root, stdout=log, stderr=subprocess.STDOUT)
             result["pid"] = process.pid
             native = Dialogs(root)
-            dialog = native.wait(process, "Command Line Error")
+            dialog = Native(process).dialog()
+            result["feedback_title"] = native.title(dialog)
             result["feedback"] = native.texts(dialog)
             native.click(dialog, "OK", posted=True)
             result["exit_code"] = process.wait(timeout=10)
-            assert "Use /pt <file> <printer> with exactly two arguments." in result["feedback"], result
-            assert result["exit_code"] == 2, "invalid /pt arguments end the request"
+            assert expected in result["feedback"] and result["feedback_title"] == expected_title, result
+            assert result["exit_code"] == 2, "invalid /pt requests end the request"
+            result["completed_case_count"] = 1
     finally:
         result["source_after"] = digest(source)
         result["forced_cleanup"] = process is not None and process.poll() is None
+        result["processes_started"] = int(process is not None)
+        result["processes_ended"] = int(process is not None and process.poll() is not None)
         if result["forced_cleanup"]:
             process.terminate()
             process.wait(timeout=10)
         (root / "capture.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         assert result["source_before"] == result["source_after"]
-    print("PASS: /pt without its printer reports the exact argument contract and exits failure")
+    print("PASS:", case, "reports its exact feedback and exits failure")
 
 
 def capture(executable, root):
@@ -158,14 +176,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
-    parser.add_argument("--case", choices=("default", "pt-missing"), default="default")
+    parser.add_argument("--case", choices=("default", "pt-missing", "pt-unknown"), default="default")
     parser.add_argument("--unique-evidence", action="store_true")
     args = parser.parse_args()
-    run = capture if args.case == "default" else missing_printer
     output = args.output.resolve()
     if args.unique_evidence:
         output /= f"{os.getpid()}-{time.monotonic_ns()}"
-    run(args.executable.resolve(), output)
+    if args.case == "default":
+        capture(args.executable.resolve(), output)
+    else:
+        print_error(args.executable.resolve(), output, args.case)
 
 
 if __name__ == "__main__":
