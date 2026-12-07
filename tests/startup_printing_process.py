@@ -40,6 +40,17 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def pdf_filename_edits(native, dialog):
+    return [
+        child
+        for child in native.windows(dialog)
+        if native.class_name(child) == "Edit"
+        and native.user.GetDlgCtrlID(child) == 1001
+        and native.user.IsWindowVisible(child)
+        and native.user.IsWindowEnabled(child)
+    ]
+
+
 def print_error(executable, root, case, language=1033):
     from localization_native import Dialogs
 
@@ -294,14 +305,7 @@ def capture(executable, root, printer="", case="default"):
                 assert native.post(buttons[0], BM_CLICK, 0, 0), ctypes.WinError(ctypes.get_last_error())
                 result["exit_code"] = process.wait(timeout=10)
                 raise AssertionError("the actual application rejected the startup print request")
-            fields = [
-                child
-                for child in native.windows(dialog)
-                if native.class_name(child) == "Edit"
-                and native.user.GetDlgCtrlID(child) == 1001
-                and native.user.IsWindowVisible(child)
-                and native.user.IsWindowEnabled(child)
-            ]
+            fields = pdf_filename_edits(native, dialog)
             assert len(fields) == 1, "default printing must enter the real PDF output filename dialog"
             filename = ctypes.create_unicode_buffer(str(output))
             native.send(fields[0], EM_SETSEL, 0, -1)
@@ -444,14 +448,7 @@ def reverse_capture(executable, root):
         native = Native(process)
         save = native.dialog()
         result["output_dialog"] = native.controls(save)
-        fields = [
-            child
-            for child in native.windows(save)
-            if native.class_name(child) == "Edit"
-            and native.user.GetDlgCtrlID(child) == 1001
-            and native.user.IsWindowVisible(child)
-            and native.user.IsWindowEnabled(child)
-        ]
+        fields = pdf_filename_edits(native, save)
         assert len(fields) == 1, "the real PDF filename dialog is open"
         cancel = [
             child

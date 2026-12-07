@@ -54,8 +54,22 @@ wxnotepad -r -q -l -t "Working notes" "new notes.txt"
 | `ns` | Match an existing window only for the same file. |
 | `r` | Reuse an available window. |
 | `rs` | Reuse without a file; otherwise match only the same file. |
-| `z notepad.exe` | Windows Notepad replacement compatibility: consume the debugged executable, then open the remaining single filename. Printing through `/p` or `/pt` in this context is explicitly unsupported and exits with failure. Ordinary placement switches outside `/z` keep their existing meanings. |
+| `z notepad.exe` | Windows Notepad replacement compatibility: consume the debugged executable, then open the remaining single filename, or print with `/p <file>` to the default queue or `/pt <file> <printer>` to the named queue. `/pt` also accepts exactly four operands, consuming the final two as opaque compatibility metadata; either may be empty. Ordinary placement switches outside `/z` keep their existing meanings. |
 | `?` | Show help in the configured interface language. |
+
+Replacement printing requires an existing, readable file; a readable empty file
+is valid. It reads disk content in an independent instance, regardless of `/r`,
+Reuse Window or Single File Instance, and does not receive ordinary open requests.
+Missing operands, exactly three or more than four `/pt` operands, and an unknown
+queue end the request with localized feedback, without a default-queue fallback
+or guessing which operand names the file or queue. `/pt` submits directly without
+a printer-selection dialog; the printer's own output prompt may still appear.
+
+Successful printing closes the print instance. Cancelling a printer-selection
+dialog can close that instance; cancelling the PDF driver's Save dialog can
+instead cause a print-job start failure, showing the existing Print error and retaining
+the loaded window. See [native printing](observations/native-printing.md#windows-replacement-startup-printing)
+for source-format options, saved print settings and the detailed contract.
 
 `g` and `G` are case sensitive. Zero means the first line; a negative line or a
 line beyond the document jumps to the end. A negative column counts characters
