@@ -54,3 +54,27 @@ an isolated Windows VM. Preserve recursive registry keys, security and the
 current default handler before running registration/replacement probes. The
 Shell-open probe checks the actual child image, Unicode pathname and exact
 saved document bytes, rather than accepting a stored command as proof of opening.
+
+After preserving the isolated VM's initial state, the guarded manual probes can
+replay the actual registration and file-open flow. Set
+`WXNOTEPAD_INTEGRATION_TEST_VM=1` in that VM process and use a fresh evidence
+directory for every invocation. Stage the executable and locale catalogs in an
+owned portable directory with an adjacent owned `Notepad4.ini`, using the default
+AppID for these probes. Shell-launched children do not carry the dialog probe's
+private `--config` argument; the adjacent INI keeps their configuration owned and
+consistent:
+
+```text
+python tests/system_integration_process.py <owned-wxnotepad.exe> <fresh-evidence> register
+python tests/system_integration_shell_open.py <owned-wxnotepad.exe> <fresh-evidence> context
+python tests/system_integration_process.py <owned-wxnotepad.exe> <fresh-evidence> replace
+python tests/system_integration_shell_open.py <owned-wxnotepad.exe> <fresh-evidence> notepad
+python tests/system_integration_process.py <owned-wxnotepad.exe> <fresh-evidence> restore
+python tests/system_integration_process.py <owned-wxnotepad.exe> <fresh-evidence> remove
+```
+
+The registry-changing dialog steps require an already elevated editor. The
+Shell-open probe accepts a normal child and verifies its actual image and saved
+document bytes. Taskbar Jump List acceptance additionally uses the actual native
+recent-document item; the direct application-class Shell API experiment is a
+diagnostic record outside the deliverable, with its failures retained.
