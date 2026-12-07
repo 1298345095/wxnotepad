@@ -15,6 +15,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -28,9 +29,10 @@ bool systemMru = true;
 bool initialized = false;
 HRESULT identityResult = S_OK;
 wxString IdentityError() {
-    return FAILED(identityResult) ? wxString::Format(_("Could not set application identity (0x%08lX)."),
-                                                     static_cast<unsigned long>(identityResult))
-                                  : wxString{};
+    if (!FAILED(identityResult)) return {};
+    return wxString::Format(
+        // TRANSLATORS: New IDD_SYSTEM_INTEGRATION identity failure; %08lX is the Windows HRESULT in hexadecimal.
+        _("Could not set application identity (0x%08lX)."), static_cast<unsigned long>(identityResult));
 }
 
 class Key final {
@@ -169,16 +171,26 @@ LSTATUS ReplaceNotepad(bool enabled) {
 class IntegrationDialog final : public wxDialog {
 public:
     IntegrationDialog(wxWindow* parent, const wxString& configuration)
-        : wxDialog(parent, wxID_ANY, _("System Integration")), configuration_(configuration), state_(ReadState()) {
-        auto* layout = new wxBoxSizer(wxVERTICAL);
-        auto* group =
-            new wxStaticBoxSizer(wxVERTICAL, this, _("System Integration (requires Administrator privileges)"));
-        context_ = Check(group, _("Add wxnotepad to Windows Explorer's context menu."), "Explorer context menu");
-        caption_ = Field(group, _("Context menu text:"), "Context menu text");
-        application_ = Check(group, _("Enable Taskbar Jump List."), "Taskbar Jump List");
-        name_ = Field(group, _("Application name:"), "Application name");
-        replacement_ = Check(group, _("Replace Windows Notepad via registry."), "Replace Windows Notepad");
-        layout->Add(group, 0, wxEXPAND | wxALL, 10);
+        : wxDialog(parent, wxID_ANY,
+                   // TRANSLATORS: IDD_SYSTEM_INTEGRATION dialog title; no parameters.
+                   _("System Integration")),
+          configuration_(configuration), state_(ReadState()) {
+        auto layout = std::make_unique<wxBoxSizer>(wxVERTICAL);
+        auto group = std::make_unique<wxStaticBoxSizer>(
+            wxVERTICAL, this,
+            // TRANSLATORS: IDC_GROUP_SYSTEM_INTEGRATION group caption; no parameters.
+            _("System Integration (requires Administrator privileges)"));
+        // TRANSLATORS: IDC_ENABLE_CONTEXT_MENU Explorer context-menu checkbox; no parameters.
+        context_ = Check(group.get(), _("Add wxnotepad to Windows Explorer's context menu."), "Explorer context menu");
+        // TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_CONTEXT_MENU_TEXT; no parameters.
+        caption_ = Field(group.get(), _("Context menu text:"), "Context menu text");
+        // TRANSLATORS: IDC_ENABLE_JUMP_LIST Taskbar Jump List checkbox; no parameters.
+        application_ = Check(group.get(), _("Enable Taskbar Jump List."), "Taskbar Jump List");
+        // TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_APPLICATION_NAME; no parameters.
+        name_ = Field(group.get(), _("Application name:"), "Application name");
+        // TRANSLATORS: IDC_REPLACE_WINDOWS_NOTEPAD replacement checkbox; no parameters.
+        replacement_ = Check(group.get(), _("Replace Windows Notepad via registry."), "Replace Windows Notepad");
+        layout->Add(group.release(), 0, wxEXPAND | wxALL, 10);
         status_ = new wxStaticText(this, wxID_ANY, {});
         status_->SetName("System integration status");
         layout->Add(status_, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
@@ -186,7 +198,7 @@ public:
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Apply(false); }, wxID_APPLY);
         Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Apply(true); }, wxID_OK);
         Load();
-        SetSizerAndFit(layout);
+        SetSizerAndFit(layout.release());
         CentreOnParent();
     }
 
@@ -198,25 +210,36 @@ private:
         return control;
     }
     wxTextCtrl* Field(wxSizer* group, const wxString& label, const wxString& name) {
-        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        auto row = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
         row->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
         auto* control = new wxTextCtrl(this, wxID_ANY);
         control->SetName(name);
         control->SetMinSize(FromDIP(wxSize(260, -1)));
         row->Add(control, 1);
-        group->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 20);
+        group->Add(row.release(), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 20);
         return control;
     }
     wxString Describe(const Registration& entry) {
-        if (!entry.error.empty()) return _("Could not read system registration: ") + entry.error;
-        if (!entry.command.empty() && !entry.enabled)
-            return _("Existing registration uses another executable or application identity: ") + entry.command +
-                   (entry.identity.empty() ? wxString{} : " [" + entry.identity + "]");
+        if (!entry.error.empty())
+            return wxString::Format(
+                // TRANSLATORS: New IDD_SYSTEM_INTEGRATION readback error; %s is the Windows error detail.
+                _("Could not read system registration: %s"), entry.error);
+        if (!entry.command.empty() && !entry.enabled) {
+            const auto registration =
+                entry.command + (entry.identity.empty() ? wxString{} : " [" + entry.identity + "]");
+            return wxString::Format(
+                // TRANSLATORS: New IDD_SYSTEM_INTEGRATION stale-registration warning; %s is its command and optional
+                // app identity.
+                _("Existing registration uses another executable or application identity: %s"), registration);
+        }
         return {};
     }
     void Load() {
         context_->SetValue(state_.context.enabled);
-        caption_->ChangeValue(state_.context.label.empty() ? _("Edit with wxnotepad") : state_.context.label);
+        caption_->ChangeValue(state_.context.label.empty()
+                                  // TRANSLATORS: IDD_SYSTEM_INTEGRATION default IDC_CONTEXT_MENU_TEXT; no parameters.
+                                  ? _("Edit with wxnotepad")
+                                  : state_.context.label);
         application_->SetValue(state_.application.enabled);
         name_->ChangeValue(state_.application.label.empty() ? appId : state_.application.label);
         replacement_->SetValue(state_.replacement.enabled);
@@ -234,7 +257,9 @@ private:
         caption_->SetEditable(elevated);
         name_->SetEditable(elevated);
         FindWindow(wxID_APPLY)->Enable(elevated);
-        if (!elevated) message += _("Use Tools > Run as Administrator to change these settings.");
+        if (!elevated)
+            // TRANSLATORS: New IDD_SYSTEM_INTEGRATION read-only guidance referencing the Tools command; no parameters.
+            message += _("Use Tools > Run as Administrator to change these settings.");
         status_->SetLabel(message);
         status_->Wrap(FromDIP(560));
     }
@@ -257,45 +282,51 @@ private:
         const bool applicationChanged =
             application != state_.application.enabled || (application && name_->GetValue() != initialName_);
         if (contextChanged) report(context_->GetLabel(), SetRegistration(ContextKey, context, caption, false));
-        if (applicationChanged) {
-            const auto result = SetRegistration(ApplicationKey, application, name, true);
-            report(application_->GetLabel(), result);
-            if (result == ERROR_SUCCESS && application && !systemMru) {
-                IniDocument document(configuration_);
-                if (document.Load()) {
-                    document.WriteBool("ShellUseSystemMRU", true, false, "Flags");
-                    if (document.Save())
-                        systemMru = true;
-                    else
-                        errors += _("Could not save the system recent-files preference.") + "\n";
-                } else
-                    errors += _("Could not save the system recent-files preference.") + "\n";
-            }
-        }
+        if (applicationChanged)
+            report(application_->GetLabel(), SetRegistration(ApplicationKey, application, name, true));
         if (replacement != state_.replacement.enabled) {
             // Do not erase a replacement changed by another application while this dialog was open.
             const auto current = ReadState();
             if (!replacement && !current.replacement.enabled)
+                // TRANSLATORS: New IDD_SYSTEM_INTEGRATION concurrent-replacement warning; no parameters.
                 errors += _("The Notepad replacement changed while this dialog was open. It was left unchanged.");
             else
                 report(replacement_->GetLabel(), ReplaceNotepad(replacement));
         }
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
         state_ = ReadState();
+        // A successful registration can outlive a failed configuration save.
+        if (application && state_.application.enabled && !systemMru) {
+            IniDocument document(configuration_);
+            bool saved = false;
+            if (document.Load()) {
+                document.WriteBool("ShellUseSystemMRU", true, false, "Flags");
+                saved = document.Save();
+            }
+            if (saved)
+                systemMru = true;
+            else
+                // TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply configuration failure; no parameters.
+                errors += _("Could not save the system recent-files preference.") + "\n";
+        }
         if (state_.context.enabled != context || state_.application.enabled != application ||
             state_.replacement.enabled != replacement ||
             (contextChanged && context && state_.context.label != caption) ||
             (applicationChanged && application && state_.application.label != name))
+            // TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
             errors += _("The requested settings could not be confirmed. The dialog now shows the actual system state.");
         for (const auto* entry : {&state_.context, &state_.application, &state_.replacement})
             if (!entry->error.empty()) errors += entry->error + "\n";
         Load();
         if (errors.empty()) {
+            // TRANSLATORS: New IDD_SYSTEM_INTEGRATION successful Apply feedback; no parameters.
             status_->SetLabel(_("System integration settings applied and read back successfully.") + "\n" +
                               status_->GetLabel());
             if (close) EndModal(wxID_OK);
         } else
-            status_->SetLabel(_("Could not apply system integration settings: ") + errors);
+            status_->SetLabel(wxString::Format(
+                // TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
+                _("Could not apply system integration settings: %s"), errors));
         status_->Wrap(FromDIP(560));
         GetSizer()->Fit(this);
     }

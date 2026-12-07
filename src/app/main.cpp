@@ -517,8 +517,11 @@ class NotepadApp final : public wxApp {
 #ifdef __WXMSW__
         if (options.unsupportedNotepadPrint) {
             // User-approved #333 scope: record original startup printing for a future ticket.
-            wxMessageBox(_("Printing through Windows Notepad replacement is not supported yet."),
-                         _("Command Line Error"), wxOK | wxICON_ERROR);
+            wxMessageBox(
+                // TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
+                // parameters.
+                _("Printing through Windows Notepad replacement is not supported yet."), _("Command Line Error"),
+                wxOK | wxICON_ERROR);
             startupExitCode_ = 2;
             return true;
         }

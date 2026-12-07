@@ -1129,6 +1129,20 @@ temporary root before copying files and waits for native process exit before
 cleanup. The missing-executable case leaves its renamed executable alone while
 running, then removes the owned directory after exit.
 
+`system_integration_mru_process.py <wxnotepad.exe> <fresh-evidence> <retry|existing>`
+is an elevated, interactive Windows VM-only probe for the actual System
+Integration dialog and configuration file. Run it through `ci.py probe` with
+`WXNOTEPAD_INTEGRATION_TEST_VM=1`; pass `--pwsh <PowerShell-7-executable>` when it
+is not on PATH. Prepare the owned application registration absent for `retry`,
+or matching the tested executable and default AppUserModelID for `existing`.
+Snapshot and restore that registration around each case. The retry case holds a
+real read-sharing file handle, so configuration reads succeed while replacement
+fails, then releases it before the final Apply. Both cases verify persisted
+`ShellUseSystemMRU` and a newly opened document's exact Windows Recent Items
+shortcut target in the same application process. Use unique evidence directory
+names and remove only each case's owned shortcut during VM restoration. These
+mutating probes are separate from unattended CTest.
+
 The file-watching preference process waits for the actual reloaded document length
 before its existing Save command. A fixed 300 ms sleep can expire while native
 monitoring is still pending. The fixture's forced Save dispatch can then overwrite

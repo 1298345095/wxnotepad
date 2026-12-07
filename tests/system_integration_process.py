@@ -11,6 +11,10 @@ from pathlib import Path
 from localization_native import Dialogs
 from localization_package import Process, menu_id, read_settings
 
+BM_GETCHECK = 0x00F0
+WM_GETTEXTLENGTH = 0x000E
+WM_GETTEXT = 0x000D
+
 CONTEXT = "Add wxnotepad to Windows Explorer's context menu."
 APPLICATION = "Enable Taskbar Jump List."
 REPLACEMENT = "Replace Windows Notepad via registry."
@@ -85,7 +89,7 @@ def main():
             return found[0]
 
         def selected(text):
-            return native.user.SendMessageW(by_text(text), 0x00F0, 0, 0) == 1
+            return native.user.SendMessageW(by_text(text), BM_GETCHECK, 0, 0) == 1
 
         def set_check(text, value):
             if selected(text) != value:
@@ -108,9 +112,9 @@ def main():
             found = [child for child, label in zip(entries, native.accessible_names(window)) if label == name]
             assert len(found) == 1, (name, native.accessible_names(window))
             # GetWindowText reads cached caption data across processes; WM_GETTEXT reads the real edit buffer.
-            length = native.user.SendMessageW(found[0], 0x000E, 0, 0)
+            length = native.user.SendMessageW(found[0], WM_GETTEXTLENGTH, 0, 0)
             text = ctypes.create_unicode_buffer(length + 1)
-            native.user.SendMessageW(found[0], 0x000D, len(text), ctypes.cast(text, ctypes.c_void_p).value)
+            native.user.SendMessageW(found[0], WM_GETTEXT, len(text), ctypes.cast(text, ctypes.c_void_p).value)
             return text.value
 
         before = snapshot()

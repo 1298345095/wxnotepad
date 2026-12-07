@@ -1153,6 +1153,7 @@ msgstr ""
 msgid "Add to Favorites"
 msgstr ""
 
+#. TRANSLATORS: IDC_ENABLE_CONTEXT_MENU Explorer context-menu checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Add wxnotepad to Windows Explorer's context menu."
 msgstr ""
@@ -1216,6 +1217,7 @@ msgstr ""
 msgid "Appea&rance"
 msgstr ""
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_APPLICATION_NAME; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Application name:"
 msgstr ""
@@ -1877,6 +1879,7 @@ msgstr ""
 msgid "Constant"
 msgstr ""
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_CONTEXT_MENU_TEXT; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Context menu text:"
 msgstr ""
@@ -1960,8 +1963,10 @@ msgstr ""
 msgid "Could not access %s"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
-msgid "Could not apply system integration settings: "
+#, c-format
+msgid "Could not apply system integration settings: %s"
 msgstr ""
 
 #: src/app/editor_frame_settings_commands.cpp
@@ -2120,8 +2125,10 @@ msgstr ""
 msgid "Could not read file permissions: %s"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION readback error; %s is the Windows error detail.
 #: src/app/windows_system_integration.cpp
-msgid "Could not read system registration: "
+#, c-format
+msgid "Could not read system registration: %s"
 msgstr ""
 
 #: src/document/document_session.cpp
@@ -2176,10 +2183,12 @@ msgstr ""
 msgid "Could not save settings"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply configuration failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Could not save the system recent-files preference."
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION identity failure; %08lX is the Windows HRESULT in hexadecimal.
 #: src/app/windows_system_integration.cpp
 #, c-format
 msgid "Could not set application identity (0x%08lX)."
@@ -2491,6 +2500,7 @@ msgid "EUC Korean"
 msgstr ""
 
 #. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION default IDC_CONTEXT_MENU_TEXT; no parameters.
 #: src/app/file_properties_links.cpp src/app/windows_system_integration.cpp
 msgid "Edit with wxnotepad"
 msgstr ""
@@ -2521,6 +2531,7 @@ msgstr ""
 msgid "Enable LaTe&X Input Method"
 msgstr ""
 
+#. TRANSLATORS: IDC_ENABLE_JUMP_LIST Taskbar Jump List checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Enable Taskbar Jump List."
 msgstr ""
@@ -2611,8 +2622,11 @@ msgstr ""
 msgid "Execute &Document\tCtrl+L"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION stale-registration warning; %s is its command and optional
+#. app identity.
 #: src/app/windows_system_integration.cpp
-msgid "Existing registration uses another executable or application identity: "
+#, c-format
+msgid "Existing registration uses another executable or application identity: %s"
 msgstr ""
 
 #. TRANSLATORS: Original IDS_ERR_PREVWINDISABLED; wxnotepad is the application name.
@@ -4330,6 +4344,8 @@ msgstr ""
 msgid "Print zoom (%d%% to %d%%):"
 msgstr ""
 
+#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
+#. parameters.
 #: src/app/main.cpp
 msgid "Printing through Windows Notepad replacement is not supported yet."
 msgstr ""
@@ -4528,6 +4544,7 @@ msgstr ""
 msgid "Replace &with:"
 msgstr ""
 
+#. TRANSLATORS: IDC_REPLACE_WINDOWS_NOTEPAD replacement checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Replace Windows Notepad via registry."
 msgstr ""
@@ -5225,10 +5242,12 @@ msgstr ""
 msgid "Syntax schemes"
 msgstr ""
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION dialog title; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System Integration"
 msgstr ""
 
+#. TRANSLATORS: IDC_GROUP_SYSTEM_INTEGRATION group caption; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System Integration (requires Administrator privileges)"
 msgstr ""
@@ -5241,6 +5260,7 @@ msgstr ""
 msgid "System Task and Function"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION successful Apply feedback; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System integration settings applied and read back successfully."
 msgstr ""
@@ -5374,6 +5394,7 @@ msgstr ""
 msgid "The Korean Hanja dictionary is unavailable or failed."
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION concurrent-replacement warning; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The Notepad replacement changed while this dialog was open. It was left unchanged."
 msgstr ""
@@ -5469,6 +5490,7 @@ msgstr ""
 msgid "The line endings in this file are not consistent:"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
 msgstr ""
@@ -5847,6 +5869,7 @@ msgstr ""
 msgid "Use Scheme Tab Settings"
 msgstr ""
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION read-only guidance referencing the Tools command; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Use Tools > Run as Administrator to change these settings."
 msgstr ""

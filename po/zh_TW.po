@@ -1335,6 +1335,7 @@ msgstr "ActionScript"
 msgid "Add to Favorites"
 msgstr "加入我的最愛"
 
+#. TRANSLATORS: IDC_ENABLE_CONTEXT_MENU Explorer context-menu checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Add wxnotepad to Windows Explorer's context menu."
 msgstr "將 wxnotepad 加入 Windows 檔案總管快顯功能表。"
@@ -1401,6 +1402,7 @@ msgstr "Apache 設定"
 msgid "Appea&rance"
 msgstr "外觀(&R)"
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_APPLICATION_NAME; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Application name:"
 msgstr "應用程式名稱："
@@ -2093,6 +2095,7 @@ msgstr "設定檔案"
 msgid "Constant"
 msgstr "常數"
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION IDC_STATIC label for IDC_CONTEXT_MENU_TEXT; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Context menu text:"
 msgstr "快顯功能表文字："
@@ -2181,9 +2184,11 @@ msgstr "複製為富文字(&R)"
 msgid "Could not access %s"
 msgstr "無法存取 %s"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
-msgid "Could not apply system integration settings: "
-msgstr "無法套用系統整合設定："
+#, c-format
+msgid "Could not apply system integration settings: %s"
+msgstr "無法套用系統整合設定：%s"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
@@ -2341,9 +2346,11 @@ msgstr "無法讀取檔案屬性：%s"
 msgid "Could not read file permissions: %s"
 msgstr "無法讀取檔案權限：%s"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION readback error; %s is the Windows error detail.
 #: src/app/windows_system_integration.cpp
-msgid "Could not read system registration: "
-msgstr "無法讀取系統登錄資訊："
+#, c-format
+msgid "Could not read system registration: %s"
+msgstr "無法讀取系統登錄資訊：%s"
 
 #: src/document/document_session.cpp
 msgid "Could not read the complete file."
@@ -2397,10 +2404,12 @@ msgstr "無法儲存檔案"
 msgid "Could not save settings"
 msgstr "無法儲存設定"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply configuration failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Could not save the system recent-files preference."
 msgstr "無法儲存系統最近使用檔案選項。"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION identity failure; %08lX is the Windows HRESULT in hexadecimal.
 #: src/app/windows_system_integration.cpp
 #, c-format
 msgid "Could not set application identity (0x%08lX)."
@@ -2724,6 +2733,7 @@ msgid "EUC Korean"
 msgstr "EUC 韓語"
 
 #. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION default IDC_CONTEXT_MENU_TEXT; no parameters.
 #: src/app/file_properties_links.cpp src/app/windows_system_integration.cpp
 msgid "Edit with wxnotepad"
 msgstr "使用 wxnotepad 編輯"
@@ -2755,6 +2765,7 @@ msgstr "啟用定期備份(&P)。"
 msgid "Enable LaTe&X Input Method"
 msgstr "開啟 LaTeX 輸入法(&L)"
 
+#. TRANSLATORS: IDC_ENABLE_JUMP_LIST Taskbar Jump List checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Enable Taskbar Jump List."
 msgstr "啟用工作列捷徑清單。"
@@ -2849,9 +2860,12 @@ msgstr "範例清單"
 msgid "Execute &Document\tCtrl+L"
 msgstr "執行文件(&D)\tCtrl+L"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION stale-registration warning; %s is its command and optional
+#. app identity.
 #: src/app/windows_system_integration.cpp
-msgid "Existing registration uses another executable or application identity: "
-msgstr "現有登錄使用其他執行檔或應用程式識別碼："
+#, c-format
+msgid "Existing registration uses another executable or application identity: %s"
+msgstr "現有登錄使用其他執行檔或應用程式識別碼：%s"
 
 #. TRANSLATORS: Original IDS_ERR_PREVWINDISABLED; wxnotepad is the application name.
 #: src/app/window_routing.cpp
@@ -4647,6 +4661,8 @@ msgstr "列印縮放比例"
 msgid "Print zoom (%d%% to %d%%):"
 msgstr "列印縮放（%d%% 至 %d%%）："
 
+#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
+#. parameters.
 #: src/app/main.cpp
 msgid "Printing through Windows Notepad replacement is not supported yet."
 msgstr "尚未支援透過 Windows 記事本取代模式啟動列印。"
@@ -4862,6 +4878,7 @@ msgstr "全部取代(&A)"
 msgid "Replace &with:"
 msgstr "取代為(&H)："
 
+#. TRANSLATORS: IDC_REPLACE_WINDOWS_NOTEPAD replacement checkbox; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Replace Windows Notepad via registry."
 msgstr "透過登錄取代 Windows 記事本。"
@@ -5612,10 +5629,12 @@ msgstr "符號表 *var"
 msgid "Syntax schemes"
 msgstr "語法高亮方案"
 
+#. TRANSLATORS: IDD_SYSTEM_INTEGRATION dialog title; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System Integration"
 msgstr "系統整合"
 
+#. TRANSLATORS: IDC_GROUP_SYSTEM_INTEGRATION group caption; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System Integration (requires Administrator privileges)"
 msgstr "系統整合（需要系統管理員權限）"
@@ -5629,6 +5648,7 @@ msgstr "系統語言"
 msgid "System Task and Function"
 msgstr "系統工作與函式"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION successful Apply feedback; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "System integration settings applied and read back successfully."
 msgstr "系統整合設定已套用並成功讀回驗證。"
@@ -5770,6 +5790,7 @@ msgstr "泰語 (TIS-620, Windows-874, ISO 8859-11)"
 msgid "The Korean Hanja dictionary is unavailable or failed."
 msgstr "韓語漢字字典無法使用或轉換失敗。"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION concurrent-replacement warning; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The Notepad replacement changed while this dialog was open. It was left unchanged."
 msgstr "對話方塊開啟期間，記事本取代設定已被其他程式變更。該設定未作修改。"
@@ -5868,6 +5889,7 @@ msgstr "檔案不是有效的 UTF-8。未假設使用其他編碼。"
 msgid "The line endings in this file are not consistent:"
 msgstr "此檔案中的換行字元不一致："
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
 msgstr "無法確認所選設定。對話方塊目前顯示實際系統狀態。"
@@ -6287,6 +6309,7 @@ msgstr "使用大工具列(&G)"
 msgid "Use Scheme Tab Settings"
 msgstr "使用語法 Tab 設定"
 
+#. TRANSLATORS: New IDD_SYSTEM_INTEGRATION read-only guidance referencing the Tools command; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "Use Tools > Run as Administrator to change these settings."
 msgstr "請使用「工具 > 以系統管理員身分執行」變更這些設定。"
@@ -6698,11 +6721,20 @@ msgstr "m4"
 #~ msgid "CSS"
 #~ msgstr "CSS"
 
+#~ msgid "Could not apply system integration settings: "
+#~ msgstr "無法套用系統整合設定："
+
+#~ msgid "Could not read system registration: "
+#~ msgstr "無法讀取系統登錄資訊："
+
 #~ msgid "Could not resolve the favorite. Its target may be missing or the link unsupported."
 #~ msgstr "無法解析我的最愛項目。目標可能不存在，或連結不受支援。"
 
 #~ msgid "Dar&k"
 #~ msgstr "深色(&K)"
+
+#~ msgid "Existing registration uses another executable or application identity: "
+#~ msgstr "現有登錄使用其他執行檔或應用程式識別碼："
 
 #~ msgid "HSS"
 #~ msgstr "HSS"
