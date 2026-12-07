@@ -345,6 +345,15 @@ def main():
     args = parser.parse_args()
     if args.evidence:
         os.environ.setdefault("WXNOTEPAD_DISPLAY_LOG_DIR", str(args.evidence))
+    if os.environ.get("GDK_BACKEND") == "wayland":
+        if (
+            os.environ.get("DISPLAY") in (None, ":0", ":0.0")
+            or not os.environ.get("XAUTHORITY")
+            or not os.environ.get("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS")
+        ):
+            raise RuntimeError("Placement pointer preparation requires the private test display")
+        # Keep toolbar command help from replacing the placement feedback.
+        subprocess.run(["xdotool", "mousemove", "--sync", "0", "0"], check=True, timeout=2)
     if sys.platform == "win32":
         user = c.WinDLL("user32", use_last_error=True)
         user.SetProcessDpiAwarenessContext.argtypes = [w.HANDLE]
