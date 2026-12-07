@@ -127,7 +127,7 @@ Settings
   Save Settings On Exit; Save Settings Now
 Tools
   Save Before Running Tools
-  Restart; Open in New Window (Alt+0)
+  Run as Administrator (Windows); Restart; Open in New Window (Alt+0)
   Execute Document; Open Document With; Run Command
   Action on Selection
     Open File, Folder, Link, etc.; Open Containing Folder

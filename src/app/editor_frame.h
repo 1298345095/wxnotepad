@@ -88,6 +88,9 @@ public:
     bool CreateDesktopLink(wxString& error);
 
     bool Restart();
+#ifdef __WXMSW__
+    bool RunAsAdministrator();
+#endif
     void RememberInitialWindowPosition(bool maximized);
     bool InitialWindowPositionPending() const;
     OpenStatus ReceiveWindowRequest(const WindowRequest& request);
@@ -298,7 +301,7 @@ private:
     void AppendSettingsCommands(wxMenu* view);
     void AppendUILanguageCommands(wxMenu* settings);
     void ChooseUILanguage(uint16_t language);
-    bool LaunchWindow(bool currentFile);
+    bool LaunchWindow(bool currentFile, bool elevated = false);
     bool HandleCommandKey(const wxKeyEvent& event);
     bool HandlePositionKey(const wxKeyEvent& event);
     void ModifyNumber(bool increase);

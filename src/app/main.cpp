@@ -11,6 +11,7 @@
 #include "app/process_observer.h"
 #include "app/new_window.h"
 #include "app/native_launch.h"
+#include "app/windows_elevation.h"
 #include "app/window_routing.h"
 #include "settings/settings_store.h"
 #include "diagnostics/trace.h"
@@ -31,6 +32,9 @@
 namespace {
 struct StartupOptions : WindowRequest {
     wxString observation;
+#ifdef __WXMSW__
+    wxString elevationReady;
+#endif
     std::optional<wxString> configuration;
     std::optional<wxString> windowPosition;
     std::optional<wxString> advancedWindowPosition;
@@ -151,6 +155,12 @@ struct StartupOptions : WindowRequest {
             return true;
         }
         if (index == argc) return std::nullopt;
+#ifdef __WXMSW__
+        if (argument == "--elevation-ready") {
+            elevationReady = argv[index++];
+            return true;
+        }
+#endif
         if (argument == "--observe")
             observation = argv[index++];
         else if (argument == "--startup-file")
@@ -764,6 +774,9 @@ class NotepadApp final : public wxApp {
         if (!options.observation.empty()) observer_ = std::make_unique<ProcessObserver>(*frame, options.observation);
         if (options.startInTray) frame->MinimizeToTray();
         startupClipboardCapture_.Complete();
+#ifdef __WXMSW__
+        if (!WindowsElevation::AcknowledgeReady(options.elevationReady)) return false;
+#endif
         return true;
     }
 
@@ -819,9 +832,13 @@ public:
         const auto [reuse, single] =
             options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
         // Pinned ActivatePrevInst gives /c and /i independent editor processes.
-        const auto routed = options.clipboardImport || options.pasteBoard || options.startInTray
-                                ? WindowRouting::Result::NewWindow
-                                : WindowRouting::Route(options, reuse, single);
+        const auto routed =
+#ifdef __WXMSW__
+            !options.elevationReady.empty() ||
+#endif
+                    options.clipboardImport || options.pasteBoard || options.startInTray
+                ? WindowRouting::Result::NewWindow
+                : WindowRouting::Route(options, reuse, single);
         if (routed != WindowRouting::Result::NewWindow) {
             startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
             return true;

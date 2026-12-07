@@ -211,7 +211,7 @@ void CheckMenu(EditorFrame* frame) {
 #ifdef __WXMSW__
     // Pinned Notepad4.rc: Font Quality follows Rendering Technology and has
     // its own Default command, separate from Scheme / Style Theme / Default.
-    Order(advanced, {"Rendering Technology", "Font Quality", "Open Notepad4.ini"});
+    Order(advanced, {"Rendering Technology", "Font Quality", "System Integration...", "Open Notepad4.ini"});
     Order(Submenu(advanced, "Rendering Technology"), {"Legacy GDI", "Direct2D"});
     Order(Submenu(advanced, "Font Quality"), {"Default", "None", "Standard", "ClearType"});
 #else
@@ -222,10 +222,18 @@ void CheckMenu(EditorFrame* frame) {
            "Undo Redo Remember Selection", "Line Selection Mode"});
     Order(Submenu(Submenu(bar->GetMenu(5), "Select and Edit Options"), "Line Selection Mode"),
           {"None", "Visual Studio", "Old Visual Studio", "Normal"});
-    Order(bar->GetMenu(6),
-          {"Save Before Running Tools", "Restart", "Open in New Window", "Execute Document", "Open Document With...",
-           "Run Command...", "Action on Selection", "Base64", "Text Transliteration", "Web Tools"});
+    Order(bar->GetMenu(6), {"Save Before Running Tools",
+#ifdef __WXMSW__
+                            "Run as Administrator",
+#endif
+                            "Restart", "Open in New Window", "Execute Document", "Open Document With...",
+                            "Run Command...", "Action on Selection", "Base64", "Text Transliteration", "Web Tools"});
+#ifdef __WXMSW__
+    Groups(bar->GetMenu(6),
+           {"Save Before Running Tools", "Run as Administrator", "Execute Document", "Action on Selection"});
+#else
     Groups(bar->GetMenu(6), {"Save Before Running Tools", "Restart", "Execute Document", "Action on Selection"});
+#endif
     // Notepad4.rc 89b8b36: calculation separates open-target and search actions.
     auto* selection = Submenu(bar->GetMenu(6), "Action on Selection");
     Order(selection,

@@ -1,4 +1,5 @@
 #include "app/editor_frame.h"
+#include "app/windows_elevation.h"
 #include "app/command_ids.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/desktop_launch.h"
@@ -217,6 +218,13 @@ void EditorFrame::AppendDocumentTools(wxMenu* tools) {
         },
         save);
     tools->AppendSeparator();
+#ifdef __WXMSW__
+    const int elevate = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_FILE_RELAUNCH_ELEVATED, immediately before Restart.
+    tools->Append(elevate, _("Run as &Administrator"));
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { RunAsAdministrator(); }, elevate);
+    Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(!WindowsElevation::IsElevated()); }, elevate);
+#endif
     const int restart = wxWindow::NewControlId();
     tools->Append(restart, _("&Restart"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Restart(); }, restart);

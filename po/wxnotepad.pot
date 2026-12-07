@@ -2150,6 +2150,11 @@ msgstr ""
 msgid "Could not resolve the favorite. The link may be damaged or unsupported."
 msgstr ""
 
+#. TRANSLATORS: A UAC launch or elevated child startup failed; original window remains available.
+#: src/app/new_window.cpp
+msgid "Could not restart wxnotepad as administrator. The original window remains open."
+msgstr ""
+
 #: src/app/new_window.cpp
 msgid "Could not restart wxnotepad."
 msgstr ""
@@ -4587,6 +4592,16 @@ msgstr ""
 #. TRANSLATORS: IDD_RUN dialog title.
 #: src/app/run_command.cpp
 msgid "Run Command"
+msgstr ""
+
+#. TRANSLATORS: Original IDM_FILE_RELAUNCH_ELEVATED, immediately before Restart.
+#: src/app/document_tools.cpp
+msgid "Run as &Administrator"
+msgstr ""
+
+#. TRANSLATORS: Failure title for Tools / Run as Administrator.
+#: src/app/new_window.cpp
+msgid "Run as Administrator failed"
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp

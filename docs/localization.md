@@ -31,6 +31,16 @@ been saved. Existing document encoding, syntax, regional formatting and saved
 paths retain their meanings. Unnamed filename/path commands use the localized
 original Untitled text.
 
+On Windows, Tools → Run as Administrator always asks about modified text,
+independently of Save Before Running Tools. Cancel or a failed save keeps the
+original window. A successful Save As hands the newly saved current path to the
+elevated instance; this corrects the pinned original's old-path relaunch. Discard
+opens the disk document (or a blank window for untitled text) and retains the
+dirty original. UAC cancellation, launch failure or failed child startup keeps
+the original window. A clean original closes only after the actual elevated
+child has completed document startup. The command is disabled in an elevated
+instance and is absent on Linux.
+
 Missing or corrupt required catalogs fall back to source English while
 preserving the configured integer preference. Native system dialogs and GTK
 stock controls retain their platform/regional-language behavior. The matching

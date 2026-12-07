@@ -2278,6 +2278,11 @@ msgstr "无法替换目标文件: %s"
 msgid "Could not resolve the favorite. The link may be damaged or unsupported."
 msgstr "无法解析收藏。链接可能已损坏或不受支持。"
 
+#. TRANSLATORS: A UAC launch or elevated child startup failed; original window remains available.
+#: src/app/new_window.cpp
+msgid "Could not restart wxnotepad as administrator. The original window remains open."
+msgstr "无法以管理员身份重新启动 wxnotepad。原窗口保持打开。"
+
 #: src/app/new_window.cpp
 msgid "Could not restart wxnotepad."
 msgstr "无法重新启动 wxnotepad。"
@@ -4778,6 +4783,16 @@ msgstr "规则"
 #: src/app/run_command.cpp
 msgid "Run Command"
 msgstr "运行命令"
+
+#. TRANSLATORS: Original IDM_FILE_RELAUNCH_ELEVATED, immediately before Restart.
+#: src/app/document_tools.cpp
+msgid "Run as &Administrator"
+msgstr "以管理员身份运行(&A)"
+
+#. TRANSLATORS: Failure title for Tools / Run as Administrator.
+#: src/app/new_window.cpp
+msgid "Run as Administrator failed"
+msgstr "以管理员身份运行失败"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Russian (KOI8-R)"

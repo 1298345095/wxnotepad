@@ -1109,6 +1109,26 @@ The native Restart lifetime regression queues the real menu command between
 observer callbacks and requires parent destruction and an independent native child.
 It rejects menu updates after parent destruction has been scheduled.
 
+The Windows Run as Administrator menu regressions cancel the real mandatory
+save question before UAC in English, Simplified Chinese and Traditional Chinese.
+An independent native administrator-SID query checks menu availability. The
+medium-token startup regression launches the actual application and requires it
+to reject elevated-ready acknowledgement; an already elevated runner explicitly
+skips that case. These checks do not prove real UAC consent. Actual consent,
+rejection, elevated child identity, Save As current-path restoration and parent
+lifetime require a Windows VM or isolated user with a human secure-desktop step.
+Start the child-readiness budget after that step completes.
+
+`run_admin_failure` is a Windows VM-only native probe target for actual Save
+failure and missing-executable launch failure through Tools. It is kept outside
+unattended CTest because an incorrect successful Save could request UAC. Run
+`tests/run_admin_failure_process.py <run_admin_failure.exe> save-failure` and
+`missing-executable` serially through the `ci.py probe` entry point below, from a
+real medium-token interactive VM process. The runner canonicalizes its owned
+temporary root before copying files and waits for native process exit before
+cleanup. The missing-executable case leaves its renamed executable alone while
+running, then removes the owned directory after exit.
+
 The file-watching preference process waits for the actual reloaded document length
 before its existing Save command. A fixed 300 ms sleep can expire while native
 monitoring is still pending. The fixture's forced Save dispatch can then overwrite

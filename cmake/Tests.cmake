@@ -124,6 +124,16 @@ add_gui_program(toolbar_image tests/toolbar_image.cpp app_shell)
 add_dependencies(toolbar_image wxnotepad_catalogs)
 add_subdirectory(tests/toolbar_image)
 
+# #332: the actual Tools command; never automates secure-desktop UAC.
+add_gui_program(run_admin tests/run_admin.cpp app_shell)
+add_dependencies(run_admin wxnotepad_catalogs)
+if(WIN32)
+    # VM-only native failure probe; no UAC is expected. Keep this outside the
+    # unattended suite because an incorrect successful Save could request UAC.
+    add_gui_program(run_admin_failure tests/run_admin_failure.cpp app_shell)
+endif()
+add_subdirectory(tests/run_admin)
+
 # Append Windows integration cases after every existing subdirectory registration.
 if(WIN32)
     add_gui_program(system_integration tests/system_integration.cpp app_shell)

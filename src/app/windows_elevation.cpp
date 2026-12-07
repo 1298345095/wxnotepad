@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <objbase.h>
+#include <sddl.h>
 #include <chrono>
 #include <memory>
 
@@ -14,6 +15,9 @@ struct CloseNativeHandle {
     void operator()(void* handle) const { CloseHandle(handle); }
 };
 using NativeHandle = std::unique_ptr<void, CloseNativeHandle>;
+struct FreeLocalMemory {
+    void operator()(void* memory) const { LocalFree(memory); }
+};
 
 bool IsProcessElevated(HANDLE process) {
     HANDLE rawToken = nullptr;
@@ -63,7 +67,15 @@ WindowsElevation::Result WindowsElevation::Launch(wxWindow& owner, std::vector<w
     wchar_t guid[40]{};
     if (!StringFromGUID2(identity, guid, static_cast<int>(std::size(guid)))) return Result::Failed;
     const wxString eventName = "Local\\wxnotepad-elevation-" + wxString(guid);
-    const NativeHandle ready(CreateEventW(nullptr, TRUE, FALSE, eventName.wc_str()));
+    // UAC may use another administrator's credentials. That elevated token
+    // needs only permission to signal; the creating owner keeps full access.
+    PSECURITY_DESCRIPTOR rawSecurity = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;OW)(A;;0x2;;;BA)", SDDL_REVISION_1,
+                                                              &rawSecurity, nullptr))
+        return Result::Failed;
+    const std::unique_ptr<void, FreeLocalMemory> security(rawSecurity);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), security.get(), FALSE};
+    const NativeHandle ready(CreateEventW(&attributes, TRUE, FALSE, eventName.wc_str()));
     if (!ready) {
         error = wxSysErrorMsg();
         return Result::Failed;
@@ -102,9 +114,9 @@ WindowsElevation::Result WindowsElevation::Launch(wxWindow& owner, std::vector<w
         constexpr DWORD NativeMessagePollMilliseconds = 50;
         const DWORD status = MsgWaitForMultipleObjects(2, handles, FALSE, NativeMessagePollMilliseconds, QS_ALLINPUT);
         if (status == WAIT_OBJECT_0)
-            return WaitForSingleObject(child.get(), 0) == WAIT_TIMEOUT && IsProcessElevated(child.get())
-                       ? Result::Ready
-                       : Result::Failed;
+            // AcknowledgeReady checks the child's actual TokenElevation before
+            // signalling. A medium parent cannot query another account's token.
+            return WaitForSingleObject(child.get(), 0) == WAIT_TIMEOUT ? Result::Ready : Result::Failed;
         if (status == WAIT_OBJECT_0 + 1 || status == WAIT_FAILED) return Result::Failed;
         if (status == WAIT_OBJECT_0 + 2) wxTheApp->Yield(true);
     }
