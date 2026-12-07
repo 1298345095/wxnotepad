@@ -325,13 +325,20 @@ void Lifecycle(EditorFrame* frame, bool reordered, bool rebuilds = true) {
 }
 
 void MoveAcrossDpi(EditorFrame* frame) {
+    using enum Scintilla::Message;
     wxString requested;
     long target = -1;
-    Require(wxGetEnv("WXNOTEPAD_TOOLBAR_TARGET_DISPLAY", &requested) && requested.ToLong(&target) && target >= 0 &&
-                target < static_cast<long>(wxDisplay::GetCount()),
-            "manual DPI probe names an actual target display");
-    Require(static_cast<int>(target) != wxDisplay::GetFromWindow(frame),
-            "DPI probe targets a different physical monitor");
+    Require(wxGetEnv("WXNOTEPAD_TOOLBAR_TARGET_DISPLAY", &requested),
+            "manual DPI probe names its actual target display");
+    if (!requested.ToLong(&target)) {
+        for (unsigned index = 0; index < wxDisplay::GetCount(); ++index)
+            if (wxDisplay(index).GetName() == requested) target = index;
+    }
+    Require(target >= 0 && target < static_cast<long>(wxDisplay::GetCount()),
+            "DPI target resolves to an actual display");
+    const int origin = wxDisplay::GetFromWindow(frame);
+    Require(static_cast<int>(target) != origin, "DPI probe targets a different physical monitor");
+    const auto initialPosition = frame->GetPosition();
     const int before = frame->GetDPI().x;
     const auto area = wxDisplay(static_cast<unsigned>(target)).GetClientArea();
     frame->Move(area.GetTopLeft() + wxPoint(80, 80));
@@ -339,8 +346,30 @@ void MoveAcrossDpi(EditorFrame* frame) {
         return wxDisplay::GetFromWindow(frame) == target && frame->GetDPI().x != before;
     });
     Artwork(frame);
-    std::printf("PASS: native monitor DPI transition %d -> %d display=%ld\n", before, frame->GetDPI().x, target);
+    const int movedDpi = frame->GetDPI().x;
+    std::printf("PASS: native monitor DPI transition %d -> %d display=%ld name=%s\n", before, movedDpi, target,
+                wxDisplay(static_cast<unsigned>(target)).GetName().utf8_str().data());
     Lifecycle(frame, false);
+    auto* editor = frame->Editor();
+    const auto text = NativeSearch::Text(editor);
+    const auto encoding = frame->DocumentEncoding();
+    const auto bom = frame->DocumentHasBom();
+    const auto eol = editor->Send(GetEOLMode);
+    const auto anchor = editor->Send(GetAnchor), caret = editor->Send(GetCurrentPos);
+    const auto history = editor->Send(GetUndoActions), current = editor->Send(GetUndoCurrent);
+    frame->Move(initialPosition);
+    NativePaint::Complete(editor, [frame, origin, before] {
+        return wxDisplay::GetFromWindow(frame) == origin && frame->GetDPI().x == before;
+    });
+    Artwork(frame);
+    Require(NativeSearch::Text(editor) == text && frame->DocumentEncoding() == encoding &&
+                frame->DocumentHasBom() == bom && editor->Send(GetEOLMode) == eol &&
+                editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret && !editor->Send(GetModify) &&
+                editor->Send(CanUndo) && editor->Send(GetUndoActions) == history &&
+                editor->Send(GetUndoCurrent) == current,
+            "return DPI rebuild preserves edited text, selection, format, save point and history");
+    std::printf("PASS: native return monitor DPI transition %d -> %d display=%d\n", movedDpi, frame->GetDPI().x,
+                origin);
 }
 
 std::pair<bool, bool> NativeTheme() {
@@ -422,7 +451,8 @@ public:
             AppLocalization::Initialize(static_cast<uint16_t>(language));
         }
         opaque_ = mode_ == "opaque";
-        short_ = mode_ == "short" || mode_ == "corrupt" || mode_ == "missing" || mode_ == "wrong-section";
+        short_ = mode_ == "short" || mode_ == "corrupt" || mode_ == "missing" || mode_ == "truncated" ||
+                 mode_ == "wrong-section";
         const int bits = mode_ == "indexed" ? 8 : opaque_ || mode_ == "zero" ? 32 : 24;
         const std::string filename = "工具栏 圖像.bmp";
         const auto strip = root / TestFiles::Utf8Path(filename);
@@ -432,6 +462,10 @@ public:
                                            : 27,
                    mode_ == "zero" ? 0 : 255, mode_ == "remainder" ? 3 : 0);
         if (mode_ == "corrupt") TestFiles::WriteBytes(strip, "invalid BMP file");
+        if (mode_ == "truncated") {
+            constexpr size_t BitmapFileAndInfoHeaderBytes = 54;
+            std::filesystem::resize_file(strip, BitmapFileAndInfoHeaderBytes);
+        }
         if (mode_ == "missing") std::filesystem::remove(strip);
         std::string imageField = filename;
         if (mode_ == "environment") {
