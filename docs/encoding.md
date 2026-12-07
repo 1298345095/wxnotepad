@@ -1,5 +1,10 @@
 # Original encoding selection
 
+Reload → [With File Variables](observations/reload-file-variables.md) / Alt+F8
+temporarily applies encoding declarations and file variables without changing
+the saved disable preferences. Its save-cancellation boundary is shared with
+ordinary Save; Revert/F5 and source selection/F8 retain their separate flows.
+
 The Japanese catalog also delivers the three separate original ISO-2022-JP
 identities: CP50220 (no halfwidth Katakana), CP50221 (ESC(I one-byte Kana), and
 CP50222 (SO/SI Kana). Their numeric settings, original aliases, labels and

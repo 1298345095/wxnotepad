@@ -56,6 +56,11 @@ struct Open {
     bool preserveReadOnly = true;
 };
 struct Reload {};
+// Re-detect with this load's file variables and encoding tags enabled.
+struct ReloadWithFileVariables {
+    // Capture path/view before asking to save, then read only after acceptance.
+    std::function<bool()> beforeReplace{};
+};
 struct ReloadWithEncoding {
     FileEncoding encoding;
 };
@@ -72,7 +77,8 @@ struct ReloadLargeFileMode {
     // owns the original live-conversion fallback after a cancelled/failed read.
     std::function<bool()> beforeReplace{};
 };
-using Intent = std::variant<Open, Reload, ReloadWithEncoding, ReloadAsUtf8, ReloadQuickEncoding, ReloadLargeFileMode>;
+using Intent = std::variant<Open, Reload, ReloadWithFileVariables, ReloadWithEncoding, ReloadAsUtf8,
+                            ReloadQuickEncoding, ReloadLargeFileMode>;
 } // namespace DocumentLoad
 struct LineEndingCounts {
     size_t crlf = 0;

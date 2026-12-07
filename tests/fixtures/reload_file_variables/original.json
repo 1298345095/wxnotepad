@@ -1,0 +1,2525 @@
+{
+  "original_revision": "89b8b36e0ee2c23f73be922315f17261ccfbbe1a",
+  "original_sha256": "1425c9a4b5ab2ea1fa3ba088f38dd987b763b7b8feff23dde6243f7855e86a78",
+  "product_rules_approved": false,
+  "observations": [
+    {
+      "capture_file": "reload-matrix02-evidence/flags-00/observations.json",
+      "sha256": "2c0c540d7e897142c41e4b5baa98d2fe15dc4ebd0ed665c3df30808763392755",
+      "case": {
+        "id": "flags-00",
+        "flags": [
+          0,
+          0
+        ],
+        "scenario": "clean"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 11,
+        "indent_width": 6,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Вэ"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/flags-01/observations.json",
+      "sha256": "dfe9bd4d13e2bf86dcad01ae8e96f20a12c4e78bc8fbdc47b4e65e015490d80e",
+      "case": {
+        "id": "flags-01",
+        "flags": [
+          0,
+          1
+        ],
+        "scenario": "clean"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 11,
+        "indent_width": 6,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/flags-10/observations.json",
+      "sha256": "73a9542c5f187dca6ea4e011d4a942feeec679317a8a07b86c2ffd12d98c6545",
+      "case": {
+        "id": "flags-10",
+        "flags": [
+          1,
+          0
+        ],
+        "scenario": "clean"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Вэ"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/flags-11/observations.json",
+      "sha256": "f172ab3bb139aededb7672541dc5f87212cf8b98fd155ea4ab87a52a427038bd",
+      "case": {
+        "id": "flags-11",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "clean"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/dirty-save-cancel/observations.json",
+      "sha256": "891511b1718ec2fb22ae7eef6d34458579fca37b12594f2321d2cabaeb516af0",
+      "case": {
+        "id": "dirty-save-cancel",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "save-cancel"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "2",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-matrix02-evidence\\dirty-save-cancel\\sample.txt\"?"
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "a36a31574785ae1752de2e7f15bba181fccc7fac93a9c513d119fc01086a8db7",
+        "byte_length": 3111
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/dirty-discard/observations.json",
+      "sha256": "9a91340c93e8af94c4da36a911cb5af7f6e4d5922148f705ab4ab8cfd45f3d4f",
+      "case": {
+        "id": "dirty-discard",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "discard"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "7",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-matrix02-evidence\\dirty-discard\\sample.txt\"?"
+          ]
+        }
+      ],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    },
+    {
+      "capture_file": "reload-matrix02-evidence/dirty-save-yes/observations.json",
+      "sha256": "660537e1b2dc2e9ef3bc549083b9e9a37ac509b4a4d7c3db7712bbfb6ad94d8e",
+      "case": {
+        "id": "dirty-save-yes",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "save"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "6",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-matrix02-evidence\\dirty-save-yes\\sample.txt\"?"
+          ]
+        }
+      ],
+      "same_primary_state": false,
+      "same_disk_bytes": false,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "a36a31574785ae1752de2e7f15bba181fccc7fac93a9c513d119fc01086a8db7",
+        "byte_length": 3111
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "a36a31574785ae1752de2e7f15bba181fccc7fac93a9c513d119fc01086a8db7",
+        "byte_length": 3111
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      }
+    },
+    {
+      "capture_file": "reload-remaining01-evidence/dirty-loss-cancel/observations.json",
+      "sha256": "f52384ec2942354446c1502d948522b71328ff29457b792fca87b1ed15595063",
+      "case": {
+        "id": "dirty-loss-cancel",
+        "flags": [
+          0,
+          0
+        ],
+        "scenario": "loss-cancel"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "before": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "after": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 11,
+        "indent_width": 6,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Вэ"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "6",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-remaining01-evidence\\dirty-loss-cancel\\sample.txt\"?"
+          ]
+        },
+        {
+          "title": "Notepad4",
+          "response": "2",
+          "visible_text": [
+            "Certain characters in the current text are not supported by the selected encoding, and may be replaced by default placeholders when saving. It's recommended to choose another file encoding. Continue?",
+            "OK",
+            "Cancel",
+            "&Don't show this message again."
+          ]
+        },
+        {
+          "title": "另存为",
+          "response": "2",
+          "visible_text": [
+            "保存(&S)",
+            "取消"
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "byte_length": 0
+      },
+      "postcopy": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      }
+    },
+    {
+      "capture_file": "reload-remaining01-evidence/dirty-loss-accept/observations.json",
+      "sha256": "dd242acc946a48a92c0946dc05f16342a1f664bffa59344b333a9de37fa20e2f",
+      "case": {
+        "id": "dirty-loss-accept",
+        "flags": [
+          0,
+          0
+        ],
+        "scenario": "loss-accept"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "before": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "after": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 11,
+        "indent_width": 6,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Вэ"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "6",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-remaining01-evidence\\dirty-loss-accept\\sample.txt\"?"
+          ]
+        },
+        {
+          "title": "Notepad4",
+          "response": "1",
+          "visible_text": [
+            "Certain characters in the current text are not supported by the selected encoding, and may be replaced by default placeholders when saving. It's recommended to choose another file encoding. Continue?",
+            "OK",
+            "Cancel",
+            "&Don't show this message again."
+          ]
+        }
+      ],
+      "same_primary_state": false,
+      "same_disk_bytes": false,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "23adae0d4d14e5bf6c19a04debd6d99cf11ec14c96cb3a86a585503614bfe30a",
+        "byte_length": 3113
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "23adae0d4d14e5bf6c19a04debd6d99cf11ec14c96cb3a86a585503614bfe30a",
+        "byte_length": 3113
+      },
+      "postcopy": {
+        "anchor": 178,
+        "caret": 178,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      }
+    },
+    {
+      "capture_file": "reload-remaining01-evidence/readonly-clean/observations.json",
+      "sha256": "25f2fc3c8aeea49131bb76fbba0892f99c146fd121bde5d3f4c187a0c400cfaa",
+      "case": {
+        "id": "readonly-clean",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "readonly"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 1,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 1,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 1,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 1,
+        "tab_width": 7,
+        "indent_width": 3,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Ая"
+      }
+    },
+    {
+      "capture_file": "reload-remaining01-evidence/untitled-clean/observations.json",
+      "sha256": "b6f489c1fd255e537ec2f37d11c089172974b7c77aa615474ae3ac0a402f47d4",
+      "case": {
+        "id": "untitled-clean",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "untitled"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": ""
+      },
+      "before": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": ""
+      },
+      "after": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": ""
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "byte_length": 0
+      },
+      "postcopy": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": ""
+      }
+    },
+    {
+      "capture_file": "reload-remaining01-evidence/untitled-dirty/observations.json",
+      "sha256": "0f974cc9c21af36e94b603130779f9a313a05e6157a563940ea63d8090f62efd",
+      "case": {
+        "id": "untitled-dirty",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "untitled-dirty"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": ""
+      },
+      "before": {
+        "anchor": 5,
+        "caret": 5,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "DIRTY"
+      },
+      "after": {
+        "anchor": 5,
+        "caret": 5,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "DIRTY"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "f776136037089e50ae33f578385b7eed482a8c02d15d48fa0e39b5cff52e124e",
+        "byte_length": 5
+      },
+      "postcopy": {
+        "anchor": 5,
+        "caret": 5,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "DIRTY"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/read-failure-clean/observations.json",
+      "sha256": "7fc6e4cbcd76676a3cf7623fd45336203e646c179dc30c7dcd838432103f24e2",
+      "case": {
+        "id": "read-failure-clean",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "failure"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "2",
+          "visible_text": [
+            "OK",
+            "Error loading \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-remaining02-evidence\\read-failure-clean\\sample.txt\".\r\nThe system cannot find the file specified."
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": false
+      },
+      "disk_after": {
+        "exists": false
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/read-failure-dirty/observations.json",
+      "sha256": "0eda22c8aa16adc4ca9805d41ee4a3f2f46aace527512e92f70c3e0798093460",
+      "case": {
+        "id": "read-failure-dirty",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "failure-discard"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "7",
+          "visible_text": [
+            "&Yes",
+            "&No",
+            "Cancel",
+            "Save changes to \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-remaining02-evidence\\read-failure-dirty\\sample.txt\"?"
+          ]
+        },
+        {
+          "title": "Notepad4",
+          "response": "2",
+          "visible_text": [
+            "OK",
+            "Error loading \"C:\\wxnotepad-tests\\ime-reload-328-366-2026-12-07\\reload-remaining02-evidence\\read-failure-dirty\\sample.txt\".\r\nThe system cannot find the file specified."
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": false
+      },
+      "disk_after": {
+        "exists": false
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "a36a31574785ae1752de2e7f15bba181fccc7fac93a9c513d119fc01086a8db7",
+        "byte_length": 3111
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/f8-cancel/observations.json",
+      "sha256": "4e31902e1a65bb64f915f7a69779938c926ae2d29276b4924e0ea4b077f8ade9",
+      "case": {
+        "id": "f8-cancel",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "f8-cancel"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40106
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Select Encoding",
+          "response": "2",
+          "visible_text": [
+            "Select source &encoding to reload file:",
+            "OK",
+            "Cancel"
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/f8-accept/observations.json",
+      "sha256": "e5a40564e2f6547ec7a5f20afefe5903f45f536b2d758f2f86b537cd72c0ced9",
+      "case": {
+        "id": "f8-accept",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "f8-accept"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40106
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Áþ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Select Encoding",
+          "response": "1",
+          "visible_text": [
+            "Select source &encoding to reload file:",
+            "OK",
+            "Cancel"
+          ]
+        }
+      ],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Áþ"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/revert-cancel/observations.json",
+      "sha256": "770b7f00ddc44af6fed5f2719da55901c5f848a4a2f0de455e76a5beac452fff",
+      "case": {
+        "id": "revert-cancel",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "revert-cancel"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40002
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "2",
+          "visible_text": [
+            "OK",
+            "Cancel",
+            "Revert file to last saved state? Your changes will be lost!"
+          ]
+        }
+      ],
+      "same_primary_state": true,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "a36a31574785ae1752de2e7f15bba181fccc7fac93a9c513d119fc01086a8db7",
+        "byte_length": 3111
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      }
+    },
+    {
+      "capture_file": "reload-remaining02-evidence/revert-accept/observations.json",
+      "sha256": "38e3b14fe9cd67e59ec27e74fa63d2490bb67b64b636c0c17ef20b541fc73c3c",
+      "case": {
+        "id": "revert-accept",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "revert-accept"
+      },
+      "invocation": {
+        "kind": "real original WM_COMMAND public menu route",
+        "identifier": 40002
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 1,
+        "undo": 1,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Áþ"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [
+        {
+          "title": "Notepad4",
+          "response": "1",
+          "visible_text": [
+            "OK",
+            "Cancel",
+            "Revert file to last saved state? Your changes will be lost!"
+          ]
+        }
+      ],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 170,
+        "caret": 170,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Áþ"
+      }
+    },
+    {
+      "capture_file": "reload-altf8-02-evidence/flags-11/observations.json",
+      "sha256": "a853a1c8108a3598af713beb5d8a217c230a1f68103e592dcf3d635a8aeb9125",
+      "case": {
+        "id": "flags-11",
+        "flags": [
+          1,
+          1
+        ],
+        "scenario": "clean"
+      },
+      "invocation": {
+        "kind": "native Alt+F8 keybd_event accelerator",
+        "identifier": 40560
+      },
+      "opened": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "before": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Àÿ"
+      },
+      "after": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      },
+      "followup": {
+        "anchor": 0,
+        "caret": 0,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 4,
+        "indent_width": 4,
+        "use_tabs": 1,
+        "lexer": 1,
+        "first_visible_line": 0,
+        "x_offset": 0,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1252",
+        "body_line_unicode": "Âý"
+      },
+      "dialogs": [],
+      "same_primary_state": false,
+      "same_disk_bytes": true,
+      "same_config_text": true,
+      "input_disk": {
+        "exists": true,
+        "sha256": "3b60b5648702b1d3541bb09a94510cbecda635ba6bfb61888baab8d7add0276f",
+        "byte_length": 3106
+      },
+      "disk_before": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "disk_after": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "save_copy": {
+        "exists": true,
+        "sha256": "2711b9824d4bbad7cbda1cccf1fdaa39195c37eb4b45537efd619e70b17dd170",
+        "byte_length": 3106
+      },
+      "postcopy": {
+        "anchor": 280,
+        "caret": 160,
+        "modified": 0,
+        "undo": 0,
+        "redo": 0,
+        "readonly": 0,
+        "tab_width": 9,
+        "indent_width": 5,
+        "use_tabs": 0,
+        "lexer": 1,
+        "first_visible_line": 35,
+        "x_offset": 24,
+        "scheme_status": "Text File",
+        "current_encoding_status": "Windows-1251",
+        "body_line_unicode": "Бю"
+      }
+    }
+  ]
+}

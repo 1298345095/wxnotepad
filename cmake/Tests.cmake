@@ -139,3 +139,23 @@ if(WIN32)
     add_gui_program(system_integration tests/system_integration.cpp app_shell)
     add_subdirectory(tests/system_integration)
 endif()
+
+# Append IME settings without shifting existing test partitions.
+add_gui_program(ime_settings tests/ime_settings.cpp app_shell)
+add_dependencies(ime_settings wxnotepad_catalogs)
+if(WIN32)
+    add_gui_program(ime_interaction tests/ime_interaction.cpp app_shell)
+endif()
+add_subdirectory(tests/ime_settings)
+
+# Append #366 after every pre-existing and IME registration.
+add_gui_program(reload_file_variables tests/reload_file_variables.cpp app_shell)
+add_dependencies(reload_file_variables wxnotepad_catalogs)
+add_subdirectory(tests/reload_file_variables)
+
+# Append the approved active-composition rule after all prior registrations.
+if(WIN32)
+    add_gui_program(ime_mode_change tests/ime_mode_change.cpp app_shell)
+    add_dependencies(ime_mode_change wxnotepad_catalogs)
+    add_subdirectory(tests/ime_mode_change)
+endif()

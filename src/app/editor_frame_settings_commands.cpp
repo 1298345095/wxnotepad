@@ -428,6 +428,33 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     // TRANSLATORS: Original Notepad4.rc Font Quality submenu under Settings / Advanced Settings.
     advanced->AppendSubMenu(qualityMenu.get(), _("Font &Quality"));
     qualityMenu.release();
+    const int inlineIme = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
+    advanced->AppendCheckItem(inlineIme, _("Use &Inline Mode IME"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            if (editor_->InputMethodComposing()) {
+                // TRANSLATORS: IME mode cannot change while its current composition is active.
+                SetStatusText(_("Commit or cancel the current IME input before switching modes."),
+                              StatusField::Feedback);
+                UpdateStatusWidths();
+                return;
+            }
+            const auto mode = editor_->Send(Scintilla::Message::GetIMEInteraction) ==
+                                      std::to_underlying(Scintilla::IMEInteraction::Inline)
+                                  ? Scintilla::IMEInteraction::Windowed
+                                  : Scintilla::IMEInteraction::Inline;
+            editor_->Send(Scintilla::Message::SetIMEInteraction, std::to_underlying(mode));
+        },
+        inlineIme);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) {
+            event.Check(editor_->Send(Scintilla::Message::GetIMEInteraction) ==
+                        std::to_underlying(Scintilla::IMEInteraction::Inline));
+        },
+        inlineIme);
 #endif
 #ifdef __WXMSW__
     advanced->AppendSeparator();

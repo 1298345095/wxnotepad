@@ -1,4 +1,5 @@
 #include "editor_test_helpers.h"
+#include "native_ime_helpers.h"
 #include <wx/wx.h>
 #include <imm.h>
 #include <commctrl.h>
@@ -9,41 +10,17 @@
 namespace {
 using Scintilla::Message;
 using Clock = std::chrono::steady_clock;
-
-std::string Composition(HIMC context, DWORD field) {
-    const LONG bytes = ImmGetCompositionStringW(context, field, nullptr, 0);
-    if (bytes <= 0) return {};
-    std::wstring text(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
-    const LONG copied = ImmGetCompositionStringW(context, field, text.data(), static_cast<DWORD>(bytes));
-    if (copied <= 0) return {};
-    text.resize(static_cast<size_t>(copied) / sizeof(wchar_t));
-    return wxString(text).utf8_string();
-}
+using NativeIme::Composition;
 
 class ImeInputApp final : public wxApp {
 public:
     bool OnInit() override {
         wxLog::SetActiveTarget(new wxLogStderr);
-        if (!wxGetenv("WXNOTEPAD_TEST_PINYIN")) {
-            std::puts("SKIP: set WXNOTEPAD_TEST_PINYIN=1 with native Pinyin and an available input desktop");
-            result_ = 77;
-            return true;
-        }
-        const int count = GetKeyboardLayoutList(0, nullptr);
-        std::vector<HKL> layouts(static_cast<size_t>(count));
-        GetKeyboardLayoutList(count, layouts.data());
-        HKL chinese = nullptr;
-        for (const auto layout : layouts) {
-            if (LOWORD(reinterpret_cast<uintptr_t>(layout)) == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED)) {
-                chinese = layout;
-                break;
-            }
-        }
-        if (!chinese) {
-            std::puts("SKIP: native composition requires an installed Simplified Chinese input method");
-            result_ = 77;
-            return true;
-        }
+        const auto chinese = NativeIme::PreparePinyinLayout(
+            result_, NativeIme::LayoutMatch::First,
+            "SKIP: set WXNOTEPAD_TEST_PINYIN=1 with native Pinyin and an available input desktop",
+            "SKIP: native composition requires an installed Simplified Chinese input method");
+        if (!chinese) return true;
         previous_ = GetForegroundWindow();
         ActivateKeyboardLayout(chinese, 0);
         frame_ = new wxFrame(nullptr, wxID_ANY, "wxnotepad native IME composition regression", wxDefaultPosition,
@@ -92,62 +69,22 @@ public:
 private:
     static LRESULT CALLBACK Observe(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR data) {
         auto* app = reinterpret_cast<ImeInputApp*>(data);
-        if (message == WM_IME_COMPOSITION) {
-            const auto context = ImmGetContext(window);
-            const auto flags = static_cast<uintptr_t>(lParam);
-            if (flags & GCS_COMPSTR) app->preedit_ = Composition(context, GCS_COMPSTR);
-            if (flags & GCS_RESULTSTR) app->committed_ = Composition(context, GCS_RESULTSTR);
-            ImmReleaseContext(window, context);
-        }
-        if (message == WM_IME_ENDCOMPOSITION) {
-            app->preedit_.clear();
-            ++app->ended_;
-        }
+        NativeIme::ObserveComposition(window, message, lParam, app->preedit_, app->committed_, app->ended_);
         return DefSubclassProc(window, message, wParam, lParam);
     }
     void Require(bool condition, const char* message) {
         if (!condition) throw std::runtime_error(message);
     }
     void Key(WORD code, bool control = false) {
-        Require(GetForegroundWindow() == frame_->GetHandle() && GetFocus() == window_,
-                "physical input remains confined to the owned focused editor");
-        std::vector<INPUT> events;
-        const auto add = [&events](WORD key, DWORD flags) {
-            INPUT input{};
-            input.type = INPUT_KEYBOARD;
-            input.ki.wVk = key;
-            input.ki.dwFlags = flags;
-            events.push_back(input);
-        };
-        if (control) add(VK_CONTROL, 0);
-        add(code, 0);
-        add(code, KEYEVENTF_KEYUP);
-        if (control) add(VK_CONTROL, KEYEVENTF_KEYUP);
-        Require(SendInput(static_cast<UINT>(events.size()), events.data(), sizeof(INPUT)) == events.size(),
-                "native keyboard input is delivered");
+        NativeIme::Key(static_cast<HWND>(frame_->GetHandle()), window_, code, control);
     }
-    void Pinyin() {
-        preedit_.clear();
-        committed_.clear();
-        constexpr WORD keys[] = {'N', 'I', 'H', 'A', 'O'};
-        for (const WORD key : keys)
-            Key(key);
-    }
-    void ResetPrefix() {
-        const auto end = static_cast<intptr_t>(prefix_.size());
-        TestEditor::ResetStream(editor_, prefix_.c_str(), end, end);
-    }
-    void Next() {
-        ++phase_;
-        deadline_ = Clock::now() + std::chrono::seconds(5);
-    }
+    void Pinyin() { NativeIme::Pinyin(static_cast<HWND>(frame_->GetHandle()), window_, preedit_, committed_); }
+    void ResetPrefix() { NativeIme::ResetPrefix(editor_, prefix_); }
+    void Next() { NativeIme::AdvancePhase(phase_, deadline_); }
     void Finish(int result) {
         result_ = result;
         timer_.Stop();
-        if (const auto context = ImmGetContext(window_)) {
-            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-            ImmReleaseContext(window_, context);
-        }
+        NativeIme::CancelComposition(window_);
         RemoveWindowSubclass(window_, Observe, 1);
         frame_->Destroy();
         if (IsWindow(previous_)) SetForegroundWindow(previous_);

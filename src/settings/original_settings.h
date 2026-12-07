@@ -93,6 +93,7 @@ struct OriginalSettings {
     int zoomLevel = DisplayUnits::ZoomPercentScale;
     int renderingTechnology = std::to_underlying(Scintilla::Technology::DirectWrite);
     int fontQuality = std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized);
+    bool useInlineIME = true;
     CaretAppearance caret;
     int highlightCurrentLine = 12;
     int longLinesLimit = 80;

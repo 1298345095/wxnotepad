@@ -1,4 +1,5 @@
 #include "native_key_helpers.h"
+#include "native_ime_helpers.h"
 #include "app/command_ids.h"
 #include "settings/settings_store.h"
 #include "file_helpers.h"
@@ -8,40 +9,19 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
+using NativeIme::Composition;
 using Scintilla::Message;
 constexpr auto PhaseTimeout = std::chrono::seconds(5);
-
-std::string Composition(HIMC context, DWORD field) {
-    const LONG bytes = ImmGetCompositionStringW(context, field, nullptr, 0);
-    if (bytes <= 0) return {};
-    std::wstring text(static_cast<size_t>(bytes) / sizeof(wchar_t), L'\0');
-    const LONG copied = ImmGetCompositionStringW(context, field, text.data(), static_cast<DWORD>(bytes));
-    if (copied <= 0) return {};
-    text.resize(static_cast<size_t>(copied) / sizeof(wchar_t));
-    return wxString(text).utf8_string();
-}
 
 class ImeEscapeApp final : public wxApp {
 public:
     bool OnInit() override {
         wxLog::SetActiveTarget(new wxLogStderr);
-        if (!wxGetenv("WXNOTEPAD_TEST_PINYIN")) {
-            std::puts("SKIP: set WXNOTEPAD_TEST_PINYIN=1 with native Microsoft Pinyin and an input desktop");
-            result_ = 77;
-            return true;
-        }
-        const int count = GetKeyboardLayoutList(0, nullptr);
-        std::vector<HKL> layouts(static_cast<size_t>(count));
-        GetKeyboardLayoutList(count, layouts.data());
-        HKL chinese = nullptr;
-        for (const auto layout : layouts)
-            if (LOWORD(reinterpret_cast<uintptr_t>(layout)) == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
-                chinese = layout;
-        if (!chinese) {
-            std::puts("SKIP: real composition requires an installed Simplified Chinese input method");
-            result_ = 77;
-            return true;
-        }
+        const auto chinese = NativeIme::PreparePinyinLayout(
+            result_, NativeIme::LayoutMatch::Last,
+            "SKIP: set WXNOTEPAD_TEST_PINYIN=1 with native Microsoft Pinyin and an input desktop",
+            "SKIP: real composition requires an installed Simplified Chinese input method");
+        if (!chinese) return true;
         previousForeground_ = GetForegroundWindow();
         previousLayout_ = ActivateKeyboardLayout(chinese, 0);
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory() / "ime.ini"));
@@ -124,10 +104,7 @@ private:
     void Finish(int result) {
         result_ = result;
         timer_.Stop();
-        if (const auto context = ImmGetContext(window_)) {
-            ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
-            ImmReleaseContext(window_, context);
-        }
+        NativeIme::CancelComposition(window_);
         RemoveWindowSubclass(window_, Observe, 1);
         frame_->Destroy();
         if (previousLayout_) ActivateKeyboardLayout(previousLayout_, 0);

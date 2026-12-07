@@ -5,6 +5,21 @@ composition algorithm. The user explicitly selected inline composition as the
 Windows default. `SetIMEInteraction(Windowed)` remains available to API callers.
 The IMM implementation lives in `src/editor/platform/windows_ime.cpp`.
 
+On Windows, Settings > Advanced Settings > Use Inline Mode IME selects the
+actual editor interaction. The original `[Settings] UseInlineIME` key imports
+`0` as Windowed and `1` as Inline; an absent key retains this application's
+Inline default. The setting follows Save Settings On Exit and Save Settings Now,
+including an actual Tools > Restart. Linux does not expose this Windows command
+and preserves an imported Windows key without rewriting it.
+
+The approved mode-change rule (2026-12-07) checks composition when the menu
+command executes. An active composition keeps its current mode and text, with
+status-bar guidance to commit or cancel and then retry. After Space or Escape,
+choosing the command again switches immediately. If Windows already ended the
+composition while opening its native menu, the command switches normally.
+There is no deferred mode change. This corrects the pinned original's
+Inline-to-Windowed path where Space could discard the uncommitted composition.
+
 Preedit characters use the core's tentative document text, normal styles and
 wrapping. The system composition window is suppressed in inline mode; native
 candidate positioning follows the original Chinese/Japanese/Korean rules.
@@ -62,3 +77,16 @@ Raw logs, the unviewed user screenshot and original public-API scroll captures
 are retained under
 `E:/NewNotepad4/wxnotepad-evidence/windows-ime-layout-2026-11-07`.
 Linux human IME validation remains deferred.
+
+`windows_ime_mode_change_*` exercises the approved rule through actual native
+menu pointer input and real Microsoft Pinyin. Four renderer/initial-mode cases
+cover retained active input, explicit Space/Escape followed by retry, truthful
+menu state and normal selection after a system-ended composition. Two GDI
+Inline cases additionally verify the exact Simplified and Traditional Chinese
+status-bar guidance. These cases require the same Pinyin opt-in as the existing
+input checks and retain a 60-second case deadline. The existing four ordinary
+interaction cases keep their named phases, inputs, assertions and budgets.
+The independent original observations, user decision, genuine RED and focused
+GREEN evidence are retained under
+`F:/wxnotepad-evidence/ime-reload-328-366-2026-12-07/328` and the sibling `vm`
+directory.

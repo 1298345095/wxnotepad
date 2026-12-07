@@ -109,6 +109,9 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 #ifdef __WXMSW__
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
     editor_->Send(Scintilla::Message::SetFontQuality, preferences.fontQuality);
+    editor_->Send(Scintilla::Message::SetIMEInteraction,
+                  std::to_underlying(preferences.useInlineIME ? Scintilla::IMEInteraction::Inline
+                                                              : Scintilla::IMEInteraction::Windowed));
 #endif
     BindInitialWindowEvents(startInTray);
     InitializeColorMode(preferences);
@@ -706,6 +709,8 @@ bool EditorFrame::SaveSettings(bool explicitSave) {
 #ifdef __WXMSW__
     settings_->values.renderingTechnology = static_cast<int>(editor_->Send(Scintilla::Message::GetTechnology));
     settings_->values.fontQuality = static_cast<int>(editor_->Send(Scintilla::Message::GetFontQuality));
+    settings_->values.useInlineIME =
+        editor_->Send(Scintilla::Message::GetIMEInteraction) == std::to_underlying(Scintilla::IMEInteraction::Inline);
 #endif
     settings_->values.markLongLines = editor_->Send(Scintilla::Message::GetEdgeMode) != 0;
     settings_->values.showIndentGuides = editor_->Send(Scintilla::Message::GetIndentationGuides) != 0;
@@ -1155,6 +1160,11 @@ OpenResult EditorFrame::ReloadWithEncoding() {
                                                          : std::optional<FileEncoding>(document_.Encoding()));
     if (!encoding) return {Cancelled, {}};
     return LoadFile(DocumentLoad::ReloadWithEncoding{*encoding});
+}
+
+OpenResult EditorFrame::ReloadWithFileVariables() {
+    return LoadFile(DocumentLoad::ReloadWithFileVariables{
+        [this] { return ConfirmDiscardChanges(_("Save changes to %s before reloading?")); }});
 }
 
 OpenResult EditorFrame::ReloadAsUtf8() {

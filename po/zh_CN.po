@@ -1972,6 +1972,11 @@ msgstr "注释"
 msgid "Comments"
 msgstr "注释"
 
+#. TRANSLATORS: IME mode cannot change while its current composition is active.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Commit or cancel the current IME input before switching modes."
+msgstr "请先提交或取消当前输入法组合串，再切换模式。"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_EDIT_COMPLETEWORD.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "Complete &Word\tAlt+/"
@@ -6104,6 +6109,11 @@ msgstr ""
 "\n"
 "位置从 1 开始。负行号跳至文件末尾；负列号按字符计数，不展开制表符。"
 
+#. TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Use &Inline Mode IME"
+msgstr "使用内嵌模式输入法(&I)"
+
 #. TRANSLATORS: New wxnotepad help; preserve the literal option terminators - and --.
 #: src/app/main.cpp
 msgid "Use - or -- to end options and open the remaining single file path."
@@ -6318,6 +6328,11 @@ msgstr "Windows：/选项、-选项和 --选项。"
 #: src/app/editor_frame_commands.cpp
 msgid "With &Encoding...\tF8"
 msgstr "指定编码(&W)...\tF8"
+
+#. TRANSLATORS: Approved correction of CMD_RELOADNOFILEVARS's misleading original name.
+#: src/app/editor_frame_commands.cpp
+msgid "With File &Variables\tAlt+F8"
+msgstr "应用文件变量(&V)\tAlt+F8"
 
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Word"
