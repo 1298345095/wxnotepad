@@ -1,3 +1,6 @@
+#ifdef __WXMSW__
+#include "app/windows_system_integration.h"
+#endif
 #include "app/editor_frame.h"
 #include "app/tray_icon.h"
 #include "app/paste_board.h"
@@ -1084,6 +1087,9 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
 }
 
 void EditorFrame::RecordRecentFile() {
+#ifdef __WXMSW__
+    WindowsSystemIntegration::RecordRecentFile(document_.Path());
+#endif
     if (settings_)
         settings_->AddRecentFile(document_.Path());
     else

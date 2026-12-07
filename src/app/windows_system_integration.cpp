@@ -1,4 +1,5 @@
 #include "app/windows_system_integration.h"
+#include "app/windows_elevation.h"
 #include "settings/ini_document.h"
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -24,6 +25,13 @@ constexpr wchar_t ReplacementKey[] =
 constexpr wchar_t DefaultAppId[] = L"wxnotepad Text Editor";
 wxString appId = DefaultAppId;
 bool systemMru = true;
+bool initialized = false;
+HRESULT identityResult = S_OK;
+wxString IdentityError() {
+    return FAILED(identityResult) ? wxString::Format(_("Could not set application identity (0x%08lX)."),
+                                                     static_cast<unsigned long>(identityResult))
+                                  : wxString{};
+}
 
 class Key final {
 public:
@@ -101,6 +109,61 @@ State ReadState() {
     replacement.enabled = replacement.command.CmpNoCase(DebuggerCommand()) == 0;
     return state;
 }
+LSTATUS String(HKEY key, const wchar_t* name, const wxString& value) {
+    const std::wstring text = value.ToStdWstring();
+    return RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(text.c_str()),
+                          static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t)));
+}
+LSTATUS Number(HKEY key, const wchar_t* name, DWORD value) {
+    return RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+}
+LSTATUS DeleteValue(HKEY key, const wchar_t* name) {
+    const auto status = RegDeleteValueW(key, name);
+    return Missing(status) ? ERROR_SUCCESS : status;
+}
+LSTATUS SetRegistration(const wchar_t* path, bool enabled, const wxString& label, bool application) {
+    if (!enabled) {
+        const auto status = RegDeleteTreeW(HKEY_CLASSES_ROOT, path);
+        return Missing(status) ? ERROR_SUCCESS : status;
+    }
+    Key key;
+    auto status = RegCreateKeyExW(HKEY_CLASSES_ROOT, path, 0, nullptr, 0, KEY_WRITE, nullptr, &key.value, nullptr);
+    if (status != ERROR_SUCCESS) return status;
+    if (application) {
+        status = String(key.value, L"FriendlyAppName", label);
+        if (status == ERROR_SUCCESS) status = String(key.value, L"AppUserModelID", appId);
+    } else {
+        status = String(key.value, nullptr, label);
+        if (status == ERROR_SUCCESS) status = String(key.value, L"icon", Executable());
+    }
+    if (status != ERROR_SUCCESS) return status;
+    Key command;
+    status = RegCreateKeyExW(key.value, application ? L"shell\\open\\command" : L"command", 0, nullptr, 0, KEY_WRITE,
+                             nullptr, &command.value, nullptr);
+    return status == ERROR_SUCCESS ? String(command.value, nullptr, FileCommand()) : status;
+}
+LSTATUS ReplaceNotepad(bool enabled) {
+    Key key;
+    auto status = RegCreateKeyExW(HKEY_LOCAL_MACHINE, ReplacementKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY,
+                                  nullptr, &key.value, nullptr);
+    if (status != ERROR_SUCCESS) return status;
+    if (enabled) {
+        status = String(key.value, nullptr, Executable());
+        if (status == ERROR_SUCCESS) status = String(key.value, L"Debugger", DebuggerCommand());
+        if (status == ERROR_SUCCESS) status = Number(key.value, L"UseFilter", 0);
+        if (status == ERROR_SUCCESS) status = DeleteValue(key.value, L"AppExecutionAliasRedirectPackages");
+        if (status == ERROR_SUCCESS) status = DeleteValue(key.value, L"AppExecutionAliasRedirect");
+    } else {
+        // Pinned original preserves the OS-created filters on Windows 11.
+        status = DeleteValue(key.value, nullptr);
+        if (status == ERROR_SUCCESS) status = DeleteValue(key.value, L"Debugger");
+        if (status == ERROR_SUCCESS) status = Number(key.value, L"UseFilter", 1);
+        if (status == ERROR_SUCCESS) status = Number(key.value, L"AppExecutionAliasRedirect", 1);
+        if (status == ERROR_SUCCESS) status = String(key.value, L"AppExecutionAliasRedirectPackages", "*");
+    }
+    return status;
+}
+
 class IntegrationDialog final : public wxDialog {
 public:
     IntegrationDialog(wxWindow* parent, const wxString& configuration)
@@ -153,32 +216,109 @@ private:
         context_->SetValue(state_.context.enabled);
         caption_->ChangeValue(state_.context.label.empty() ? _("Edit with wxnotepad") : state_.context.label);
         application_->SetValue(state_.application.enabled);
-        name_->ChangeValue(state_.application.label.empty() ? wxString(DefaultAppId) : state_.application.label);
+        name_->ChangeValue(state_.application.label.empty() ? appId : state_.application.label);
         replacement_->SetValue(state_.replacement.enabled);
-        wxString message;
+        initialCaption_ = caption_->GetValue();
+        initialName_ = name_->GetValue();
+        wxString message = IdentityError();
         for (const auto* entry : {&state_.context, &state_.application, &state_.replacement}) {
             const auto description = Describe(*entry);
             if (!description.empty()) message += description + "\n";
         }
-        const bool elevated = false;
-        const std::array<wxWindow*, 5> controls{context_, caption_, application_, name_, replacement_};
+        const bool elevated = WindowsElevation::IsElevated();
+        const std::array<wxWindow*, 3> controls{context_, application_, replacement_};
         for (auto* control : controls)
             control->Enable(elevated);
+        caption_->SetEditable(elevated);
+        name_->SetEditable(elevated);
         FindWindow(wxID_APPLY)->Enable(elevated);
         if (!elevated) message += _("Use Tools > Run as Administrator to change these settings.");
         status_->SetLabel(message);
         status_->Wrap(FromDIP(560));
     }
     void Apply(bool close) {
-        if (close) EndModal(wxID_OK);
+        const wxLogNull noGuiLog;
+        if (!WindowsElevation::IsElevated()) {
+            if (close) EndModal(wxID_OK);
+            return;
+        }
+        const bool context = context_->GetValue(), application = application_->GetValue(),
+                   replacement = replacement_->GetValue();
+        const wxString caption = wxString(caption_->GetValue()).Trim().Trim(false);
+        const wxString name = wxString(name_->GetValue()).Trim().Trim(false);
+        wxString errors = application ? IdentityError() : wxString{};
+        const auto report = [&errors](const wxString& label, LSTATUS status) {
+            if (status != ERROR_SUCCESS) errors += label + ": " + Error(status) + "\n";
+        };
+        const bool contextChanged =
+            context != state_.context.enabled || (context && caption_->GetValue() != initialCaption_);
+        const bool applicationChanged =
+            application != state_.application.enabled || (application && name_->GetValue() != initialName_);
+        if (contextChanged) report(context_->GetLabel(), SetRegistration(ContextKey, context, caption, false));
+        if (applicationChanged) {
+            const auto result = SetRegistration(ApplicationKey, application, name, true);
+            report(application_->GetLabel(), result);
+            if (result == ERROR_SUCCESS && application && !systemMru) {
+                IniDocument document(configuration_);
+                if (document.Load()) {
+                    document.WriteBool("ShellUseSystemMRU", true, false, "Flags");
+                    if (document.Save())
+                        systemMru = true;
+                    else
+                        errors += _("Could not save the system recent-files preference.") + "\n";
+                } else
+                    errors += _("Could not save the system recent-files preference.") + "\n";
+            }
+        }
+        if (replacement != state_.replacement.enabled) {
+            // Do not erase a replacement changed by another application while this dialog was open.
+            const auto current = ReadState();
+            if (!replacement && !current.replacement.enabled)
+                errors += _("The Notepad replacement changed while this dialog was open. It was left unchanged.");
+            else
+                report(replacement_->GetLabel(), ReplaceNotepad(replacement));
+        }
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+        state_ = ReadState();
+        if (state_.context.enabled != context || state_.application.enabled != application ||
+            state_.replacement.enabled != replacement ||
+            (contextChanged && context && state_.context.label != caption) ||
+            (applicationChanged && application && state_.application.label != name))
+            errors += _("The requested settings could not be confirmed. The dialog now shows the actual system state.");
+        for (const auto* entry : {&state_.context, &state_.application, &state_.replacement})
+            if (!entry->error.empty()) errors += entry->error + "\n";
+        Load();
+        if (errors.empty()) {
+            status_->SetLabel(_("System integration settings applied and read back successfully.") + "\n" +
+                              status_->GetLabel());
+            if (close) EndModal(wxID_OK);
+        } else
+            status_->SetLabel(_("Could not apply system integration settings: ") + errors);
+        status_->Wrap(FromDIP(560));
+        GetSizer()->Fit(this);
     }
     wxString configuration_;
+    wxString initialCaption_, initialName_;
     State state_;
     wxCheckBox *context_ = nullptr, *application_ = nullptr, *replacement_ = nullptr;
     wxTextCtrl *caption_ = nullptr, *name_ = nullptr;
     wxStaticText* status_ = nullptr;
 };
 } // namespace
+void WindowsSystemIntegration::Initialize(const wxString& configuration) {
+    const wxLogNull suppressGuiLog;
+    IniDocument document(configuration);
+    if (document.Load()) {
+        appId = document.ReadString("ShellAppUserModelID", DefaultAppId, "Flags");
+        if (appId.empty()) appId = DefaultAppId;
+        systemMru = document.ReadBool("ShellUseSystemMRU", true, "Flags");
+    }
+    identityResult = SetCurrentProcessExplicitAppUserModelID(appId.wc_str());
+    initialized = true;
+}
+void WindowsSystemIntegration::RecordRecentFile(const wxString& path) {
+    if (initialized && systemMru && !path.empty()) SHAddToRecentDocs(SHARD_PATHW, path.wc_str());
+}
 void WindowsSystemIntegration::ShowDialog(wxWindow* parent, const wxString& configuration) {
     IntegrationDialog dialog(parent, configuration);
     dialog.ShowModal();

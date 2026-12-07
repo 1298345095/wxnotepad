@@ -442,7 +442,9 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
         systemIntegration);
 #endif
     if (settings_) {
+#ifndef __WXMSW__
         if (advanced->GetMenuItemCount()) advanced->AppendSeparator();
+#endif
         const int openConfiguration = wxWindow::NewControlId();
         // TRANSLATORS: Configuration file entry under Settings / Advanced Settings; keep Notepad4.ini literal.
         advanced->Append(openConfiguration, _("&Open Notepad4.ini") + "\tCtrl+F7");

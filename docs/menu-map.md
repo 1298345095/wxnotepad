@@ -122,6 +122,8 @@ Settings
   Advanced Settings
     Rendering Technology > Legacy GDI; Direct2D (Windows)
     Font Quality > Default; None; Standard; ClearType
+    System Integration (Windows)
+    Open Notepad4.ini
   Save Settings On Exit; Save Settings Now
 Tools
   Save Before Running Tools

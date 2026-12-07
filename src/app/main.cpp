@@ -1,3 +1,6 @@
+#ifdef __WXMSW__
+#include "app/windows_system_integration.h"
+#endif
 #include "app/editor_frame.h"
 #include "app/dialogs/document_dialogs.h"
 #include <utility>
@@ -40,6 +43,10 @@ struct StartupOptions : WindowRequest {
     bool clipboardImport = false;
     bool pasteBoard = false;
     bool startInTray = false;
+#ifdef __WXMSW__
+    bool notepadReplacement = false;
+    bool unsupportedNotepadPrint = false;
+#endif
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
     std::optional<ColorMode> colorMode;
@@ -268,6 +275,18 @@ struct StartupOptions : WindowRequest {
 
     std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
                                                const wxCmdLineArgsArray& argv, int& index) {
+#ifdef __WXMSW__
+        if (option.CmpNoCase("z") == 0) {
+            // Original IFEO /z consumes the debugged Notepad executable and forces one pathname.
+            if (index < argc) ++index;
+            notepadReplacement = true;
+            return true;
+        }
+        if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
+            unsupportedNotepadPrint = true;
+            return true;
+        }
+#endif
         auto placement = option.Lower();
         if (placement.StartsWith("pos"))
             placement = placement.Mid(3);
@@ -326,6 +345,9 @@ struct StartupOptions : WindowRequest {
         if (!startup.empty() || argument.StartsWith("-")) return false;
         startup = argument;
         ordinaryFile = true;
+#ifdef __WXMSW__
+        if (notepadReplacement) multipleFiles = false;
+#endif
         if (multipleFiles) {
             fileArgumentsBegin = index - 1;
             files.push_back(argument);
@@ -482,6 +504,15 @@ class NotepadApp final : public wxApp {
     wxString waylandActivationToken_;
 
     bool ShowStartupMessage(const StartupOptions& options) {
+#ifdef __WXMSW__
+        if (options.unsupportedNotepadPrint) {
+            // User-approved #333 scope: record original startup printing for a future ticket.
+            wxMessageBox(_("Printing through Windows Notepad replacement is not supported yet."),
+                         _("Command Line Error"), wxOK | wxICON_ERROR);
+            startupExitCode_ = 2;
+            return true;
+        }
+#endif
         if (!options.missingParameter.empty()) {
             // TRANSLATORS: New wxnotepad missing-operand error; %s is the literal option token, such as /s or -e.
             wxMessageBox(wxString::Format(_("Option \"%s\" requires a parameter."), options.missingParameter),
@@ -762,6 +793,9 @@ public:
         options = StartupOptions{};
         const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
         if (!parsed && !options.unsupportedSourceCodePage.has_value() && options.missingParameter.empty()) return false;
+#ifdef __WXMSW__
+        WindowsSystemIntegration::Initialize(settings_->Path());
+#endif
         AppLocalization::Initialize(settings_->values.uiLanguage);
         if (ShowStartupMessage(options)) return true;
         if (options.files.size() > 1) {

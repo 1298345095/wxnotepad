@@ -949,6 +949,11 @@ msgstr "選擇語法高亮(&S)...\tF12"
 msgid "&System"
 msgstr "跟隨系統(&S)"
 
+#. TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&System Integration..."
+msgstr "系統整合(&S)..."
+
 # Original Notepad4 zh-Hant: IDM_VIEW_TABSETTINGS; adapted where needed.
 #: src/app/editor_frame_settings_commands.cpp
 msgid "&Tab Settings..."
@@ -1182,8 +1187,18 @@ msgstr ""
 
 #. TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
 #: src/app/main.cpp
-msgid "-p0, -po  System default window placement.\n-pd, -ps  Default right layout; append l for the left layout.\n-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\nAppend m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\nSuffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
-msgstr "-p0、-po  使用系統預設視窗位置。\n-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
+msgid ""
+"-p0, -po  System default window placement.\n"
+"-pd, -ps  Default right layout; append l for the left layout.\n"
+"-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\n"
+"Append m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\n"
+"Suffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
+msgstr ""
+"-p0、-po  使用系統預設視窗位置。\n"
+"-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n"
+"-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n"
+"附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n"
+"後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
 
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
 #: src/app/main.cpp
@@ -1320,6 +1335,10 @@ msgstr "ActionScript"
 msgid "Add to Favorites"
 msgstr "加入我的最愛"
 
+#: src/app/windows_system_integration.cpp
+msgid "Add wxnotepad to Windows Explorer's context menu."
+msgstr "將 wxnotepad 加入 Windows 檔案總管快顯功能表。"
+
 #: src/syntax/generated/style_profiles.h
 msgid "Alias"
 msgstr "別名"
@@ -1381,6 +1400,10 @@ msgstr "Apache 設定"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Appea&rance"
 msgstr "外觀(&R)"
+
+#: src/app/windows_system_integration.cpp
+msgid "Application name:"
+msgstr "應用程式名稱："
 
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Applies to literal searches. Use word boundaries in a regular expression."
@@ -2070,6 +2093,10 @@ msgstr "設定檔案"
 msgid "Constant"
 msgstr "常數"
 
+#: src/app/windows_system_integration.cpp
+msgid "Context menu text:"
+msgstr "快顯功能表文字："
+
 #: src/app/dialogs/word_wrap_settings_dialog.cpp
 msgid "Continuation &indent:"
 msgstr "續行縮排(&I)："
@@ -2153,6 +2180,10 @@ msgstr "複製為富文字(&R)"
 #, c-format
 msgid "Could not access %s"
 msgstr "無法存取 %s"
+
+#: src/app/windows_system_integration.cpp
+msgid "Could not apply system integration settings: "
+msgstr "無法套用系統整合設定："
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
@@ -2310,6 +2341,10 @@ msgstr "無法讀取檔案屬性：%s"
 msgid "Could not read file permissions: %s"
 msgstr "無法讀取檔案權限：%s"
 
+#: src/app/windows_system_integration.cpp
+msgid "Could not read system registration: "
+msgstr "無法讀取系統登錄資訊："
+
 #: src/document/document_session.cpp
 msgid "Could not read the complete file."
 msgstr "無法讀取完整檔案。"
@@ -2356,6 +2391,15 @@ msgstr "無法儲存檔案"
 #: src/app/window_position.cpp
 msgid "Could not save settings"
 msgstr "無法儲存設定"
+
+#: src/app/windows_system_integration.cpp
+msgid "Could not save the system recent-files preference."
+msgstr "無法儲存系統最近使用檔案選項。"
+
+#: src/app/windows_system_integration.cpp
+#, c-format
+msgid "Could not set application identity (0x%08lX)."
+msgstr "無法設定應用程式識別碼 (0x%08lX)。"
 
 #. TRANSLATORS: IDM_FILE_PROPERTIES error-dialog title.
 #: src/app/editor_frame_commands.cpp
@@ -2675,7 +2719,7 @@ msgid "EUC Korean"
 msgstr "EUC 韓語"
 
 #. TRANSLATORS: Description of the original-compatible desktop shortcut; product name stays wxnotepad.
-#: src/app/file_properties_links.cpp
+#: src/app/file_properties_links.cpp src/app/windows_system_integration.cpp
 msgid "Edit with wxnotepad"
 msgstr "使用 wxnotepad 編輯"
 
@@ -2705,6 +2749,10 @@ msgstr "啟用定期備份(&P)。"
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Enable LaTe&X Input Method"
 msgstr "開啟 LaTeX 輸入法(&L)"
+
+#: src/app/windows_system_integration.cpp
+msgid "Enable Taskbar Jump List."
+msgstr "啟用工作列捷徑清單。"
 
 # Original Notepad4 zh-Hant: IDD_ENCLOSESELECTION title; adapted where needed.
 #: src/app/dialogs/enclose_selection_dialog.cpp
@@ -2795,6 +2843,10 @@ msgstr "範例清單"
 #: src/app/document_tools.cpp
 msgid "Execute &Document\tCtrl+L"
 msgstr "執行文件(&D)\tCtrl+L"
+
+#: src/app/windows_system_integration.cpp
+msgid "Existing registration uses another executable or application identity: "
+msgstr "現有登錄使用其他執行檔或應用程式識別碼："
 
 #. TRANSLATORS: Original IDS_ERR_PREVWINDISABLED; wxnotepad is the application name.
 #: src/app/window_routing.cpp
@@ -4590,6 +4642,10 @@ msgstr "列印縮放比例"
 msgid "Print zoom (%d%% to %d%%):"
 msgstr "列印縮放（%d%% 至 %d%%）："
 
+#: src/app/main.cpp
+msgid "Printing through Windows Notepad replacement is not supported yet."
+msgstr "尚未支援透過 Windows 記事本取代模式啟動列印。"
+
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
@@ -4800,6 +4856,10 @@ msgstr "全部取代(&A)"
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Replace &with:"
 msgstr "取代為(&H)："
+
+#: src/app/windows_system_integration.cpp
+msgid "Replace Windows Notepad via registry."
+msgstr "透過登錄取代 Windows 記事本。"
 
 #. TRANSLATORS: Captions/accessibility names for replacement/search MRUs; original IDC_REPLACETEXT/IDC_FINDTEXT.
 #: src/app/dialogs/find_replace_dialog.cpp
@@ -5537,6 +5597,14 @@ msgstr "符號表 *var"
 msgid "Syntax schemes"
 msgstr "語法高亮方案"
 
+#: src/app/windows_system_integration.cpp
+msgid "System Integration"
+msgstr "系統整合"
+
+#: src/app/windows_system_integration.cpp
+msgid "System Integration (requires Administrator privileges)"
+msgstr "系統整合（需要系統管理員權限）"
+
 # Original Notepad4 zh-Hant: IDM_LANG_USER_DEFAULT; adapted where needed.
 #: src/app/language_commands.cpp
 msgid "System Language"
@@ -5545,6 +5613,10 @@ msgstr "系統語言"
 #: src/syntax/generated/style_profiles.h
 msgid "System Task and Function"
 msgstr "系統工作與函式"
+
+#: src/app/windows_system_integration.cpp
+msgid "System integration settings applied and read back successfully."
+msgstr "系統整合設定已套用並成功讀回驗證。"
 
 # Original Notepad4 zh-Hant: IDM_EDIT_LINECOMMENT; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
@@ -5683,6 +5755,10 @@ msgstr "泰語 (TIS-620, Windows-874, ISO 8859-11)"
 msgid "The Korean Hanja dictionary is unavailable or failed."
 msgstr "韓語漢字字典無法使用或轉換失敗。"
 
+#: src/app/windows_system_integration.cpp
+msgid "The Notepad replacement changed while this dialog was open. It was left unchanged."
+msgstr "對話方塊開啟期間，記事本取代設定已被其他程式變更。該設定未作修改。"
+
 #: src/app/editor_frame_transliteration.cpp
 msgid "The Windows transliteration service is unavailable or failed."
 msgstr "Windows 轉寫服務無法使用或執行失敗。"
@@ -5776,6 +5852,10 @@ msgstr "檔案不是有效的 UTF-8。未假設使用其他編碼。"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "The line endings in this file are not consistent:"
 msgstr "此檔案中的換行字元不一致："
+
+#: src/app/windows_system_integration.cpp
+msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
+msgstr "無法確認所選設定。對話方塊目前顯示實際系統狀態。"
 
 #. TRANSLATORS: New wxnotepad unsupported-source-encoding error; %u is its numeric code page.
 #: src/app/main.cpp src/document/document_session.cpp
@@ -6191,6 +6271,10 @@ msgstr "使用大工具列(&G)"
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Use Scheme Tab Settings"
 msgstr "使用語法 Tab 設定"
+
+#: src/app/windows_system_integration.cpp
+msgid "Use Tools > Run as Administrator to change these settings."
+msgstr "請使用「工具 > 以系統管理員身分執行」變更這些設定。"
 
 #. TRANSLATORS: Find/Replace edit/history font checkbox; original IDC_USEMONOSPACEDFONT.
 #: src/app/dialogs/find_replace_appearance.cpp
