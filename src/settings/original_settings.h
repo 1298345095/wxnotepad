@@ -59,6 +59,7 @@ struct OriginalSettings {
     int opacityLevel = 75;
     int autoScaleToolbar = DisplayUnits::DefaultDpi;
     wxString toolbarButtons = DefaultToolbarButtons;
+    wxString toolbarImage;
     bool showStatusbar = true;
     int fullScreenMode = FullScreenMode_Default;
     EscapeFunction escapeFunction = EscapeFunction::None;

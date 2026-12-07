@@ -114,3 +114,7 @@ add_subdirectory(tests/observer_hidden_startup)
 add_gui_program(settings_unchanged_save tests/settings_unchanged_save.cpp app_shell)
 add_dependencies(settings_unchanged_save wxnotepad)
 add_subdirectory(tests/settings_unchanged_save)
+
+add_gui_program(toolbar_image tests/toolbar_image.cpp app_shell)
+add_dependencies(toolbar_image wxnotepad_catalogs)
+add_subdirectory(tests/toolbar_image)

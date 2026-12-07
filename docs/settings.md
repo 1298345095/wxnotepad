@@ -21,6 +21,22 @@ field without rewriting it. Native unavailable-path fallback and Linux handling
 of imported Windows paths are documented in
 [DefaultDirectory observations](observations/default-directory.md).
 
+`[Settings2] ToolbarImage` is the original load-only external toolbar BMP path.
+Environment variables use `%NAME%`; relative paths resolve beside the active INI,
+including a custom `--config` file. Imported backslashes are adapted on Linux.
+A horizontal strip supplies square cells whose side is the bitmap height; cell
+zero is original button identity 1, regardless of custom order, repeats or
+separators. Palette and RGB BMPs use their upper-left colour as a transparent
+mask. A nonzero 32-bit alpha channel takes precedence; all-zero alpha uses the
+RGB mask. Auto Scale off keeps the source cell size; Auto Scale and Use Large
+Toolbar otherwise retain the original DPI size cycle. Disabled and selected
+rendering comes from the platform's native toolbar, as for original external art.
+Missing, corrupt or unusable artwork falls back to built-in images. In the
+approved compatibility adjustment, a strip is unusable when it lacks a cell
+required by the current layout; shorter sufficient custom strips and harmless
+trailing pixels remain accepted. The original could leave these missing cells
+blank. Settings saves retain the original field and unrelated preferences.
+
 `[Settings] AlwaysOnTop` defaults to `0`. Settings > Window Options > Always On
 Top, Alt+Shift+T and optional toolbar identity 26 toggle the same native frame.
 The preference follows Save Settings Now and Save Settings On Exit; default `0`

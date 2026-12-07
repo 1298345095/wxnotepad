@@ -170,6 +170,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.opacityLevel = opacity >= 0 && opacity <= 100 ? opacity : defaults.opacityLevel;
     values.autoScaleToolbar = document_.ReadInt("AutoScaleToolbar", defaults.autoScaleToolbar);
     values.toolbarButtons = document_.ReadString("ToolbarButtons", defaults.toolbarButtons);
+    values.toolbarImage = document_.ReadString("ToolbarImage", {}, "Settings2");
     values.showStatusbar = document_.ReadBool("ShowStatusbar", defaults.showStatusbar);
     values.fullScreenMode = document_.ReadInt("FullScreenMode", defaults.fullScreenMode);
     values.escapeFunction = static_cast<EscapeFunction>(

@@ -3,6 +3,7 @@
 #include "app/toolbar_art.h"
 #include "app/dialogs/toolbar_customization_dialog.h"
 #include "settings/settings_store.h"
+#include "settings/environment_expansion.h"
 #include "editor/editor_control.h"
 #include <utility>
 #include <algorithm>
@@ -10,6 +11,10 @@
 #include <cwchar>
 #include <wx/menu.h>
 #include <wx/imagpng.h>
+#include <wx/imagbmp.h>
+#include <wx/filename.h>
+#include <wx/log.h>
+#include <wx/ffile.h>
 #include <wx/toolbar.h>
 #include <wx/translation.h>
 #include <wx/settings.h>
@@ -128,6 +133,77 @@ wxBitmapBundle DisabledArtwork(const wxBitmapBundle& normal, const wxColour& bac
         images.emplace_back(image);
     }
     return wxBitmapBundle::FromBitmaps(images);
+}
+
+void RestoreOriginalBitmapAlpha(wxImage& image, const wxString& path) {
+    // wx's BMP handler intentionally ignores BI_RGB alpha. The original native
+    // image list uses those bytes when any alpha is nonzero (Toolbar*.bmp too).
+    if (image.HasAlpha()) return;
+    constexpr size_t BitmapHeaderBytes = 54;
+    constexpr unsigned BitmapInfoHeaderBytes = 40;
+    constexpr size_t PixelOffsetField = 10;
+    constexpr size_t DibHeaderSizeField = 14;
+    constexpr size_t HeightField = 22;
+    constexpr size_t BitsPerPixelField = 28;
+    constexpr size_t CompressionField = 30;
+    constexpr unsigned RgbCompression = 0;
+    constexpr unsigned AlphaBitmapDepth = 32;
+    std::array<unsigned char, BitmapHeaderBytes> header{};
+    wxFFile file(path, "rb");
+    if (!file.IsOpened() || file.Read(header.data(), header.size()) != header.size()) return;
+    const auto field = [&header](size_t offset, size_t count) {
+        uint32_t value = 0;
+        for (size_t byte = 0; byte < count; ++byte)
+            value |= uint32_t{header[offset + byte]} << (8 * byte);
+        return value;
+    };
+    if (field(DibHeaderSizeField, 4) < BitmapInfoHeaderBytes || field(BitsPerPixelField, 2) != AlphaBitmapDepth ||
+        field(CompressionField, 4) != RgbCompression)
+        return;
+    if (!file.Seek(field(PixelOffsetField, 4))) return;
+    const bool bottomUp = static_cast<int32_t>(field(HeightField, 4)) > 0;
+    std::vector<unsigned char> row(static_cast<size_t>(image.GetWidth()) * 4);
+    image.InitAlpha();
+    bool hasAlpha = false;
+    for (int line = 0; line < image.GetHeight(); ++line) {
+        if (file.Read(row.data(), row.size()) != row.size()) {
+            image.ClearAlpha();
+            return;
+        }
+        const int y = bottomUp ? image.GetHeight() - line - 1 : line;
+        for (int x = 0; x < image.GetWidth(); ++x) {
+            const auto alpha = row[static_cast<size_t>(x) * 4 + 3];
+            image.SetAlpha(x, y, alpha);
+            hasAlpha = hasAlpha || alpha != 0;
+        }
+    }
+    if (!hasAlpha) image.ClearAlpha();
+}
+
+wxImage ExternalToolbarImage(const wxString& configured, const wxFileName& iniFile) {
+    if (configured.empty()) return {};
+    auto filename = ExpandWindowsEnvironment(configured);
+#ifndef __WXMSW__
+    // Original INI paths use Windows separators; adapt them on GTK.
+    filename.Replace("\\", "/");
+#endif
+    wxFileName path(filename);
+    if (path.IsRelative()) path.MakeAbsolute(iniFile.GetPath());
+    const wxLogNull noGuiLog;
+    wxImage image;
+    if (!image.LoadFile(path.GetFullPath(), wxBITMAP_TYPE_BMP)) return {};
+    RestoreOriginalBitmapAlpha(image, path.GetFullPath());
+    // A nonzero 32-bit alpha channel overrides ImageList_AddMasked masking.
+    // The BMP handler discards all-zero alpha, matching native RGB fallback.
+    if (image.HasAlpha()) return image;
+    // CLR_DEFAULT uses the upper-left pixel for RGB and palette BMP strips.
+    const auto red = image.GetRed(0, 0), green = image.GetGreen(0, 0), blue = image.GetBlue(0, 0);
+    image.InitAlpha();
+    for (int y = 0; y < image.GetHeight(); ++y)
+        for (int x = 0; x < image.GetWidth(); ++x)
+            if (image.GetRed(x, y) == red && image.GetGreen(x, y) == green && image.GetBlue(x, y) == blue)
+                image.SetAlpha(x, y, 0);
+    return image;
 }
 
 std::vector<ToolbarCommand> ToolbarCommands(wxMenuBar* menuBar) {
@@ -255,6 +331,7 @@ void EditorFrame::AppendToolbarCommands(wxMenu* appearance) {
 
 void EditorFrame::CreateDefaultToolbar() {
     if (!wxImage::FindHandler(wxBITMAP_TYPE_PNG)) wxImage::AddHandler(new wxPNGHandler);
+    if (!wxImage::FindHandler(wxBITMAP_TYPE_BMP)) wxImage::AddHandler(new wxBMPHandler);
     auto* toolbar = CreateToolBar(wxTB_HORIZONTAL | wxTB_FLAT | wxTB_NODIVIDER);
     toolbar->SetName("Main toolbar");
     const auto commands = ToolbarCommands(GetMenuBar());
@@ -334,20 +411,40 @@ void EditorFrame::RebuildToolbar() {
     auto* toolbar = GetToolBar();
     toolbar->ClearTools();
     const auto commands = ToolbarCommands(GetMenuBar());
-    const int pixels = ToolbarPixels(GetDPI().x, (settings_ ? settings_->values : defaults_).autoScaleToolbar);
+    const auto& preferences = (settings_ ? settings_->values : defaults_);
+    auto external =
+        ExternalToolbarImage(preferences.toolbarImage, wxFileName(settings_ ? settings_->Path() : wxString{}));
+    // A strip must supply every cell used by this layout. Shorter custom strips
+    // and harmless trailing pixels remain usable; missing cells use built-ins.
+    int requiredCells = 0;
+    for (const int identity : toolbarButtons_)
+        if (ToolbarCommandFor(commands, identity)) requiredCells = std::max(requiredCells, identity);
+    if (external.IsOk() && external.GetWidth() / external.GetHeight() < requiredCells) external = {};
+    const int pixels = external.IsOk() && preferences.autoScaleToolbar == 0
+                           ? external.GetHeight()
+                           : ToolbarPixels(GetDPI().x, preferences.autoScaleToolbar);
     const double contentScale = toolbar->GetContentScaleFactor();
     for (const int identity : toolbarButtons_) {
         if (identity == ToolbarSeparator) {
             toolbar->AddSeparator();
         } else if (const auto* entry = ToolbarCommandFor(commands, identity)) {
             auto* menu = entry->menu;
-            const auto source = ToolbarArt::Icon(identity - 1);
-            const auto disabled = DisabledArtwork(source, wxSystemSettings::GetColour(wxSYS_COLOUR_3DFACE));
+            const auto source = external.IsOk()
+                                    ? wxBitmapBundle::FromBitmap(
+                                          wxBitmap(external
+                                                       .GetSubImage(wxRect((identity - 1) * external.GetHeight(), 0,
+                                                                           external.GetHeight(), external.GetHeight()))
+                                                       .Rescale(pixels, pixels, wxIMAGE_QUALITY_NEAREST)))
+                                    : ToolbarArt::Icon(identity - 1);
+            const auto disabled = external.IsOk()
+                                      ? wxBitmapBundle{}
+                                      : DisabledArtwork(source, wxSystemSettings::GetColour(wxSYS_COLOUR_3DFACE));
             // FromImpl adopts each implementation into wx's reference-counted
             // bundle. AddTool copies these bundles into the owned native tool.
             const auto normalBundle = wxBitmapBundle::FromImpl(new SizedToolbarArtwork(source, pixels, contentScale));
             const auto disabledBundle =
-                wxBitmapBundle::FromImpl(new SizedToolbarArtwork(disabled, pixels, contentScale));
+                disabled.IsOk() ? wxBitmapBundle::FromImpl(new SizedToolbarArtwork(disabled, pixels, contentScale))
+                                : wxBitmapBundle{};
             toolbar->AddTool(menu->GetId(), menu->GetItemLabelText(), normalBundle, disabledBundle,
                              menu->IsCheckable() ? wxITEM_CHECK : wxITEM_NORMAL,
                              wxStripMenuCodes(menu->GetItemLabel(), wxStrip_Mnemonics), menu->GetHelp());
