@@ -117,3 +117,5 @@ add_subdirectory(tests/settings_unchanged_save)
 
 # Keep all existing case names and runner partitions before Paste Board.
 add_subdirectory(tests/paste_board)
+
+add_subdirectory(tests/advanced_placement)

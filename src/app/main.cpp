@@ -30,6 +30,7 @@ struct StartupOptions : WindowRequest {
     wxString observation;
     std::optional<wxString> configuration;
     std::optional<wxString> windowPosition;
+    std::optional<wxString> advancedWindowPosition;
     bool publicWindowPosition = false;
     wxString schemeName;
     std::optional<SyntaxLanguage> schemeAlias;
@@ -147,9 +148,11 @@ struct StartupOptions : WindowRequest {
             observation = argv[index++];
         else if (argument == "--startup-file")
             startup = argv[index++];
-        else if (argument == "--window-position")
+        else if (argument == "--window-position") {
             windowPosition = argv[index++];
-        else if (argument == "--startup-color-mode") {
+            advancedWindowPosition.reset();
+            publicWindowPosition = false;
+        } else if (argument == "--startup-color-mode") {
             long value = 0;
             if (!wxString(argv[index++]).ToLong(&value) || value < std::to_underlying(ColorMode::System) ||
                 value > std::to_underlying(ColorMode::Dark))
@@ -265,9 +268,21 @@ struct StartupOptions : WindowRequest {
 
     std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
                                                const wxCmdLineArgsArray& argv, int& index) {
-        if (option.CmpNoCase("pos") == 0) {
+        auto placement = option.Lower();
+        if (placement.StartsWith("pos"))
+            placement = placement.Mid(3);
+        else if (placement.StartsWith("p"))
+            placement = placement.Mid(1);
+        else
+            placement.clear();
+        if (placement.StartsWith(":")) placement = placement.Mid(1);
+        if (IsAdvancedWindowPosition(placement)) {
+            advancedWindowPosition = placement;
+            windowPosition.reset();
+        } else if (option.CmpNoCase("pos") == 0 || option.CmpNoCase("pos:") == 0 || option.CmpNoCase("p:") == 0) {
             if (index == argc || !ParseWindowPosition(argv[index])) return false;
             windowPosition = argv[index++];
+            advancedWindowPosition.reset();
             publicWindowPosition = true;
         } else if (option.CmpNoCase("e") == 0 && index < argc)
             return ParseSourceEncoding(argv[index++]);
@@ -422,6 +437,12 @@ wxString StartupHelp() {
                        "-m-, -mr-, -mb-  Search upward; without a position jump, start at the end.");
     // TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
     text += "\n" + _("-pos x,y,width,height,maximized  Normal outer window rectangle and maximized state (0 or 1).");
+    // TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
+    text += "\n" + _("-p0, -po  System default window placement.\n"
+                     "-pd, -ps  Default right layout; append l for the left layout.\n"
+                     "-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\n"
+                     "Append m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\n"
+                     "Suffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:.");
 #ifdef __WXGTK__
     // TRANSLATORS: Wayland cannot export or apply global window coordinates.
     text += "\n" + _("Wayland applies size and maximized state; coordinates and default positioning are unavailable.");
@@ -594,7 +615,13 @@ class NotepadApp final : public wxApp {
     }
 
     bool OpenInitialFrame(StartupOptions& options) {
-        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop, options.startInTray);
+        const auto placement = !options.advancedWindowPosition ? InitialWindowPlacement::Saved
+                               : IsSystemDefaultWindowPosition(*options.advancedWindowPosition)
+                                   ? InitialWindowPlacement::SystemDefault
+                                   : InitialWindowPlacement::Advanced;
+        auto* frame = new EditorFrame(settings_.get(), options.alwaysOnTop, options.startInTray, placement);
+        if (options.advancedWindowPosition && !ApplyAdvancedWindowPosition(*frame, *options.advancedWindowPosition))
+            return false;
         if (options.windowPosition &&
             !(options.publicWindowPosition ? ApplyPublicWindowPosition(*frame, *options.windowPosition)
                                            : ApplyInitialWindowPosition(*frame, *options.windowPosition)))
