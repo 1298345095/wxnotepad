@@ -118,6 +118,8 @@ add_subdirectory(tests/settings_unchanged_save)
 # Keep all existing case names and runner partitions before Paste Board.
 add_subdirectory(tests/paste_board)
 
+add_subdirectory(tests/advanced_placement)
+
 add_gui_program(toolbar_image tests/toolbar_image.cpp app_shell)
 add_dependencies(toolbar_image wxnotepad_catalogs)
 add_subdirectory(tests/toolbar_image)

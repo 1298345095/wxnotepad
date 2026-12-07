@@ -1,5 +1,6 @@
 #include "app/editor_frame.h"
 #include "app/new_window.h"
+#include "app/status_fields.h"
 #include "editor/editor_control.h"
 #include "settings/settings_store.h"
 #include <wx/display.h>
@@ -22,6 +23,51 @@ namespace {
 // Notepad4 89b8b36, InitInstance and SnapToDefaultPos; licenses/Notepad4.txt.
 // Original coordinates and inset are pixels, independent of the editor's DPI.
 constexpr int DefaultInset = 16;
+enum PlacementFlags : unsigned {
+    SystemDefault = 1,
+    DefaultLeft = 2,
+    DefaultRight = 3,
+    AlignLeft = 4,
+    AlignRight = 8,
+    AlignTop = 16,
+    AlignBottom = 32,
+    FullArea = 64,
+    Margin = 128,
+};
+std::optional<unsigned> ParseAdvancedPosition(const wxString& argument) {
+    if (argument.empty()) return std::nullopt;
+    const auto name = argument.Lower();
+    if (name == "0" || name == "o") return SystemDefault;
+    if (name == "d" || name == "s") return DefaultRight;
+    if (name == "dl" || name == "sl") return DefaultLeft;
+    unsigned flags = 0;
+    for (const auto letter : argument.Lower()) {
+        switch (letter.GetValue()) {
+        case 'f':
+            flags = (flags & ~(AlignLeft | AlignRight | AlignTop | AlignBottom)) | FullArea;
+            break;
+        case 'l':
+            flags = (flags & ~(AlignRight | FullArea)) | AlignLeft;
+            break;
+        case 'r':
+            flags = (flags & ~(AlignLeft | FullArea)) | AlignRight;
+            break;
+        case 't':
+            flags = (flags & ~(AlignBottom | FullArea)) | AlignTop;
+            break;
+        case 'b':
+            flags = (flags & ~(AlignTop | FullArea)) | AlignBottom;
+            break;
+        case 'm':
+            if (!flags) flags = FullArea;
+            flags |= Margin;
+            break;
+        default:
+            return std::nullopt;
+        }
+    }
+    return flags;
+}
 wxRect DefaultRectangle(const wxRect& work) {
     const int height = std::max(1, work.height - 2 * DefaultInset);
     const int width = std::max(1, std::min(work.width - 2 * DefaultInset, height));
@@ -138,7 +184,9 @@ void EditorFrame::FinishInitialWindowPosition() {
 }
 
 void EditorFrame::DoSetSize(int x, int y, int width, int height, int sizeFlags) {
-    if (!initialWindowPositionHandler_) {
+    // wxFrame::Create can dispatch here before the editor and the later GTK
+    // placement fields have been initialized by the two-phase constructor.
+    if (creatingNativeFrame_ || !initialWindowPositionHandler_) {
         wxFrame::DoSetSize(x, y, width, height, sizeFlags);
         return;
     }
@@ -231,6 +279,58 @@ void SetInitialWindowRectangle(EditorFrame& window, const wxRect& rectangle, int
 bool ApplyPublicWindowPosition(EditorFrame& window, const wxString& argument) {
     const auto position = ParseWindowPosition(argument);
     return position && ApplyWindowPosition(window, *position);
+}
+
+bool IsAdvancedWindowPosition(const wxString& argument) {
+    return ParseAdvancedPosition(argument).has_value();
+}
+
+bool IsSystemDefaultWindowPosition(const wxString& argument) {
+    return ParseAdvancedPosition(argument) == SystemDefault;
+}
+
+bool ApplyAdvancedWindowPosition(EditorFrame& window, const wxString& argument) {
+    const auto parsed = ParseAdvancedPosition(argument);
+    if (!parsed) return false;
+    if (*parsed == SystemDefault) return true;
+    unsigned primary = 0;
+    for (unsigned index = 0; index < wxDisplay::GetCount(); ++index) {
+        if (wxDisplay(index).IsPrimary()) {
+            primary = index;
+            break;
+        }
+    }
+    const auto work = wxDisplay(primary).GetClientArea();
+    const auto flags = *parsed;
+    const bool horizontal = flags & (AlignLeft | AlignRight);
+    const bool vertical = flags & (AlignTop | AlignBottom);
+    wxRect target{flags & AlignRight ? work.width / 2 : work.x, flags & AlignBottom ? work.height / 2 : work.y,
+                  horizontal ? work.width / 2 : work.width, vertical ? work.height / 2 : work.height};
+    if (flags & FullArea) target = work;
+    if (flags & Margin) {
+        constexpr int OuterMarginPixels = 8;
+        constexpr int InnerMarginPixels = 4;
+        target.Offset(flags & AlignRight ? InnerMarginPixels : OuterMarginPixels,
+                      flags & AlignBottom ? InnerMarginPixels : OuterMarginPixels);
+        target.width -= horizontal ? OuterMarginPixels + InnerMarginPixels : 2 * OuterMarginPixels;
+        target.height -= vertical ? OuterMarginPixels + InnerMarginPixels : 2 * OuterMarginPixels;
+    }
+    if (flags == DefaultLeft || flags == DefaultRight) {
+        target = DefaultRectangle(work);
+        if (flags == DefaultLeft) target.x = work.x + DefaultInset;
+    }
+    if (HasGlobalWindowCoordinates())
+        SetInitialWindowRectangle(window, target, wxSIZE_ALLOW_MINUS_ONE);
+    else {
+        window.SetSize(target.GetSize());
+        // TRANSLATORS: Advanced startup placement on Wayland requests size only; the compositor owns global position.
+        window.SetStatusText(_("Wayland manages window position and alignment; only the size was requested."),
+                             StatusField::Feedback);
+    }
+    window.SendSizeEvent();
+    window.RememberInitialWindowPosition(false);
+    window.Maximize(false);
+    return true;
 }
 
 bool ApplyWindowPosition(EditorFrame& window, const WindowPosition& position) {
