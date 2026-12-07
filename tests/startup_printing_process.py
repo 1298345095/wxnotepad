@@ -14,6 +14,7 @@ from pathlib import Path
 from reference_capture.capture_printing import Native
 
 VIRTUAL_PRINTER = "Microsoft Print to PDF"
+NAMED_VIRTUAL_PRINTER = "wxnotepad381 测试 打印机"
 EM_SETSEL = 0x00B1
 EM_REPLACESEL = 0x00C2
 BM_CLICK = 0x00F5
@@ -88,13 +89,14 @@ def print_error(executable, root, case):
     print("PASS:", case, "reports its exact feedback and exits failure")
 
 
-def capture(executable, root):
+def capture(executable, root, printer=""):
     assert sys.platform == "win32" and os.environ.get("WXNOTEPAD_STARTUP_PRINT_TEST_VM") == "1", (
         "real printing requires the explicitly isolated Windows VM"
     )
     assert default_printer() == VIRTUAL_PRINTER, "only the default virtual PDF printer may receive a job"
+    assert not printer or printer == NAMED_VIRTUAL_PRINTER, "only the owned virtual queue may receive a named job"
     root.mkdir(parents=True, exist_ok=False)
-    source = root / "A.txt"
+    source = root / ("请求 文件測試.txt" if printer else "A.txt")
     source.write_bytes(
         "\r\n".join(f"A381-LINE-{line:04d} alpha page-order sentinel" for line in range(1, 241)).encode()
     )
@@ -105,8 +107,18 @@ def capture(executable, root):
         encoding="utf-8",
     )
     output = root / "output.pdf"
-    arguments = [str(executable), "/n", "--config", str(config), "/z", "notepad.exe", "/p", str(source)]
-    result = {"arguments": arguments, "executable_sha256": digest(executable), "source_before": digest(source)}
+    arguments = [str(executable), "/n", "--config", str(config), "/z", "notepad.exe"]
+    arguments += ["/pt", str(source), printer] if printer else ["/p", str(source)]
+    case = "named" if printer else "default"
+    result = {
+        "case": case,
+        "expected_cases": [case],
+        "expected_print_queue": printer or VIRTUAL_PRINTER,
+        "arguments": arguments,
+        "executable_sha256": digest(executable),
+        "source_before": digest(source),
+        "completed_case_count": 0,
+    }
     process = None
     try:
         with (root / "application.log").open("xb") as log:
@@ -128,7 +140,7 @@ def capture(executable, root):
                 assert len(buttons) == 1, "the actual command-line rejection has one visible OK button"
                 assert native.post(buttons[0], BM_CLICK, 0, 0), ctypes.WinError(ctypes.get_last_error())
                 result["exit_code"] = process.wait(timeout=10)
-                raise AssertionError("the actual application rejected /z /p instead of printing the requested file")
+                raise AssertionError("the actual application rejected the startup print request")
             fields = [
                 child
                 for child in native.windows(dialog)
@@ -155,6 +167,7 @@ def capture(executable, root):
                     result["output_sha256"] = digest(output)
                     result["output_bytes"] = output.stat().st_size
                     assert result["output_bytes"] > 0, "the real printer produced a nonempty PDF"
+                    result["completed_case_count"] = 1
                     break
                 except FileNotFoundError, PermissionError:
                     if time.monotonic() >= deadline:
@@ -164,6 +177,10 @@ def capture(executable, root):
         result["source_after"] = digest(source)
         result["output_exists"] = output.exists()
         result["forced_cleanup"] = process is not None and process.poll() is None
+        result["processes_started"] = int(process is not None)
+        result["processes_ended"] = int(process is not None and process.poll() is not None)
+        if result["source_before"] != result["source_after"]:
+            result["completed_case_count"] = 0
         if result["forced_cleanup"]:
             process.terminate()
             process.wait(timeout=10)
@@ -176,14 +193,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path, help="fresh owned evidence directory")
-    parser.add_argument("--case", choices=("default", "pt-missing", "pt-unknown"), default="default")
+    parser.add_argument("--case", choices=("default", "named", "pt-missing", "pt-unknown"), default="default")
+    parser.add_argument("--printer", default=NAMED_VIRTUAL_PRINTER)
     parser.add_argument("--unique-evidence", action="store_true")
     args = parser.parse_args()
     output = args.output.resolve()
     if args.unique_evidence:
         output /= f"{os.getpid()}-{time.monotonic_ns()}"
-    if args.case == "default":
-        capture(args.executable.resolve(), output)
+    if args.case in ("default", "named"):
+        capture(args.executable.resolve(), output, args.printer if args.case == "named" else "")
     else:
         print_error(args.executable.resolve(), output, args.case)
 

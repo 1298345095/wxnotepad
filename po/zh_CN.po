@@ -4531,12 +4531,6 @@ msgstr "打印缩放比例"
 msgid "Print zoom (%d%% to %d%%):"
 msgstr "打印缩放（%d%% 至 %d%%）："
 
-#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-#. parameters.
-#: src/app/main.cpp
-msgid "Printing through Windows Notepad replacement is not supported yet."
-msgstr "暂不支持通过 Windows 记事本替代模式启动打印。"
-
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
@@ -6586,6 +6580,9 @@ msgstr "m4"
 
 #~ msgid "Less"
 #~ msgstr "Less"
+
+#~ msgid "Printing through Windows Notepad replacement is not supported yet."
+#~ msgstr "暂不支持通过 Windows 记事本替代模式启动打印。"
 
 #~ msgid "SCSS"
 #~ msgstr "SCSS"

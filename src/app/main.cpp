@@ -50,10 +50,9 @@ struct StartupOptions : WindowRequest {
     bool startInTray = false;
 #ifdef __WXMSW__
     bool notepadReplacement = false;
-    bool printDefault = false;
+    bool startupPrint = false;
     bool invalidPrintArguments = false;
     wxString startupPrinter;
-    bool unsupportedNotepadPrint = false;
 #endif
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
@@ -298,7 +297,7 @@ struct StartupOptions : WindowRequest {
         }
         if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
             if (option.CmpNoCase("p") == 0)
-                printDefault = true;
+                startupPrint = true;
             else {
                 if (argc - index != 2 || wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
                     invalidPrintArguments = true;
@@ -307,7 +306,7 @@ struct StartupOptions : WindowRequest {
                 startup = argv[index++];
                 startupPrinter = argv[index++];
                 ordinaryFile = true;
-                unsupportedNotepadPrint = true;
+                startupPrint = true;
             }
             return true;
         }
@@ -541,16 +540,6 @@ class NotepadApp final : public wxApp {
             // TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
             wxMessageBox(wxString::Format(_("The printer \"%s\" is not available."), options.startupPrinter),
                          _("Print"), wxOK | wxICON_ERROR);
-            startupExitCode_ = 2;
-            return true;
-        }
-        if (options.unsupportedNotepadPrint) {
-            // User-approved #333 scope: record original startup printing for a future ticket.
-            wxMessageBox(
-                // TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-                // parameters.
-                _("Printing through Windows Notepad replacement is not supported yet."), _("Command Line Error"),
-                wxOK | wxICON_ERROR);
             startupExitCode_ = 2;
             return true;
         }
@@ -808,10 +797,10 @@ class NotepadApp final : public wxApp {
         startupClipboardCapture_.Complete();
 #ifdef __WXMSW__
         if (!WindowsElevation::AcknowledgeReady(options.elevationReady)) return false;
-        if (options.printDefault && opened) {
-            frame->CallAfter([this, frame] {
+        if (options.startupPrint && opened) {
+            frame->CallAfter([this, frame, printer = options.startupPrinter] {
                 const auto title = wxFileName(frame->DocumentPath()).GetFullName();
-                if (EditorPrinting::PrintDefault(*frame, *frame->Editor(), title, settings_->values.printing))
+                if (EditorPrinting::PrintStartup(*frame, *frame->Editor(), title, settings_->values.printing, printer))
                     frame->Close();
             });
         }

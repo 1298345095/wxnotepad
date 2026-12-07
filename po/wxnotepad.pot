@@ -4350,12 +4350,6 @@ msgstr ""
 msgid "Print zoom (%d%% to %d%%):"
 msgstr ""
 
-#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-#. parameters.
-#: src/app/main.cpp
-msgid "Printing through Windows Notepad replacement is not supported yet."
-msgstr ""
-
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
 msgid "Programs (*.exe;*.com;*.bat;*.cmd)|*.exe;*.com;*.bat;*.cmd|All files (*.*)|*.*"
