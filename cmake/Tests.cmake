@@ -140,7 +140,15 @@ if(WIN32)
     add_subdirectory(tests/system_integration)
 endif()
 
-# Append #366 after every pre-existing registration.
+# Append IME settings without shifting existing test partitions.
+add_gui_program(ime_settings tests/ime_settings.cpp app_shell)
+add_dependencies(ime_settings wxnotepad_catalogs)
+if(WIN32)
+    add_gui_program(ime_interaction tests/ime_interaction.cpp app_shell)
+endif()
+add_subdirectory(tests/ime_settings)
+
+# Append #366 after every pre-existing and IME registration.
 add_gui_program(reload_file_variables tests/reload_file_variables.cpp app_shell)
 add_dependencies(reload_file_variables wxnotepad_catalogs)
 add_subdirectory(tests/reload_file_variables)

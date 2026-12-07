@@ -5,6 +5,13 @@ composition algorithm. The user explicitly selected inline composition as the
 Windows default. `SetIMEInteraction(Windowed)` remains available to API callers.
 The IMM implementation lives in `src/editor/platform/windows_ime.cpp`.
 
+On Windows, Settings > Advanced Settings > Use Inline Mode IME selects the
+actual editor interaction. The original `[Settings] UseInlineIME` key imports
+`0` as Windowed and `1` as Inline; an absent key retains this application's
+Inline default. The setting follows Save Settings On Exit and Save Settings Now,
+including an actual Tools > Restart. Linux does not expose this Windows command
+and preserves an imported Windows key without rewriting it.
+
 Preedit characters use the core's tentative document text, normal styles and
 wrapping. The system composition window is suppressed in inline mode; native
 candidate positioning follows the original Chinese/Japanese/Korean rules.
