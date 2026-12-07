@@ -1,4 +1,5 @@
 if(WIN32)
+    target_sources(app_shell PRIVATE src/app/windows_system_integration.cpp)
     find_package(Python3 3.14 REQUIRED COMPONENTS Interpreter)
     set(directwrite_generated "${CMAKE_CURRENT_BINARY_DIR}/directwrite")
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/prepare_directwrite.py"
