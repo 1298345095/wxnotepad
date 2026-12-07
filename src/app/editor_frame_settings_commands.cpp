@@ -1,3 +1,6 @@
+#ifdef __WXMSW__
+#include "app/windows_system_integration.h"
+#endif
 #include "app/editor_frame.h"
 #include <wx/app.h>
 #include "app/command_ids.h"
@@ -425,6 +428,18 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     // TRANSLATORS: Original Notepad4.rc Font Quality submenu under Settings / Advanced Settings.
     advanced->AppendSubMenu(qualityMenu.get(), _("Font &Quality"));
     qualityMenu.release();
+#endif
+#ifdef __WXMSW__
+    advanced->AppendSeparator();
+    const int systemIntegration = wxWindow::NewControlId();
+    // TRANSLATORS: Original System Integration entry precedes Open Notepad4.ini.
+    advanced->Append(systemIntegration, _("&System Integration..."));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            WindowsSystemIntegration::ShowDialog(this, settings_ ? settings_->Path() : wxString{});
+        },
+        systemIntegration);
 #endif
     if (settings_) {
         if (advanced->GetMenuItemCount()) advanced->AppendSeparator();
