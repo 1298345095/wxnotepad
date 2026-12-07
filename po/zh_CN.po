@@ -1055,6 +1055,15 @@ msgstr ""
 "UTF 拼写可加连字符，例如 -utf-16-be-signature。\n"
 "-cr, -lf, -crlf, -cr-lf  转换换行符。"
 
+#. TRANSLATORS: Original continuous clipboard mode; keep -b and Wayland unchanged.
+#: src/app/main.cpp
+msgid ""
+"-b  Capture subsequent clipboard text in a new Paste Board window (Windows and X11).\n"
+"Continuous capture is unavailable on Wayland; ordinary Paste remains available."
+msgstr ""
+"-b  在新的粘贴板窗口中捕获后续剪贴板文字（Windows 和 X11）。\n"
+"Wayland 上无法持续捕获；仍可使用普通粘贴。"
+
 #. TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
 #: src/app/main.cpp
 msgid "-c  Import clipboard text once after opening the optional file, in a new window."
@@ -1967,6 +1976,11 @@ msgstr "常量"
 msgid "Continuation &indent:"
 msgstr "续行缩进(&I)："
 
+#. TRANSLATORS: /b remains a normal editable window when continuous capture is unavailable.
+#: src/app/paste_board.cpp
+msgid "Continuous clipboard capture is unavailable on Wayland. Use Paste to insert clipboard text."
+msgstr "Wayland 上无法持续捕获剪贴板。请使用“粘贴”插入剪贴板文字。"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_MODIFYLINES / IDC_MODIFY_LINE_TIP_ZCN.
 #: src/app/dialogs/modify_lines_dialog.cpp
 msgid "Continuous number (zero-based)."
@@ -2181,7 +2195,8 @@ msgid "Could not print \"%s\"."
 msgstr "无法打印“%s”。"
 
 #. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
-#: src/app/main.cpp
+#. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
+#: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
 msgstr "无法读取剪贴板文字。文档未更改。"
 
@@ -2252,6 +2267,10 @@ msgstr "无法显示文件属性"
 #: src/app/editor_frame_commands.cpp
 msgid "Could not start another wxnotepad process."
 msgstr "无法启动另一个 wxnotepad 进程。"
+
+#: src/app/paste_board.cpp
+msgid "Could not watch clipboard changes. Use Paste to insert clipboard text."
+msgstr "无法监听剪贴板变化。请使用“粘贴”插入剪贴板文字。"
 
 #. TRANSLATORS: wxnotepad settings-write failure; %s is the literal settings-file pathname.
 #: src/app/editor_frame_settings_commands.cpp src/app/language_commands.cpp
@@ -4324,6 +4343,20 @@ msgstr "解析错误"
 #: src/syntax/syntax_catalog.cpp
 msgid "Pascal Source"
 msgstr "Pascal 源代码"
+
+#. TRANSLATORS: Persistent window-title annotation for original /b mode.
+#: src/app/paste_board.cpp
+msgid "Paste Board"
+msgstr "粘贴板"
+
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable"
+msgstr "无法使用粘贴板"
+
+#. TRANSLATORS: Wayland does not expose a desktop-wide background clipboard stream.
+#: src/app/paste_board.cpp
+msgid "Paste Board unavailable on Wayland"
+msgstr "Wayland 上无法使用粘贴板"
 
 #. TRANSLATORS: Original lexPerl / NP2LEX_PERL scheme name, used in menus, status and file filters.
 #: src/syntax/syntax_catalog.cpp

@@ -37,6 +37,7 @@ struct StartupOptions : WindowRequest {
     wxString missingParameter;
     bool help = false;
     bool clipboardImport = false;
+    bool pasteBoard = false;
     bool startInTray = false;
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
@@ -232,6 +233,8 @@ struct StartupOptions : WindowRequest {
         else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
                  option.CmpNoCase("rs") == 0)
             routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
+        else if (option.CmpNoCase("b") == 0)
+            pasteBoard = true;
         else if (option.CmpNoCase("c") == 0)
             clipboardImport = true;
         else if (option.CmpNoCase("i") == 0)
@@ -409,6 +412,9 @@ wxString StartupHelp() {
                        "-rs  Reuse without a file; otherwise match only the same file.");
     // TRANSLATORS: Original one-shot clipboard startup; keep -c unchanged.
     text += "\n\n" + _("-c  Import clipboard text once after opening the optional file, in a new window.");
+    // TRANSLATORS: Original continuous clipboard mode; keep -b and Wayland unchanged.
+    text += "\n" + _("-b  Capture subsequent clipboard text in a new Paste Board window (Windows and X11).\n"
+                     "Continuous capture is unavailable on Wayland; ordinary Paste remains available.");
     // TRANSLATORS: Original startup search options; keep all literal switches unchanged.
     text += "\n\n" + _("-m text  Find text after loading and any position jump.\n"
                        "-mr pattern  Find a regular expression.\n"
@@ -681,8 +687,13 @@ class NotepadApp final : public wxApp {
             frame->Show();
             frame->Editor()->SetFocus();
         }
-        routing_ = std::make_unique<WindowRouting>(*frame);
-        if (!routing_->IsOk()) return false;
+        if (options.pasteBoard) frame->StartPasteBoard();
+        // The pinned original uses a separate "B" window class for /b:
+        // ordinary reuse requests must not replace its current document.
+        if (!options.pasteBoard) {
+            routing_ = std::make_unique<WindowRouting>(*frame);
+            if (!routing_->IsOk()) return false;
+        }
         if (options.search) frame->ApplyStartupSearch(*options.search, options.initialLocation.has_value());
         // An external acceptance fixture can observe independently relaunched
         // processes through the same opt-in shown-application seam.
@@ -747,7 +758,7 @@ public:
         const auto [reuse, single] =
             options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
         // Pinned ActivatePrevInst gives /c and /i independent editor processes.
-        const auto routed = options.clipboardImport || options.startInTray
+        const auto routed = options.clipboardImport || options.pasteBoard || options.startInTray
                                 ? WindowRouting::Result::NewWindow
                                 : WindowRouting::Route(options, reuse, single);
         if (routed != WindowRouting::Result::NewWindow) {
