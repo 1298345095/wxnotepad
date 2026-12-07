@@ -1028,6 +1028,20 @@ unchanged. Private shortcut failure records include client focus-return/request
 timestamps and driver acknowledgement write/publication stages, so a delayed
 injection can be distinguished from missing native key delivery.
 
+The tray helper `native_hidden` also has a caller in the clipboard startup
+fixture. An omitted deadline retains that caller's original single-snapshot
+assertion; explicit deadlines permit only the remaining observation budget.
+Check imported callers when changing a shared fixture's signature.
+The X11 Always On Top fixture uses the same native stacking observation budget
+to wait for wx coordinates to agree with the actual GDK outer frame. Closing a
+dialog can temporarily leave wx's decoration-based coordinate cache stale while
+the native editor has not moved. Keep the subsequent exact original-bounds
+assertion so an actual move or resize still fails.
+The Windows localization Restart fixture renames its last owned executable to
+make relaunch fail. It closes the original editor and removes the temporary
+package without renaming that unused executable back while it is still running.
+The real failure feedback and document-preservation checks remain required.
+
 The navigation fixture moves the private Wayland pointer to the display origin
 before starting its original executable. Otherwise a delayed toolbar enter event
 can replace search feedback with command help. Windows retains its direct test

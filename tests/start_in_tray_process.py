@@ -26,7 +26,7 @@ CAPTIONS = {
 }
 
 
-def native_hidden(app, deadline):
+def native_hidden(app, deadline=None):
     if sys.platform == "win32":
         user = ctypes.WinDLL("user32")
         user.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -43,7 +43,12 @@ def native_hidden(app, deadline):
         scene = subprocess.check_output(["weston-debug", "scene-graph"], text=True, timeout=2)
         # The hidden flag can precede Wayland's unmap commit. Reuse only the
         # caller's existing observation budget before the same native assertion.
-        while mapped_toplevel(scene, app.process.pid) and (remaining := deadline - time.monotonic()) > 0:
+        # Callers without a deadline retain their original single-snapshot check.
+        while (
+            deadline is not None
+            and mapped_toplevel(scene, app.process.pid)
+            and (remaining := deadline - time.monotonic()) > 0
+        ):
             time.sleep(min(0.01, remaining))
             if (remaining := deadline - time.monotonic()) <= 0:
                 break
