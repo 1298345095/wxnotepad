@@ -123,3 +123,13 @@ add_subdirectory(tests/advanced_placement)
 add_gui_program(toolbar_image tests/toolbar_image.cpp app_shell)
 add_dependencies(toolbar_image wxnotepad_catalogs)
 add_subdirectory(tests/toolbar_image)
+
+# #332: the actual Tools command; never automates secure-desktop UAC.
+add_editor_test(run_admin native_run_admin_menu_and_cancel 30)
+add_dependencies(run_admin wxnotepad_catalogs)
+if(WIN32)
+    add_test(NAME native_run_admin_menu_and_cancel_zh_CN COMMAND run_admin 2052)
+    add_test(NAME native_run_admin_menu_and_cancel_zh_TW COMMAND run_admin 1028)
+    set_tests_properties(native_run_admin_menu_and_cancel_zh_CN native_run_admin_menu_and_cancel_zh_TW
+        PROPERTIES TIMEOUT 30)
+endif()

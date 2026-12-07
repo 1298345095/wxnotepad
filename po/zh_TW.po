@@ -1182,8 +1182,18 @@ msgstr ""
 
 #. TRANSLATORS: Advanced startup placement grammar; keep switches and single-letter suffixes literal.
 #: src/app/main.cpp
-msgid "-p0, -po  System default window placement.\n-pd, -ps  Default right layout; append l for the left layout.\n-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\nAppend m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\nSuffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
-msgstr "-p0、-po  使用系統預設視窗位置。\n-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
+msgid ""
+"-p0, -po  System default window placement.\n"
+"-pd, -ps  Default right layout; append l for the left layout.\n"
+"-pf  Fill the work area. -pl, -pr, -pt, -pb  Align to a half of the work area.\n"
+"Append m for fixed margins. Combine f/l/r/t/b/m from left to right; later alignment wins.\n"
+"Suffixes accept -p or -pos and an optional colon. Numeric arguments accept -pos, -pos: or -p:."
+msgstr ""
+"-p0、-po  使用系統預設視窗位置。\n"
+"-pd、-ps  使用預設右側配置；附加 l 使用左側配置。\n"
+"-pf  填滿工作區。-pl、-pr、-pt、-pb  對齊工作區左、右、上、下半區。\n"
+"附加 m 使用固定邊距。依從左至右的順序組合 f/l/r/t/b/m；後面的對齊選項覆寫前面的。\n"
+"後綴接受 -p 或 -pos，並可加入冒號。數字參數接受 -pos、-pos: 或 -p:。"
 
 #. TRANSLATORS: Public five-field position argument. Keep -pos and field punctuation unchanged.
 #: src/app/main.cpp
@@ -2335,6 +2345,11 @@ msgstr "無法取代目的檔案：%s"
 #: src/app/dialogs/file_favorites_dialog.cpp
 msgid "Could not resolve the favorite. The link may be damaged or unsupported."
 msgstr "無法解析我的最愛項目。連結可能已損壞或不受支援。"
+
+#. TRANSLATORS: A UAC launch or elevated child startup failed; original window remains available.
+#: src/app/new_window.cpp
+msgid "Could not restart wxnotepad as administrator. The original window remains open."
+msgstr "無法以系統管理員身分重新啟動 wxnotepad。原視窗保持開啟。"
 
 #: src/app/new_window.cpp
 msgid "Could not restart wxnotepad."
@@ -4865,6 +4880,16 @@ msgstr "規則"
 #: src/app/run_command.cpp
 msgid "Run Command"
 msgstr "執行命令"
+
+#. TRANSLATORS: Original IDM_FILE_RELAUNCH_ELEVATED, immediately before Restart.
+#: src/app/document_tools.cpp
+msgid "Run as &Administrator"
+msgstr "以系統管理員身分執行(&A)"
+
+#. TRANSLATORS: Failure title for Tools / Run as Administrator.
+#: src/app/new_window.cpp
+msgid "Run as Administrator failed"
+msgstr "以系統管理員身分執行失敗"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Russian (KOI8-R)"

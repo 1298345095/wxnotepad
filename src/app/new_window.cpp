@@ -3,6 +3,7 @@
 #include "app/editor_frame.h"
 #include "app/dialogs/document_dialogs.h"
 #include "app/native_launch.h"
+#include "app/windows_elevation.h"
 #include "app/window_routing.h"
 #include "editor/editor_control.h"
 #include "editor/title_excerpt.h"
@@ -171,6 +172,23 @@ bool EditorFrame::Restart() {
     return true;
 }
 
+#ifdef __WXMSW__
+bool EditorFrame::RunAsAdministrator() {
+    if (WindowsElevation::IsElevated()) return false;
+    const wxString previousPath = document_.Path();
+    // Original manual RelaunchElevated always uses FileSave(Ask), independent
+    // of SaveBeforeRunningTools. Discard leaves the dirty original alive.
+    if (!ConfirmDiscardChanges(_("Save changes to %s before restarting?"))) return false;
+    SaveSettings(false);
+    if (!LaunchWindow(true, true, &previousPath, previousPath != document_.Path())) return false;
+    if (!document_.IsModified()) {
+        fileChangeMonitor_.Stop();
+        Destroy();
+    }
+    return true;
+}
+#endif
+
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,
                                             Scintilla::Position line, Scintilla::Position column,
@@ -225,11 +243,12 @@ void EditorFrame::SetStartupTitleExcerpt(const wxString& excerpt) {
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }
 
-bool EditorFrame::LaunchWindow(bool currentFile) {
+bool EditorFrame::LaunchWindow(bool currentFile, bool elevated, const wxString* relaunchPath, bool cascade) {
+    const wxString path = relaunchPath ? *relaunchPath : document_.Path();
     wxRect normal(wxPoint(0, 0), normalWindowPosition_.normal.GetSize());
 #ifdef __WXMSW__
     // Original Notepad4::GetRelaunchParameters(NewWindow | EmptyWindow).
-    constexpr int CascadeOffsetPixels = 10;
+    const int cascadeOffsetPixels = cascade ? 10 : 0;
     WINDOWPLACEMENT placement{};
     placement.length = sizeof(placement);
     if (!GetWindowPlacement(static_cast<HWND>(GetHandle()), &placement)) return false;
@@ -237,11 +256,13 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfo(MonitorFromRect(&placement.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
     const auto& rectangle = placement.rcNormalPosition;
-    normal = wxRect(rectangle.left + CascadeOffsetPixels, rectangle.top + CascadeOffsetPixels,
+    normal = wxRect(rectangle.left + cascadeOffsetPixels, rectangle.top + cascadeOffsetPixels,
                     rectangle.right - rectangle.left, rectangle.bottom - rectangle.top);
     if (normal.GetX() + normal.GetWidth() > monitor.rcWork.right ||
         normal.GetY() + normal.GetHeight() > monitor.rcWork.bottom)
         normal.SetPosition(wxPoint(monitor.rcMonitor.left, monitor.rcMonitor.top));
+#else
+    (void)cascade;
 #endif
     const wxString executable = wxStandardPaths::Get().GetExecutablePath();
     const wxString position = wxString::Format("%d,%d,%d,%d,%d", normal.GetX(), normal.GetY(), normal.GetWidth(),
@@ -257,7 +278,7 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
         arguments.emplace_back("--config");
         arguments.push_back(settings_->Path());
     }
-    if (currentFile && !document_.Path().empty()) {
+    if (currentFile && !path.empty()) {
         if (editor_->Send(Scintilla::Message::GetReadOnly)) arguments.emplace_back("--read-only");
         arguments.emplace_back("--startup-encoding");
         auto encoding = document_.CurrentEncoding();
@@ -290,8 +311,21 @@ bool EditorFrame::LaunchWindow(bool currentFile) {
                 wxString::Format("%lld,%lld", static_cast<long long>(line + 1), static_cast<long long>(column + 1)));
         }
         arguments.emplace_back("--startup-file");
-        arguments.push_back(document_.Path());
+        arguments.push_back(path);
     }
     wxString error;
+#ifdef __WXMSW__
+    if (elevated) {
+        const auto result = WindowsElevation::Launch(*this, arguments, launchWorkingDirectory_, error);
+        if (result == WindowsElevation::Result::Failed)
+            // TRANSLATORS: A UAC launch or elevated child startup failed; original window remains available.
+            wxMessageBox(_("Could not restart wxnotepad as administrator. The original window remains open."),
+                         // TRANSLATORS: Failure title for Tools / Run as Administrator.
+                         _("Run as Administrator failed"), wxOK | wxICON_ERROR, this);
+        return result == WindowsElevation::Result::Ready;
+    }
+#else
+    (void)elevated;
+#endif
     return NativeLaunch::SpawnArguments(arguments, launchWorkingDirectory_, error);
 }
