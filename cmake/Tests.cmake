@@ -125,17 +125,11 @@ add_dependencies(toolbar_image wxnotepad_catalogs)
 add_subdirectory(tests/toolbar_image)
 
 # #332: the actual Tools command; never automates secure-desktop UAC.
-add_editor_test(run_admin native_run_admin_menu_and_cancel 30)
+add_gui_program(run_admin tests/run_admin.cpp app_shell)
 add_dependencies(run_admin wxnotepad_catalogs)
 if(WIN32)
-    add_test(NAME native_run_admin_menu_and_cancel_zh_CN COMMAND run_admin 2052)
-    add_test(NAME native_run_admin_menu_and_cancel_zh_TW COMMAND run_admin 1028)
-    set_tests_properties(native_run_admin_menu_and_cancel_zh_CN native_run_admin_menu_and_cancel_zh_TW
-        PROPERTIES TIMEOUT 30)
-    add_test(NAME native_run_admin_medium_cannot_acknowledge COMMAND "${Python3_EXECUTABLE}" -X utf8
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_admin_ready_process.py" "$<TARGET_FILE:wxnotepad>")
-    set_tests_properties(native_run_admin_medium_cannot_acknowledge PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
     # VM-only native failure probe; no UAC is expected. Keep this outside the
     # unattended suite because an incorrect successful Save could request UAC.
     add_gui_program(run_admin_failure tests/run_admin_failure.cpp app_shell)
 endif()
+add_subdirectory(tests/run_admin)
