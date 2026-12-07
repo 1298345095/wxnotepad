@@ -26,11 +26,24 @@ wxColour Ink(int identity) {
 }
 void WriteStrip(const std::filesystem::path& path, int size = 16, int bits = 24, int cells = 27, int alpha = 255,
                 int remainder = 0) {
+    constexpr int wordBytes = 2;
+    constexpr int dwordBytes = 4;
+    constexpr int bmpFileHeaderBytes = 14;
+    constexpr int dibHeaderBytes = 40;
+    constexpr int paletteEntryBytes = 4;
+    constexpr int paletteOffset = bmpFileHeaderBytes + dibHeaderBytes;
+    constexpr size_t fileSizeOffset = 2;
+    constexpr size_t pixelDataOffsetField = 10;
+    constexpr size_t widthOffset = bmpFileHeaderBytes + dwordBytes;
+    constexpr size_t heightOffset = widthOffset + dwordBytes;
+    constexpr size_t planesOffset = heightOffset + dwordBytes;
+    constexpr size_t bitCountOffset = planesOffset + wordBytes;
+    constexpr unsigned planeCount = 1;
     const int width = size * cells + remainder;
     const int channels = bits / 8;
     const int stride = (width * channels + 3) & ~3;
-    const int paletteBytes = bits == 8 ? 256 * 4 : 0;
-    const int pixelsOffset = 54 + paletteBytes;
+    const int paletteBytes = bits == 8 ? 256 * paletteEntryBytes : 0;
+    const int pixelsOffset = paletteOffset + paletteBytes;
     std::string bytes(pixelsOffset + stride * size, '\0');
     const auto field = [&bytes](size_t offset, unsigned value, int count) {
         for (int byte = 0; byte < count; ++byte)
@@ -38,19 +51,20 @@ void WriteStrip(const std::filesystem::path& path, int size = 16, int bits = 24,
     };
     bytes[0] = 'B';
     bytes[1] = 'M';
-    field(2, static_cast<unsigned>(bytes.size()), 4);
-    field(10, pixelsOffset, 4);
-    field(14, 40, 4);
-    field(18, width, 4);
-    field(22, size, 4);
-    field(26, 1, 2);
-    field(28, bits, 2);
+    field(fileSizeOffset, static_cast<unsigned>(bytes.size()), dwordBytes);
+    field(pixelDataOffsetField, pixelsOffset, dwordBytes);
+    field(bmpFileHeaderBytes, dibHeaderBytes, dwordBytes);
+    field(widthOffset, width, dwordBytes);
+    field(heightOffset, size, dwordBytes);
+    field(planesOffset, planeCount, wordBytes);
+    field(bitCountOffset, bits, wordBytes);
     if (bits == 8) {
         for (int identity = 0; identity < 28; ++identity) {
             const auto colour = identity ? Ink(identity) : wxColour(255, 0, 255);
-            bytes[54 + identity * 4] = static_cast<char>(colour.Blue());
-            bytes[55 + identity * 4] = static_cast<char>(colour.Green());
-            bytes[56 + identity * 4] = static_cast<char>(colour.Red());
+            const auto entryOffset = paletteOffset + identity * paletteEntryBytes;
+            bytes[entryOffset] = static_cast<char>(colour.Blue());
+            bytes[entryOffset + 1] = static_cast<char>(colour.Green());
+            bytes[entryOffset + 2] = static_cast<char>(colour.Red());
         }
     }
     for (int y = 0; y < size; ++y)
