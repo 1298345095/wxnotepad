@@ -28,23 +28,30 @@ public:
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
-        if (std::chrono::steady_clock::now() >= deadline_ && phase_ < 2) {
+        if (std::chrono::steady_clock::now() >= deadline_ && phase_ < 3) {
             failure = "real keyboard must open the native Advanced Settings submenu";
-            phase_ = 2;
+            std::fprintf(stderr, "menu timeout: phase=%d settings=%d advanced=%d selected=%p expected=%p
+", phase_, gtk_widget_get_mapped(settings_.m_menu), gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu), static_cast<void*>(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(settings_.m_menu))), static_cast<void*>(advanced_->GetMenuItem()));
+            phase_ = 3;
         }
         if (phase_ == 0 && gtk_widget_get_mapped(settings_.m_menu)) {
+            std::puts("native Settings mapped; selecting Advanced Settings");
             phase_ = 1;
             Send("key:d");
-        } else if (phase_ == 1 && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+        } else if (phase_ == 1) {
+            phase_ = 2;
+            Send("key:Right");
+        } else if (phase_ == 2 && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+            std::puts("native Advanced Settings mapped; inspecting direction entry");
             const auto* direction = Find(*advanced_->GetSubMenu(), "Bidirectional");
             if (!direction || !direction->GetSubMenu())
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
-            phase_ = 2;
-            Send("key:Escape");
-        } else if (phase_ == 2) {
             phase_ = 3;
             Send("key:Escape");
-        } else if (phase_ == 3 && !gtk_widget_get_mapped(settings_.m_menu)) {
+        } else if (phase_ == 3) {
+            phase_ = 4;
+            Send("key:Escape");
+        } else if (phase_ == 4 && !gtk_widget_get_mapped(settings_.m_menu)) {
             Stop();
             complete = true;
         }
