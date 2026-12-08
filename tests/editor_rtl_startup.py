@@ -184,7 +184,8 @@ def startup(fixture, args):
         # Missing menus are an entry RED only; all geometry below is still required for GREEN.
         entry_errors = []
         try:
-            rtl = menu_id(app.state, "RTL")
+            # Pinned Notepad4.rc: canonical leaf under Bidirectional (Direct2D).
+            rtl = menu_id(app.state, "Right to Left")
             assert menus(app.state)[rtl]["checked"] == "1", "Imported 1/1/2 selects true RTL on DirectWrite"
             assert menus(app.state)[menu_id(app.state, "Direct2D")]["checked"] == "1", (
                 "Remembered GDI mirror must not override saved DirectWrite"
