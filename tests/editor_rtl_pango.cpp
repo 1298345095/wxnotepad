@@ -339,7 +339,14 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
                     static_cast<long long>(editor->Send(GetCurrentPos)));
         Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
                 "disjoint visual selection copies its logical UTF-8 slice");
-        const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
+        const auto selectionPixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
+        for (int y = 0; y < height; ++y) {
+            const int center = (reference.selection.front().left + reference.selection.front().right) / 2;
+            const auto& colour = selectionPixels[y * width + center];
+            std::printf("Selection column y=%d RGB=%u,%u,%u\n", y, colour.Red(), colour.Green(), colour.Blue());
+        }
+        const std::vector<wxColour> row(selectionPixels.begin() + (height - 2) * width,
+                                        selectionPixels.begin() + (height - 1) * width);
         std::printf("Native selection setup: back=%llx layer=%lld focus=%d\n",
                     static_cast<unsigned long long>(
                         editor->Send(GetElementColour, std::to_underlying(Scintilla::Element::SelectionBack))),
