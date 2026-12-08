@@ -357,6 +357,18 @@ void ProcessObserver::PublishNow() {
         static_cast<long long>(frame_->Editor()->Send(GetXOffset)));
     contents += wxString::Format("can_undo\t%d\ncan_redo\t%d\n", frame_->Editor()->Send(CanUndo) != 0,
                                  frame_->Editor()->Send(CanRedo) != 0);
+    contents += wxString::Format(
+        "technology\t%lld\nbidirectional\t%lld\nmargin_left\t%lld\nmargin_right\t%lld\nmargin_count\t%lld\n",
+        static_cast<long long>(frame_->Editor()->Send(GetTechnology)),
+        static_cast<long long>(frame_->Editor()->Send(GetBidirectional)),
+        static_cast<long long>(frame_->Editor()->Send(GetMarginLeft)),
+        static_cast<long long>(frame_->Editor()->Send(GetMarginRight)),
+        static_cast<long long>(frame_->Editor()->Send(GetMargins)));
+    for (intptr_t margin = 0; margin < frame_->Editor()->Send(GetMargins); ++margin)
+        contents += wxString::Format("margin.%lld.width\t%lld\n", static_cast<long long>(margin),
+                                     static_cast<long long>(frame_->Editor()->Send(GetMarginWidthN, margin)));
+    contents += "editor_layout_direction\t";
+    contents += frame_->Editor()->GetLayoutDirection() == wxLayout_RightToLeft ? "rtl\n" : "ltr\n";
     contents += "fold_headers\t" + ObserveFoldHeaders(*frame_->Editor()) + "\n";
     const auto scheme = frame_->DocumentLanguageOverride();
     contents += "scheme_override\t" + (scheme ? LanguageName(*scheme) : wxString()) + "\n";
@@ -366,6 +378,11 @@ void ProcessObserver::PublishNow() {
     frame_->Editor()->Send(StyleGetFont, defaultStyle, reinterpret_cast<intptr_t>(font.data()));
     contents += "font_name\t" + wxString::FromUTF8(font.data()) + "\n";
     const auto caretStyle = frame_->Editor()->Send(GetStyleIndexAt, frame_->Editor()->Send(GetCurrentPos));
+    std::array<char, 256> caretFont{};
+    frame_->Editor()->Send(StyleGetFont, caretStyle, reinterpret_cast<intptr_t>(caretFont.data()));
+    contents += "font_name_at_caret\t" + wxString::FromUTF8(caretFont.data()) + "\n";
+    contents += wxString::Format("font_size_fractional_at_caret\t%lld\n",
+                                 static_cast<long long>(frame_->Editor()->Send(StyleGetSizeFractional, caretStyle)));
     contents +=
         wxString::Format("lexer\t%lld\nstyle_at_caret\t%lld\nstyle_foreground_at_caret\t%lld\n"
                          "style_background_at_caret\t%lld\nstyled_to\t%lld\n",

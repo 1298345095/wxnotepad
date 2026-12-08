@@ -241,10 +241,16 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
                                             std::to_underlying(Scintilla::Technology::Default),
                                             std::to_underlying(Scintilla::Technology::DirectWrite1));
+    values.bidirectional = static_cast<Scintilla::Bidirectional>(std::clamp(
+        document_.ReadInt("Bidirectional", std::to_underlying(defaults.bidirectional)),
+        std::to_underlying(Scintilla::Bidirectional::Disabled), std::to_underlying(Scintilla::Bidirectional::R2L)));
     values.fontQuality = std::clamp(document_.ReadInt("FontQuality", defaults.fontQuality),
                                     std::to_underlying(Scintilla::FontQuality::QualityDefault),
                                     std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
     values.useInlineIME = document_.ReadBool("UseInlineIME", defaults.useInlineIME);
+#ifdef __WXMSW__
+    values.editLayoutRTL = document_.ReadBool("EditLayoutRTL", defaults.editLayoutRTL);
+#endif
     values.windowLayoutRTL = document_.ReadBool("WindowLayoutRTL", defaults.windowLayoutRTL);
     int caretStyle = document_.ReadInt("CaretStyle", defaults.caret.lineWidth);
     values.caret.blockAfterSelection = caretStyle >= 100;
@@ -592,7 +598,10 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
     document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
     document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
+    document_.WriteBool("EditLayoutRTL", values.editLayoutRTL, defaults.editLayoutRTL);
 #endif
+    document_.WriteInt("Bidirectional", std::to_underlying(values.bidirectional),
+                       std::to_underlying(defaults.bidirectional));
     document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
     document_.WriteInt("CaretStyle",
                        values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +

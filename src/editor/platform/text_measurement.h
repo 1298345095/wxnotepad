@@ -12,6 +12,9 @@ struct _GtkPrintContext;
 #endif
 
 namespace Scintilla::Internal {
+class Font;
+class IScreenLine;
+class IScreenLineLayout;
 // Capture native font data on the GUI thread. Measurements never access wxFont.
 class MeasurementFont final {
 public:
@@ -45,6 +48,9 @@ public:
 #ifdef __WXGTK__
     // Draw with the same private Pango font/language snapshot used for widths.
     void DrawText(wxDC& dc, const MeasurementFont& font, std::string_view text, bool utf8, int x, int y) const;
+    // Own the complete native subline, including its fonts and context snapshot.
+    std::unique_ptr<IScreenLineLayout> Layout(wxDC& dc, const IScreenLine& line, bool rightToLeft,
+                                              const MeasurementFont& (*fontOf)(const Font*)) const;
 #endif
 
 private:

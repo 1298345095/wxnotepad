@@ -360,6 +360,42 @@ Linux retains native Pango/Cairo rendering and exposes no Windows rendering
 choices. Its normal settings saves preserve the Windows `RenderingTechnology`
 entry, allowing portable configuration to retain that preference.
 
+**Editor direction and older INI files.** Settings > Advanced Settings >
+Bidirectional offers None (`Bidirectional=0`), Left to Right (`1`) and Right to
+Left (`2`). None keeps the legacy editor geometry; the other choices force the
+paragraph's base direction on Windows Direct2D and Linux Pango. Right to Left
+uses a true RTL base direction, including when importing an existing value `2`.
+Direction changes retain logical text order, the current encoding, saved file
+bytes and edit history. Copy continues to use logical selection order.
+
+Windows keeps two independent preferences:
+
+| Renderer | Active editor direction preference | Retained inactive preference |
+| --- | --- | --- |
+| Legacy GDI | RTL Layout (GDI) > Edit Window (`EditLayoutRTL=0/1`) mirrors the editor viewport | `Bidirectional`; actual core bidi is None |
+| Direct2D | `Bidirectional=0/1/2` | `EditLayoutRTL`; the viewport mirror is inactive |
+
+Switching back to a renderer restores its preference. A disabled direction item
+shows the retained preference for its renderer; the Rendering Technology radio
+shows the actual renderer. The selected renderer and both preferences follow the
+normal Save Settings Now / Save Settings On Exit policy above. With exit saving
+disabled, Restart reads the stored choices unless they were explicitly saved.
+Other Window (`WindowLayoutRTL`) remains independent of editor direction.
+
+This also changes how an older INI is interpreted. With Direct2D available,
+`EditLayoutRTL=1`, `RenderingTechnology=1`, `Bidirectional=2` now starts Direct2D
+with true RTL paragraphs and keeps the GDI mirror preference inactive. The pinned
+original Notepad4 instead forced GDI for that combination. To keep that INI's GDI
+viewport behavior, select Legacy GDI and save settings. An unavailable renderer
+continues to use the existing capability fallback; a retained mirror preference
+does not force an available Direct2D renderer back to GDI. The same rule applies
+to old and newly written INI files without guessing which application wrote them.
+
+On Linux, Pango uses `Bidirectional`; imported `EditLayoutRTL` is inactive.
+Saving Linux preferences preserves an existing Windows `EditLayoutRTL` row and
+value without applying an editor viewport mirror. The normal save lifecycle can
+still rewrite other settings and the INI encoding.
+
 `[Settings] AutoInsertMask` defaults to `511` and uses the original integer-prefix
 parser. Settings > Auto Completion Settings edits the original independent bits:
 parentheses `1`, braces `2`, square brackets `4`, angle brackets `8`, double quotes

@@ -510,6 +510,8 @@ if(WIN32 OR (UNIX AND NOT APPLE))
         target_compile_definitions(style_locale PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     elseif(UNIX AND NOT APPLE)
         target_sources(style_locale PRIVATE tests/style_locale_gtk.cpp)
+        target_include_directories(style_locale PRIVATE src/editor/platform
+            "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
     endif()
     add_test(NAME original_style_native_font_locale COMMAND style_locale)
     set_tests_properties(original_style_native_font_locale PROPERTIES TIMEOUT 60)

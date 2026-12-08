@@ -176,6 +176,16 @@ msgstr "&Base64"
 msgid "&Bengali to Latin"
 msgstr "孟加拉文转拉丁字母(&B)"
 
+#. TRANSLATORS: Pango editor paragraph direction; Linux has no Direct2D backend.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional"
+msgstr "双向文本(&B)"
+
+#. TRANSLATORS: Original IDM_SET_BIDIRECTIONAL group, between RTL Layout and Inline IME.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional (Direct2D)"
+msgstr "双向文本(Direct2D)(&B)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_MARGIN.
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
@@ -363,6 +373,11 @@ msgstr "重复行(&D)\tCtrl+D"
 msgid "&Edit"
 msgstr "编辑(&E)"
 
+#. TRANSLATORS: Original IDM_SET_RTL_LAYOUT_EDIT, before Other Window; GDI-only editor mirroring.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Edit Window"
+msgstr "编辑窗口(&E)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDR_MAINWND / Enclose Selection submenu.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Enclose Selection"
@@ -489,6 +504,10 @@ msgstr "语言(&L)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Large File Mode"
 msgstr "大文件模式(&L)"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Left to Right"
+msgstr "从左到右(&L)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_LEFT.
 #: src/app/dialogs/align_lines_dialog.cpp
@@ -793,6 +812,10 @@ msgstr "重用窗口(&R)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Revert\tF5"
 msgstr "还原(&V)\tF5"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Right to Left"
+msgstr "从右到左(&R)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_RIGHT.
 #: src/app/dialogs/align_lines_dialog.cpp
@@ -4039,6 +4062,10 @@ msgstr "数字最小长度"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Minimum word length"
 msgstr "单词最小长度"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Mirror the editor with Legacy GDI; Direct2D retains this setting without applying it."
+msgstr "使用 Legacy GDI 镜像编辑区；Direct2D 保留此设置但不启用。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Modifier"

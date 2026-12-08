@@ -110,11 +110,13 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     messageLayout_ = std::make_unique<MessageLayout>(*this, preferences.windowLayoutRTL);
 #ifdef __WXMSW__
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
+    editor_->SetEditLayoutRTL(preferences.editLayoutRTL);
     editor_->Send(Scintilla::Message::SetFontQuality, preferences.fontQuality);
     editor_->Send(Scintilla::Message::SetIMEInteraction,
                   std::to_underlying(preferences.useInlineIME ? Scintilla::IMEInteraction::Inline
                                                               : Scintilla::IMEInteraction::Windowed));
 #endif
+    editor_->Send(Scintilla::Message::SetBidirectional, std::to_underlying(preferences.bidirectional));
     BindInitialWindowEvents(startInTray);
     InitializeColorMode(preferences);
     RestoreEditorPreferences(preferences);
@@ -710,10 +712,12 @@ bool EditorFrame::SaveSettings(bool explicitSave) {
     settings_->CaptureWindowPosition(CaptureNormalWindowPosition(PositionCapture::Native));
 #ifdef __WXMSW__
     settings_->values.renderingTechnology = static_cast<int>(editor_->Send(Scintilla::Message::GetTechnology));
+    settings_->values.editLayoutRTL = editor_->PreferredEditLayoutRTL();
     settings_->values.fontQuality = static_cast<int>(editor_->Send(Scintilla::Message::GetFontQuality));
     settings_->values.useInlineIME =
         editor_->Send(Scintilla::Message::GetIMEInteraction) == std::to_underlying(Scintilla::IMEInteraction::Inline);
 #endif
+    settings_->values.bidirectional = editor_->PreferredBidirectional();
     settings_->values.markLongLines = editor_->Send(Scintilla::Message::GetEdgeMode) != 0;
     settings_->values.showIndentGuides = editor_->Send(Scintilla::Message::GetIndentationGuides) != 0;
     wordWrap_.Capture(settings_->values, document_.FileVariables().wordWrap);

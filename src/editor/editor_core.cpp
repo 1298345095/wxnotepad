@@ -214,6 +214,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     // Read-only enclosure can intentionally attempt a target beyond EOF after
     // the preceding insertion was rejected, then continue selection repair.
     try {
+#ifdef __WXGTK__
+        if (message == Message::SetBidirectional) {
+            // WxSurface now owns a complete Pango screen-line layout; only
+            // accept the documented paragraph modes after that adapter exists.
+            if (wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
+                SetAppearance(bidirectional, static_cast<Scintilla::Bidirectional>(wParam));
+            return 0;
+        }
+#endif
 #ifdef __WXMSW__
         if (message == Message::CustomCaseMapping && IsElsTransliteration(static_cast<int>(wParam)))
             return TransliterateSelections(static_cast<int>(wParam));
@@ -234,6 +243,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 vs.fontsValid = false;
                 InvalidateStyleRedraw();
             }
+            return 0;
+        }
+        if (message == Message::SetBidirectional) {
+            // The pinned Windows host accepts bidi only on DirectWrite. Keep
+            // the retained preference in EditorControl separate from this value.
+            if (technology == Scintilla::Technology::Default)
+                SetAppearance(bidirectional, Scintilla::Bidirectional::Disabled);
+            else if (wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
+                SetAppearance(bidirectional, static_cast<Scintilla::Bidirectional>(wParam));
             return 0;
         }
 #endif
@@ -472,7 +490,7 @@ void EditorControl::Core::Draw(wxDC& dc) {
     }
 #endif
     if (!surface->Initialised()) throw std::bad_alloc();
-    surface->SetMode({Scintilla::CpUtf8});
+    surface->SetMode(CurrentSurfaceMode());
     const auto size = window_.GetClientSize();
     // GTK scrollbars can change the client width without a size event.
     // Reconcile wrapping with the viewport already read for this paint.
