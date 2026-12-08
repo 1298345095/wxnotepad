@@ -329,9 +329,15 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
                 "disjoint visual selection copies its logical UTF-8 slice");
         const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
+        std::printf("Native selection setup: back=%llx layer=%lld focus=%d\n",
+                    static_cast<unsigned long long>(
+                        editor->Send(GetElementColour, std::to_underlying(Scintilla::Element::SelectionBack))),
+                    static_cast<long long>(editor->Send(GetSelectionLayer)), editor->HasFocus());
         for (const auto range : reference.selection) {
             const int center = (range.left + range.right) / 2;
             const auto& colour = row[center];
+            std::printf("Native selection range %.2f..%.2f center=%d RGB=%u,%u,%u\n", range.left, range.right, center,
+                        colour.Red(), colour.Green(), colour.Blue());
             Require(colour.Red() == 0 && colour.Green() == 255 && colour.Blue() == 0,
                     "native highlight covers each independently shaped visual selection interval");
         }
