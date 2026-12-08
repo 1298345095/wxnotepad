@@ -440,24 +440,6 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                 reference.shape.first > RasterTolerancePixels && leading > textLeft - offset + RasterTolerancePixels,
                 "first RTL character in LTR mode uses native leading geometry rather than the pinned zero shortcut");
         const auto click = [&](double x, size_t position) {
-            bool doubleClick = false;
-            class ClickObservation final : public wxEventFilter {
-            public:
-                ClickObservation(EditorControl* editor, bool& doubleClick)
-                    : editor_(editor), doubleClick_(doubleClick) {
-                    wxEvtHandler::AddFilter(this);
-                }
-                ~ClickObservation() override { wxEvtHandler::RemoveFilter(this); }
-                int FilterEvent(wxEvent& event) override {
-                    if (event.GetEventObject() == editor_ && event.GetEventType() == wxEVT_LEFT_DCLICK)
-                        doubleClick_ = true;
-                    return Event_Skip;
-                }
-
-            private:
-                EditorControl* editor_;
-                bool& doubleClick_;
-            } observation(editor, doubleClick);
             const int currentOffset = static_cast<int>(editor->Send(GetXOffset));
             const auto point =
                 editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(x) - currentOffset, reference.height / 2));
@@ -474,7 +456,7 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                             "actual=%lld anchor=%lld focus=%d doubleClick=%d\n",
                             label, x, currentOffset, point.x, point.y, position,
                             static_cast<long long>(editor->Send(GetCurrentPos)),
-                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus(), doubleClick);
+                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus());
                 throw;
             }
         };
@@ -488,6 +470,7 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                         editor->Send(PointYFromPosition, 0, static_cast<intptr_t>(hit.position)) == 0,
                     "actual Hebrew, joined-Arabic and Latin cluster carets retain independent native geometry");
         }
+        click(reference.shape.resetX, 18);
         click(reference.copyX, 16);
         copy(3, "abc");
         history();
