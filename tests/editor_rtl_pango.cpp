@@ -444,12 +444,21 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
             const auto point =
                 editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(x) - currentOffset, reference.height / 2));
             NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-            NativeTreeInput::Wait(
-                [&] {
-                    return editor->Send(GetCurrentPos) == static_cast<intptr_t>(position) &&
-                           editor->Send(GetAnchor) == static_cast<intptr_t>(position);
-                },
-                "actual nonzero-mode pointer reaches its independent native byte boundary");
+            try {
+                NativeTreeInput::Wait(
+                    [&] {
+                        return editor->Send(GetCurrentPos) == static_cast<intptr_t>(position) &&
+                               editor->Send(GetAnchor) == static_cast<intptr_t>(position);
+                    },
+                    "actual nonzero-mode pointer reaches its independent native byte boundary");
+            } catch (...) {
+                std::printf("Native compatibility %s click failure: nativeX=%.2f offset=%d screen=%d,%d expected=%zu "
+                            "actual=%lld anchor=%lld focus=%d\n",
+                            label, x, currentOffset, point.x, point.y, position,
+                            static_cast<long long>(editor->Send(GetCurrentPos)),
+                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus());
+                throw;
+            }
         };
         for (const auto hit : reference.shape.hits) {
             click(reference.shape.resetX, 18);
