@@ -36,6 +36,8 @@ public:
     DirectionMenu(EditorFrame& frame, wxMenu& settings) : frame_(frame), settings_(settings) {
         advanced_ = Find(settings_, "Advanced Settings");
         Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
+        ObserveKeys(settings_.m_menu);
+        ObserveKeys(advanced_->GetSubMenu()->m_menu);
         Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &driver_), "native menu requires private display driver");
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         frame_.Bind(wxEVT_MENU, &DirectionMenu::Command, this);
@@ -44,6 +46,8 @@ public:
     ~DirectionMenu() override {
         Stop();
         frame_.Unbind(wxEVT_MENU, &DirectionMenu::Command, this);
+        for (const auto& [widget, connection] : keyConnections_)
+            g_signal_handler_disconnect(widget, connection);
     }
     void Notify() override {
         try {
@@ -54,6 +58,8 @@ public:
         }
     }
     void Advance() {
+        if (waitingKey_ && !keyObserved_ && std::chrono::steady_clock::now() < deadline_) return;
+        waitingKey_ = 0;
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
@@ -73,6 +79,7 @@ public:
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
                 step_ = Step::CloseAdvanced;
             } else {
+                ObserveKeys(direction_->GetSubMenu()->m_menu);
                 step_ = Step::OpenDirection;
                 Send(Click(direction_->GetMenuItem()));
             }
@@ -149,10 +156,24 @@ private:
         Selected
     };
     void Send(const wxString& request) {
+        if (request == "key:Right" || request == "key:Down") {
+            waitingKey_ = request == "key:Right" ? GDK_KEY_Right : GDK_KEY_Down;
+            keyObserved_ = false;
+        }
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
         output.Close();
         Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
+    }
+    void ObserveKeys(GtkWidget* widget) {
+        const auto connection = g_signal_connect(
+            widget, "key-press-event", G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer owner) -> gboolean {
+                auto& self = *static_cast<DirectionMenu*>(owner);
+                if (event->keyval == self.waitingKey_) self.keyObserved_ = true;
+                return FALSE;
+            }),
+            this);
+        keyConnections_.emplace_back(widget, connection);
     }
     EditorFrame& frame_;
     wxMenu& settings_;
@@ -164,6 +185,9 @@ private:
     int directionSteps_ = 0;
     int command_ = wxID_NONE;
     bool activated_ = false;
+    guint waitingKey_ = 0;
+    bool keyObserved_ = false;
+    std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
 void Geometry(EditorFrame& frame) {
     using enum Scintilla::Message;
