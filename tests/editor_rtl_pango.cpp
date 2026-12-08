@@ -305,9 +305,12 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionBack), SelectionGreen);
         editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionText), OpaqueBlack);
         editor->Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
+        NativeTreeInput::Request("key:Left");
+        NativeTreeInput::Wait([editor] { return editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == 0; },
+                              "native Left clears the prior copy selection before a new pointer gesture");
         const auto start = editor->ClientToScreen(wxPoint(textLeft + reference.resetX, height / 2));
         NativeTreeInput::Request(wxString::Format("click:%d,%d,1", start.x * scale, start.y * scale));
-        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2; },
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2 && editor->Send(GetAnchor) == 2; },
                               "native pointer starts the cross-direction logical selection");
         for (int character = 0; character < 5; ++character) {
             bool released = false;
@@ -320,6 +323,9 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         wxTextDataObject selected;
         const bool copiedSelection = wxTheClipboard->GetData(selected);
         wxTheClipboard->Close();
+        std::printf("Native disjoint copy: text=%s anchor=%lld caret=%lld\n", selected.GetText().utf8_str().data(),
+                    static_cast<long long>(editor->Send(GetAnchor)),
+                    static_cast<long long>(editor->Send(GetCurrentPos)));
         Require(copiedSelection && selected.GetText() == "c /*א", "disjoint visual selection copies its logical slice");
         const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
         for (const auto range : reference.selection) {
