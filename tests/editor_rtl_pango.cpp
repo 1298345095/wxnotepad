@@ -322,6 +322,10 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
     int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
     constexpr int MarginCount = 5;
     NativePaint::Complete(editor);
+    constexpr int CompatibilityCaretSlopPixels = 0;
+    editor->Send(SetXCaretPolicy,
+                 std::to_underlying(Scintilla::CaretPolicy::Slop) | std::to_underlying(Scintilla::CaretPolicy::Even),
+                 CompatibilityCaretSlopPixels);
     for (int margin = 0; margin < MarginCount; ++margin)
         textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
     editor->Send(SetMarginRight, 0, editor->GetClientSize().x - textLeft - ViewportPixels);
@@ -453,7 +457,7 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                     "actual nonzero-mode pointer reaches its independent native byte boundary");
             } catch (...) {
                 std::printf("Native compatibility %s click failure: nativeX=%.2f offset=%d screen=%d,%d expected=%zu "
-                            "actual=%lld anchor=%lld focus=%d doubleClick=%d\n",
+                            "actual=%lld anchor=%lld focus=%d\n",
                             label, x, currentOffset, point.x, point.y, position,
                             static_cast<long long>(editor->Send(GetCurrentPos)),
                             static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus());
