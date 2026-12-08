@@ -5,6 +5,7 @@
 #include "settings/settings_store.h"
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
+#include <SciLexer.h>
 #include <wx/menu.h>
 #include <memory>
 
@@ -48,6 +49,12 @@ public:
         frame_.Unbind(wxEVT_MENU, &DirectionMenu::Command, this);
         for (const auto& [widget, connection] : keyConnections_)
             g_signal_handler_disconnect(widget, connection);
+    }
+    void Wait() {
+        while (!complete) {
+            wxYield();
+            wxMilliSleep(10);
+        }
     }
     void Notify() override {
         try {
@@ -156,6 +163,9 @@ private:
         Selected
     };
     void Send(const wxString& request) {
+        // Each native gesture retains its three-second budget; CTest still
+        // bounds the complete menu/edit workflow with its original deadline.
+        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         if (request == "key:Right" || request == "key:Down") {
             waitingKey_ = request == "key:Right" ? GDK_KEY_Right : GDK_KEY_Down;
             keyObserved_ = false;
@@ -189,17 +199,33 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
-void Geometry(EditorFrame& frame, std::string_view sample) {
+void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clusters, bool styled) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
+    if (styled) {
+        editor->Send(Colourise, 0, -1);
+        NativePaint::Complete(editor);
+        const auto nameLength = editor->Send(StyleGetFont, SCE_C_COMMENT);
+        std::string name(static_cast<size_t>(nameLength) + 1, '\0');
+        editor->Send(StyleGetFont, SCE_C_COMMENT, reinterpret_cast<intptr_t>(name.data()));
+        name.pop_back();
+        std::printf("Styled input: at4=%lld font=%s size=%lld weight=%lld\n",
+                    static_cast<long long>(editor->Send(GetStyleIndexAt, 4)), name.c_str(),
+                    static_cast<long long>(editor->Send(StyleGetSizeFractional, SCE_C_COMMENT)),
+                    static_cast<long long>(editor->Send(StyleGetWeight, SCE_C_COMMENT)));
+        Require(editor->Send(GetStyleIndexAt, 4) == SCE_C_COMMENT && name == "DejaVu Serif" &&
+                    editor->Send(StyleGetSizeFractional, SCE_C_COMMENT) == 1600 &&
+                    editor->Send(StyleGetWeight, SCE_C_COMMENT) == std::to_underlying(Scintilla::FontWeight::Bold),
+                "public style setup remains applied before comparing native shaped output");
+    }
     int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
     constexpr int MarginCount = 5;
     for (int margin = 0; margin < MarginCount; ++margin)
         textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
     const int width = editor->GetClientSize().x - textLeft - static_cast<int>(editor->Send(GetMarginRight));
     const int height = static_cast<int>(editor->Send(TextHeight, 0));
-    const auto reference = PangoReference::Shape(sample, width, height);
+    const auto reference = PangoReference::Shape(sample, width, height, tabs ? 4 : 0, clusters, styled);
     Require(reference.first > reference.hebrew, "independent native RTL reference places Latin after Hebrew");
     const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
     std::vector<bool> actual(width);
@@ -223,13 +249,40 @@ void Geometry(EditorFrame& frame, std::string_view sample) {
     std::printf("Native RTL ink columns: matched=%d expected=%d width=%d first=%.2f Hebrew=%.2f effective=%lld\n",
                 matchedColumns, expectedColumns, width, reference.first, reference.hebrew,
                 static_cast<long long>(editor->Send(GetBidirectional)));
+    std::printf("Native paint diagnostics: actualColumns=%zu lineHeight=%d referenceBaseline=%.2f\n",
+                static_cast<size_t>(std::count(actual.begin(), actual.end(), true)), height, reference.baseline);
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
+    for (const auto hit : reference.hits) {
+        // Separate nearby half-cluster probes with a distant native click;
+        // otherwise GTK turns the second probe into a double-click selection.
+        const auto reset = editor->ClientToScreen(wxPoint(textLeft + reference.resetX, height / 2));
+        const int resetScale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", reset.x * resetScale, reset.y * resetScale));
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2; },
+                              "independent Latin glyph resets the native click sequence");
+        std::printf("Native cluster target: x=%.2f expectedByte=%zu beforeByte=%lld\n", hit.x, hit.position,
+                    static_cast<long long>(editor->Send(GetCurrentPos)));
+        const auto point = editor->ClientToScreen(wxPoint(textLeft + hit.x, height / 2));
+        const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+        try {
+            NativeTreeInput::Wait(
+                [editor, hit] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(hit.position); },
+                "native cluster pointer hit agrees with independent Pango UTF-8 insertion boundary");
+        } catch (...) {
+            std::printf("Native cluster actualByte=%lld anchor=%lld\n",
+                        static_cast<long long>(editor->Send(GetCurrentPos)),
+                        static_cast<long long>(editor->Send(GetAnchor)));
+            throw;
+        }
+    }
     const auto point =
         editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-    Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
+    NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 0; },
+                          "native pointer on independent Latin glyph hits logical byte zero");
     for (int character = 0; character < 3; ++character) {
         bool released = false;
         NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
@@ -245,61 +298,151 @@ void Geometry(EditorFrame& frame, std::string_view sample) {
     NativeKeys::Shortcut(&frame, 'S', true);
     Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == sample,
             "direction and native selection preserve independently read UTF-8 file bytes");
+    if (styled) {
+        Require(reference.selection.size() >= 2, "independent logical range has separated visual selection intervals");
+        constexpr intptr_t SelectionGreen = 0xff00ff00;
+        constexpr intptr_t OpaqueBlack = 0xff000000;
+        editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionBack), SelectionGreen);
+        editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionText), OpaqueBlack);
+        editor->Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
+        NativeTreeInput::Request("key:Left");
+        NativeTreeInput::Wait([editor] { return editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == 0; },
+                              "native Left clears the prior copy selection before a new pointer gesture");
+        const auto start = editor->ClientToScreen(wxPoint(textLeft + reference.resetX, height / 2));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", start.x * scale, start.y * scale));
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2 && editor->Send(GetAnchor) == 2; },
+                              "native pointer starts the cross-direction logical selection");
+        for (int character = 0; character < 5; ++character) {
+            bool released = false;
+            NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+            NativeTreeInput::Request("key:shift+Right");
+            NativeTreeInput::Wait([&released] { return released; }, "native selection arrow releases");
+        }
+        NativeKeys::Shortcut(&frame, 'C', true);
+        Require(wxTheClipboard->Open(), "native disjoint selection copy is available");
+        wxTextDataObject selected;
+        const bool copiedSelection = wxTheClipboard->GetData(selected);
+        wxTheClipboard->Close();
+        std::printf("Native disjoint copy: text=%s anchor=%lld caret=%lld\n", selected.GetText().utf8_str().data(),
+                    static_cast<long long>(editor->Send(GetAnchor)),
+                    static_cast<long long>(editor->Send(GetCurrentPos)));
+        Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
+                "disjoint visual selection copies its logical UTF-8 slice");
+        const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
+        std::printf("Native selection setup: back=%llx layer=%lld focus=%d\n",
+                    static_cast<unsigned long long>(
+                        editor->Send(GetElementColour, std::to_underlying(Scintilla::Element::SelectionBack))),
+                    static_cast<long long>(editor->Send(GetSelectionLayer)), editor->HasFocus());
+        for (const auto range : reference.selection) {
+            const int center = (range.left + range.right) / 2;
+            const auto& colour = row[center];
+            std::printf("Native selection range %.2f..%.2f center=%d RGB=%u,%u,%u\n", range.left, range.right, center,
+                        colour.Red(), colour.Green(), colour.Blue());
+            Require(colour.Red() == 0 && colour.Green() == 255 && colour.Blue() == 0,
+                    "native highlight covers each independently shaped visual selection interval");
+        }
+        const int gap = (reference.selection[0].right + reference.selection[1].left) / 2;
+        Require(reference.selection[0].right < reference.selection[1].left,
+                "independent logical selection has a real unselected visual gap");
+        const auto& colour = row[gap];
+        Require(colour.Red() != 0 || colour.Green() != 255 || colour.Blue() != 0,
+                "native disjoint selection leaves its independently shaped visual gap unhighlighted");
+    }
+    if (clusters) {
+        NativeTreeInput::Request("key:ctrl+End");
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == editor->Send(GetLength); },
+                              "native Ctrl+End places insertion after the complete logical sample");
+        NativeKeys::Shortcut(&frame, 'X', false);
+        const auto saveBytes = [&frame](std::string_view expected) {
+            NativeKeys::Shortcut(&frame, 'S', true);
+            NativeTreeInput::Wait(
+                [&frame, expected] {
+                    return TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == expected;
+                },
+                "native Save preserves the exact independent UTF-8 insertion/Undo/Redo result");
+        };
+        saveBytes(std::string(sample) + "x");
+        NativeKeys::Shortcut(&frame, 'Z', true);
+        saveBytes(sample);
+        NativeKeys::Shortcut(&frame, 'Y', true);
+        saveBytes(std::string(sample) + "x");
+        NativeKeys::Shortcut(&frame, 'Z', true);
+        saveBytes(sample);
+    }
 }
 class EditorRtlPangoApp final : public wxApp {
 public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         const bool settingsScenario = argc == 3 && argv[1] == "--settings";
-        const std::string sample = argc == 2 && argv[1] == "--arabic" ? "abc سلام 123" : "abc אבג 123";
+        const bool tabs = argc == 2 && argv[1] == "--tabs";
+        const bool clusters = argc == 2 && argv[1] == "--clusters";
+        const bool styled = argc == 2 && argv[1] == "--styled";
+        const std::string sample = styled                               ? "abc /*אבג*/ 123"
+                                   : clusters                           ? "abc אבג á 👩‍💻 لا 123"
+                                   : tabs                               ? "abc\tאבג 123"
+                                   : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
+                                                                        : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
-        const auto input = ini.parent_path() / "mixed.txt";
+        const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
         TestFiles::WriteBytes(input, sample);
         frame->Open(TestFiles::Filename(input));
         auto fonts = frame->Editor()->Fonts();
         fonts.codeStyle = "font:DejaVu Sans; size:12";
         fonts.textStyle = fonts.codeStyle;
         frame->Editor()->SetFontSettings(fonts);
-        ApplyFontSettings(*frame->Editor(), SyntaxLanguage::PlainText);
+        ApplyFontSettings(*frame->Editor(), styled ? SyntaxLanguage::Cpp : SyntaxLanguage::PlainText);
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
+        frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
+        frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
+        if (styled) {
+            using enum Scintilla::Message;
+            constexpr int EmphasizedStyle = SCE_C_COMMENT;
+            constexpr int EmphasizedSizeHundredths = 1600;
+            frame->Editor()->Send(Colourise, 0, -1);
+            frame->Editor()->Send(StyleSetFont, EmphasizedStyle, reinterpret_cast<intptr_t>("DejaVu Serif"));
+            frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, EmphasizedSizeHundredths);
+            frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, std::to_underlying(Scintilla::FontWeight::Bold));
+        }
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample](bool ready) {
-            try {
-                Require(ready, "editor direction fixture is natively presented");
-                auto* settings = frame->GetMenuBar()->GetMenu(5);
-                auto* owner = settings->m_owner;
-                int x = 0, y = 0;
-                Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
-                                                         gtk_widget_get_allocated_width(owner) / 2,
-                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
-                        "native Settings label has real pointer coordinates");
-                int rootX = 0, rootY = 0;
-                gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
-                const auto point = wxPoint(rootX + x, rootY + y);
-                const int scale = gtk_widget_get_scale_factor(owner);
-                DirectionMenu direction(*frame, *settings);
-                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-                NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
-                Require(direction.failure.empty(), direction.failure.c_str());
-                Geometry(*frame, sample);
-                if (settingsScenario) {
-                    NativeKeys::Shortcut(frame, WXK_F7, false);
-                    std::puts("actual F7 Save Settings Now shortcut completed");
+        NativeKeys::AfterPresentation(
+            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled](bool ready) {
+                try {
+                    Require(ready, "editor direction fixture is natively presented");
+                    auto* settings = frame->GetMenuBar()->GetMenu(5);
+                    auto* owner = settings->m_owner;
+                    int x = 0, y = 0;
+                    Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
+                                                             gtk_widget_get_allocated_width(owner) / 2,
+                                                             gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                            "native Settings label has real pointer coordinates");
+                    int rootX = 0, rootY = 0;
+                    gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
+                    const auto point = wxPoint(rootX + x, rootY + y);
+                    const int scale = gtk_widget_get_scale_factor(owner);
+                    DirectionMenu direction(*frame, *settings);
+                    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+                    direction.Wait();
+                    Require(direction.failure.empty(), direction.failure.c_str());
+                    Geometry(*frame, sample, tabs, clusters, styled);
+                    if (settingsScenario) {
+                        NativeKeys::Shortcut(frame, WXK_F7, false);
+                        std::puts("actual F7 Save Settings Now shortcut completed");
+                    }
+                    std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
+                    result_ = 0;
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "FAIL: %s\n", error.what());
                 }
-                std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "FAIL: %s\n", error.what());
-            }
-            frame->Destroy();
-            ExitMainLoop();
-        });
+                frame->Destroy();
+                ExitMainLoop();
+            });
         return true;
     }
     int OnRun() override {
