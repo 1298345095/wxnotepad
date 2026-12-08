@@ -224,8 +224,21 @@ public:
         auto* widget = GTK_WIDGET(editor.GetHandle());
         Require(GTK_IS_SCROLLED_WINDOW(widget), "owned editor has its actual native scrollbar container");
         range_ = GTK_RANGE(gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(widget)));
-        Require(range_ && gtk_widget_get_mapped(GTK_WIDGET(range_)), "owned native horizontal scrollbar is mapped");
+        Require(range_, "owned editor has an actual native horizontal scrollbar");
         adjustment_ = gtk_range_get_adjustment(range_);
+        GtkPolicyType horizontalPolicy{}, verticalPolicy{};
+        gtk_scrolled_window_get_policy(GTK_SCROLLED_WINDOW(widget), &horizontalPolicy, &verticalPolicy);
+        GtkAllocation allocation{};
+        gtk_widget_get_allocation(GTK_WIDGET(range_), &allocation);
+        std::printf("Native horizontal presentation: overlay=%d policy=%d,%d visible=%d childVisible=%d mapped=%d "
+                    "allocation=%d,%d,%d,%d lower=%.2f upper=%.2f page=%.2f\n",
+                    gtk_scrolled_window_get_overlay_scrolling(GTK_SCROLLED_WINDOW(widget)), horizontalPolicy,
+                    verticalPolicy, gtk_widget_get_visible(GTK_WIDGET(range_)),
+                    gtk_widget_get_child_visible(GTK_WIDGET(range_)), gtk_widget_get_mapped(GTK_WIDGET(range_)),
+                    allocation.x, allocation.y, allocation.width, allocation.height,
+                    gtk_adjustment_get_lower(adjustment_), gtk_adjustment_get_upper(adjustment_),
+                    gtk_adjustment_get_page_size(adjustment_));
+        Require(gtk_widget_get_mapped(GTK_WIDGET(range_)), "owned native horizontal scrollbar is mapped");
         signal_ = g_signal_connect(adjustment_, "value-changed", G_CALLBACK(+[](GtkAdjustment*, gpointer owner) {
                                        ++static_cast<HorizontalGesture*>(owner)->nativeChanges_;
                                    }),
