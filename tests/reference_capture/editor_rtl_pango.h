@@ -1,0 +1,56 @@
+#pragma once
+
+// Independent native reference: no product layout or measurement helpers.
+#include <pango/pangocairo.h>
+#include <algorithm>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
+
+namespace PangoReference {
+struct Line {
+    std::vector<bool> inkColumns;
+    double first = 0;
+    double hebrew = 0;
+    double firstCharacterWidth = 0;
+};
+inline Line Shape(std::string_view text, int width, int height) {
+    auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    auto* cairo = cairo_create(image);
+    cairo_set_source_rgb(cairo, 1, 1, 1);
+    cairo_paint(cairo);
+    auto* context = pango_cairo_create_context(cairo);
+    pango_cairo_context_set_resolution(context, 96);
+    pango_context_set_base_dir(context, PANGO_DIRECTION_RTL);
+    auto* layout = pango_layout_new(context);
+    pango_layout_set_auto_dir(layout, false);
+    auto* font = pango_font_description_from_string("DejaVu Sans 12");
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
+    pango_layout_set_width(layout, width * PANGO_SCALE);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_RIGHT);
+    cairo_set_source_rgb(cairo, 0, 0, 0);
+    pango_cairo_show_layout(cairo, layout);
+    cairo_surface_flush(image);
+    Line result;
+    result.inkColumns.resize(width);
+    const auto* pixels = cairo_image_surface_get_data(image);
+    const auto stride = cairo_image_surface_get_stride(image);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            if (pixels[y * stride + x * 4] < 128) result.inkColumns[x] = true;
+    PangoRectangle first{}, hebrew{}, next{};
+    pango_layout_index_to_pos(layout, 0, &first);
+    pango_layout_index_to_pos(layout, 4, &hebrew);
+    pango_layout_index_to_pos(layout, 1, &next);
+    result.first = static_cast<double>(first.x) / PANGO_SCALE;
+    result.hebrew = static_cast<double>(hebrew.x) / PANGO_SCALE;
+    result.firstCharacterWidth = static_cast<double>(next.x - first.x) / PANGO_SCALE;
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    g_object_unref(context);
+    cairo_destroy(cairo);
+    cairo_surface_destroy(image);
+    return result;
+}
+} // namespace PangoReference
