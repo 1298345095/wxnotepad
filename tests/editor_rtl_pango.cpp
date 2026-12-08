@@ -189,7 +189,7 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
-void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
+void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clusters) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
@@ -199,7 +199,7 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
         textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
     const int width = editor->GetClientSize().x - textLeft - static_cast<int>(editor->Send(GetMarginRight));
     const int height = static_cast<int>(editor->Send(TextHeight, 0));
-    const auto reference = PangoReference::Shape(sample, width, height, tabs ? 4 : 0);
+    const auto reference = PangoReference::Shape(sample, width, height, tabs ? 4 : 0, clusters);
     Require(reference.first > reference.hebrew, "independent native RTL reference places Latin after Hebrew");
     const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
     std::vector<bool> actual(width);
@@ -225,13 +225,13 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
                 static_cast<long long>(editor->Send(GetBidirectional)));
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
-    for (const auto hit : reference.tabHits) {
+    for (const auto hit : reference.hits) {
         const auto point = editor->ClientToScreen(wxPoint(textLeft + hit.x, height / 2));
         const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
         NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
         NativeTreeInput::Wait(
             [editor, hit] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(hit.position); },
-            "native tab-half pointer hit agrees with independent Pango insertion boundary");
+            "native cluster pointer hit agrees with independent Pango UTF-8 insertion boundary");
     }
     const auto point =
         editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
@@ -254,6 +254,27 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
     NativeKeys::Shortcut(&frame, 'S', true);
     Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == sample,
             "direction and native selection preserve independently read UTF-8 file bytes");
+    if (clusters) {
+        NativeTreeInput::Request("key:ctrl+End");
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == editor->Send(GetLength); },
+                              "native Ctrl+End places insertion after the complete logical sample");
+        NativeKeys::Shortcut(&frame, 'X', false);
+        const auto saveBytes = [&frame](std::string_view expected) {
+            NativeKeys::Shortcut(&frame, 'S', true);
+            NativeTreeInput::Wait(
+                [&frame, expected] {
+                    return TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == expected;
+                },
+                "native Save preserves the exact independent UTF-8 insertion/Undo/Redo result");
+        };
+        saveBytes(std::string(sample) + "x");
+        NativeKeys::Shortcut(&frame, 'Z', true);
+        saveBytes(sample);
+        NativeKeys::Shortcut(&frame, 'Y', true);
+        saveBytes(std::string(sample) + "x");
+        NativeKeys::Shortcut(&frame, 'Z', true);
+        saveBytes(sample);
+    }
 }
 class EditorRtlPangoApp final : public wxApp {
 public:
@@ -261,7 +282,9 @@ public:
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         const bool settingsScenario = argc == 3 && argv[1] == "--settings";
         const bool tabs = argc == 2 && argv[1] == "--tabs";
-        const std::string sample = tabs                                 ? "abc\tאבג 123"
+        const bool clusters = argc == 2 && argv[1] == "--clusters";
+        const std::string sample = clusters                             ? "abc אבג á 👩‍💻 لا 123"
+                                   : tabs                               ? "abc\tאבג 123"
                                    : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
                                                                         : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
@@ -283,7 +306,7 @@ public:
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs, clusters](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
                 auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -301,7 +324,7 @@ public:
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
-                Geometry(*frame, sample, tabs);
+                Geometry(*frame, sample, tabs, clusters);
                 if (settingsScenario) {
                     NativeKeys::Shortcut(frame, WXK_F7, false);
                     std::puts("actual F7 Save Settings Now shortcut completed");

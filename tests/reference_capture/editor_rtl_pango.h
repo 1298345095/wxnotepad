@@ -17,9 +17,9 @@ struct Line {
     double first = 0;
     double hebrew = 0;
     double firstCharacterWidth = 0;
-    std::vector<Hit> tabHits;
+    std::vector<Hit> hits;
 };
-inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0) {
+inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false) {
     auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
     auto* cairo = cairo_create(image);
     cairo_set_source_rgb(cairo, 1, 1, 1);
@@ -68,8 +68,28 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
             int index = 0, trailing = 0;
             pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
             const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
-            result.tabHits.push_back(
-                {static_cast<double>(x) / PANGO_SCALE, static_cast<size_t>(insertion - text.data())});
+            result.hits.push_back({static_cast<double>(x) / PANGO_SCALE, static_cast<size_t>(insertion - text.data())});
+        }
+    }
+    if (clusters) {
+        for (const std::string_view cluster : {"á", "👩‍💻", "لا"}) {
+            const auto start = text.find(cluster);
+            if (start == std::string_view::npos)
+                throw std::runtime_error("independent cluster sample contains its span");
+            int* ranges = nullptr;
+            int count = 0;
+            pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), start, start + cluster.size(),
+                                           &ranges, &count);
+            for (int range = 0; range < count; ++range)
+                for (const double fraction : {0.25, 0.75}) {
+                    const int x = ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction;
+                    int index = 0, trailing = 0;
+                    pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
+                    const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
+                    result.hits.push_back(
+                        {static_cast<double>(x) / PANGO_SCALE, static_cast<size_t>(insertion - text.data())});
+                }
+            g_free(ranges);
         }
     }
     pango_font_description_free(font);
