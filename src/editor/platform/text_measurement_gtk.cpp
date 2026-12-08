@@ -340,7 +340,7 @@ public:
           sourceLength_(sourceLength), target_(target), height_(height) {
         int nativeWidth = 0;
         pango_layout_get_size(layout_.get(), &nativeWidth, nullptr);
-        offset_ = rightToLeft ? width - static_cast<double>(nativeWidth) / PANGO_SCALE : 0;
+        offset_ = rightToLeft ? std::max(0.0, width - static_cast<double>(nativeWidth) / PANGO_SCALE) : 0;
         int attributeCount = 0;
         const auto* attributes = pango_layout_get_log_attrs_readonly(layout_.get(), &attributeCount);
         const char* position = text_.data();
