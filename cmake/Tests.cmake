@@ -167,3 +167,5 @@ add_subdirectory(tests/startup_printing)
 add_gui_program(other_window_rtl tests/other_window_rtl.cpp app_shell)
 add_dependencies(other_window_rtl wxnotepad_catalogs)
 add_subdirectory(tests/other_window_rtl)
+
+add_subdirectory(tests/other_window_rtl_process)
