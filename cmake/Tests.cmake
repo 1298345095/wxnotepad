@@ -169,3 +169,6 @@ add_dependencies(other_window_rtl wxnotepad_catalogs)
 add_subdirectory(tests/other_window_rtl)
 
 add_subdirectory(tests/other_window_rtl_process)
+
+# Append editor RTL acceptance after every pre-existing registration.
+add_subdirectory(tests/editor_rtl_pango)
