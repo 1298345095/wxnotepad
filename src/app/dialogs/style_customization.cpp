@@ -40,6 +40,7 @@ public:
         auto layout = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
         tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(220, 350)),
                                wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT | wxTR_SINGLE);
+        tree_->SetLayoutDirection(settings.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         tree_->SetName("Scheme styles");
         AppLocalization::SetAccessibleName(*tree_, _("Scheme styles"));
         layout->Add(tree_, 0, wxEXPAND | wxALL, FromDIP(DialogLayout::MarginDip));

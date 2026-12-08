@@ -234,7 +234,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
 }
 
 std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optional<EncodingChoice> initial,
-                                                    bool defaultSelection) {
+                                                    bool defaultSelection, bool windowLayoutRTL) {
     // Notepad4 89b8b36 EditEncoding.cpp sEncodingGroupList and resource labels.
     // Retain delivered catalog entries in a native tree instead of HWND item data.
     wxDialog dialog(parent, wxID_ANY, _("Select Encoding"), wxDefaultPosition, wxDefaultSize,
@@ -246,6 +246,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
         0, wxALL, dialog.FromDIP(DialogPaddingDip));
     auto* tree = new wxTreeCtrl(&dialog, wxID_ANY, wxDefaultPosition, dialog.FromDIP(wxSize(360, 260)),
                                 wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_SINGLE);
+    // Original InitWindowCommon applies Other Window RTL to the new tree only.
+    tree->SetLayoutDirection(windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
     tree->SetName(defaultSelection ? "Default encoding" : "Current encoding");
     AppLocalization::SetAccessibleName(*tree, defaultSelection ? _("Default encoding") : _("Current encoding"));
     const auto root = tree->AddRoot(_("Encodings"));

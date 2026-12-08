@@ -628,6 +628,11 @@ msgstr ""
 msgid "&Other Timestamps"
 msgstr ""
 
+#. TRANSLATORS: Original IDM_SET_RTL_LAYOUT_OTHER; applies to newly created trees and file lists.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Other Window"
+msgstr ""
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&PHP Page"
 msgstr ""
@@ -664,6 +669,16 @@ msgstr ""
 
 #: src/syntax/syntax_catalog.cpp
 msgid "&Property List"
+msgstr ""
+
+#. TRANSLATORS: Native Linux layout group; Linux has no Windows GDI rendering backend.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&RTL Layout"
+msgstr ""
+
+#. TRANSLATORS: Original RTL Layout group, between Font Quality and bidirectional/IME choices.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&RTL Layout (GDI)"
 msgstr ""
 
 #: src/app/editor_frame_commands.cpp

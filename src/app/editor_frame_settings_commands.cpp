@@ -428,6 +428,31 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     // TRANSLATORS: Original Notepad4.rc Font Quality submenu under Settings / Advanced Settings.
     advanced->AppendSubMenu(qualityMenu.get(), _("Font &Quality"));
     qualityMenu.release();
+#endif
+    auto rtl = std::make_unique<wxMenu>();
+    const int otherWindow = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_SET_RTL_LAYOUT_OTHER; applies to newly created trees and file lists.
+    rtl->AppendCheckItem(otherWindow, _("&Other Window"));
+    Bind(
+        wxEVT_MENU,
+        [this](wxCommandEvent&) {
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            preferences.windowLayoutRTL = !preferences.windowLayoutRTL;
+        },
+        otherWindow);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) { event.Check((settings_ ? settings_->values : defaults_).windowLayoutRTL); },
+        otherWindow);
+#ifdef __WXMSW__
+    // TRANSLATORS: Original RTL Layout group, between Font Quality and bidirectional/IME choices.
+    advanced->AppendSubMenu(rtl.get(), _("&RTL Layout (GDI)"));
+#else
+    // TRANSLATORS: Native Linux layout group; Linux has no Windows GDI rendering backend.
+    advanced->AppendSubMenu(rtl.get(), _("&RTL Layout"));
+#endif
+    rtl.release();
+#ifdef __WXMSW__
     const int inlineIme = wxWindow::NewControlId();
     // TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
     advanced->AppendCheckItem(inlineIme, _("Use &Inline Mode IME"));

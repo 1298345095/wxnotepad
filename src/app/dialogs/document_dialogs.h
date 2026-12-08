@@ -33,7 +33,7 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
                                              const wxString& favorites = {}, const SyntaxExtensions& extensions = {});
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial);
 std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optional<EncodingChoice> initial,
-                                                    bool defaultSelection = false);
+                                                    bool defaultSelection = false, bool windowLayoutRTL = false);
 void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options);
 std::optional<FileWatchingOptions> ChooseFileWatchingOptions(wxWindow* parent, const FileWatchingOptions& initial);
 

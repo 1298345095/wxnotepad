@@ -734,6 +734,11 @@ msgstr "起始標籤（含屬性）(&O)："
 msgid "&Other Timestamps"
 msgstr "其他時間戳(&O)"
 
+#. TRANSLATORS: Original IDM_SET_RTL_LAYOUT_OTHER; applies to newly created trees and file lists.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Other Window"
+msgstr "其他視窗(&O)"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "&PHP Page"
 msgstr "&PHP 頁面"
@@ -774,6 +779,16 @@ msgstr "列印(&P)...\tCtrl+P"
 #: src/syntax/syntax_catalog.cpp
 msgid "&Property List"
 msgstr "&Property List"
+
+#. TRANSLATORS: Native Linux layout group; Linux has no Windows GDI rendering backend.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&RTL Layout"
+msgstr "從右到左(&RTL)設定"
+
+#. TRANSLATORS: Original RTL Layout group, between Font Quality and bidirectional/IME choices.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&RTL Layout (GDI)"
+msgstr "從右到左(&RTL)設定(GDI)"
 
 # Original Notepad4 zh-Hant: IDM_FILE_READONLY_MODE; adapted where needed.
 #: src/app/editor_frame_commands.cpp
@@ -6492,7 +6507,11 @@ msgid ""
 "/z <notepad.exe> /p <file>\n"
 "/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
 "Prints an existing readable file in a separate window. /pt accepts two or four arguments; in the four-argument form the final two are ignored and may be empty."
-msgstr "Windows 記事本取代：\n/z <notepad.exe> /p <檔案>\n/z <notepad.exe> /pt <檔案> <印表機> [<相容項1> <相容項2>]\n在獨立視窗中列印現存且可讀取的檔案。/pt 接受兩個或四個參數；四參數形式的最後兩個會被忽略，且允許為空。"
+msgstr ""
+"Windows 記事本取代：\n"
+"/z <notepad.exe> /p <檔案>\n"
+"/z <notepad.exe> /pt <檔案> <印表機> [<相容項1> <相容項2>]\n"
+"在獨立視窗中列印現存且可讀取的檔案。/pt 接受兩個或四個參數；四參數形式的最後兩個會被忽略，且允許為空。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"

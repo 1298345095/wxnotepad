@@ -162,3 +162,7 @@ endif()
 
 # Append startup-printing acceptance after every pre-existing registration.
 add_subdirectory(tests/startup_printing)
+
+# Append Other Window RTL after every existing native registration.
+add_editor_test(other_window_rtl original_other_window_rtl 60)
+add_dependencies(other_window_rtl wxnotepad_catalogs)
