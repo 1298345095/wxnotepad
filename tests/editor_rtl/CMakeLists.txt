@@ -55,3 +55,13 @@ if(WIN32)
             --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-saved-preferences")
     set_tests_properties(packaged_editor_rtl_saved_preferences PROPERTIES TIMEOUT 90)
 endif()
+
+# One fixed mixed-text compatibility scenario; keep previous registrations unchanged.
+if(WIN32)
+    add_test(NAME packaged_editor_rtl_dwrite_modes
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${PROJECT_SOURCE_DIR}/tests/editor_rtl_dwrite_modes.py"
+            "$<TARGET_FILE:wxnotepad>" --reference "$<TARGET_FILE:editor_rtl_dwrite>"
+            --cmake-dir "${CMAKE_BINARY_DIR}"
+            --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-dwrite-modes")
+    set_tests_properties(packaged_editor_rtl_dwrite_modes PROPERTIES TIMEOUT 90)
+endif()
