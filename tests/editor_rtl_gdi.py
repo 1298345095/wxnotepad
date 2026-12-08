@@ -71,6 +71,11 @@ def restore_entry(fixture):
         # Native.menu validates every highlighted target and the actual leaf ID.
         # It sends real keys; this slice never invokes the parent startup/raster scenario.
         native.menu(menu_id(app.state, "Legacy GDI"))
+        native.state({"technology": 0, "bidirectional": 0})
+        assert app.state["technology"] == "0" and app.state["bidirectional"] == "0", "Actual GDI has core bidi disabled"
+        assert menus(app.state)[menu_id(app.state, "Legacy GDI")]["checked"] == "1", (
+            "The actual renderer and native menu agree before checking the Edit Window entry"
+        )
         record(fixture.logs / "after-native-gdi-choice.json", app.state)
         entries = menus(app.state)
         groups = [(identity, item) for identity, item in entries.items() if caption(item) == "RTL Layout (GDI)"]
@@ -90,8 +95,6 @@ def restore_entry(fixture):
             "Other Window remains immediately after Edit Window"
         )
         assert edit["enabled"] == "1" and edit["checked"] == "1", "GDI restores the imported EditLayoutRTL=1 preference"
-        assert app.state["technology"] == "0" and app.state["bidirectional"] == "0", "Actual GDI has core bidi disabled"
-        assert entries[menu_id(app.state, "Legacy GDI")]["checked"] == "1", "The actual renderer and native menu agree"
         native.user.GetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int]
         native.user.GetWindowLongPtrW.restype = w.LPARAM
         editor = int(app.state["editor_handle"])
