@@ -745,7 +745,26 @@
  }
 --- a/scintilla/src/Platform.h
 +++ b/scintilla/src/Platform.h
-@@ -258,7 +258,12 @@
+@@ -172,6 +172,9 @@
+ 	virtual size_t PositionFromX(XYPOSITION xDistance, bool charPosition) = 0;
+ 	virtual XYPOSITION XFromPosition(size_t caretPosition) noexcept = 0;
+ 	virtual std::vector<Interval> FindRangeIntervals(size_t start, size_t end) = 0;
++	// Paint a logical range from this same shaped screen line. Coordinates share
++	// the geometry origin; baseline is absolute in the destination surface.
++	virtual bool DrawText(Point, XYPOSITION, size_t, size_t, ColourRGBA) { return false; }
+ };
+ 
+ /**
+@@ -179,7 +182,7 @@
+  */
+ struct SurfaceMode final {
+ 	int codePage = 0;
+-	//bool bidiR2L = false;
++	Scintilla::Bidirectional bidirectional = Scintilla::Bidirectional::Disabled;
+ };
+ 
+ /**
+@@ -258,7 +261,12 @@
  	virtual FontMetrics Metrics(const Font *font_) noexcept = 0;
  	//virtual XYPOSITION AverageCharWidth(const Font *font_) = 0;
  
@@ -823,3 +842,14 @@
  			}
  		}
  
+--- a/scintilla/src/EditModel.cxx
++++ b/scintilla/src/EditModel.cxx
+@@ -144,7 +144,7 @@
+ }
+ 
+ SurfaceMode EditModel::CurrentSurfaceMode() const noexcept {
+-	return { pdoc->dbcsCodePage/*, BidirectionalR2L()*/ };
++	return { pdoc->dbcsCodePage, bidirectional };
+ }
+ 
+ void EditModel::SetDefaultFoldDisplayText(const char *text) {

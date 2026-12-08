@@ -472,7 +472,7 @@ void EditorControl::Core::Draw(wxDC& dc) {
     }
 #endif
     if (!surface->Initialised()) throw std::bad_alloc();
-    surface->SetMode({Scintilla::CpUtf8});
+    surface->SetMode(CurrentSurfaceMode());
     const auto size = window_.GetClientSize();
     // GTK scrollbars can change the client width without a size event.
     // Reconcile wrapping with the viewport already read for this paint.
