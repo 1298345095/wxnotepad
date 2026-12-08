@@ -12,3 +12,12 @@ if(WIN32)
             --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-startup")
     set_tests_properties(packaged_editor_rtl_startup PROPERTIES TIMEOUT 90)
 endif()
+
+# New GDI entry slice; keep every earlier registration and property unchanged.
+if(WIN32)
+    add_test(NAME packaged_editor_rtl_gdi_restore_entry
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${PROJECT_SOURCE_DIR}/tests/editor_rtl_gdi.py"
+            "$<TARGET_FILE:wxnotepad>" --cmake-dir "${CMAKE_BINARY_DIR}"
+            --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-gdi-entry")
+    set_tests_properties(packaged_editor_rtl_gdi_restore_entry PROPERTIES TIMEOUT 90)
+endif()
