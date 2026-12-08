@@ -141,8 +141,12 @@ void RealPeriodicTimer(EditorFrame& frame, const fs::path& root) {
             "automatic name includes date, time, milliseconds and actual PID");
     Pump(300);
     Require(Backups(folder).size() == 1, "already backed revision creates no additional files");
+    constexpr long minimumEditingMilliseconds = 500;
+    constexpr long backupObservationMilliseconds = 2000;
+    constexpr size_t requiredBackupCount = 3;
     TestClock::StopWatch clock;
-    while (clock.Time() < 500) {
+    while (clock.Time() < minimumEditingMilliseconds ||
+           (clock.Time() < backupObservationMilliseconds && Backups(folder).size() < requiredBackupCount)) {
         TestEditor::Append(&frame, "x");
         Pump(35);
     }
