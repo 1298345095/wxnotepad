@@ -25,6 +25,11 @@ FILE_BYTES = bytes.fromhex("ff fe 61 00 62 00 63 00 20 00 d0 05 d1 05 d2 05 20 0
 BYTE_BOUNDARIES = (0, 1, 2, 3, 4, 6, 8, 10, 11, 12, 13, 14)
 NATIVE_DEADLINE_SECONDS = 10
 CARET_ROUNDING_TOLERANCE_PIXELS = 2
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+# These are the dedicated navigation keys, rather than the numeric keypad aliases.
+EXTENDED_NAVIGATION_KEYS = frozenset((0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E))
+MODIFIER_KEYS = {"shift": 0x10, "control": 0x11, "alt": 0x12, "left_windows": 0x5B, "right_windows": 0x5C}
 
 
 def record(path, value):
@@ -80,6 +85,10 @@ class Native:
         self.user.ClientToScreen.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
         self.user.GetClientRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
         self.user.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GuiInfo)]
+        self.user.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        self.user.GetAsyncKeyState.restype = w.SHORT
+        self.user.MapVirtualKeyW.argtypes = [w.UINT, w.UINT]
+        self.user.MapVirtualKeyW.restype = w.UINT
         self.user.GetMenu.argtypes = [w.HWND]
         self.user.GetMenu.restype = w.HMENU
         self.user.GetSubMenu.argtypes = [w.HMENU, ctypes.c_int]
@@ -89,19 +98,72 @@ class Native:
         fixture.dialogs.activate(self.frame)
         assert self.user.GetForegroundWindow() == self.frame, "Preparation requires the owned app foreground"
 
+    def context(self):
+        info = GuiInfo()
+        info.size = ctypes.sizeof(info)
+        thread = self.user.GetWindowThreadProcessId(self.editor, None)
+        assert self.user.GetGUIThreadInfo(thread, ctypes.byref(info))
+        return {
+            "foreground": self.user.GetForegroundWindow(),
+            "frame": self.frame,
+            "editor": self.editor,
+            "thread_active": info.active,
+            "focus": info.focus,
+            "caret": info.caret,
+            "menu_owner": info.menu,
+            "gui_flags": info.flags,
+            "async_modifiers": {
+                name: bool(self.user.GetAsyncKeyState(code) & 0x8000) for name, code in MODIFIER_KEYS.items()
+            },
+        }
+
+    def trace(self, stage, **details):
+        with (self.fixture.logs / "native-input-context.jsonl").open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"stage": stage, "context": self.context(), **details}, ensure_ascii=False) + "\n")
+
+    def activate_editor(self):
+        self.trace("reference-returned-before-activation")
+        self.fixture.dialogs.activate(self.frame)
+        context = self.context()
+        self.trace("reference-returned-after-activation")
+        assert context["foreground"] == self.frame, "Reference completion must leave the owned app foreground"
+        assert context["focus"] == self.editor and context["caret"] == self.editor, "Native input requires editor focus"
+        assert not any(context["async_modifiers"].values()), (
+            "Native input requires released physical modifiers",
+            context,
+        )
+
     def packet(self, events):
         packet = (Input * len(events))(*events)
         assert self.user.SendInput(len(packet), packet, ctypes.sizeof(Input)) == len(packet), ctypes.get_last_error()
 
     def key(self, vk, *modifiers):
+        self.trace("before-key", virtual_key=vk, modifiers=modifiers)
+        assert self.user.GetForegroundWindow() == self.frame, "SendInput must target the owned foreground app"
         events = []
         for code, flags in (
-            [(value, 0) for value in modifiers] + [(vk, 0), (vk, 2)] + [(value, 2) for value in reversed(modifiers)]
+            [(value, 0) for value in modifiers]
+            + [(vk, 0), (vk, KEYEVENTF_KEYUP)]
+            + [(value, KEYEVENTF_KEYUP) for value in reversed(modifiers)]
         ):
-            event = Input(kind=1)  # INPUT_KEYBOARD; KEYEVENTF_KEYUP=2.
-            event.payload.keyboard = Keyboard(code, 0, flags, 0, 0)
+            event = Input(kind=1)  # INPUT_KEYBOARD.
+            if code in EXTENDED_NAVIGATION_KEYS:
+                flags |= KEYEVENTF_EXTENDEDKEY
+            scan = self.user.MapVirtualKeyW(code, 0)  # MAPVK_VK_TO_VSC.
+            event.payload.keyboard = Keyboard(code, scan, flags, 0, 0)
             events.append(event)
         self.packet(events)
+        self.trace(
+            "key-enqueued",
+            events=[
+                {
+                    "vk": event.payload.keyboard.vk,
+                    "scan": event.payload.keyboard.scan,
+                    "flags": event.payload.keyboard.flags,
+                }
+                for event in events
+            ],
+        )
 
     def click(self, x, y):
         point = w.POINT(round(x), round(y))
@@ -119,12 +181,19 @@ class Native:
         # matching state file alone would not prove that input was processed.
         self.app.send("snapshot")
         if expected:
-            self.app.state = wait_state(
-                self.app.folder,
-                self.app.process,
-                lambda state: all(state[key] == str(value) for key, value in expected.items()),
-                timeout=NATIVE_DEADLINE_SECONDS,
-            )
+            try:
+                self.app.state = wait_state(
+                    self.app.folder,
+                    self.app.process,
+                    lambda state: all(state[key] == str(value) for key, value in expected.items()),
+                    timeout=NATIVE_DEADLINE_SECONDS,
+                )
+            except AssertionError as error:
+                try:
+                    self.trace("state-wait-failed", expected=expected, acknowledged=self.app.state)
+                except Exception as capture_error:
+                    error.add_note(f"Native input context capture: {capture_error!r}")
+                raise
         return self.app.state
 
     def caret(self):
@@ -197,6 +266,7 @@ def startup(fixture, args):
         record(fixture.logs / "menu-entry.json", {"errors": entry_errors, "state": app.state})
         bounds = w.RECT()
         assert native.user.GetClientRect(native.editor, ctypes.byref(bounds))
+        native.trace("before-independent-reference")
         reference_run = subprocess.run(
             [str(args.reference.resolve()), app.state["dpi"], str(bounds.right)],
             capture_output=True,
@@ -204,6 +274,7 @@ def startup(fixture, args):
             encoding="utf-8",
             check=True,
             timeout=NATIVE_DEADLINE_SECONDS,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
         reference = json.loads(reference_run.stdout)
         record(fixture.logs / "independent-dwrite.json", reference)
@@ -223,6 +294,7 @@ def startup(fixture, args):
                 "caret_rounding_tolerance_pixels": CARET_ROUNDING_TOLERANCE_PIXELS,
             },
         )
+        native.activate_editor()
         native.key(0x24, 0x11)  # Ctrl+Home: actual native logical document start.
         native.state({"caret_position": 0, "selection_start": 0, "selection_end": 0})
         anchor = native.caret()
