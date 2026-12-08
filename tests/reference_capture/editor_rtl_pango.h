@@ -12,6 +12,10 @@ struct Hit {
     double x;
     size_t position;
 };
+struct Range {
+    double left;
+    double right;
+};
 struct Line {
     std::vector<bool> inkColumns;
     double first = 0;
@@ -20,8 +24,10 @@ struct Line {
     double baseline = 0;
     double resetX = 0;
     std::vector<Hit> hits;
+    std::vector<Range> selection;
 };
-inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false) {
+inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false,
+                  bool styled = false) {
     auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
     auto* cairo = cairo_create(image);
     cairo_set_source_rgb(cairo, 1, 1, 1);
@@ -33,6 +39,17 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     pango_layout_set_auto_dir(layout, false);
     auto* font = pango_font_description_from_string("DejaVu Sans 12");
     pango_layout_set_font_description(layout, font);
+    if (styled) {
+        auto* emphasis = pango_font_description_from_string("DejaVu Serif Bold 16");
+        auto* attributes = pango_attr_list_new();
+        auto* attribute = pango_attr_font_desc_new(emphasis);
+        attribute->start_index = 4;
+        attribute->end_index = 10;
+        pango_attr_list_insert(attributes, attribute);
+        pango_layout_set_attributes(layout, attributes);
+        pango_attr_list_unref(attributes);
+        pango_font_description_free(emphasis);
+    }
     if (tabCharacters) {
         pango_layout_set_text(layout, " ", 1);
         int spaceWidth = 0;
@@ -99,6 +116,15 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
                 }
             g_free(ranges);
         }
+    }
+    if (styled) {
+        int* ranges = nullptr;
+        int count = 0;
+        pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), 2, 6, &ranges, &count);
+        for (int range = 0; range < count; ++range)
+            result.selection.push_back({static_cast<double>(ranges[2 * range]) / PANGO_SCALE,
+                                        static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE});
+        g_free(ranges);
     }
     pango_font_description_free(font);
     g_object_unref(layout);
