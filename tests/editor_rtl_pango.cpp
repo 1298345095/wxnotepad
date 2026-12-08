@@ -226,18 +226,6 @@ public:
         range_ = GTK_RANGE(gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(widget)));
         Require(range_, "owned editor has an actual native horizontal scrollbar");
         adjustment_ = gtk_range_get_adjustment(range_);
-        GtkPolicyType horizontalPolicy{}, verticalPolicy{};
-        gtk_scrolled_window_get_policy(GTK_SCROLLED_WINDOW(widget), &horizontalPolicy, &verticalPolicy);
-        GtkAllocation allocation{};
-        gtk_widget_get_allocation(GTK_WIDGET(range_), &allocation);
-        std::printf("Native horizontal presentation: overlay=%d policy=%d,%d visible=%d childVisible=%d mapped=%d "
-                    "allocation=%d,%d,%d,%d lower=%.2f upper=%.2f page=%.2f\n",
-                    gtk_scrolled_window_get_overlay_scrolling(GTK_SCROLLED_WINDOW(widget)), horizontalPolicy,
-                    verticalPolicy, gtk_widget_get_visible(GTK_WIDGET(range_)),
-                    gtk_widget_get_child_visible(GTK_WIDGET(range_)), gtk_widget_get_mapped(GTK_WIDGET(range_)),
-                    allocation.x, allocation.y, allocation.width, allocation.height,
-                    gtk_adjustment_get_lower(adjustment_), gtk_adjustment_get_upper(adjustment_),
-                    gtk_adjustment_get_page_size(adjustment_));
         Require(gtk_widget_get_mapped(GTK_WIDGET(range_)), "owned native horizontal scrollbar is mapped");
         NativeTreeInput::Wait(
             [&] {
@@ -254,28 +242,11 @@ public:
                                    this);
         editor_.Bind(wxEVT_SCROLLWIN_THUMBTRACK, &HorizontalGesture::Scroll, this);
         editor_.Bind(wxEVT_SCROLLWIN_THUMBRELEASE, &HorizontalGesture::Scroll, this);
-        buttonSignal_ = g_signal_lookup("button-press-event", GTK_TYPE_WIDGET);
-        buttonHook_ = g_signal_add_emission_hook(
-            buttonSignal_, 0,
-            +[](GSignalInvocationHint*, guint count, const GValue* values, gpointer owner) -> gboolean {
-                auto& self = *static_cast<HorizontalGesture*>(owner);
-                if (!self.observing_ || count < 2) return TRUE;
-                auto* widget = GTK_WIDGET(g_value_get_object(&values[0]));
-                const auto* event = static_cast<const GdkEventButton*>(g_value_get_boxed(&values[1]));
-                if (event &&
-                    gtk_widget_get_toplevel(widget) == gtk_widget_get_toplevel(GTK_WIDGET(self.editor_.GetHandle())))
-                    self.buttons_.push_back(wxString::Format("%s x=%.2f y=%.2f range=%d", G_OBJECT_TYPE_NAME(widget),
-                                                             event->x, event->y, widget == GTK_WIDGET(self.range_))
-                                                .ToStdString(wxConvUTF8));
-                return TRUE;
-            },
-            this, nullptr);
     }
     ~HorizontalGesture() override {
         editor_.Unbind(wxEVT_SCROLLWIN_THUMBTRACK, &HorizontalGesture::Scroll, this);
         editor_.Unbind(wxEVT_SCROLLWIN_THUMBRELEASE, &HorizontalGesture::Scroll, this);
         g_signal_handler_disconnect(adjustment_, signal_);
-        g_signal_remove_emission_hook(buttonSignal_, buttonHook_);
     }
     double Position() const { return gtk_adjustment_get_value(adjustment_) - gtk_adjustment_get_lower(adjustment_); }
     double Maximum() const {
@@ -288,8 +259,6 @@ public:
         GdkRectangle rectangle{};
         gtk_range_get_range_rect(range_, &rectangle);
         auto* widget = GTK_WIDGET(range_);
-        int originX = 0, originY = 0;
-        gdk_window_get_origin(gtk_widget_get_window(widget), &originX, &originY);
         auto* frame = gtk_widget_get_toplevel(widget);
         int frameX = 0, frameY = 0;
         gdk_window_get_origin(gtk_widget_get_window(frame), &frameX, &frameY);
@@ -306,21 +275,10 @@ public:
         const int scale = gtk_widget_get_scale_factor(widget);
         const auto beforeNative = nativeChanges_;
         const auto beforeScroll = scrollEvents_;
-        GtkAllocation allocation{};
-        gtk_widget_get_allocation(widget, &allocation);
-        std::printf("Native horizontal bounds: origin=%d,%d allocation=%d,%d,%d,%d range=%d,%d,%d,%d slider=%d..%d "
-                    "client=%d page=%.2f offset=%lld hasWindow=%d\n",
-                    originX, originY, allocation.x, allocation.y, allocation.width, allocation.height, rectangle.x,
-                    rectangle.y, rectangle.width, rectangle.height, sliderStart, sliderEnd, editor_.GetClientSize().x,
-                    gtk_adjustment_get_page_size(adjustment_),
-                    static_cast<long long>(editor_.Send(Scintilla::Message::GetXOffset)),
-                    gtk_widget_get_has_window(widget));
         Require(sliderEnd > sliderStart && rectangle.width > sliderEnd - sliderStart,
                 "native scrollbar has a movable thumb within its actual trough");
         std::printf("Native horizontal drag: from=%d,%d to=%d,%d before=%.2f maximum=%.2f\n", fromX, y, toX, y,
                     Position(), Maximum());
-        buttons_.clear();
-        observing_ = true;
         NativeTreeInput::Request(
             wxString::Format("tree-drag:%d,%d,%d,%d", fromX * scale, y * scale, toX * scale, y * scale));
         try {
@@ -333,18 +291,12 @@ public:
                 },
                 "actual native thumb drag updates both GTK adjustment and editor scroll callback");
         } catch (...) {
-            observing_ = false;
             std::printf("Native horizontal drag failure: position=%.2f maximum=%.2f offset=%lld nativeChanges=%u..%u "
                         "scrollEvents=%u..%u\n",
                         Position(), Maximum(), static_cast<long long>(editor_.Send(Scintilla::Message::GetXOffset)),
                         beforeNative, nativeChanges_, beforeScroll, scrollEvents_);
-            std::printf("Native horizontal failed client=%d page=%.2f\n", editor_.GetClientSize().x,
-                        gtk_adjustment_get_page_size(adjustment_));
-            for (const auto& target : buttons_)
-                std::printf("Native horizontal button target: %s\n", target.c_str());
             throw;
         }
-        observing_ = false;
         NativePaint::Complete(&editor_);
     }
 
@@ -359,10 +311,6 @@ private:
     gulong signal_ = 0;
     unsigned nativeChanges_ = 0;
     unsigned scrollEvents_ = 0;
-    guint buttonSignal_ = 0;
-    gulong buttonHook_ = 0;
-    bool observing_ = false;
-    std::vector<std::string> buttons_;
 };
 void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
