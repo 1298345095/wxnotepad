@@ -1,7 +1,7 @@
 # Append this subdirectory after all existing CTest registrations.
 if(WIN32)
     add_executable(editor_rtl_dwrite "${PROJECT_SOURCE_DIR}/tests/reference_capture/editor_rtl_dwrite.cpp")
-    target_link_libraries(editor_rtl_dwrite PRIVATE dwrite)
+    target_link_libraries(editor_rtl_dwrite PRIVATE dwrite gdi32)
     if(MSVC)
         target_compile_options(editor_rtl_dwrite PRIVATE /utf-8)
     endif()

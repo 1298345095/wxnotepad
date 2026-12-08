@@ -5,9 +5,11 @@ import ctypes
 import hashlib
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import time
+import zlib
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -25,6 +27,8 @@ FILE_BYTES = bytes.fromhex("ff fe 61 00 62 00 63 00 20 00 d0 05 d1 05 d2 05 20 0
 BYTE_BOUNDARIES = (0, 1, 2, 3, 4, 6, 8, 10, 11, 12, 13, 14)
 NATIVE_DEADLINE_SECONDS = 10
 CARET_ROUNDING_TOLERANCE_PIXELS = 2
+PAINT_RASTER_TOLERANCE_PIXELS = 1
+PAINT_DARK_CHANNEL_THRESHOLD = 128
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 # These are the dedicated navigation keys, rather than the numeric keypad aliases.
@@ -34,6 +38,104 @@ MODIFIER_KEYS = {"shift": 0x10, "control": 0x11, "alt": 0x12, "left_windows": 0x
 
 def record(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def text_viewport(state, client_width):
+    margins = [int(state[f"margin.{index}.width"]) for index in range(int(state["margin_count"]))]
+    left = sum(margins) + int(state["margin_left"])
+    right = client_width - int(state["margin_right"])
+    assert all(width == 0 for width in margins), ("This plain-text slice hides all numbered margins", margins)
+    assert 0 <= left < right <= client_width, (left, right, client_width)
+    return left, right - left, margins
+
+
+def captured_rgb(path):
+    """Decode the RGB/filter-0 PNG produced by our existing native capture helper."""
+    png = path.read_bytes()
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    position, compressed = 8, bytearray()
+    width = height = 0
+    while position < len(png):
+        length = int.from_bytes(png[position : position + 4], "big")
+        kind = png[position + 4 : position + 8]
+        data = png[position + 8 : position + 8 + length]
+        position += length + 12
+        if kind == b"IHDR":
+            width, height, depth, colour, compression, filtering, interlace = struct.unpack(">IIBBBBB", data)
+            assert (depth, colour, compression, filtering, interlace) == (8, 2, 0, 0, 0)
+        elif kind == b"IDAT":
+            compressed.extend(data)
+    pixels = zlib.decompress(compressed)
+    stride = width * 3 + 1
+    assert len(pixels) == height * stride and all(pixels[row * stride] == 0 for row in range(height))
+    return width, height, pixels, stride
+
+
+def compare_paint(native, reference, text_left, text_width, client_width):
+    state = native.state()
+    assert state["technology"] == "1" and state["bidirectional"] == "2", "Actual DirectWrite RTL agrees with menus"
+    assert state["first_visible_line"] == "0" and state["x_offset"] == "0" and state["wrap_mode"] == "0", state
+    assert state["selection_start"] == state["selection_end"], "Measure unselected black glyphs"
+    assert state["style_foreground_at_caret"] == "0" and state["style_background_at_caret"] == "16777215", state
+    assert state["font_name_at_caret"] == "Segoe UI" and state["font_size_fractional_at_caret"] == "1600", state
+    capture = native.fixture.logs / "true-rtl-native-editor-paint.png"
+    screenshot_windows(native.user, native.editor, capture, presented=True)
+    width, height, pixels, stride = captured_rgb(capture)
+    origin, window = w.POINT(), w.RECT()
+    assert native.user.ClientToScreen(native.editor, ctypes.byref(origin))
+    assert native.user.GetWindowRect(native.editor, ctypes.byref(window))
+    client_dx, client_dy = origin.x - window.left, origin.y - window.top
+    assert width >= client_dx + client_width and height >= client_dy + int(state["line_height"]), (width, height, state)
+    actual = set()
+    for x in range(text_left, text_left + text_width):
+        for y in range(int(state["line_height"])):
+            offset = (y + client_dy) * stride + 1 + (x + client_dx) * 3
+            if min(pixels[offset : offset + 3]) < PAINT_DARK_CHANNEL_THRESHOLD:
+                actual.add(x)
+                break
+    paint = reference["paint"]
+    assert paint["pixels_per_dip"] == 1 and paint["width"] == text_width
+    assert paint["dark_channel_threshold"] == PAINT_DARK_CHANNEL_THRESHOLD
+    expected = {text_left + x for x in paint["ink_columns"]}
+    # Native caret pixels are an overlay, not glyph ink. Remove exactly the
+    # observed caret rectangle plus the same one-pixel raster edge on both sides.
+    caret = native.caret()
+    excluded = set(
+        range(
+            max(text_left, caret["x"] - PAINT_RASTER_TOLERANCE_PIXELS),
+            min(text_left + text_width, caret["x"] + caret["width"] + PAINT_RASTER_TOLERANCE_PIXELS),
+        )
+    )
+    actual_unmasked, expected_unmasked = actual - excluded, expected - excluded
+
+    def unmatched(columns, other):
+        return sorted(
+            x
+            for x in columns
+            if not any(
+                x + delta in other for delta in range(-PAINT_RASTER_TOLERANCE_PIXELS, PAINT_RASTER_TOLERANCE_PIXELS + 1)
+            )
+        )
+
+    missing = unmatched(expected_unmasked, actual_unmasked)
+    unexpected = unmatched(actual_unmasked, expected_unmasked)
+    result = {
+        "source": "SDK-only DirectWrite glyph raster vs actual owned editor screen pixels",
+        "text_left_from_public_margins": text_left,
+        "text_width": text_width,
+        "capture_client_offset": [client_dx, client_dy],
+        "absolute_alignment": "explicit RTL leading edge at viewport right",
+        "tolerance_pixels": PAINT_RASTER_TOLERANCE_PIXELS,
+        "dark_channel_threshold": PAINT_DARK_CHANNEL_THRESHOLD,
+        "actual_ink_columns": sorted(actual),
+        "reference_ink_columns_in_client": sorted(expected),
+        "caret_mask_columns": sorted(excluded),
+        "missing_reference_columns": missing,
+        "unexpected_actual_columns": unexpected,
+    }
+    record(native.fixture.logs / "independent-paint-comparison.json", result)
+    assert actual_unmasked and expected_unmasked, "Both actual and independent glyph rasters must contain visible ink"
+    assert not missing and not unexpected, ("Actual glyph paint must match independent RTL raster ink columns", result)
 
 
 class Keyboard(ctypes.Structure):
@@ -202,7 +304,12 @@ class Native:
         thread = self.user.GetWindowThreadProcessId(self.editor, None)
         assert self.user.GetGUIThreadInfo(thread, ctypes.byref(info))
         assert info.focus == self.editor and info.caret == self.editor, "Read the actual native editor caret"
-        return {"x": info.bounds.left, "y": info.bounds.top, "height": info.bounds.bottom - info.bounds.top}
+        return {
+            "x": info.bounds.left,
+            "y": info.bounds.top,
+            "width": info.bounds.right - info.bounds.left,
+            "height": info.bounds.bottom - info.bounds.top,
+        }
 
     def menu(self, identity):
         """Navigate the observed public hierarchy with real keyboard input; no WM_COMMAND."""
@@ -249,6 +356,10 @@ def startup(fixture, args):
         assert app.state["encoding"] == "UTF-16LE" and app.state["bom"] == "1"
         assert app.state["length"] == str(len(UTF8))
         assert app.state["font_name"] == "Segoe UI" and app.state["font_size_fractional"] == "1600", app.state
+        assert app.state["font_name_at_caret"] == "Segoe UI" and app.state["font_size_fractional_at_caret"] == "1600", (
+            app.state
+        )
+        assert app.state["editor_layout_direction"] == "ltr", "DirectWrite has no independent GDI viewport mirror"
         native = Native(fixture, app)
         # Missing menus are an entry RED only; all geometry below is still required for GREEN.
         entry_errors = []
@@ -266,9 +377,10 @@ def startup(fixture, args):
         record(fixture.logs / "menu-entry.json", {"errors": entry_errors, "state": app.state})
         bounds = w.RECT()
         assert native.user.GetClientRect(native.editor, ctypes.byref(bounds))
+        text_left, text_width, margins = text_viewport(app.state, bounds.right)
         native.trace("before-independent-reference")
         reference_run = subprocess.run(
-            [str(args.reference.resolve()), app.state["dpi"], str(bounds.right)],
+            [str(args.reference.resolve()), app.state["dpi"], str(text_width)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -288,10 +400,22 @@ def startup(fixture, args):
                 "byte_boundaries": BYTE_BOUNDARIES,
                 "reference_sha256": hashlib.sha256(args.reference.read_bytes()).hexdigest(),
                 "viewport": [bounds.right, bounds.bottom],
+                "text_viewport": {
+                    "left": text_left,
+                    "width": text_width,
+                    "numbered_margins": margins,
+                    "left_padding": app.state["margin_left"],
+                    "right_padding": app.state["margin_right"],
+                },
                 "dpi": app.state["dpi"],
                 "font": "Segoe UI",
                 "points": 16,
                 "caret_rounding_tolerance_pixels": CARET_ROUNDING_TOLERANCE_PIXELS,
+                "paint_raster_tolerance_pixels": PAINT_RASTER_TOLERANCE_PIXELS,
+                "actual_style_font": app.state["font_name_at_caret"],
+                "actual_style_size_fractional": app.state["font_size_fractional_at_caret"],
+                "technology": app.state["technology"],
+                "bidirectional": app.state["bidirectional"],
             },
         )
         native.activate_editor()
@@ -312,16 +436,17 @@ def startup(fixture, args):
         assert all(
             abs(item["actual"]["x"] - item["expected_x"]) <= CARET_ROUNDING_TOLERANCE_PIXELS for item in observations
         ), ("Native caret geometry must match independent explicit base RTL", observations)
+        compare_paint(native, reference, text_left, text_width, bounds.right)
         clicks = []
         for probe in reference["probes"]:
             byte = BYTE_BOUNDARIES[probe["utf16"]]
-            native.click(origin_x + probe["x"], anchor["y"] + anchor["height"] / 2)
+            native.click(text_left + probe["x"], anchor["y"] + anchor["height"] / 2)
             native.state({"caret_position": byte, "selection_start": byte, "selection_end": byte})
             clicks.append({"reference": probe, "actual_byte": app.state["caret_position"]})
         record(fixture.logs / "native-reference-clicks.json", clicks)
         # Select the independent literal Hebrew logical slice from a reference-derived click.
         probe = next(probe for probe in reference["probes"] if probe["utf16"] == 4)
-        native.click(origin_x + probe["x"], anchor["y"] + anchor["height"] / 2)
+        native.click(text_left + probe["x"], anchor["y"] + anchor["height"] / 2)
         native.state({"caret_position": 4, "selection_start": 4, "selection_end": 4})
         for _ in range(3):
             native.key(0x27, 0x10)  # Shift+Right, three logical Hebrew characters.
@@ -350,6 +475,7 @@ def startup(fixture, args):
                 "saved_hex": document.read_bytes().hex(),
                 "selection": [4, 10],
                 "geometry": "independent DirectWrite RTL caret and cluster click checks passed",
+                "paint": "independent SDK glyph ink columns match the absolute text viewport within one pixel",
             },
         )
         assert not entry_errors, ("Native RTL menu/startup entry is required in addition to geometry", entry_errors)
@@ -392,7 +518,7 @@ def main():
             shutil.copytree(directory, args.evidence / ("startup-failure-" + directory.name))
             raise
     print(
-        "PASS: true RTL 1/1/2 startup, independent native geometry/clicks, logical selection/copy and exact saved bytes",
+        "PASS: true RTL startup, independent geometry/absolute glyph paint/clicks, logical copy and exact saved bytes",
         flush=True,
     )
 
