@@ -121,7 +121,8 @@ def ink_columns(native, name):
 def paint_check(native, sdk, name, errors):
     left, width, _, _ = viewport(native)
     actual = ink_columns(native, name)
-    expected = {left + column for column in sdk["paint"]["ink_columns"]}
+    offset = int(native.app.state["x_offset"])
+    expected = {left + column - offset for column in sdk["paint"]["ink_columns"]}
     caret = native.caret()
     tolerance = PAINT_RASTER_TOLERANCE_PIXELS
     mask = set(range(caret["x"] - tolerance, caret["x"] + caret["width"] + tolerance))
@@ -141,6 +142,7 @@ def paint_check(native, sdk, name, errors):
             "unexpected": unexpected,
             "text_left": left,
             "text_width": width,
+            "x_offset": offset,
         },
     )
     if not actual or not expected or missing or unexpected:
@@ -204,7 +206,9 @@ def wide_stage(native, args, mode, name, errors):
         for index in PROBES:
             probe = next(item for item in sdk["probes"] if item["utf16"] == index)
             caret = native.caret()
-            native.click(left + probe["x"], caret["y"] + caret["height"] / 2)
+            offset = int(native.app.state["x_offset"])
+            x = left + probe["x"] - offset
+            native.click(x, caret["y"] + caret["height"] / 2)
             native.state(
                 {
                     "caret_position": BOUNDARIES[index],
@@ -212,7 +216,9 @@ def wide_stage(native, args, mode, name, errors):
                     "selection_end": BOUNDARIES[index],
                 }
             )
-            clicks.append({"reference": probe, "actual_byte": native.app.state["caret_position"]})
+            clicks.append(
+                {"reference": probe, "x_offset": offset, "client_x": x, "actual_byte": native.app.state["caret_position"]}
+            )
         record(native.fixture.logs / (name + "-hits.json"), clicks)
     else:
         # None is the disabled legacy path, not an independent UBA paragraph.
