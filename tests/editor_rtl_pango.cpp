@@ -1,5 +1,4 @@
 #include "file_helpers.h"
-#include "editor/editor_ids.h"
 #include "native_tree_input.h"
 #include "native_paint_helpers.h"
 #include "reference_capture/editor_rtl_pango.h"
@@ -340,23 +339,7 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
                     static_cast<long long>(editor->Send(GetCurrentPos)));
         Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
                 "disjoint visual selection copies its logical UTF-8 slice");
-        std::printf("Native occurrence input: options=%d count=%zu pending=%d at6=%lld fore=%llx alpha=%lld "
-                    "outline=%lld under=%lld\n",
-                    editor->Occurrences().Options(), editor->Occurrences().MatchCount(),
-                    editor->Occurrences().Pending(),
-                    static_cast<long long>(editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 6)),
-                    static_cast<unsigned long long>(editor->Send(IndicGetFore, EditorIndicator::Occurrence)),
-                    static_cast<long long>(editor->Send(IndicGetAlpha, EditorIndicator::Occurrence)),
-                    static_cast<long long>(editor->Send(IndicGetOutlineAlpha, EditorIndicator::Occurrence)),
-                    static_cast<long long>(editor->Send(IndicGetUnder, EditorIndicator::Occurrence)));
-        const auto selectionPixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
-        for (int y = 0; y < height; ++y) {
-            const int center = (reference.selection.front().left + reference.selection.front().right) / 2;
-            const auto& colour = selectionPixels[y * width + center];
-            std::printf("Selection column y=%d RGB=%u,%u,%u\n", y, colour.Red(), colour.Green(), colour.Blue());
-        }
-        const std::vector<wxColour> row(selectionPixels.begin() + (height - 2) * width,
-                                        selectionPixels.begin() + (height - 1) * width);
+        const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
         std::printf("Native selection setup: back=%llx layer=%lld focus=%d\n",
                     static_cast<unsigned long long>(
                         editor->Send(GetElementColour, std::to_underlying(Scintilla::Element::SelectionBack))),
@@ -429,12 +412,9 @@ public:
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         if (styled) {
             using enum Scintilla::Message;
-            std::printf("Native current-line input: mode=%d layer=%lld colour=%llx\n",
-                        static_cast<int>(frame->Editor()->GetCurrentLineHighlightMode()),
-                        static_cast<long long>(frame->Editor()->Send(GetCaretLineLayer)),
-                        static_cast<unsigned long long>(frame->Editor()->Send(
-                            GetElementColour, std::to_underlying(Scintilla::Element::CaretLineBack))));
+            // Keep the exact selection-colour oracle independent of optional overlays.
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
+            frame->Editor()->Occurrences().SetOptions(0);
             constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
