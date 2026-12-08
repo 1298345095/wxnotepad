@@ -223,6 +223,8 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
     std::printf("Native RTL ink columns: matched=%d expected=%d width=%d first=%.2f Hebrew=%.2f effective=%lld\n",
                 matchedColumns, expectedColumns, width, reference.first, reference.hebrew,
                 static_cast<long long>(editor->Send(GetBidirectional)));
+    std::printf("Native paint diagnostics: actualColumns=%zu lineHeight=%d referenceBaseline=%.2f\n",
+                static_cast<size_t>(std::count(actual.begin(), actual.end(), true)), height, reference.baseline);
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
     for (const auto hit : reference.hits) {

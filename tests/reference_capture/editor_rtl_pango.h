@@ -17,6 +17,7 @@ struct Line {
     double first = 0;
     double hebrew = 0;
     double firstCharacterWidth = 0;
+    double baseline = 0;
     std::vector<Hit> hits;
 };
 inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false) {
@@ -52,7 +53,9 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     const auto stride = cairo_image_surface_get_stride(image);
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x)
-            if (pixels[y * stride + x * 4] < 128) result.inkColumns[x] = true;
+            if (pixels[y * stride + x * 4] < 128 && pixels[y * stride + x * 4 + 1] < 128 &&
+                pixels[y * stride + x * 4 + 2] < 128)
+                result.inkColumns[x] = true;
     PangoRectangle first{}, hebrew{}, next{};
     pango_layout_index_to_pos(layout, 0, &first);
     pango_layout_index_to_pos(layout, 4, &hebrew);
@@ -60,6 +63,7 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     result.first = static_cast<double>(first.x) / PANGO_SCALE;
     result.hebrew = static_cast<double>(hebrew.x) / PANGO_SCALE;
     result.firstCharacterWidth = static_cast<double>(next.x - first.x) / PANGO_SCALE;
+    result.baseline = static_cast<double>(pango_layout_get_baseline(layout)) / PANGO_SCALE;
     if (tabCharacters) {
         PangoRectangle tab{};
         pango_layout_index_to_pos(layout, 3, &tab);
