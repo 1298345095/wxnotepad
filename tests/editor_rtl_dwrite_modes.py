@@ -186,11 +186,13 @@ def wide_stage(native, args, mode, name, errors):
             "sdk_expected_x": expected,
         }
         if sdk:
-            # Approved compatibility preserves the original LTR line-start anchor.
-            # The independent SDK value stays recorded even where legacy differs.
-            required = left - offset if mode == "LTR" and index == 0 else expected
+            # Caret, paint and hit testing share the forced-base native layout.
+            # Keep the measured old LTR shortcut as historical data.
+            required = expected
             row["required_x"] = required
-            row["rule"] = "pinned legacy LTR system-caret anchor" if mode == "LTR" and index == 0 else "SDK"
+            row["rule"] = "SDK"
+            if mode == "LTR" and index == 0:
+                row["pinned_legacy_x"] = left - offset
             if abs(actual["x"] - required) > CARET_ROUNDING_TOLERANCE_PIXELS:
                 errors.append(name + f": caret at UTF16 {index} differs from {row['rule']}")
         rows.append(row)
@@ -394,7 +396,7 @@ def modes(fixture, args):
             {
                 "errors": errors,
                 "measure_only": args.measure_only,
-                "compatibility": "pending root decision if LTR position0 differs from pinned legacy anchor",
+                "compatibility": "Native leading geometry; measured pinned LTR position0 discrepancy retained as data",
                 "saved_hex": document.read_bytes().hex(),
                 "state": app.state,
             },
