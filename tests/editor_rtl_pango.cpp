@@ -21,11 +21,12 @@ wxString Click(GtkWidget* item) {
     auto* popup = gtk_widget_get_toplevel(item);
     int x = 0, y = 0, rootX = 0, rootY = 0;
     Require(gtk_widget_translate_coordinates(item, popup, gtk_widget_get_allocated_width(item) / 2,
-                                            gtk_widget_get_allocated_height(item) / 2, &x, &y),
+                                             gtk_widget_get_allocated_height(item) / 2, &x, &y),
             "mapped native menu item has pointer coordinates");
     gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
     const int scale = gtk_widget_get_scale_factor(item);
-    std::printf("native pointer item=%s at %d,%d\n", gtk_menu_item_get_label(GTK_MENU_ITEM(item)), rootX + x, rootY + y);
+    std::printf("native pointer item=%s at %d,%d\n", gtk_menu_item_get_label(GTK_MENU_ITEM(item)), rootX + x,
+                rootY + y);
     return wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale);
 }
 // GTK runs native menus in a nested event loop. Continue real keyboard input
@@ -94,7 +95,16 @@ public:
     std::string failure;
 
 private:
-    enum class Step { Settings, Advanced, OpenDirection, Direction, ConfirmDirection, CloseAdvanced, CloseSettings, Selected };
+    enum class Step {
+        Settings,
+        Advanced,
+        OpenDirection,
+        Direction,
+        ConfirmDirection,
+        CloseAdvanced,
+        CloseSettings,
+        Selected
+    };
     void Send(const wxString& request) {
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
@@ -144,8 +154,8 @@ void Geometry(EditorFrame& frame) {
                 static_cast<long long>(editor->Send(GetBidirectional)));
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
-    const auto point = editor->ClientToScreen(
-        wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
+    const auto point =
+        editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
     Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
@@ -188,8 +198,8 @@ public:
                 auto* owner = settings->m_owner;
                 int x = 0, y = 0;
                 Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
-                                                        gtk_widget_get_allocated_width(owner) / 2,
-                                                        gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                                                         gtk_widget_get_allocated_width(owner) / 2,
+                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
                         "native Settings label has real pointer coordinates");
                 int rootX = 0, rootY = 0;
                 gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);

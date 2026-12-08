@@ -50,7 +50,7 @@ public:
     void DrawText(wxDC& dc, const MeasurementFont& font, std::string_view text, bool utf8, int x, int y) const;
     // Own the complete native subline, including its fonts and context snapshot.
     std::unique_ptr<IScreenLineLayout> Layout(wxDC& dc, const IScreenLine& line, bool rightToLeft,
-                                            const MeasurementFont& (*fontOf)(const Font*)) const;
+                                              const MeasurementFont& (*fontOf)(const Font*)) const;
 #endif
 
 private:
