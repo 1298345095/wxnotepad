@@ -34,7 +34,8 @@ wxString Click(GtkWidget* item) {
 // from the timer while the opening shortcut waits for its native release.
 class DirectionMenu final : public wxTimer {
 public:
-    DirectionMenu(EditorFrame& frame, wxMenu& settings) : frame_(frame), settings_(settings) {
+    DirectionMenu(EditorFrame& frame, wxMenu& settings, std::string_view target = "Right to Left")
+        : frame_(frame), settings_(settings), target_(target) {
         advanced_ = Find(settings_, "Advanced Settings");
         Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
         ObserveKeys(settings_.m_menu);
@@ -104,13 +105,13 @@ public:
                 !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))
                 Send("key:Right");
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
-            auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
-            Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
-            command_ = rtl->GetId();
+            auto* item = Find(*direction_->GetSubMenu(), target_.c_str());
+            Require(item && item->IsEnabled(), "actual requested direction choice is available");
+            command_ = item->GetId();
             if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(settings_.m_menu))) {
                 step_ = Step::Selected;
-                std::puts("native Right to Left leaf clicked");
-                Send(Click(rtl->GetMenuItem()));
+                std::printf("native %s leaf clicked\n", target_.c_str());
+                Send(Click(item->GetMenuItem()));
             } else {
                 // Wayland popup surfaces do not expose global pointer origins.
                 step_ = Step::ConfirmDirection;
@@ -118,17 +119,17 @@ public:
                 ++directionSteps_;
             }
         } else if (step_ == Step::ConfirmDirection) {
-            auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
+            auto* item = Find(*direction_->GetSubMenu(), target_.c_str());
             if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(direction_->GetSubMenu()->m_menu)) !=
-                rtl->GetMenuItem()) {
+                item->GetMenuItem()) {
                 constexpr int DirectionChoiceCount = 3;
                 Require(directionSteps_ < DirectionChoiceCount,
-                        "native arrows select Right to Left within the three direction choices");
+                        "native arrows select the requested item within the three direction choices");
                 ++directionSteps_;
                 Send("key:Down");
                 return;
             }
-            std::puts("native Right to Left leaf selected by Return");
+            std::printf("native %s leaf selected by Return\n", target_.c_str());
             step_ = Step::Selected;
             Send("key:Return");
         } else if (step_ == Step::CloseAdvanced) {
@@ -165,7 +166,7 @@ private:
     void Command(wxCommandEvent& event) {
         if (event.GetId() == command_) {
             activated_ = true;
-            std::puts("actual native Right to Left menu command dispatched");
+            std::printf("actual native %s menu command dispatched\n", target_.c_str());
         }
         event.Skip();
     }
@@ -205,6 +206,7 @@ private:
     }
     EditorFrame& frame_;
     wxMenu& settings_;
+    std::string target_;
     wxMenuItem* advanced_ = nullptr;
     wxMenuItem* direction_ = nullptr;
     wxString driver_;
@@ -312,6 +314,196 @@ private:
     unsigned nativeChanges_ = 0;
     unsigned scrollEvents_ = 0;
 };
+void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
+    using enum Scintilla::Message;
+    auto* editor = frame.Editor();
+    constexpr int ViewportPixels = 150;
+    constexpr int RasterTolerancePixels = 1;
+    int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
+    constexpr int MarginCount = 5;
+    NativePaint::Complete(editor);
+    constexpr int CompatibilityCaretSlopPixels = 0;
+    editor->Send(SetXCaretPolicy,
+                 std::to_underlying(Scintilla::CaretPolicy::Slop) | std::to_underlying(Scintilla::CaretPolicy::Even),
+                 CompatibilityCaretSlopPixels);
+    for (int margin = 0; margin < MarginCount; ++margin)
+        textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
+    editor->Send(SetMarginRight, 0, editor->GetClientSize().x - textLeft - ViewportPixels);
+    const auto ltr = PangoReference::Compatibility(sample, ViewportPixels, PANGO_DIRECTION_LTR);
+    const auto rtl = PangoReference::Compatibility(sample, ViewportPixels, PANGO_DIRECTION_RTL);
+    Require(editor->Send(TextHeight, 0) == ltr.height && ltr.height == rtl.height &&
+                editor->Send(GetCaretPeriod) == 0 && editor->Send(GetBidirectional) == 0 &&
+                editor->Send(GetWrapMode) == 0,
+            "compatibility starts in legacy None with fixed native font metrics and a steady caret");
+    const auto text = [&] {
+        const auto length = static_cast<size_t>(editor->Send(GetLength));
+        std::string value(length + 1, '\0');
+        editor->Send(GetText, value.size(), reinterpret_cast<intptr_t>(value.data()));
+        value.resize(length);
+        return value;
+    };
+    const auto home = [&] {
+        NativeTreeInput::Request("key:ctrl+Home");
+        NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionEmpty); },
+                              "actual Ctrl+Home settles the compatibility caret at logical zero");
+        NativePaint::Complete(editor);
+    };
+    const auto history = [&] {
+        Require(text() == sample && !editor->Send(GetModify) && !editor->Send(CanUndo) && editor->Send(CanRedo),
+                "direction changes preserve exact text, save point and the seeded redo transaction");
+        Require(editor->GetLayoutDirection() == wxLayout_LeftToRight &&
+                    gtk_widget_get_direction(GTK_WIDGET(editor->GetHandle())) == GTK_TEXT_DIR_LTR,
+                "core direction modes do not add a native widget viewport mirror");
+    };
+    const auto copy = [&](int characters, std::string_view expected) {
+        for (int character = 0; character < characters; ++character) {
+            bool released = false;
+            NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+            NativeTreeInput::Request("key:shift+Right");
+            NativeTreeInput::Wait([&] { return released; }, "native compatibility selection arrow releases");
+        }
+        NativeKeys::Shortcut(&frame, 'C', true);
+        auto* data = gtk_clipboard_wait_for_contents(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+                                                     gdk_atom_intern_static_string("UTF8_STRING"));
+        Require(data, "native compatibility Copy publishes UTF-8 text");
+        const int length = gtk_selection_data_get_length(data);
+        std::string actual;
+        if (length > 0) actual.assign(reinterpret_cast<const char*>(gtk_selection_data_get_data(data)), length);
+        gtk_selection_data_free(data);
+        Require(actual == expected, "direction mode preserves the fixed logical native Copy slice");
+    };
+    const auto direction = [&](std::string_view label, Scintilla::Bidirectional mode) {
+        auto* settings = frame.GetMenuBar()->GetMenu(5);
+        auto* owner = settings->m_owner;
+        int x = 0, y = 0;
+        Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame.GetHandle()),
+                                                 gtk_widget_get_allocated_width(owner) / 2,
+                                                 gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                "native compatibility Settings label has real pointer coordinates");
+        int rootX = 0, rootY = 0;
+        gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame.GetHandle())), &rootX, &rootY);
+        const int scale = gtk_widget_get_scale_factor(owner);
+        DirectionMenu menu(frame, *settings, label);
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale));
+        menu.Wait();
+        Require(menu.failure.empty(), menu.failure.c_str());
+        Require(editor->Send(GetBidirectional) == std::to_underlying(mode),
+                "actual direction menu command selects the requested core mode");
+        NativePaint::Complete(editor);
+        history();
+    };
+    NativeTreeInput::Request("key:ctrl+End");
+    NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sample.size()); },
+                          "native End establishes the fixed compatibility history insertion point");
+    NativeTreeInput::Request("key:x");
+    NativeTreeInput::Wait([&] { return text() == std::string(sample) + "x"; },
+                          "actual native typing creates the compatibility history transaction");
+    NativeKeys::Shortcut(&frame, 'Z', true);
+    NativeTreeInput::Wait([&] { return text() == sample && editor->Send(CanRedo); },
+                          "actual native Undo preserves the redo transaction across mode changes");
+    home();
+    history();
+    copy(3, "אבג");
+    home();
+    Require(editor->Send(GetXOffset) == 0 && editor->Send(PointXFromPosition, 0, 0) == textLeft,
+            "initial None retains the pinned legacy position-zero left-edge contract");
+    const auto beforeNone = NativePaint::Read(editor, wxRect(textLeft, 0, ViewportPixels, ltr.height));
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+    const auto nativeMode = [&](const PangoReference::CompatibilityLine& reference, const char* label) {
+        const int offset = static_cast<int>(editor->Send(GetXOffset));
+        const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, ViewportPixels, reference.height));
+        std::vector<bool> actual(ViewportPixels);
+        for (int y = 0; y < reference.height; ++y)
+            for (int x = 0; x < ViewportPixels; ++x) {
+                const auto& colour = pixels[y * ViewportPixels + x];
+                if (colour.Red() < 128 && colour.Green() < 128 && colour.Blue() < 128) actual[x] = true;
+            }
+        int expected = 0, matched = 0;
+        for (int x = 0; x < ViewportPixels; ++x) {
+            const int documentX = x + offset;
+            if (documentX < 0 || documentX >= ViewportPixels || !reference.shape.inkColumns[documentX]) continue;
+            ++expected;
+            for (int candidate = std::max(0, x - RasterTolerancePixels);
+                 candidate <= std::min(ViewportPixels - 1, x + RasterTolerancePixels); ++candidate)
+                if (actual[candidate]) {
+                    ++matched;
+                    break;
+                }
+        }
+        const auto leading = editor->Send(PointXFromPosition, 0, 0);
+        std::printf("Native compatibility %s: ink=%d/%d width=%.2f offset=%d leading=%lld expectedLeading=%.2f "
+                    "pinnedShortcut=%d\n",
+                    label, matched, expected, reference.width, offset, static_cast<long long>(leading),
+                    textLeft + reference.shape.first - offset, textLeft - offset);
+        Require(expected > 0 && matched * 10 >= expected * 9 &&
+                    std::abs(static_cast<double>(leading) - textLeft - reference.shape.first + offset) <=
+                        RasterTolerancePixels,
+                "nonzero direction paint and leading caret agree with the independent forced native paragraph");
+        if (editor->Send(GetBidirectional) == std::to_underlying(Scintilla::Bidirectional::L2R))
+            Require(
+                reference.shape.first > RasterTolerancePixels && leading > textLeft - offset + RasterTolerancePixels,
+                "first RTL character in LTR mode uses native leading geometry rather than the pinned zero shortcut");
+        const auto click = [&](double x, size_t position) {
+            const int currentOffset = static_cast<int>(editor->Send(GetXOffset));
+            const auto point =
+                editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(x) - currentOffset, reference.height / 2));
+            NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+            try {
+                NativeTreeInput::Wait(
+                    [&] {
+                        return editor->Send(GetCurrentPos) == static_cast<intptr_t>(position) &&
+                               editor->Send(GetAnchor) == static_cast<intptr_t>(position);
+                    },
+                    "actual nonzero-mode pointer reaches its independent native byte boundary");
+            } catch (...) {
+                std::printf("Native compatibility %s click failure: nativeX=%.2f offset=%d screen=%d,%d expected=%zu "
+                            "actual=%lld anchor=%lld focus=%d\n",
+                            label, x, currentOffset, point.x, point.y, position,
+                            static_cast<long long>(editor->Send(GetCurrentPos)),
+                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus());
+                throw;
+            }
+        };
+        for (const auto hit : reference.shape.hits) {
+            click(reference.shape.resetX, 18);
+            click(hit.x, hit.position);
+            const auto caret = editor->Send(PointXFromPosition, 0, static_cast<intptr_t>(hit.position));
+            const auto caretOffset = editor->Send(GetXOffset);
+            Require(std::abs(static_cast<double>(caret) - textLeft - hit.caretX + static_cast<double>(caretOffset)) <=
+                            RasterTolerancePixels &&
+                        editor->Send(PointYFromPosition, 0, static_cast<intptr_t>(hit.position)) == 0,
+                    "actual Hebrew, joined-Arabic and Latin cluster carets retain independent native geometry");
+        }
+        click(reference.shape.resetX, 18);
+        click(reference.copyX, 16);
+        copy(3, "abc");
+        history();
+        home();
+    };
+    direction("Left to Right", Scintilla::Bidirectional::L2R);
+    nativeMode(ltr, "LTR");
+    direction("Right to Left", Scintilla::Bidirectional::R2L);
+    nativeMode(rtl, "RTL");
+    direction("None", Scintilla::Bidirectional::Disabled);
+    home();
+    copy(3, "אבג");
+    home();
+    history();
+    Require(editor->Send(GetXOffset) == 0 && editor->Send(PointXFromPosition, 0, 0) == textLeft,
+            "returning to None restores the legacy public left-edge caret contract");
+    const auto afterNone = NativePaint::Read(editor, wxRect(textLeft, 0, ViewportPixels, ltr.height));
+    Require(beforeNone == afterNone,
+            "initial and final steady-caret None paint is identical without leaked native layout state");
+    NativeKeys::Shortcut(&frame, 'Y', true);
+    NativeTreeInput::Wait([&] { return text() == std::string(sample) + "x"; },
+                          "native Redo after mode switching applies the original history transaction");
+    NativeKeys::Shortcut(&frame, 'S', true);
+    const auto path = TestFiles::Utf8Path(frame.DocumentPath().utf8_string());
+    Require(TestFiles::Bytes(path) == std::string(sample) + "x", "native Redo and Save retain independent UTF-8 bytes");
+    NativeKeys::Shortcut(&frame, 'Z', true);
+    NativeKeys::Shortcut(&frame, 'S', true);
+    Require(TestFiles::Bytes(path) == sample, "native Undo and Save restore the original compatibility source bytes");
+}
 void NulGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
@@ -972,8 +1164,10 @@ public:
         const bool wrapped = argc == 2 && argv[1] == "--wrap";
         const bool scrolling = argc == 2 && argv[1] == "--horizontal-scroll";
         const bool nul = argc == 2 && argv[1] == "--nul";
+        const bool compatibility = argc == 2 && argv[1] == "--compatibility";
         constexpr size_t NulSampleBytes = 15;
-        const std::string sample = nul                                  ? std::string("abc אבג\0 123", NulSampleBytes)
+        const std::string sample = compatibility                        ? "אבג سلام abc 123"
+                                   : nul                                ? std::string("abc אבג\0 123", NulSampleBytes)
                                    : wrapped || scrolling               ? "abcאבג123 DEFדהו456 ghiזחט789"
                                    : styled                             ? "abc /*אבג*/ 123"
                                    : clusters                           ? "abc אבג á 👩‍💻 لا 123"
@@ -984,7 +1178,9 @@ public:
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario)
             TestFiles::WriteBytes(
-                ini, wrapped            ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
+                ini, compatibility
+                         ? "[Settings]\nSaveSettings=0\nWordWrap=0\nBidirectional=0\n[Settings2]\nUILanguage=1033\n"
+                     : wrapped          ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
                                           "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
                      : scrolling || nul ? "[Settings]\nSaveSettings=0\nWordWrap=0\n[Settings2]\nUILanguage=1033\n"
                                         : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
@@ -992,9 +1188,9 @@ public:
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
         TestFiles::WriteBytes(input, sample);
-        if (nul)
+        if (nul || compatibility)
             Require(frame->Open(TestFiles::Filename(input), FileEncoding::Utf8).status == OpenStatus::Opened,
-                    "explicit UTF-8 Open retains the fixed embedded-NUL source bytes");
+                    "explicit UTF-8 Open retains the fixed source bytes");
         else
             frame->Open(TestFiles::Filename(input));
         auto fonts = frame->Editor()->Fonts();
@@ -1002,7 +1198,7 @@ public:
         fonts.textStyle = fonts.codeStyle;
         frame->Editor()->SetFontSettings(fonts);
         ApplyFontSettings(*frame->Editor(), styled ? SyntaxLanguage::Cpp : SyntaxLanguage::PlainText);
-        if (nul) {
+        if (nul || compatibility) {
             using enum Scintilla::Message;
             const auto style = std::to_underlying(Scintilla::StylesCommon::Default);
             frame->Editor()->Send(StyleSetFore, style, 0);
@@ -1023,7 +1219,12 @@ public:
             frame->Editor()->Send(SetExtraAscent, 0);
             frame->Editor()->Send(SetExtraDescent, 0);
         }
-        if (styled || wrapped || scrolling || nul) {
+        if (compatibility) {
+            frame->Editor()->Send(Scintilla::Message::SetExtraAscent, 0);
+            frame->Editor()->Send(Scintilla::Message::SetExtraDescent, 0);
+            frame->Editor()->Send(Scintilla::Message::SetCaretPeriod, 0);
+        }
+        if (styled || wrapped || scrolling || nul || compatibility) {
             // Keep the exact selection-colour oracle independent of optional overlays.
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             frame->Editor()->Occurrences().SetOptions(0);
@@ -1048,25 +1249,29 @@ public:
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped,
-                                              scrolling, nul](bool ready) {
+                                              scrolling, nul, compatibility](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
-                auto* settings = frame->GetMenuBar()->GetMenu(5);
-                auto* owner = settings->m_owner;
-                int x = 0, y = 0;
-                Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
-                                                         gtk_widget_get_allocated_width(owner) / 2,
-                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
-                        "native Settings label has real pointer coordinates");
-                int rootX = 0, rootY = 0;
-                gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
-                const auto point = wxPoint(rootX + x, rootY + y);
-                const int scale = gtk_widget_get_scale_factor(owner);
-                DirectionMenu direction(*frame, *settings);
-                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-                direction.Wait();
-                Require(direction.failure.empty(), direction.failure.c_str());
-                if (nul)
+                if (!compatibility) {
+                    auto* settings = frame->GetMenuBar()->GetMenu(5);
+                    auto* owner = settings->m_owner;
+                    int x = 0, y = 0;
+                    Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
+                                                             gtk_widget_get_allocated_width(owner) / 2,
+                                                             gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                            "native Settings label has real pointer coordinates");
+                    int rootX = 0, rootY = 0;
+                    gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
+                    const auto point = wxPoint(rootX + x, rootY + y);
+                    const int scale = gtk_widget_get_scale_factor(owner);
+                    DirectionMenu direction(*frame, *settings);
+                    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+                    direction.Wait();
+                    Require(direction.failure.empty(), direction.failure.c_str());
+                }
+                if (compatibility)
+                    CompatibilityGeometry(*frame, sample);
+                else if (nul)
                     NulGeometry(*frame, sample);
                 else if (scrolling)
                     ScrollingGeometry(*frame, sample);
