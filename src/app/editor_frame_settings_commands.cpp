@@ -452,6 +452,35 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     advanced->AppendSubMenu(rtl.get(), _("&RTL Layout"));
 #endif
     rtl.release();
+    auto bidirectional = std::make_unique<wxMenu>();
+    for (const auto& [label, mode] :
+         {std::pair{wxTRANSLATE("&None"), Scintilla::Bidirectional::Disabled},
+          std::pair{wxTRANSLATE("&Left to Right"), Scintilla::Bidirectional::L2R},
+          std::pair{wxTRANSLATE("&Right to Left"), Scintilla::Bidirectional::R2L}}) {
+        const int id = wxWindow::NewControlId();
+        bidirectional->AppendRadioItem(id, wxGetTranslation(label));
+        Bind(wxEVT_MENU,
+             [this, mode](wxCommandEvent&) {
+                 editor_->Send(Scintilla::Message::SetBidirectional, std::to_underlying(mode));
+             },
+             id);
+        Bind(wxEVT_UPDATE_UI,
+             [this, mode](wxUpdateUIEvent& event) {
+#ifdef __WXMSW__
+                 event.Enable(editor_->Send(Scintilla::Message::GetTechnology) !=
+                              std::to_underlying(Scintilla::Technology::Default));
+#endif
+                 event.Check(editor_->Send(Scintilla::Message::GetBidirectional) == std::to_underlying(mode));
+             },
+             id);
+    }
+#ifdef __WXMSW__
+    // TRANSLATORS: Original IDM_SET_BIDIRECTIONAL group, between RTL Layout and Inline IME.
+    advanced->AppendSubMenu(bidirectional.release(), _("&Bidirectional (Direct2D)"));
+#else
+    // TRANSLATORS: Pango editor paragraph direction; Linux has no Direct2D backend.
+    advanced->AppendSubMenu(bidirectional.release(), _("&Bidirectional"));
+#endif
 #ifdef __WXMSW__
     const int inlineIme = wxWindow::NewControlId();
     // TRANSLATORS: Original IDM_SET_USE_INLINE_IME, before the integration separator.
