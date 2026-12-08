@@ -242,18 +242,25 @@ void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
             Require(id_ != wxNOT_FOUND, "actual View menu exposes Word Wrap");
             frame_.Bind(wxEVT_MENU, &WrapCommand::Command, this);
             widget_ = GTK_WIDGET(frame.GetHandle());
-            signal_ = g_signal_connect(widget_, "key-press-event",
-                                       G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer owner) -> gboolean {
-                                           if ((event->keyval == GDK_KEY_W || event->keyval == GDK_KEY_w) &&
-                                               (event->state & GDK_CONTROL_MASK) && (event->state & GDK_SHIFT_MASK))
-                                               static_cast<WrapCommand*>(owner)->key = true;
-                                           return FALSE;
-                                       }),
-                                       this);
+            signal_ = g_signal_lookup("key-press-event", GTK_TYPE_WIDGET);
+            hook_ = g_signal_add_emission_hook(
+                signal_, 0,
+                +[](GSignalInvocationHint*, guint count, const GValue* values, gpointer owner) -> gboolean {
+                    auto& self = *static_cast<WrapCommand*>(owner);
+                    if (count < 2) return TRUE;
+                    auto* widget = GTK_WIDGET(g_value_get_object(&values[0]));
+                    const auto* event = static_cast<const GdkEventKey*>(g_value_get_boxed(&values[1]));
+                    if (gtk_widget_get_toplevel(widget) == self.widget_ && event &&
+                        (event->keyval == GDK_KEY_W || event->keyval == GDK_KEY_w) &&
+                        (event->state & GDK_CONTROL_MASK) && (event->state & GDK_SHIFT_MASK))
+                        self.key = true;
+                    return TRUE;
+                },
+                this, nullptr);
         }
         ~WrapCommand() override {
             frame_.Unbind(wxEVT_MENU, &WrapCommand::Command, this);
-            g_signal_handler_disconnect(widget_, signal_);
+            g_signal_remove_emission_hook(signal_, hook_);
         }
         bool command = false;
         bool key = false;
@@ -266,11 +273,14 @@ void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
         EditorFrame& frame_;
         int id_ = wxID_NONE;
         GtkWidget* widget_ = nullptr;
-        gulong signal_ = 0;
+        guint signal_ = 0;
+        gulong hook_ = 0;
     };
     WrapCommand wrap(frame);
     Require(editor->Send(GetWrapMode) == 0, "native wrap tracer starts with wrapping off");
     NativeKeys::Shortcut(&frame, 'W', true, false, true);
+    std::printf("Native wrap activation: key=%d command=%d mode=%lld\n", wrap.key, wrap.command,
+                static_cast<long long>(editor->Send(GetWrapMode)));
     NativeTreeInput::Wait([&] { return wrap.key && wrap.command && editor->Send(GetWrapMode) != 0; },
                           "actual native Ctrl+Shift+W and menu command enable word wrapping");
     NativePaint::Complete(editor);
