@@ -335,6 +335,10 @@ private:
 void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
+    auto* widget = GTK_WIDGET(editor->GetHandle());
+    Require(GTK_IS_SCROLLED_WINDOW(widget), "owned scroll fixture has its native scroll container");
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(widget), false);
+    NativePaint::Complete(editor);
     constexpr int ViewportPixels = 150;
     constexpr int ScrollEndPaddingPixels = 1;
     constexpr int RasterTolerancePixels = 1;
