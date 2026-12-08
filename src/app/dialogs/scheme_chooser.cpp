@@ -52,7 +52,8 @@ public:
         // Adapted from pinned Styles.cpp::Style_AddAllLexerToTreeView and IDD_STYLESELECT.
         auto contents = std::make_unique<wxBoxSizer>(wxVERTICAL);
         tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, ConvertDialogToPixels(wxSize(151, 162)),
-                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT | wxTR_SINGLE | wxTR_NO_LINES);
+                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_TWIST_BUTTONS | wxTR_LINES_AT_ROOT |
+                                   wxTR_SINGLE | wxTR_NO_LINES);
         tree_->SetLayoutDirection(settings.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         tree_->SetName("Syntax schemes");
         AppLocalization::SetAccessibleName(*tree_, _("Syntax schemes"));

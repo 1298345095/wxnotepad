@@ -25,6 +25,8 @@ first configured extension through the Shell, as the pinned original does;
 other platforms use toolkit file and folder artwork. The private bitmap bundles
 own their copied icons and retain DPI variants. Embedded original artwork and
 hashes are recorded in `src/app/artwork/syntax-dialogs/NOTICE.txt`.
+The trees enable `wxTR_TWIST_BUTTONS`, which selects native Windows themed
+expand/collapse arrows; other platforms retain their native tree appearance.
 
 Editing `fore:` or `back:` updates the corresponding button's color swatch.
 Absent or invalid colors leave the swatch empty, and disabled controls do not

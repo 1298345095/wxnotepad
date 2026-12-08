@@ -47,8 +47,8 @@ public:
           settings_(settings), store_(store), preview_(preview), current_(current) {
         auto layout = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
         tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, ConvertDialogToPixels(wxSize(164, 224)),
-                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT | wxTR_SINGLE | wxTR_NO_LINES |
-                                   wxTR_FULL_ROW_HIGHLIGHT);
+                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_TWIST_BUTTONS | wxTR_LINES_AT_ROOT |
+                                   wxTR_SINGLE | wxTR_NO_LINES | wxTR_FULL_ROW_HIGHLIGHT);
         tree_->SetLayoutDirection(settings.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         tree_->SetName("Scheme styles");
         AppLocalization::SetAccessibleName(*tree_, _("Scheme styles"));
