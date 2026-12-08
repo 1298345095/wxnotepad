@@ -250,8 +250,10 @@ class EditorRtlPangoApp final : public wxApp {
 public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
-        const auto ini = TestFiles::TemporaryDirectory() / "Notepad4.ini";
-        TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
+        const bool settingsScenario = argc == 3 && argv[1] == "--settings";
+        const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
+                                          : TestFiles::TemporaryDirectory() / "Notepad4.ini";
+        if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / "mixed.txt";
@@ -266,7 +268,7 @@ public:
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
                 auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -285,6 +287,10 @@ public:
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
                 Geometry(*frame);
+                if (settingsScenario) {
+                    NativeKeys::Shortcut(frame, WXK_F7, false);
+                    std::puts("actual F7 Save Settings Now shortcut completed");
+                }
                 std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
                 result_ = 0;
             } catch (const std::exception& error) {
