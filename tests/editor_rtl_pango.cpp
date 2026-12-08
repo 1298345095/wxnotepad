@@ -41,6 +41,14 @@ public:
         Start(10);
     }
     void Notify() override {
+        try {
+            Advance();
+        } catch (const std::exception& error) {
+            failure = error.what();
+            step_ = Step::CloseAdvanced;
+        }
+    }
+    void Advance() {
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
@@ -64,7 +72,7 @@ public:
             }
         } else if (step_ == Step::OpenDirection) {
             step_ = Step::Direction;
-            if (!gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) Send("key:Right");
+            Send("key:Right");
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
@@ -81,6 +89,9 @@ public:
             step_ = Step::Selected;
             Send("key:Return");
         } else if (step_ == Step::CloseAdvanced) {
+            step_ = Step::CloseDirection;
+            Send("key:Escape");
+        } else if (step_ == Step::CloseDirection) {
             step_ = Step::CloseSettings;
             Send("key:Escape");
         } else if (step_ == Step::CloseSettings) {
@@ -102,6 +113,7 @@ private:
         Direction,
         ConfirmDirection,
         CloseAdvanced,
+        CloseDirection,
         CloseSettings,
         Selected
     };
