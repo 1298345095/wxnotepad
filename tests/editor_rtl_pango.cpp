@@ -72,19 +72,33 @@ public:
             }
         } else if (step_ == Step::OpenDirection) {
             step_ = Step::Direction;
-            Send("key:Right");
+            if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ||
+                !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))
+                Send("key:Right");
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
-            // Wayland popup surfaces do not expose global pointer origins.
-            // End/Return select the actual last native radio item in both backends.
-            step_ = Step::ConfirmDirection;
-            Send("key:End");
+            if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(settings_.m_menu))) {
+                step_ = Step::Selected;
+                std::puts("native Right to Left leaf clicked");
+                Send(Click(rtl->GetMenuItem()));
+            } else {
+                // Wayland popup surfaces do not expose global pointer origins.
+                step_ = Step::ConfirmDirection;
+                Send("key:Down");
+                ++directionSteps_;
+            }
         } else if (step_ == Step::ConfirmDirection) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
-            Require(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(direction_->GetSubMenu()->m_menu)) ==
-                        rtl->GetMenuItem(),
-                    "native End selects the actual Right to Left leaf");
+            if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(direction_->GetSubMenu()->m_menu)) !=
+                rtl->GetMenuItem()) {
+                constexpr int DirectionChoiceCount = 3;
+                Require(directionSteps_ < DirectionChoiceCount,
+                        "native arrows select Right to Left within the three direction choices");
+                ++directionSteps_;
+                Send("key:Down");
+                return;
+            }
             std::puts("native Right to Left leaf selected by Return");
             step_ = Step::Selected;
             Send("key:Return");
@@ -129,6 +143,7 @@ private:
     wxString driver_;
     std::chrono::steady_clock::time_point deadline_;
     Step step_ = Step::Settings;
+    int directionSteps_ = 0;
 };
 void Geometry(EditorFrame& frame) {
     using enum Scintilla::Message;
