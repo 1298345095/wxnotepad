@@ -86,7 +86,12 @@ def encoding_dialog(fixture, app, code, name, capture=False):
     if capture:
         capture_and_check(fixture.dialogs, app, window, fixture.logs / (name + ".png"))
     # Cancel the actual newly created dialog; this never changes current encoding.
-    fixture.dialogs.cancel(window)
+    if sys.platform == "win32":
+        # This wx dialog has its own Cancel button; use the same native button
+        # route as Acceptance.encoding, rather than a bare common-dialog IDCANCEL.
+        fixture.dialogs.click(window, TEXT[code]["cancel"])
+    else:
+        fixture.dialogs.cancel(window)
     app.finish()
     assert {field: app.state[field] for field in DOCUMENT_FIELDS} == before, (before, app.state)
     record(fixture, name, app)
