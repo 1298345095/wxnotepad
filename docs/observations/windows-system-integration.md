@@ -41,11 +41,13 @@ with the checkbox unchecked as in the original. Enabling that option registers
 the new copy. Unchanged options do not rewrite or remove the old registrations.
 
 `/z` consumes the debugged Notepad executable argument and treats the remaining
-filename as one path even when MultiFileArg is enabled. The user explicitly
-kept startup printing outside this delivery: `/p` and `/pt` in `/z` compatibility
-context must report unsupported and exit with failure; ordinary `/p` placement
-continues unchanged. Original startup printing is a future-ticket item; no ticket
-was created by this batch.
+filename as one path even when MultiFileArg is enabled. In this compatibility
+context, `/p <file>` prints to the default queue and `/pt <file> <printer>` prints
+to the exact named queue. `/pt` also accepts two trailing opaque metadata operands,
+including empty strings; it accepts exactly two or four operands. Printing reads
+an existing readable file in an independent window. Ordinary `/p` placement and
+ordinary opening/reuse retain their existing behavior. See
+[Native printing](native-printing.md) for the print contract and validation.
 
 The registered Cancel checks use the real packaged application and three
 existing UI languages. Mutation probes require explicit

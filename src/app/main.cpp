@@ -2,6 +2,7 @@
 #include "app/windows_system_integration.h"
 #endif
 #include "app/editor_frame.h"
+#include "app/editor_printing.h"
 #include "app/dialogs/document_dialogs.h"
 #include <utility>
 #include "app/localization.h"
@@ -49,7 +50,9 @@ struct StartupOptions : WindowRequest {
     bool startInTray = false;
 #ifdef __WXMSW__
     bool notepadReplacement = false;
-    bool unsupportedNotepadPrint = false;
+    bool startupPrint = false;
+    bool invalidPrintArguments = false;
+    wxString startupPrinter;
 #endif
     std::optional<std::pair<bool, bool>> routing;
     std::optional<bool> alwaysOnTop;
@@ -293,7 +296,24 @@ struct StartupOptions : WindowRequest {
             return true;
         }
         if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
-            unsupportedNotepadPrint = true;
+            if (option.CmpNoCase("p") == 0)
+                startupPrint = true;
+            else {
+                constexpr int NamedPrintArguments = 2;
+                constexpr int NamedPrintArgumentsWithMetadata = 4;
+                const int count = argc - index;
+                if ((count != NamedPrintArguments && count != NamedPrintArgumentsWithMetadata) ||
+                    wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
+                    invalidPrintArguments = true;
+                    return false;
+                }
+                startup = argv[index++];
+                startupPrinter = argv[index++];
+                // Approved compatibility metadata is opaque, including empty strings.
+                index = argc;
+                ordinaryFile = true;
+                startupPrint = true;
+            }
             return true;
         }
 #endif
@@ -490,6 +510,12 @@ wxString StartupHelp() {
 #ifdef __WXMSW__
     // TRANSLATORS: New wxnotepad help; /option, -option and --option show literal option-prefix spellings.
     text += "\n\n" + _("Windows: /option, -option and --option.");
+    // TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+    text += "\n\n" + _("Windows Notepad replacement:\n"
+                       "/z <notepad.exe> /p <file>\n"
+                       "/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+                       "Prints an existing readable file in a separate window. /pt accepts two or four arguments; "
+                       "in the four-argument form the final two are ignored and may be empty.");
 #else
     // TRANSLATORS: New wxnotepad help; -option and --option are option spellings, / is the literal path prefix.
     text += "\n\n" + _("Linux: -option and --option; / starts an absolute file path.");
@@ -515,13 +541,17 @@ class NotepadApp final : public wxApp {
 
     bool ShowStartupMessage(const StartupOptions& options) {
 #ifdef __WXMSW__
-        if (options.unsupportedNotepadPrint) {
-            // User-approved #333 scope: record original startup printing for a future ticket.
-            wxMessageBox(
-                // TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-                // parameters.
-                _("Printing through Windows Notepad replacement is not supported yet."), _("Command Line Error"),
-                wxOK | wxICON_ERROR);
+        if (options.invalidPrintArguments) {
+            // TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+            wxMessageBox(_("Use /pt <file> <printer> with two or four arguments."), _("Command Line Error"),
+                         wxOK | wxICON_ERROR);
+            startupExitCode_ = 2;
+            return true;
+        }
+        if (!options.startupPrinter.empty() && !EditorPrinting::IsPrinterAvailable(options.startupPrinter)) {
+            // TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+            wxMessageBox(wxString::Format(_("The printer \"%s\" is not available."), options.startupPrinter),
+                         _("Print"), wxOK | wxICON_ERROR);
             startupExitCode_ = 2;
             return true;
         }
@@ -621,6 +651,10 @@ class NotepadApp final : public wxApp {
     }
 
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
+#ifdef __WXMSW__
+        // Printing reads its exact existing target; it never offers file creation or a chooser.
+        if (options.startupPrint) return StartupLoad::Load;
+#endif
         bool skipLoad = options.startup.empty();
         if (!options.ordinaryFile || options.startup.empty()) return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
         const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
@@ -685,13 +719,23 @@ class NotepadApp final : public wxApp {
                 if (result.status == OpenStatus::Failed)
                     // TRANSLATORS: wxnotepad title for failure to load the requested file.
                     wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, frame);
+#ifdef __WXMSW__
+                if (options.startupPrint) {
+                    frame->Destroy();
+                    startupExitCode_ = 2;
+                    return true;
+                }
+#endif
             }
         }
         if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
         if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
         // Explicit No/fileless startup imports into the blank document. A
         // failed target load keeps the existing clean fallback instead.
-        const bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
+        bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
+#ifdef __WXMSW__
+        importClipboard = importClipboard && !options.startupPrint;
+#endif
 #ifdef __WXGTK__
         if (startupClipboardCapture_.DeferredForDialog()) {
             frame->Hide();
@@ -758,10 +802,18 @@ class NotepadApp final : public wxApp {
             frame->Show();
             frame->Editor()->SetFocus();
         }
-        if (options.pasteBoard) frame->StartPasteBoard();
+        bool startPasteBoard = options.pasteBoard;
+#ifdef __WXMSW__
+        startPasteBoard = startPasteBoard && !options.startupPrint;
+#endif
+        if (startPasteBoard) frame->StartPasteBoard();
         // The pinned original uses a separate "B" window class for /b:
         // ordinary reuse requests must not replace its current document.
-        if (!options.pasteBoard) {
+        bool receiveOpenRequests = !options.pasteBoard;
+#ifdef __WXMSW__
+        receiveOpenRequests = receiveOpenRequests && !options.startupPrint;
+#endif
+        if (receiveOpenRequests) {
             routing_ = std::make_unique<WindowRouting>(*frame);
             if (!routing_->IsOk()) return false;
         }
@@ -779,6 +831,13 @@ class NotepadApp final : public wxApp {
         startupClipboardCapture_.Complete();
 #ifdef __WXMSW__
         if (!WindowsElevation::AcknowledgeReady(options.elevationReady)) return false;
+        if (options.startupPrint && opened) {
+            frame->CallAfter([this, frame, printer = options.startupPrinter] {
+                const auto title = wxFileName(frame->DocumentPath()).GetFullName();
+                if (EditorPrinting::PrintStartup(*frame, *frame->Editor(), title, settings_->values.printing, printer))
+                    frame->Close();
+            });
+        }
 #endif
         return true;
     }
@@ -808,7 +867,16 @@ public:
             settings_ = std::make_unique<SettingsStore>();
         options = StartupOptions{};
         const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
-        if (!parsed && !options.unsupportedSourceCodePage.has_value() && options.missingParameter.empty()) return false;
+#ifdef __WXMSW__
+        if (options.startupPrint && options.startup.empty() && options.missingParameter.empty() &&
+            !options.unsupportedSourceCodePage.has_value())
+            options.missingParameter = "/p";
+#endif
+        bool parseFeedback = options.unsupportedSourceCodePage.has_value() || !options.missingParameter.empty();
+#ifdef __WXMSW__
+        parseFeedback = parseFeedback || options.invalidPrintArguments;
+#endif
+        if (!parsed && !parseFeedback) return false;
 #ifdef __WXMSW__
         WindowsSystemIntegration::Initialize(settings_->Path());
 #endif
@@ -837,7 +905,7 @@ public:
         // Pinned ActivatePrevInst gives /c and /i independent editor processes.
         const auto routed =
 #ifdef __WXMSW__
-            !options.elevationReady.empty() ||
+            !options.elevationReady.empty() || options.startupPrint ||
 #endif
                     options.clipboardImport || options.pasteBoard || options.startInTray
                 ? WindowRouting::Result::NewWindow

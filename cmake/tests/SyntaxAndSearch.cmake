@@ -24,7 +24,16 @@ target_compile_definitions(syntax_markup PRIVATE
     "MARKUP_REFERENCE=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/data/markup_reference.tsv\"")
 add_editor_test(syntax_save automatic_language_save 60)
 add_editor_test(syntax_manual manual_language_choice 60)
-add_editor_test(syntax_large large_language_selection 60)
+if(WIN32)
+    add_gui_program(syntax_large tests/syntax_large.cpp app_shell)
+    add_test(NAME large_language_selection COMMAND "${Python3_EXECUTABLE}" -X utf8
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_hang_monitor.py"
+        --dump-directory "${CMAKE_BINARY_DIR}/Testing/Temporary/large-language-hangs" --dump-after 45
+        -- "$<TARGET_FILE:syntax_large>")
+    set_tests_properties(large_language_selection PROPERTIES TIMEOUT 60)
+else()
+    add_editor_test(syntax_large large_language_selection 60)
+endif()
 if(WXNOTEPAD_ENABLE_COVERAGE)
     # The byte-exact 32 MiB round-trips took 88.5s under CPU contention with
     # coverage instrumentation. Keep the ordinary build's 60s timeout.

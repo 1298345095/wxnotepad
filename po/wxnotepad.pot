@@ -2107,6 +2107,7 @@ msgid "Could not preserve the destination's file permissions."
 msgstr ""
 
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
+#. TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
 #: src/app/editor_print_job.cpp
 #, c-format
 msgid "Could not print \"%s\"."
@@ -4310,7 +4311,7 @@ msgid "Preview"
 msgstr ""
 
 #. TRANSLATORS: Title of the print failure message.
-#: src/app/editor_print_job.cpp
+#: src/app/editor_print_job.cpp src/app/main.cpp
 msgid "Print"
 msgstr ""
 
@@ -4347,12 +4348,6 @@ msgstr ""
 #: src/app/dialogs/print_page_setup_dialog.cpp
 #, c-format
 msgid "Print zoom (%d%% to %d%%):"
-msgstr ""
-
-#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-#. parameters.
-#: src/app/main.cpp
-msgid "Printing through Windows Notepad replacement is not supported yet."
 msgstr ""
 
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
@@ -5495,6 +5490,12 @@ msgstr ""
 msgid "The line endings in this file are not consistent:"
 msgstr ""
 
+#. TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+#: src/app/main.cpp
+#, c-format
+msgid "The printer \"%s\" is not available."
+msgstr ""
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
@@ -5858,6 +5859,11 @@ msgstr ""
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr ""
 
+#. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+#: src/app/main.cpp
+msgid "Use /pt <file> <printer> with two or four arguments."
+msgstr ""
+
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Use Boost Regex"
@@ -6034,6 +6040,15 @@ msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows (CR+LF)"
+msgstr ""
+
+#. TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+#: src/app/main.cpp
+msgid ""
+"Windows Notepad replacement:\n"
+"/z <notepad.exe> /p <file>\n"
+"/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+"Prints an existing readable file in a separate window. /pt accepts two or four arguments; in the four-argument form the final two are ignored and may be empty."
 msgstr ""
 
 #: src/app/dialogs/document_dialogs.cpp

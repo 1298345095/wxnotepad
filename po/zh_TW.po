@@ -2328,6 +2328,7 @@ msgid "Could not preserve the destination's file permissions."
 msgstr "無法保留目標檔案的權限。"
 
 #. TRANSLATORS: IDS_PRINT_ERROR; %s is the current document's name or Untitled label.
+#. TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
 #: src/app/editor_print_job.cpp
 #, c-format
 msgid "Could not print \"%s\"."
@@ -4627,7 +4628,7 @@ msgid "Preview"
 msgstr "預覽"
 
 #. TRANSLATORS: Title of the print failure message.
-#: src/app/editor_print_job.cpp
+#: src/app/editor_print_job.cpp src/app/main.cpp
 msgid "Print"
 msgstr "列印"
 
@@ -4665,12 +4666,6 @@ msgstr "列印縮放比例"
 #, c-format
 msgid "Print zoom (%d%% to %d%%):"
 msgstr "列印縮放（%d%% 至 %d%%）："
-
-#. TRANSLATORS: New /z startup printing error for IDD_SYSTEM_INTEGRATION Notepad replacement; no
-#. parameters.
-#: src/app/main.cpp
-msgid "Printing through Windows Notepad replacement is not supported yet."
-msgstr "尚未支援透過 Windows 記事本取代模式啟動列印。"
 
 #. TRANSLATORS: IDD_RUN program browser filter; preserve wildcard patterns and vertical-bar separators.
 #: src/app/run_command.cpp
@@ -5894,6 +5889,12 @@ msgstr "檔案不是有效的 UTF-8。未假設使用其他編碼。"
 msgid "The line endings in this file are not consistent:"
 msgstr "此檔案中的換行字元不一致："
 
+#. TRANSLATORS: Windows startup printing error; %s is the exact requested print queue name.
+#: src/app/main.cpp
+#, c-format
+msgid "The printer \"%s\" is not available."
+msgstr "印表機「%s」無法使用。"
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply readback failure; no parameters.
 #: src/app/windows_system_integration.cpp
 msgid "The requested settings could not be confirmed. The dialog now shows the actual system state."
@@ -6296,6 +6297,11 @@ msgstr "使用內嵌模式輸入法(&I)"
 msgid "Use - or -- to end options and open the remaining single file path."
 msgstr "使用單獨的 - 或 -- 結束選項，並將剩餘內容作為單一檔案路徑開啟。"
 
+#. TRANSLATORS: Windows replacement print syntax; preserve /pt and both placeholder arguments.
+#: src/app/main.cpp
+msgid "Use /pt <file> <printer> with two or four arguments."
+msgstr "請使用 /pt <檔案> <印表機>，共兩個或四個參數。"
+
 #. TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
 #: src/app/dialogs/find_replace_dialog.cpp
 msgid "Use Boost Regex"
@@ -6478,6 +6484,15 @@ msgstr "此桌面不支援整窗透明。"
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows (CR+LF)"
 msgstr "Windows (CR+LF)"
+
+#. TRANSLATORS: Windows replacement printing; preserve /z, /p, /pt and the executable name.
+#: src/app/main.cpp
+msgid ""
+"Windows Notepad replacement:\n"
+"/z <notepad.exe> /p <file>\n"
+"/z <notepad.exe> /pt <file> <printer> [<metadata1> <metadata2>]\n"
+"Prints an existing readable file in a separate window. /pt accepts two or four arguments; in the four-argument form the final two are ignored and may be empty."
+msgstr "Windows 記事本取代：\n/z <notepad.exe> /p <檔案>\n/z <notepad.exe> /pt <檔案> <印表機> [<相容項1> <相容項2>]\n在獨立視窗中列印現存且可讀取的檔案。/pt 接受兩個或四個參數；四參數形式的最後兩個會被忽略，且允許為空。"
 
 #: src/app/dialogs/document_dialogs.cpp
 msgid "Windows-1251"
@@ -6763,6 +6778,9 @@ msgstr "m4"
 #~ msgid "Less"
 #~ msgstr "Less"
 
+#~ msgid "Printing through Windows Notepad replacement is not supported yet."
+#~ msgstr "尚未支援透過 Windows 記事本取代模式啟動列印。"
+
 #~ msgid "SCSS"
 #~ msgstr "SCSS"
 
@@ -6774,6 +6792,9 @@ msgstr "m4"
 
 #~ msgid "Text files (*.txt)"
 #~ msgstr "文字檔案 (*.txt)"
+
+#~ msgid "Use /pt <file> <printer> with exactly two arguments."
+#~ msgstr "請使用 /pt <檔案> <印表機>，且僅提供這兩個參數。"
 
 #~ msgid "← &Remove"
 #~ msgstr "← 移除(&R)"

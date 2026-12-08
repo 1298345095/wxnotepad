@@ -27,6 +27,7 @@
 #include <wx/msw/printdlg.h>
 #include <wx/msw/wrapwin.h>
 #include <commdlg.h>
+#include <winspool.h>
 #else
 #include <gtk/gtk.h>
 #include <wx/gtk/print.h>
@@ -337,16 +338,29 @@ private:
 };
 
 #ifdef __WXMSW__
-bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver) {
+enum class PrintTarget { Dialog, DefaultPrinter, NamedPrinter };
+
+bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver, PrintTarget target = PrintTarget::Dialog,
+                 const wxString& printer = {}) {
     // Match the original common dialog, including its Win11 native host and
     // driver-managed copies. The chosen HDC goes through the wxSTC-style bridge.
     constexpr WORD maxNativePage = 65535;
-    auto draft = CopyPrinterData(driver);
+    auto draft = target == PrintTarget::Dialog ? CopyPrinterData(driver) : wxPrintData{};
     auto& native = *static_cast<wxWindowsPrintNativeData*>(draft.GetNativeData());
     PRINTDLGW dialog{};
+    if (target == PrintTarget::NamedPrinter) {
+        draft.SetPrinterName(printer);
+        draft.ConvertToNative();
+        const auto handle = static_cast<HGLOBAL>(native.GetDevMode());
+        const auto* mode = static_cast<const DEVMODEW*>(GlobalLock(handle));
+        if (!mode) return false;
+        dialog.hDC = CreateDCW(nullptr, printer.wc_str(), nullptr, mode);
+        GlobalUnlock(handle);
+    }
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = static_cast<HWND>(parent.GetHandle());
     dialog.Flags = PD_USEDEVMODECOPIES | PD_RETURNDC | (job.HasSelection() ? PD_SELECTION : PD_NOSELECTION);
+    if (target == PrintTarget::DefaultPrinter) dialog.Flags |= PD_RETURNDEFAULT;
     dialog.nMinPage = 1;
     dialog.nMaxPage = maxNativePage;
     dialog.nFromPage = 1;
@@ -356,10 +370,10 @@ bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver) {
     dialog.hDevNames = static_cast<HGLOBAL>(native.GetDevNames());
     native.SetDevMode(nullptr);
     native.SetDevNames(nullptr);
-    const bool accepted = PrintDlgW(&dialog);
+    const bool accepted = target == PrintTarget::NamedPrinter ? dialog.hDC != nullptr : PrintDlgW(&dialog);
     native.SetDevMode(dialog.hDevMode);
     native.SetDevNames(dialog.hDevNames);
-    if (!accepted) return CommDlgExtendedError() == 0;
+    if (!accepted) return target == PrintTarget::Dialog && CommDlgExtendedError() == 0;
     if (!dialog.hDC) return false;
     wxPrinterDCFromHDC dc(dialog.hDC);
     if (!dc.IsOk()) return false;
@@ -390,13 +404,13 @@ bool NativePrint(wxWindow& parent, PrintBuffer& job, wxPrintData& driver) {
     for (int index = 0; index < job.PageCount(); ++index) {
         const int page = index + 1;
         if ((dialog.Flags & PD_PAGENUMS) && (page < dialog.nFromPage || page > dialog.nToPage)) continue;
-        dc.StartPage();
+        if (::StartPage(dialog.hDC) <= 0) return false;
         const bool drawn = job.Draw(surface, area, index);
-        dc.EndPage();
+        if (::EndPage(dialog.hDC) <= 0) return false;
         if (!drawn) return false;
     }
+    if (::EndDoc(dialog.hDC) <= 0) return false;
     document.dc = nullptr;
-    dc.EndDoc();
     return true;
 }
 #endif
@@ -529,4 +543,29 @@ void Print(wxWindow& parent, EditorControl& editor, const wxString& title, Print
     // TRANSLATORS: Title of the print failure message.
     wxMessageBox(message, _("Print"), wxOK | wxICON_ERROR, &parent);
 }
+
+#ifdef __WXMSW__
+bool IsPrinterAvailable(const wxString& printer) {
+    auto name = printer.ToStdWstring();
+    HANDLE handle = nullptr;
+    if (!OpenPrinterW(name.data(), &handle, nullptr)) return false;
+    return ClosePrinter(handle) != 0;
+}
+
+bool PrintStartup(wxWindow& parent, EditorControl& editor, const wxString& title, PrintOptions& options,
+                  const wxString& printer) {
+    try {
+        wxPrintData driver;
+        PrintBuffer job(editor, title, options);
+        const auto target = printer.empty() ? PrintTarget::DefaultPrinter : PrintTarget::NamedPrinter;
+        if (NativePrint(parent, job, driver, target, printer)) return true;
+    } catch (const std::exception&) {
+        // Startup printing uses the same native job and error feedback as File / Print.
+    }
+    // TRANSLATORS: IDS_PRINT_ERROR; %s is the requested document's name.
+    const auto message = wxString::Format(_("Could not print \"%s\"."), title);
+    wxMessageBox(message, _("Print"), wxOK | wxICON_ERROR, &parent);
+    return false;
+}
+#endif
 } // namespace EditorPrinting

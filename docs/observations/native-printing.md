@@ -28,6 +28,37 @@ again. The pinned original printed only 456 of 1,000 ordered markers in the
 14,000-byte fixture; wxnotepad prints all 1,000. This is an intentional repair of
 the original printing defect and can add pages previously lost to that defect.
 
+## Windows replacement startup printing
+
+Only the `/z <notepad.exe>` replacement context interprets the print verbs:
+
+```text
+/z <notepad.exe> /p <file>
+/z <notepad.exe> /pt <file> <printer>
+/z <notepad.exe> /pt <file> <printer> "" ""
+```
+
+`/p` uses the default queue. `/pt` requires exactly two or four operands: the
+first two are always the file and exact queue name, and the optional final pair
+is consumed as opaque compatibility metadata. Either metadata operand may be
+empty. Missing operands, three or more than four operands, and unavailable queues
+end the request with an error; no queue or operand fallback is attempted.
+`/pt` selects only the job queue; Windows' manage-default-printer policy still
+applies and may change the default printer.
+
+The target must already exist and be readable. A readable empty file is valid;
+a missing or unreadable file ends the request without creating a document or
+printing another buffer. Printing reads the file from disk in a separate window,
+independent of `/r`, Reuse Window and Single File Instance. That print window also
+does not receive ordinary open requests. `/c` does not import clipboard contents
+and `/b` does not start Paste Board for a print request. Source-format options may
+precede the print verb, and saved page setup, headers/footers, zoom and color mode
+use the existing print pipeline. Successful printing closes the print window;
+native print failures retain the loaded window and use the existing Print error.
+Cancelling the PDF driver's Save dialog can report a print failure when the
+driver fails to start the document. Ordinary `/p` placement, UI printing and GTK
+printing keep their existing paths.
+
 The bundled static GTK SDK builds the configured print backends into GTK itself
 so the dialog and backends use a single GObject registry.
 

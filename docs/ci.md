@@ -1200,6 +1200,27 @@ zero. A fresh report directory is mandatory; earlier failures are never replaced
 by later runs. For tests with peer processes, keep using the registered CTest
 entry point and its existing lifecycle/timeout handling.
 
+The Windows replacement-print driver is VM-only and requires
+`WXNOTEPAD_STARTUP_PRINT_TEST_VM=1`, Microsoft Print to PDF as the default queue,
+and the owned virtual alias named by `--printer` for named-queue cases. It sends
+real jobs and observes the driver's Save dialog; use a fresh evidence directory:
+
+```text
+python -X utf8 .github/scripts/ci.py probe --report-dir F:/evidence/startup-print-probe-01 --timeout 60 -- python -X utf8 tests/startup_printing_process.py F:/portable/wxnotepad.exe F:/evidence/startup-print-default-01 --case default
+python -X utf8 tests/reference_capture/verify_startup_print_pdf.py F:/evidence/startup-print-default-01/output.pdf
+```
+
+Use `--case named-four-opaque`, `empty`, `source-profile`, `isolated-sfi` or the
+rejection cases listed by `--help` for the corresponding public startup paths.
+The PDF verifier accepts `--empty` for a blank target and `--profile --reference
+<baseline.pdf>` for source encoding and saved print settings. Stage the compiled
+locale tree beside the executable before localized rejection checks. Preserve
+queue/default-printer state before testing; if Windows' manage-default policy
+must be disabled for a controlled comparison, restore its original value and
+all owned queue/job state afterward. Registered replacement calls use the public
+System Integration UI and require the registry preservation/restoration described
+in [Windows system integration](observations/windows-system-integration.md).
+
 The `native_probe_process_runner` regression exercises real child exits,
 timeouts, launch failures and repeated runs, including the actual GUI SDK probe.
 Its native logs remain under `Testing/Temporary/native-probe` and are collected
