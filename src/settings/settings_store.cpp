@@ -241,6 +241,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
                                             std::to_underlying(Scintilla::Technology::Default),
                                             std::to_underlying(Scintilla::Technology::DirectWrite1));
+    values.bidirectional = static_cast<Scintilla::Bidirectional>(std::clamp(
+        document_.ReadInt("Bidirectional", std::to_underlying(defaults.bidirectional)),
+        std::to_underlying(Scintilla::Bidirectional::Disabled), std::to_underlying(Scintilla::Bidirectional::R2L)));
     values.fontQuality = std::clamp(document_.ReadInt("FontQuality", defaults.fontQuality),
                                     std::to_underlying(Scintilla::FontQuality::QualityDefault),
                                     std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
@@ -593,6 +596,8 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
     document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
 #endif
+    document_.WriteInt("Bidirectional", std::to_underlying(values.bidirectional),
+                       std::to_underlying(defaults.bidirectional));
     document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
     document_.WriteInt("CaretStyle",
                        values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +

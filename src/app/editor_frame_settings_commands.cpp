@@ -471,7 +471,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
                 event.Enable(editor_->Send(Scintilla::Message::GetTechnology) !=
                              std::to_underlying(Scintilla::Technology::Default));
 #endif
-                event.Check(editor_->Send(Scintilla::Message::GetBidirectional) == std::to_underlying(mode));
+                event.Check(editor_->PreferredBidirectional() == mode);
             },
             id);
     }

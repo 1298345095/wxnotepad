@@ -509,6 +509,8 @@ bool EditorControl::CanPasteText(bool clipboardHasText) const noexcept {
 }
 
 intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam) {
+    if (message == Message::SetBidirectional && wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
+        bidirectional_ = static_cast<Scintilla::Bidirectional>(wParam);
     if (message == Message::ClearAll || message == Message::SetText || message == Message::SetDocPointer) {
         core_->WndProc(Message::AutoCCancel, 0, 0);
         typing_.ResetCompletionState();
@@ -516,6 +518,8 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     }
     core_->SelectionRevision();
     const auto result = core_->WndProc(message, wParam, lParam);
+    if (message == Message::SetTechnology)
+        core_->WndProc(Message::SetBidirectional, std::to_underlying(bidirectional_), 0);
     if (message == Message::ClearAll) {
         // A document replacement also invalidates search state when both the
         // old and new document are empty, so no text notification was emitted.
