@@ -34,6 +34,9 @@ KEYEVENTF_KEYUP = 0x0002
 # These are the dedicated navigation keys, rather than the numeric keypad aliases.
 EXTENDED_NAVIGATION_KEYS = frozenset((0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E))
 MODIFIER_KEYS = {"shift": 0x10, "control": 0x11, "alt": 0x12, "left_windows": 0x5B, "right_windows": 0x5C}
+MIIM_STATE, MIIM_ID, MIIM_SUBMENU, MIIM_FTYPE = 0x0001, 0x0002, 0x0004, 0x0100
+MFT_SEPARATOR, MFS_DISABLED, MFS_HILITE = 0x0800, 0x0003, 0x0080
+WIN32_MENU_ID_MASK = 0xFFFF  # wxMenuItem::GetMSWId casts leaf IDs to unsigned short.
 
 
 def record(path, value):
@@ -175,6 +178,23 @@ class GuiInfo(ctypes.Structure):
     ]
 
 
+class MenuItemInfo(ctypes.Structure):
+    _fields_ = [
+        ("size", w.UINT),
+        ("mask", w.UINT),
+        ("kind", w.UINT),
+        ("state", w.UINT),
+        ("identity", w.UINT),
+        ("submenu", w.HMENU),
+        ("checked_bitmap", w.HBITMAP),
+        ("unchecked_bitmap", w.HBITMAP),
+        ("item_data", ctypes.c_size_t),
+        ("text", w.LPWSTR),
+        ("text_length", w.UINT),
+        ("item_bitmap", w.HBITMAP),
+    ]
+
+
 class Native:
     def __init__(self, fixture, app):
         self.fixture, self.app = fixture, app
@@ -195,7 +215,10 @@ class Native:
         self.user.GetMenu.restype = w.HMENU
         self.user.GetSubMenu.argtypes = [w.HMENU, ctypes.c_int]
         self.user.GetSubMenu.restype = w.HMENU
-        self.user.GetMenuState.argtypes = [w.HMENU, w.UINT, w.UINT]
+        self.user.GetMenuItemCount.argtypes = [w.HMENU]
+        self.user.GetMenuItemCount.restype = ctypes.c_int
+        self.user.GetMenuItemInfoW.argtypes = [w.HMENU, w.UINT, w.BOOL, ctypes.POINTER(MenuItemInfo)]
+        self.user.GetMenuItemInfoW.restype = w.BOOL
         self.user.GetMenuItemRect.argtypes = [w.HWND, w.HMENU, w.UINT, ctypes.POINTER(w.RECT)]
         fixture.dialogs.activate(self.frame)
         assert self.user.GetForegroundWindow() == self.frame, "Preparation requires the owned app foreground"
@@ -311,10 +334,59 @@ class Native:
             "height": info.bounds.bottom - info.bounds.top,
         }
 
+    def menu_items(self, menu):
+        count = self.user.GetMenuItemCount(menu)
+        if count < 0:
+            raise RuntimeError(f"Could not read the owned native menu {menu}: {ctypes.get_last_error()}")
+        result = []
+        for position in range(count):
+            item = MenuItemInfo()
+            item.size = ctypes.sizeof(item)
+            item.mask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU
+            if not self.user.GetMenuItemInfoW(menu, position, True, ctypes.byref(item)):
+                raise RuntimeError(f"Could not read native menu {menu} position {position}: {ctypes.get_last_error()}")
+            result.append(
+                {
+                    "hmenu": menu,
+                    "position": position,
+                    "native_id": item.identity,
+                    "submenu": item.submenu,
+                    "fType": item.kind,
+                    "fState": item.state,
+                }
+            )
+        return result
+
+    @staticmethod
+    def selectable(items):
+        return [
+            item["position"]
+            for item in items
+            if not item["fType"] & MFT_SEPARATOR and not item["fState"] & MFS_DISABLED
+        ]
+
+    def menu_highlight(self, menu, position, path, stage):
+        deadline = time.monotonic() + NATIVE_DEADLINE_SECONDS
+        latest = []
+        while time.monotonic() < deadline:
+            if self.app.process.poll() is not None:
+                raise RuntimeError(f"Owned menu process exited before {stage}: {self.app.process.returncode}")
+            latest = self.menu_items(menu)
+            highlighted = [item["position"] for item in latest if item["fState"] & MFS_HILITE]
+            if highlighted == [position]:
+                self.trace(
+                    "menu-highlight-verified", stage_name=stage, path=path, target=latest[position], items=latest
+                )
+                return latest[position]
+            time.sleep(0.01)
+        self.trace("menu-highlight-failed", stage_name=stage, path=path, expected_position=position, items=latest)
+        raise RuntimeError(f"Native menu {path} did not highlight target position {position} during {stage}")
+
     def menu(self, identity):
         """Navigate the observed public hierarchy with real keyboard input; no WM_COMMAND."""
         path = [int(part) for part in menus(self.app.state)[identity]["path"].split("/")]
         menu = self.user.GetMenu(self.frame)
+        self.trace("menu-intent", wx_id=identity, expected_native_id=identity & WIN32_MENU_ID_MASK, path=path)
         rect = w.RECT()
         assert self.user.GetMenuItemRect(self.frame, menu, path[0], ctypes.byref(rect))
         assert self.user.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
@@ -324,16 +396,35 @@ class Native:
             event.payload.mouse = Mouse(0, 0, 0, flags, 0, 0)
             events.append(event)
         self.packet(events)
+        self.menu_highlight(menu, path[0], str(path[0]), "root-popup")
         for depth, position in enumerate(path[1:]):
             menu = self.user.GetSubMenu(menu, path[depth])
             assert menu
+            prefix = "/".join(str(value) for value in path[: depth + 1])
+            items = self.menu_items(menu)
+            selectable = self.selectable(items)
+            if position not in selectable:
+                raise RuntimeError(f"Native target {prefix}/{position} must be enabled and not a separator")
             self.key(0x24)  # Home selects the first enabled, non-separator item.
-            selectable_before = sum(
-                not (self.user.GetMenuState(menu, index, 0x400) & 0x803) for index in range(position)
-            )
-            for _ in range(selectable_before):
+            self.menu_highlight(menu, selectable[0], prefix + "/" + str(selectable[0]), "home")
+            for next_position in selectable[1 : selectable.index(position) + 1]:
                 self.key(0x28)  # Down.
-            self.key(0x27 if depth < len(path) - 2 else 0x0D)  # Right opens submenu; Enter activates leaf.
+                self.menu_highlight(menu, next_position, prefix + "/" + str(next_position), "down")
+            target = self.menu_highlight(menu, position, prefix + "/" + str(position), "before-activation")
+            if depth < len(path) - 2:
+                child = self.user.GetSubMenu(menu, position)
+                if not child or child != target["submenu"]:
+                    raise RuntimeError(f"Verified native target {prefix}/{position} must open the intended submenu")
+                self.key(0x27)  # Right opens this verified submenu.
+                child_selectable = self.selectable(self.menu_items(child))
+                if not child_selectable:
+                    raise RuntimeError(f"Native target submenu {prefix}/{position} must have an enabled item")
+                self.menu_highlight(child, child_selectable[0], prefix + "/" + str(position), "child-opened")
+            else:
+                if target["submenu"] or target["native_id"] != identity & WIN32_MENU_ID_MASK:
+                    raise RuntimeError(f"Native leaf differs from intended wx ID {identity}: {target}")
+                self.trace("menu-leaf-verified", wx_id=identity, path=path, target=target)
+                self.key(0x0D)  # Enter activates only the verified intended leaf.
         self.state()
 
 
