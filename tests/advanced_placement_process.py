@@ -9,10 +9,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from ctypes import wintypes as w
 from pathlib import Path
 
 from localization_package import Process, environment, menu_id, read_settings, wait_child
+from resource_process import wait_state
 from window_position_process import (
     CAPTIONS,
     native_rectangle,
@@ -20,6 +22,9 @@ from window_position_process import (
     prepare_geometry,
     retain_position_failure,
 )
+
+# Match the existing Process startup observation timeout; do not add another budget.
+STARTUP_OBSERVATION_TIMEOUT_SECONDS = 15
 
 FEEDBACK = {
     1033: "Wayland manages window position and alignment; only the size was requested.",
@@ -268,8 +273,18 @@ class Fixture:
                 child.stop()
         finally:
             app.stop()
+        startup_deadline = time.monotonic() + STARTUP_OBSERVATION_TIMEOUT_SECONDS
         app = self.launch()
         try:
+            if app.state["backend"] == "GdkX11Display":
+                # The initial shown snapshot can precede the WM's maximize reply.
+                # Reuse the startup observation budget and await protocol completion.
+                app.state = wait_state(
+                    app.folder,
+                    app.process,
+                    lambda state: state["initial_position_pending"] == "0",
+                    timeout=max(0, startup_deadline - time.monotonic()),
+                )
             # Startup overrides do not replace sticky history on restart/exit.
             assert app.state["maximized"] == "1", app.state["maximized"]
             app.close()
