@@ -845,7 +845,109 @@
  				const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
  				positionInLine = slLayout->PositionFromX(pt.x, charPosition) +
  					rangeSubLine.start;
-@@ -1686,7 +1697,7 @@
+@@ -1069,8 +1080,33 @@
+ 		ybase, text, textBack, textFore);
+ }
+ 
++// Background clear operations must not overwrite shaped text or its selection.
++// Intervals are sorted once by the caller and use destination-surface coordinates.
++void FillOutsideText(Surface *surface, PRectangle rectangle, Fill fill,
++	const std::vector<Interval> *textIntervals = nullptr) {
++	if (!textIntervals) {
++		surface->FillRectangleAligned(rectangle, fill);
++		return;
++	}
++	XYPOSITION left = rectangle.left;
++	for (const Interval &text : *textIntervals) {
++		if (text.left > left) {
++			const PRectangle gap(left, rectangle.top, std::min(text.left, rectangle.right), rectangle.bottom);
++			if (!gap.Empty())
++				surface->FillRectangleAligned(gap, fill);
++		}
++		left = std::max(left, text.right);
++		if (left >= rectangle.right)
++			return;
++	}
++	const PRectangle gap(left, rectangle.top, rectangle.right, rectangle.bottom);
++	if (!gap.Empty())
++		surface->FillRectangleAligned(gap, fill);
++}
++
+ void FillLineRemainder(Surface *surface, const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll,
+-	Sci::Line line, PRectangle rcLine, XYPOSITION left, int subLine) {
++	Sci::Line line, PRectangle rcLine, XYPOSITION left, int subLine,
++	const std::vector<Interval> *textIntervals = nullptr) {
+ 	if (rcLine.Empty()) {
+ 		return;
+ 	}
+@@ -1080,7 +1116,8 @@
+ 	}
+ 	const bool drawEOLSelection = eolInSelection && vsDraw.selection.eolFilled && (line < model.pdoc->LinesTotal() - 1);
+ 
+-	const PRectangle rcArea = Clamp(rcLine, Edge::left, left);	// Limit to right side of line from 'left'
++	// Bidi text can leave blank space on either side; clear its full complement.
++	const PRectangle rcArea = textIntervals ? rcLine : Clamp(rcLine, Edge::left, left);
+ 
+ 	const ColourRGBA selectionBack = drawEOLSelection ? SelectionBackground(model, vsDraw, eolInSelection) : ColourRGBA{};
+ 	ColourRGBA base = vsDraw.styles[StyleDefault].back;
+@@ -1094,10 +1131,10 @@
+ 			base = styleLast.back;
+ 		}
+ 	}
+-	surface->FillRectangleAligned(rcArea, Fill(base.Opaque()));
++	FillOutsideText(surface, rcArea, Fill(base.Opaque()), textIntervals);
+ 	if (drawEOLSelection && (vsDraw.selection.layer != Layer::Base)) {
+ 		// This may be translucent
+-		surface->FillRectangleAligned(rcArea, selectionBack);
++		FillOutsideText(surface, rcArea, Fill(selectionBack), textIntervals);
+ 	}
+ }
+ 
+@@ -1158,6 +1195,22 @@
+ 	const XYPOSITION spaceWidth = lastSubLine ? vsDraw.styles[ll->EndLineStyle()].spaceWidth : 0;
+ 	const XYPOSITION virtualSpace = static_cast<XYPOSITION>(virtualSpaces) * spaceWidth;
+ 	const XYPOSITION xEol = ll->GetPosition(lineEnd) - subLineStart;
++
++	std::vector<Interval> textIntervals;
++	const std::vector<Interval> *backgroundExclusions = nullptr;
++	if (model.BidirectionalEnabled() && ll->bidiData) {
++		const ScreenLine screenLine(ll, subLine, vsDraw,
++			ScreenLineWidth(vsDraw, ll, subLine, rcLine.right), tabWidthMinimumPixels);
++		const std::unique_ptr<IScreenLineLayout> layout = surface->Layout(&screenLine);
++		const ForwardRange textRange(ll->SubLineRange(subLine, LineLayout::Scope::visibleOnly));
++		textIntervals = layout->FindRangeIntervals(0, textRange.Length());
++		for (Interval &interval : textIntervals)
++			interval = interval.Offset(xStart);
++		std::sort(textIntervals.begin(), textIntervals.end(), [](const Interval &a, const Interval &b) {
++			return a.left < b.left;
++		});
++		backgroundExclusions = &textIntervals;
++	}
+ 
+ 	// Fill the virtual space and show selections within it
+ 	if (virtualSpace > 0.0f) {
+@@ -1276,9 +1329,9 @@
+ 	} else if (const Style &styleLast = vsDraw.styles[ll->LastStyle()]; styleLast.eolFilled) {
+ 		base = styleLast.back;
+ 	}
+-	surface->FillRectangleAligned(rcEOLIsSelected, Fill(base.Opaque()));
++	FillOutsideText(surface, rcEOLIsSelected, Fill(base.Opaque()), backgroundExclusions);
+ 	if (drawEOLSelection && (vsDraw.selection.layer != Layer::Base)) {
+-		surface->FillRectangleAligned(rcEOLIsSelected, selectionBack);
++		FillOutsideText(surface, rcEOLIsSelected, Fill(selectionBack), backgroundExclusions);
+ 	}
+ 
+ 	const bool drawEOLAnnotationStyledText = (vsDraw.eolAnnotationVisible != EOLAnnotationVisible::Hidden) && model.pdoc->EOLAnnotationStyledText(line).text;
+@@ -1286,7 +1339,7 @@
+ 	if (fillRemainder) {
+ 		// Fill the remainder of the line
+ 		const XYPOSITION width = vsDraw.aveCharWidth*(100 - vsDraw.selection.eolSelectedWidth)/100;
+-		FillLineRemainder(surface, model, vsDraw, ll, line, rcLine, rcEOLIsSelected.right - width, subLine);
++		FillLineRemainder(surface, model, vsDraw, ll, line, rcLine, rcEOLIsSelected.right - width, subLine, backgroundExclusions);
+ 	}
+ 
+ 	bool drawWrapMarkEnd = false;
+@@ -1686,7 +1739,7 @@
  			XYPOSITION xposCaret = ll->GetWidth(offset, lineStart) + virtualOffset;
  			if (model.BidirectionalEnabled() && (posCaret.VirtualSpace() == 0)) {
  				// Get caret point
@@ -854,7 +956,7 @@
  
  				const int caretPosition = offset - lineStart;
  
-@@ -1820,7 +1831,7 @@
+@@ -1820,7 +1873,7 @@
  
  void DrawBackground(Surface *surface, const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll,
  	int xStart, PRectangle rcLine, int subLine, ForwardRange lineRange, Sci::Position posLineStart,
@@ -863,7 +965,7 @@
  
  	const bool selBackDrawn = vsDraw.SelectionBackgroundDrawn();
  	bool inIndentation = subLine == 0;	// Do not handle indentation except on first subline.
-@@ -1829,6 +1840,13 @@
+@@ -1829,6 +1882,13 @@
  	// Does not take margin into account but not significant
  	const XYPOSITION xStartVisible = -horizontalOffset;
  
@@ -877,7 +979,7 @@
  	const BreakFinder::BreakFor breakFor = selBackDrawn ? BreakFinder::BreakFor::Selection : BreakFinder::BreakFor::Text;
  	BreakFinder bfBack(ll, &model.sel, lineRange, posLineStart, xStartVisible, breakFor, model, &vsDraw, 0);
  
-@@ -1841,7 +1859,19 @@
+@@ -1841,7 +1901,19 @@
  		const int i = ts.end() - 1;
  		const Sci::Position iDoc = i + posLineStart;
  
@@ -898,7 +1000,7 @@
  		// Only try to draw if really visible - enhances performance by not calling environment to
  		// draw strings that are completely past the right side of the window.
  		if (!horizontal.Empty() && rcLine.Intersects(horizontal)) {
-@@ -1864,7 +1894,15 @@
+@@ -1864,7 +1936,15 @@
  					inIndentation = false;
  				}
  			}
@@ -915,7 +1017,7 @@
  			if (!ts.representation) {
  				// Normal text display
  				if (vsDraw.viewWhitespace != WhiteSpace::Invisible) {
-@@ -1888,7 +1926,7 @@
+@@ -1888,7 +1968,7 @@
  					}
  				}
  			}
@@ -924,7 +1026,7 @@
  			break;
  		}
  	}
-@@ -1958,7 +1996,7 @@
+@@ -1958,7 +2038,7 @@
  				if (model.BidirectionalEnabled()) {
  					const SelectionSegment portionInSubLine = portionInLine.Subtract(lineRange.First());
  
@@ -933,7 +1035,7 @@
  					const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
  
  					if (slLayout) {
-@@ -2112,7 +2150,7 @@
+@@ -2112,7 +2192,7 @@
  		std::max(ybase + 3, rcLine.bottom));
  
  	if (bidiEnabled) {
@@ -942,7 +1044,7 @@
  		const ForwardRange lineRange = ForwardRange(ll->SubLineRange(subLine, LineLayout::Scope::visibleOnly));
  
  		const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
-@@ -2307,6 +2345,13 @@
+@@ -2307,6 +2387,13 @@
  	// Same baseline used for all text
  	const XYPOSITION ybase = rcLine.top + vsDraw.maxAscent;
  
@@ -956,7 +1058,7 @@
  	// Foreground drawing loop
  	const BreakFinder::BreakFor breakFor = (((phasesDraw == PhasesDraw::One) && selBackDrawn) || vsDraw.SelectionTextDrawn())
  		? BreakFinder::BreakFor::ForegroundAndSelection : BreakFinder::BreakFor::Foreground;
-@@ -2318,7 +2363,18 @@
+@@ -2318,7 +2405,18 @@
  		const int i = ts.end() - 1;
  		const Sci::Position iDoc = i + posLineStart;
  
@@ -976,7 +1078,7 @@
  		// Only try to draw if really visible - enhances performance by not calling environment to
  		// draw strings that are completely past the right side of the window.
  		if (rcLine.Intersects(horizontal)) {
-@@ -2431,10 +2487,17 @@
+@@ -2431,10 +2529,17 @@
  				// Normal text display
  				if (vsDraw.styles[styleMain].visible) {
  					const std::string_view text(&ll->chars[ts.start], i - ts.start + 1);
@@ -996,7 +1098,7 @@
  						surface->DrawTextNoClip(rcSegment, textFont,
  							ybase, text, textFore, textBack);
  					}
-@@ -2507,7 +2570,7 @@
+@@ -2507,7 +2612,7 @@
  				rcUL.bottom = rcUL.top + 1;
  				surface->FillRectangleAligned(rcUL, Fill(textFore));
  			}
@@ -1005,7 +1107,7 @@
  			break;
  		}
  	}
-@@ -2604,7 +2667,7 @@
+@@ -2604,7 +2709,7 @@
  	if (phasesDraw != PhasesDraw::One) {
  		if (FlagSet(phase, DrawPhase::back)) {
  			DrawBackground(surface, model, vsDraw, ll,
@@ -1014,7 +1116,7 @@
  			DrawFoldDisplayText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, DrawPhase::back);
  			DrawEOLAnnotationText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, DrawPhase::back);
  			// Remove drawBack to not draw again in DrawFoldDisplayText
-@@ -2999,14 +3062,8 @@
+@@ -2999,14 +3104,8 @@
  		// line of the page.
  		if (lineVisible == 0) {
  			const Sci::Position startWithinLine = nPrintPos - posLineStart;
@@ -1031,7 +1133,7 @@
  			}
  		}
  
-@@ -3042,12 +3099,11 @@
+@@ -3042,12 +3141,11 @@
  						DrawLine(surface, model, vsPrint, &ll, lineDoc, lineVisible, xOrigin, rcLine, iwl, DrawPhase::all);
  					}
  					ypos += vsPrint.lineHeight;
