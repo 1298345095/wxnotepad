@@ -4,6 +4,7 @@ import argparse
 import configparser
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from editor_rtl_runtime_preferences import (
@@ -22,6 +23,7 @@ from style_theme_process import ThemeAcceptance
 from temporary_directory import TemporaryDirectory
 
 VK_F7 = 0x76
+SAVE_OBSERVATION_INTERVAL_SECONDS = 0.01
 SAVED_PREFERENCES = {
     "EditLayoutRTL": 0,
     "RenderingTechnology": LEGACY_GDI,
@@ -65,6 +67,21 @@ def save_now(fixture, cycle):
     native.trace("verified-save-now-f7-intent", wx_id=identity, item=item, pid=cycle.pid)
     native.key(VK_F7)
     native.state()
+    # Observe actual F7 completion within the existing native deadline.
+    started = time.monotonic()
+    deadline = started + NATIVE_DEADLINE_SECONDS
+    observations = []
+    while True:
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(fixture.config.read_text(encoding="utf-16"))
+        values = {"EditLayoutRTL": parser.getint("Settings", "EditLayoutRTL", fallback=0)}
+        for key in ("RenderingTechnology", "Bidirectional", "SaveSettings"):
+            values[key] = parser.getint("Settings", key)
+        observations.append({"elapsed_seconds": time.monotonic() - started, "values": values})
+        if values == SAVED_PREFERENCES or time.monotonic() >= deadline:
+            break
+        time.sleep(SAVE_OBSERVATION_INTERVAL_SECONDS)
+    record(fixture.logs / "f7-completion-observation.json", observations)
     saved = saved_disk(fixture, "07-explicit-f7-disk")
     # Rebase only after this deliberate save has independently proved the tuple.
     # RuntimeCycle's unchanged checks still reject subsequent implicit writes.

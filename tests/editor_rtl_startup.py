@@ -365,6 +365,12 @@ class Native:
             if not item["fType"] & MFT_SEPARATOR and not item["fState"] & MFS_DISABLED
         ]
 
+    @staticmethod
+    def navigable(items):
+        # Native keyboard focus can stop on a grayed item. Activation remains
+        # guarded separately by the original enabled-only selectable() list.
+        return [item["position"] for item in items if not item["fType"] & MFT_SEPARATOR]
+
     def menu_highlight(self, menu, position, path, stage):
         deadline = time.monotonic() + NATIVE_DEADLINE_SECONDS
         latest = []
@@ -403,6 +409,7 @@ class Native:
             prefix = "/".join(str(value) for value in path[: depth + 1])
             items = self.menu_items(menu)
             selectable = self.selectable(items)
+            navigable = self.navigable(items)
             if position not in selectable:
                 raise RuntimeError(f"Native target {prefix}/{position} must be enabled and not a separator")
             if depth == 0:
@@ -412,11 +419,11 @@ class Native:
                     # The standard Win32 menu interface defines Down to open a
                     # menu/select its first item. Home is not specified there.
                     self.key(0x28)
-                elif highlighted != [selectable[0]]:
+                elif highlighted != [navigable[0]]:
                     raise RuntimeError(f"Native root popup {prefix} has an unexpected initial selection: {highlighted}")
             # A child popup already passed child-opened after its parent's Right.
-            self.menu_highlight(menu, selectable[0], prefix + "/" + str(selectable[0]), "first-item")
-            for next_position in selectable[1 : selectable.index(position) + 1]:
+            self.menu_highlight(menu, navigable[0], prefix + "/" + str(navigable[0]), "first-item")
+            for next_position in navigable[1 : navigable.index(position) + 1]:
                 self.key(0x28)  # Down.
                 self.menu_highlight(menu, next_position, prefix + "/" + str(next_position), "down")
             target = self.menu_highlight(menu, position, prefix + "/" + str(position), "before-activation")
@@ -428,7 +435,8 @@ class Native:
                 child_selectable = self.selectable(self.menu_items(child))
                 if not child_selectable:
                     raise RuntimeError(f"Native target submenu {prefix}/{position} must have an enabled item")
-                self.menu_highlight(child, child_selectable[0], prefix + "/" + str(position), "child-opened")
+                child_navigable = self.navigable(self.menu_items(child))
+                self.menu_highlight(child, child_navigable[0], prefix + "/" + str(position), "child-opened")
             else:
                 if target["submenu"] or target["native_id"] != identity & WIN32_MENU_ID_MASK:
                     raise RuntimeError(f"Native leaf differs from intended wx ID {identity}: {target}")
