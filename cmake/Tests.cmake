@@ -176,3 +176,10 @@ add_subdirectory(tests/editor_rtl_pango)
 add_subdirectory(tests/editor_rtl)
 
 add_subdirectory(tests/editor_rtl_lifecycle)
+
+# Append genuine Windows IME lifecycle cases after every existing registration.
+if(WIN32)
+    add_gui_program(editor_rtl_ime_lifecycle tests/editor_rtl_ime_lifecycle.cpp app_shell)
+    add_dependencies(editor_rtl_ime_lifecycle wxnotepad_catalogs)
+    add_subdirectory(tests/editor_rtl_ime_lifecycle)
+endif()
