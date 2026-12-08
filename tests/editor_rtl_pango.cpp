@@ -440,6 +440,24 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                 reference.shape.first > RasterTolerancePixels && leading > textLeft - offset + RasterTolerancePixels,
                 "first RTL character in LTR mode uses native leading geometry rather than the pinned zero shortcut");
         const auto click = [&](double x, size_t position) {
+            bool doubleClick = false;
+            class ClickObservation final : public wxEventFilter {
+            public:
+                ClickObservation(EditorControl* editor, bool& doubleClick)
+                    : editor_(editor), doubleClick_(doubleClick) {
+                    wxEvtHandler::AddFilter(this);
+                }
+                ~ClickObservation() override { wxEvtHandler::RemoveFilter(this); }
+                int FilterEvent(wxEvent& event) override {
+                    if (event.GetEventObject() == editor_ && event.GetEventType() == wxEVT_LEFT_DCLICK)
+                        doubleClick_ = true;
+                    return Event_Skip;
+                }
+
+            private:
+                EditorControl* editor_;
+                bool& doubleClick_;
+            } observation(editor, doubleClick);
             const int currentOffset = static_cast<int>(editor->Send(GetXOffset));
             const auto point =
                 editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(x) - currentOffset, reference.height / 2));
@@ -453,10 +471,10 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
                     "actual nonzero-mode pointer reaches its independent native byte boundary");
             } catch (...) {
                 std::printf("Native compatibility %s click failure: nativeX=%.2f offset=%d screen=%d,%d expected=%zu "
-                            "actual=%lld anchor=%lld focus=%d\n",
+                            "actual=%lld anchor=%lld focus=%d doubleClick=%d\n",
                             label, x, currentOffset, point.x, point.y, position,
                             static_cast<long long>(editor->Send(GetCurrentPos)),
-                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus());
+                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus(), doubleClick);
                 throw;
             }
         };
