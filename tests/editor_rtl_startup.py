@@ -405,8 +405,17 @@ class Native:
             selectable = self.selectable(items)
             if position not in selectable:
                 raise RuntimeError(f"Native target {prefix}/{position} must be enabled and not a separator")
-            self.key(0x24)  # Home selects the first enabled, non-separator item.
-            self.menu_highlight(menu, selectable[0], prefix + "/" + str(selectable[0]), "home")
+            if depth == 0:
+                highlighted = [item["position"] for item in items if item["fState"] & MFS_HILITE]
+                self.trace("root-popup-selection", path=prefix, highlighted=highlighted, items=items)
+                if not highlighted:
+                    # The standard Win32 menu interface defines Down to open a
+                    # menu/select its first item. Home is not specified there.
+                    self.key(0x28)
+                elif highlighted != [selectable[0]]:
+                    raise RuntimeError(f"Native root popup {prefix} has an unexpected initial selection: {highlighted}")
+            # A child popup already passed child-opened after its parent's Right.
+            self.menu_highlight(menu, selectable[0], prefix + "/" + str(selectable[0]), "first-item")
             for next_position in selectable[1 : selectable.index(position) + 1]:
                 self.key(0x28)  # Down.
                 self.menu_highlight(menu, next_position, prefix + "/" + str(next_position), "down")
