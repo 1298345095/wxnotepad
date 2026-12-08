@@ -79,7 +79,9 @@ public:
         TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
-        frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
+        frame->Show();
+        if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
+            frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
@@ -90,7 +92,9 @@ public:
                                                         gtk_widget_get_allocated_width(owner) / 2,
                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
                         "native Settings label has real pointer coordinates");
-                const auto point = frame->ClientToScreen(wxPoint(x, y));
+                int rootX = 0, rootY = 0;
+                gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
+                const auto point = wxPoint(rootX + x, rootY + y);
                 const int scale = gtk_widget_get_scale_factor(owner);
                 DirectionMenu direction(*settings);
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
