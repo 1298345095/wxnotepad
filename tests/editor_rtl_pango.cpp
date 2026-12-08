@@ -30,8 +30,7 @@ public:
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
         if (std::chrono::steady_clock::now() >= deadline_ && phase_ < 3) {
             failure = "real keyboard must open the native Advanced Settings submenu";
-            std::fprintf(stderr, "menu timeout: phase=%d settings=%d advanced=%d selected=%p expected=%p
-", phase_, gtk_widget_get_mapped(settings_.m_menu), gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu), static_cast<void*>(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(settings_.m_menu))), static_cast<void*>(advanced_->GetMenuItem()));
+            std::fprintf(stderr, "menu timeout: phase=%d settings=%d advanced=%d selected=%p expected=%p\n", phase_, gtk_widget_get_mapped(settings_.m_menu), gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu), static_cast<void*>(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(settings_.m_menu))), static_cast<void*>(advanced_->GetMenuItem()));
             phase_ = 3;
         }
         if (phase_ == 0 && gtk_widget_get_mapped(settings_.m_menu)) {
