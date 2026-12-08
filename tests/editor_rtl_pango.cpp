@@ -265,8 +265,6 @@ public:
         gtk_range_get_slider_range(range_, &sliderStart, &sliderEnd);
         GdkRectangle rectangle{};
         gtk_range_get_range_rect(range_, &rectangle);
-        Require(sliderEnd > sliderStart && rectangle.width > sliderEnd - sliderStart,
-                "native scrollbar has a movable thumb within its actual trough");
         auto* widget = GTK_WIDGET(range_);
         int originX = 0, originY = 0;
         gdk_window_get_origin(gtk_widget_get_window(widget), &originX, &originY);
@@ -285,6 +283,8 @@ public:
                     gtk_adjustment_get_page_size(adjustment_),
                     static_cast<long long>(editor_.Send(Scintilla::Message::GetXOffset)),
                     gtk_widget_get_has_window(widget));
+        Require(sliderEnd > sliderStart && rectangle.width > sliderEnd - sliderStart,
+                "native scrollbar has a movable thumb within its actual trough");
         std::printf("Native horizontal drag: from=%d,%d to=%d,%d before=%.2f maximum=%.2f\n", fromX, y, toX, y,
                     Position(), Maximum());
         buttons_.clear();
