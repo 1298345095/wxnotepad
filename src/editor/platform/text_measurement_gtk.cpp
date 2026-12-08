@@ -466,7 +466,8 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     for (size_t position = 0; position < source.size();) {
         const auto value = g_utf8_get_char_validated(source.data() + position, source.size() - position);
         const bool valid = value != static_cast<gunichar>(-1) && value != static_cast<gunichar>(-2);
-        const auto length = valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) - source.data() - position) : 1;
+        const auto length = valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) -
+                                                       (source.data() + position)) : 1;
         const auto start = text.size();
         const bool tab = source[position] == '\t';
         // Pango handles horizontal tabs before shape attributes. Vertical tab
@@ -474,7 +475,7 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
         // width in single-paragraph mode. SOH similarly preserves NUL's BN class.
         if (tab)
             text += '\v';
-        else if (value == 0)
+        else if (source[position] == '\0')
             text += '\x01';
         else if (!valid)
             text += "\xef\xbf\xbc";
