@@ -115,6 +115,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
                   std::to_underlying(preferences.useInlineIME ? Scintilla::IMEInteraction::Inline
                                                               : Scintilla::IMEInteraction::Windowed));
 #endif
+    editor_->Send(Scintilla::Message::SetBidirectional, std::to_underlying(preferences.bidirectional));
     BindInitialWindowEvents(startInTray);
     InitializeColorMode(preferences);
     RestoreEditorPreferences(preferences);
@@ -714,6 +715,7 @@ bool EditorFrame::SaveSettings(bool explicitSave) {
     settings_->values.useInlineIME =
         editor_->Send(Scintilla::Message::GetIMEInteraction) == std::to_underlying(Scintilla::IMEInteraction::Inline);
 #endif
+    settings_->values.bidirectional = editor_->PreferredBidirectional();
     settings_->values.markLongLines = editor_->Send(Scintilla::Message::GetEdgeMode) != 0;
     settings_->values.showIndentGuides = editor_->Send(Scintilla::Message::GetIndentationGuides) != 0;
     wordWrap_.Capture(settings_->values, document_.FileVariables().wordWrap);
