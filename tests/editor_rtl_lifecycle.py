@@ -11,7 +11,6 @@ from resource_process import native_edit, wait_state
 from style_theme_process import ThemeAcceptance, close
 from temporary_directory import TemporaryDirectory
 
-
 CAPTIONS = ("None", "Left to Right", "Right to Left")
 
 
@@ -22,8 +21,7 @@ def direction(app, mode):
     found = [
         identity
         for identity, item in entries.items()
-        if item["path"].rsplit("/", 1)[0] == groups[0]
-        and item["label"].replace("&", "") == CAPTIONS[mode]
+        if item["path"].rsplit("/", 1)[0] == groups[0] and item["label"].replace("&", "") == CAPTIONS[mode]
     ]
     assert len(found) == 1, (mode, found)
     return found[0]
@@ -68,10 +66,7 @@ def child(fixture, parent, mode):
 def lifecycle(fixture):
     document = fixture.directory / "Mixed RTL independent bytes.txt"
     document.write_bytes(ORIGINAL_BYTES)
-    settings(fixture.config, 1033, "Bidirectional=1
-EditLayoutRTL=1
-FileWatchingMode=0
-")
+    settings(fixture.config, 1033, "Bidirectional=1\nEditLayoutRTL=1\nFileWatchingMode=0\n")
     app = fixture.launch(startup=document)
     try:
         checked(app, 1)
