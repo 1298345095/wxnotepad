@@ -1,4 +1,5 @@
 #include "file_helpers.h"
+#include "editor/editor_ids.h"
 #include "native_tree_input.h"
 #include "native_paint_helpers.h"
 #include "reference_capture/editor_rtl_pango.h"
@@ -339,6 +340,15 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
                     static_cast<long long>(editor->Send(GetCurrentPos)));
         Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
                 "disjoint visual selection copies its logical UTF-8 slice");
+        std::printf("Native occurrence input: options=%d count=%zu pending=%d at6=%lld fore=%llx alpha=%lld "
+                    "outline=%lld under=%lld\n",
+                    editor->Occurrences().Options(), editor->Occurrences().MatchCount(),
+                    editor->Occurrences().Pending(),
+                    static_cast<long long>(editor->Send(IndicatorValueAt, EditorIndicator::Occurrence, 6)),
+                    static_cast<unsigned long long>(editor->Send(IndicGetFore, EditorIndicator::Occurrence)),
+                    static_cast<long long>(editor->Send(IndicGetAlpha, EditorIndicator::Occurrence)),
+                    static_cast<long long>(editor->Send(IndicGetOutlineAlpha, EditorIndicator::Occurrence)),
+                    static_cast<long long>(editor->Send(IndicGetUnder, EditorIndicator::Occurrence)));
         const auto selectionPixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
         for (int y = 0; y < height; ++y) {
             const int center = (reference.selection.front().left + reference.selection.front().right) / 2;
