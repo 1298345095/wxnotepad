@@ -893,8 +893,13 @@ public:
             frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, EmphasizedSizeHundredths);
             frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, std::to_underlying(Scintilla::FontWeight::Bold));
         }
-        if (scrolling)
-            gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(frame->Editor()->GetHandle()), false);
+        if (scrolling) {
+            auto* window = GTK_SCROLLED_WINDOW(frame->Editor()->GetHandle());
+            GtkPolicyType horizontal{}, vertical{};
+            gtk_scrolled_window_get_policy(window, &horizontal, &vertical);
+            gtk_scrolled_window_set_overlay_scrolling(window, false);
+            gtk_scrolled_window_set_policy(window, GTK_POLICY_ALWAYS, vertical);
+        }
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
