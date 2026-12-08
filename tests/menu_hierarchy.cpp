@@ -212,12 +212,14 @@ void CheckMenu(EditorFrame* frame) {
 #ifdef __WXMSW__
     // Pinned Notepad4.rc: Font Quality follows Rendering Technology and has
     // its own Default command, separate from Scheme / Style Theme / Default.
-    Order(advanced, {"Rendering Technology", "Font Quality", "Use Inline Mode IME", "System Integration...",
-                     "Open Notepad4.ini"});
+    Order(advanced, {"Rendering Technology", "Font Quality", "RTL Layout (GDI)", "Use Inline Mode IME",
+                     "System Integration...", "Open Notepad4.ini"});
+    Order(Submenu(advanced, "RTL Layout (GDI)"), {"Other Window"});
     Order(Submenu(advanced, "Rendering Technology"), {"Legacy GDI", "Direct2D"});
     Order(Submenu(advanced, "Font Quality"), {"Default", "None", "Standard", "ClearType"});
 #else
-    Order(advanced, {"Open Notepad4.ini"});
+    Order(advanced, {"RTL Layout", "Open Notepad4.ini"});
+    Order(Submenu(advanced, "RTL Layout"), {"Other Window"});
 #endif
     Order(Submenu(bar->GetMenu(5), "Select and Edit Options"),
           {"Enable Multiple Selection", "Copy Selection As Find Text", "Copy Paste Buffer As Find Text",
