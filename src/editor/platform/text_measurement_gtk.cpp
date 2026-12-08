@@ -456,7 +456,7 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     pango_layout_set_auto_dir(layout, false);
     pango_layout_set_single_paragraph_mode(layout, true);
     // The core already chose this screen subline. Keep it unwrapped and apply
-    // leading alignment ourselves, including a negative offset for long RTL lines.
+    // leading alignment ourselves while keeping long RTL lines reachable.
     pango_layout_set_width(layout, -1);
 
     const auto source = line.Text();
