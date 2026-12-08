@@ -35,11 +35,16 @@ public:
         }
         if (phase_ == 0 && gtk_widget_get_mapped(settings_.m_menu)) {
             std::puts("native Settings mapped; selecting Advanced Settings");
-            phase_ = 1;
-            Send("key:d");
-        } else if (phase_ == 1) {
             phase_ = 2;
-            Send("key:Right");
+            auto* item = advanced_->GetMenuItem();
+            auto* popup = gtk_widget_get_toplevel(item);
+            int x = 0, y = 0, rootX = 0, rootY = 0;
+            Require(gtk_widget_translate_coordinates(item, popup, gtk_widget_get_allocated_width(item) / 2,
+                                                    gtk_widget_get_allocated_height(item) / 2, &x, &y),
+                    "mapped native Advanced Settings item has pointer coordinates");
+            gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
+            const int scale = gtk_widget_get_scale_factor(item);
+            Send(wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale));
         } else if (phase_ == 2 && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
             std::puts("native Advanced Settings mapped; inspecting direction entry");
             const auto* direction = Find(*advanced_->GetSubMenu(), "Bidirectional");
@@ -59,9 +64,9 @@ public:
     std::string failure;
 
 private:
-    void Send(const char* request) {
+    void Send(const wxString& request) {
         wxFFile output(driver_ + ".tmp", "wb");
-        Require(output.IsOpened() && output.Write(wxString::FromUTF8(request)), "write owned native menu gesture");
+        Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
         output.Close();
         Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
     }
