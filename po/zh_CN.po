@@ -176,6 +176,16 @@ msgstr "&Base64"
 msgid "&Bengali to Latin"
 msgstr "孟加拉文转拉丁字母(&B)"
 
+#. TRANSLATORS: Pango editor paragraph direction; Linux has no Direct2D backend.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional"
+msgstr "双向文本(&B)"
+
+#. TRANSLATORS: Original IDM_SET_BIDIRECTIONAL group, between RTL Layout and Inline IME.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional (Direct2D)"
+msgstr "双向文本(Direct2D)(&B)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDM_VIEW_MARGIN.
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
@@ -490,6 +500,10 @@ msgstr "语言(&L)"
 msgid "&Large File Mode"
 msgstr "大文件模式(&L)"
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Left to Right"
+msgstr "从左到右(&L)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_LEFT.
 #: src/app/dialogs/align_lines_dialog.cpp
 msgid "&Left."
@@ -793,6 +807,10 @@ msgstr "重用窗口(&R)"
 #: src/app/editor_frame_commands.cpp
 msgid "&Revert\tF5"
 msgstr "还原(&V)\tF5"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Right to Left"
+msgstr "从右到左(&R)"
 
 # Original: locale/zh-Hans/Notepad4.rc, IDD_ALIGN / IDC_ALIGN_RIGHT.
 #: src/app/dialogs/align_lines_dialog.cpp
