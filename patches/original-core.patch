@@ -915,7 +915,7 @@
 +			ScreenLineWidth(vsDraw, ll, subLine, rcLine.right), tabWidthMinimumPixels);
 +		const std::unique_ptr<IScreenLineLayout> layout = surface->Layout(&screenLine);
 +		const ForwardRange textRange(ll->SubLineRange(subLine, LineLayout::Scope::visibleOnly));
-+		textIntervals = layout->FindRangeIntervals(0, textRange.Length());
++		textIntervals = layout->FindRangeIntervals(0, static_cast<size_t>(textRange.Last() - textRange.First()));
 +		for (Interval &interval : textIntervals)
 +			interval = interval.Offset(xStart);
 +		std::sort(textIntervals.begin(), textIntervals.end(), [](const Interval &a, const Interval &b) {
