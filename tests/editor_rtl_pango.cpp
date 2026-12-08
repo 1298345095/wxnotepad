@@ -263,13 +263,22 @@ public:
                     Position(), Maximum());
         NativeTreeInput::Request(
             wxString::Format("tree-drag:%d,%d,%d,%d", fromX * scale, y * scale, toX * scale, y * scale));
-        NativeTreeInput::Wait(
-            [&] {
-                return nativeChanges_ > beforeNative && scrollEvents_ > beforeScroll &&
-                       std::abs(Position() - (right ? Maximum() : 0)) <= 1 &&
-                       std::abs(static_cast<double>(editor_.Send(Scintilla::Message::GetXOffset)) - Position()) <= 1;
-            },
-            "actual native thumb drag updates both GTK adjustment and editor scroll callback");
+        try {
+            NativeTreeInput::Wait(
+                [&] {
+                    return nativeChanges_ > beforeNative && scrollEvents_ > beforeScroll &&
+                           std::abs(Position() - (right ? Maximum() : 0)) <= 1 &&
+                           std::abs(static_cast<double>(editor_.Send(Scintilla::Message::GetXOffset)) - Position()) <=
+                               1;
+                },
+                "actual native thumb drag updates both GTK adjustment and editor scroll callback");
+        } catch (...) {
+            std::printf("Native horizontal drag failure: position=%.2f maximum=%.2f offset=%lld nativeChanges=%u..%u "
+                        "scrollEvents=%u..%u\n",
+                        Position(), Maximum(), static_cast<long long>(editor_.Send(Scintilla::Message::GetXOffset)),
+                        beforeNative, nativeChanges_, beforeScroll, scrollEvents_);
+            throw;
+        }
         NativePaint::Complete(&editor_);
     }
 
