@@ -530,12 +530,26 @@ def startup(fixture, args):
                 native.state({"caret_position": byte})
             actual = native.caret()
             expected_x = origin_x + reference["carets"][index]["x"]
-            observations.append({"utf8_byte": byte, "actual": actual, "expected_x": expected_x})
+            observations.append(
+                {
+                    "utf8_byte": byte,
+                    "actual": actual,
+                    "expected_x": expected_x,
+                    "expected_absolute_x": text_left + reference["carets"][index]["x"],
+                }
+            )
         record(fixture.logs / "native-caret-geometry.json", observations)
         screenshot_windows(native.user, native.frame, fixture.logs / "true-rtl-native-layout.png", presented=True)
         assert all(
             abs(item["actual"]["x"] - item["expected_x"]) <= CARET_ROUNDING_TOLERANCE_PIXELS for item in observations
         ), ("Native caret geometry must match independent explicit base RTL", observations)
+        assert all(
+            abs(item["actual"]["x"] - item["expected_absolute_x"]) <= CARET_ROUNDING_TOLERANCE_PIXELS
+            for item in observations
+        ), (
+            "Absolute native caret geometry must match the public viewport and independent explicit base RTL",
+            observations,
+        )
         compare_paint(native, reference, text_left, text_width, bounds.right)
         clicks = []
         for probe in reference["probes"]:
