@@ -174,3 +174,5 @@ add_subdirectory(tests/other_window_rtl_process)
 add_subdirectory(tests/editor_rtl_pango)
 
 add_subdirectory(tests/editor_rtl)
+
+add_subdirectory(tests/editor_rtl_lifecycle)
