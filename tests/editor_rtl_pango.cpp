@@ -79,12 +79,21 @@ public:
         TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
-        frame->Show();
+        frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
-                DirectionMenu direction(*frame->GetMenuBar()->GetMenu(5));
-                NativeKeys::Shortcut(frame, 'I', false, true);
+                auto* settings = frame->GetMenuBar()->GetMenu(5);
+                auto* owner = settings->m_owner;
+                int x = 0, y = 0;
+                Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
+                                                        gtk_widget_get_allocated_width(owner) / 2,
+                                                        gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                        "native Settings label has real pointer coordinates");
+                const auto point = frame->ClientToScreen(wxPoint(x, y));
+                const int scale = gtk_widget_get_scale_factor(owner);
+                DirectionMenu direction(*settings);
+                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
                 std::puts("PASS: native Pango direction entry is available");
