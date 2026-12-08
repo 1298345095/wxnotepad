@@ -208,10 +208,10 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         editor->Send(StyleGetFont, 5, reinterpret_cast<intptr_t>(name.data()));
         name.pop_back();
         std::printf("Styled input: at4=%lld font=%s size=%lld weight=%lld\n",
-                    static_cast<long long>(editor->Send(GetStyleAt, 4)), name.c_str(),
+                    static_cast<long long>(editor->Send(GetStyleIndexAt, 4)), name.c_str(),
                     static_cast<long long>(editor->Send(StyleGetSizeFractional, 5)),
                     static_cast<long long>(editor->Send(StyleGetWeight, 5)));
-        Require(editor->Send(GetStyleAt, 4) == 5 && name == "DejaVu Serif" &&
+        Require(editor->Send(GetStyleIndexAt, 4) == 5 && name == "DejaVu Serif" &&
                     editor->Send(StyleGetSizeFractional, 5) == 1600 &&
                     editor->Send(StyleGetWeight, 5) == std::to_underlying(Scintilla::FontWeight::Bold),
                 "public style setup remains applied before comparing native shaped output");
