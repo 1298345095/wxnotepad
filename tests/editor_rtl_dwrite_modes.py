@@ -217,7 +217,12 @@ def wide_stage(native, args, mode, name, errors):
                 }
             )
             clicks.append(
-                {"reference": probe, "x_offset": offset, "client_x": x, "actual_byte": native.app.state["caret_position"]}
+                {
+                    "reference": probe,
+                    "x_offset": offset,
+                    "client_x": x,
+                    "actual_byte": native.app.state["caret_position"],
+                }
             )
         record(native.fixture.logs / (name + "-hits.json"), clicks)
     else:
