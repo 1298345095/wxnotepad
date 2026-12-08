@@ -189,7 +189,7 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
-void Geometry(EditorFrame& frame, std::string_view sample) {
+void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
@@ -199,7 +199,7 @@ void Geometry(EditorFrame& frame, std::string_view sample) {
         textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
     const int width = editor->GetClientSize().x - textLeft - static_cast<int>(editor->Send(GetMarginRight));
     const int height = static_cast<int>(editor->Send(TextHeight, 0));
-    const auto reference = PangoReference::Shape(sample, width, height);
+    const auto reference = PangoReference::Shape(sample, width, height, tabs ? 4 : 0);
     Require(reference.first > reference.hebrew, "independent native RTL reference places Latin after Hebrew");
     const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
     std::vector<bool> actual(width);
@@ -225,6 +225,14 @@ void Geometry(EditorFrame& frame, std::string_view sample) {
                 static_cast<long long>(editor->Send(GetBidirectional)));
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
+    for (const auto hit : reference.tabHits) {
+        const auto point = editor->ClientToScreen(wxPoint(textLeft + hit.x, height / 2));
+        const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+        NativeTreeInput::Wait(
+            [editor, hit] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(hit.position); },
+            "native tab-half pointer hit agrees with independent Pango insertion boundary");
+    }
     const auto point =
         editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
@@ -251,7 +259,10 @@ public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         const bool settingsScenario = argc == 3 && argv[1] == "--settings";
-        const std::string sample = argc == 2 && argv[1] == "--arabic" ? "abc سلام 123" : "abc אבג 123";
+        const bool tabs = argc == 2 && argv[1] == "--tabs";
+        const std::string sample = tabs                                 ? "abc\tאבג 123"
+                                   : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
+                                                                        : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
@@ -266,10 +277,12 @@ public:
         frame->Editor()->SetFontSettings(fonts);
         ApplyFontSettings(*frame->Editor(), SyntaxLanguage::PlainText);
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
+        frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
+        frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
                 auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -287,7 +300,7 @@ public:
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
-                Geometry(*frame, sample);
+                Geometry(*frame, sample, tabs);
                 if (settingsScenario) {
                     NativeKeys::Shortcut(frame, WXK_F7, false);
                     std::puts("actual F7 Save Settings Now shortcut completed");
