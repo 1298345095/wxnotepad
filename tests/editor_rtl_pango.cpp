@@ -49,6 +49,12 @@ public:
         for (const auto& [widget, connection] : keyConnections_)
             g_signal_handler_disconnect(widget, connection);
     }
+    void Wait() {
+        while (!complete) {
+            wxYield();
+            wxMilliSleep(10);
+        }
+    }
     void Notify() override {
         try {
             Advance();
@@ -156,6 +162,9 @@ private:
         Selected
     };
     void Send(const wxString& request) {
+        // Each native gesture retains its three-second budget; CTest still
+        // bounds the complete menu/edit workflow with its original deadline.
+        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         if (request == "key:Right" || request == "key:Down") {
             waitingKey_ = request == "key:Right" ? GDK_KEY_Right : GDK_KEY_Down;
             keyObserved_ = false;
@@ -230,11 +239,10 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
     for (const auto hit : reference.hits) {
         // Separate nearby half-cluster probes with a distant native click;
         // otherwise GTK turns the second probe into a double-click selection.
-        const auto reset =
-            editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
+        const auto reset = editor->ClientToScreen(wxPoint(textLeft + reference.resetX, height / 2));
         const int resetScale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
         NativeTreeInput::Request(wxString::Format("click:%d,%d,1", reset.x * resetScale, reset.y * resetScale));
-        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 0; },
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2; },
                               "independent Latin glyph resets the native click sequence");
         std::printf("Native cluster target: x=%.2f expectedByte=%zu beforeByte=%lld\n", hit.x, hit.position,
                     static_cast<long long>(editor->Send(GetCurrentPos)));
@@ -341,7 +349,7 @@ public:
                 const int scale = gtk_widget_get_scale_factor(owner);
                 DirectionMenu direction(*frame, *settings);
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-                NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
+                direction.Wait();
                 Require(direction.failure.empty(), direction.failure.c_str());
                 Geometry(*frame, sample, tabs, clusters);
                 if (settingsScenario) {

@@ -18,6 +18,7 @@ struct Line {
     double hebrew = 0;
     double firstCharacterWidth = 0;
     double baseline = 0;
+    double resetX = 0;
     std::vector<Hit> hits;
 };
 inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false) {
@@ -64,6 +65,9 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     result.hebrew = static_cast<double>(hebrew.x) / PANGO_SCALE;
     result.firstCharacterWidth = static_cast<double>(next.x - first.x) / PANGO_SCALE;
     result.baseline = static_cast<double>(pango_layout_get_baseline(layout)) / PANGO_SCALE;
+    PangoRectangle reset{};
+    pango_layout_index_to_pos(layout, 2, &reset);
+    result.resetX = static_cast<double>(reset.x + reset.width / 4) / PANGO_SCALE;
     if (tabCharacters) {
         PangoRectangle tab{};
         pango_layout_index_to_pos(layout, 3, &tab);
