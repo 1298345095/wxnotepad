@@ -245,6 +245,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
             return 0;
         }
+        if (message == Message::SetBidirectional) {
+            // The pinned Windows host accepts bidi only on DirectWrite. Keep
+            // the retained preference in EditorControl separate from this value.
+            if (technology == Scintilla::Technology::Default)
+                SetAppearance(bidirectional, Scintilla::Bidirectional::Disabled);
+            else if (wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
+                SetAppearance(bidirectional, static_cast<Scintilla::Bidirectional>(wParam));
+            return 0;
+        }
 #endif
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);

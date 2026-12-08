@@ -979,3 +979,100 @@
  }
  
  void EditModel::SetDefaultFoldDisplayText(const char *text) {
+--- a/scintilla/win32/SurfaceD2D.cxx
++++ b/scintilla/win32/SurfaceD2D.cxx
+@@ -359,8 +359,10 @@
+ }
+ 
+ class BlobInline;
++class ScreenLineLayout;
+ 
+ class SurfaceD2D final : public Surface {
++	friend class ScreenLineLayout;
+ 	// Text measuring surface: both pRenderTarget and pBitmapRenderTarget are null.
+ 	// Window surface: pRenderTarget is valid but not pBitmapRenderTarget.
+ 	// Bitmap drawing surface: both pRenderTarget and pBitmapRenderTarget are valid and the same.
+@@ -1047,6 +1049,10 @@
+ }
+ 
+ class ScreenLineLayout final : public IScreenLineLayout {
++	SurfaceD2D &surface;
++	XYPOSITION height = 0;
++	FLOAT baseline = 0;
++	FontQuality fontQuality = FontQuality::QualityDefault;
+ 	std::string text;
+ 	std::wstring buffer;
+ 	std::vector<BlobInline> blobs;
+@@ -1056,7 +1062,7 @@
+ 	static std::wstring ReplaceRepresentation(std::string_view text);
+ 	static UINT32 GetPositionInLayout(std::string_view text, size_t position) noexcept;
+ public:
+-	explicit ScreenLineLayout(const IScreenLine *screenLine);
++	ScreenLineLayout(const IScreenLine *screenLine, SurfaceD2D &surface_);
+ 	// Deleted so ScreenLineLayout objects can not be copied
+ 	ScreenLineLayout(const ScreenLineLayout &) = delete;
+ 	ScreenLineLayout(ScreenLineLayout &&) = delete;
+@@ -1066,6 +1072,7 @@
+ 	size_t PositionFromX(XYPOSITION xDistance, bool charPosition) noexcept override;
+ 	XYPOSITION XFromPosition(size_t caretPosition) noexcept override;
+ 	std::vector<Interval> FindRangeIntervals(size_t start, size_t end) override;
++	bool DrawText(Point origin, XYPOSITION ybase, size_t start, size_t end, ColourRGBA fore) override;
+ };
+ 
+ // Each char can have its own style, so we fill the textLayout with the textFormat of each char
+@@ -1157,7 +1164,7 @@
+ 	return static_cast<UINT32>(UTF16Length(textUptoPosition));
+ }
+ 
+-ScreenLineLayout::ScreenLineLayout(const IScreenLine *screenLine) {
++ScreenLineLayout::ScreenLineLayout(const IScreenLine *screenLine, SurfaceD2D &surface_) : surface(surface_) {
+ 	// If the text is empty, then no need to go through this function
+ 	if (!screenLine || !screenLine->Length()) {
+ 		return;
+@@ -1184,8 +1191,19 @@
+ 		return;
+ 	}
+ 
+-	// Fill the textLayout chars with their own formats
++	// Set direction on this owned layout, never on the shared font format used
++	// by concurrent width measurements. Native leading alignment follows it.
++	textLayout->SetReadingDirection(surface.mode.bidirectional == Bidirectional::R2L ?
++		DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
++	textLayout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+ 	FillTextLayoutFormats(screenLine, textLayout.Get(), blobs);
++	height = screenLine->Height();
++	baseline = pfm->yAscent;
++	fontQuality = pfm->extraFontFlag;
++	DWRITE_LINE_METRICS metrics{};
++	UINT32 count = 0;
++	if (SUCCEEDED(textLayout->GetLineMetrics(&metrics, 1, &count)))
++		baseline = metrics.baseline;
+ }
+ 
+ // Get the position from the provided x
+@@ -1325,8 +1343,24 @@
+ 	return ret;
+ }
+ 
++bool ScreenLineLayout::DrawText(Point origin, XYPOSITION ybase, size_t start, size_t end, ColourRGBA fore) {
++	if (!textLayout || !surface.pRenderTarget)
++		return false;
++	surface.SetFontQuality(fontQuality);
++	surface.D2DPenColourAlpha(fore);
++	const D2D1_POINT_2F drawOrigin = DPointFromPoint(Point(origin.x, ybase - baseline));
++	for (const Interval &interval : FindRangeIntervals(start, end)) {
++		const D2D1_RECT_F clip = RectangleFromPRectangle(
++			PRectangle(origin.x + interval.left, origin.y, origin.x + interval.right, origin.y + height));
++		surface.pRenderTarget->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
++		surface.pRenderTarget->DrawTextLayout(drawOrigin, textLayout.Get(), surface.pBrush.Get(), d2dDrawTextOptions);
++		surface.pRenderTarget->PopAxisAlignedClip();
++	}
++	return true;
++}
++
+ std::unique_ptr<IScreenLineLayout> SurfaceD2D::Layout(const IScreenLine *screenLine) {
+-	return std::make_unique<ScreenLineLayout>(screenLine);
++	return std::make_unique<ScreenLineLayout>(screenLine, *this);
+ }
+ 
+ void SurfaceD2D::DrawTextCommon(PRectangle rc, const Font *font_, XYPOSITION ybase, std::string_view text, int codePageOverride, UINT fuOptions) {
