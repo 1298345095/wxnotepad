@@ -25,6 +25,7 @@ wxString Click(GtkWidget* item) {
             "mapped native menu item has pointer coordinates");
     gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
     const int scale = gtk_widget_get_scale_factor(item);
+    std::printf("native pointer item=%s at %d,%d\n", gtk_menu_item_get_label(GTK_MENU_ITEM(item)), rootX + x, rootY + y);
     return wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale);
 }
 // GTK runs native menus in a nested event loop. Continue real keyboard input
@@ -57,9 +58,12 @@ public:
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
                 step_ = Step::CloseAdvanced;
             } else {
-                step_ = Step::Direction;
+                step_ = Step::OpenDirection;
                 Send(Click(direction_->GetMenuItem()));
             }
+        } else if (step_ == Step::OpenDirection) {
+            step_ = Step::Direction;
+            if (!gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) Send("key:Right");
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
@@ -81,7 +85,7 @@ public:
     std::string failure;
 
 private:
-    enum class Step { Settings, Advanced, Direction, CloseAdvanced, CloseSettings, Selected };
+    enum class Step { Settings, Advanced, OpenDirection, Direction, CloseAdvanced, CloseSettings, Selected };
     void Send(const wxString& request) {
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
