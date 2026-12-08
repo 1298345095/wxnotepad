@@ -412,6 +412,7 @@ public:
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         if (styled) {
             using enum Scintilla::Message;
+            frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
