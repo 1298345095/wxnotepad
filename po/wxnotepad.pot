@@ -168,6 +168,16 @@ msgstr ""
 msgid "&Bengali to Latin"
 msgstr ""
 
+#. TRANSLATORS: Pango editor paragraph direction; Linux has no Direct2D backend.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional"
+msgstr ""
+
+#. TRANSLATORS: Original IDM_SET_BIDIRECTIONAL group, between RTL Layout and Inline IME.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Bidirectional (Direct2D)"
+msgstr ""
+
 #: src/app/editor_frame_view_commands.cpp
 msgid "&Bookmark Margin\tCtrl+Shift+M"
 msgstr ""
@@ -454,6 +464,10 @@ msgstr ""
 msgid "&Large File Mode"
 msgstr ""
 
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Left to Right"
+msgstr ""
+
 #: src/app/dialogs/align_lines_dialog.cpp
 msgid "&Left."
 msgstr ""
@@ -734,6 +748,10 @@ msgstr ""
 
 #: src/app/editor_frame_commands.cpp
 msgid "&Revert\tF5"
+msgstr ""
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Right to Left"
 msgstr ""
 
 #: src/app/dialogs/align_lines_dialog.cpp
