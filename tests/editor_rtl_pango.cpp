@@ -326,7 +326,8 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         std::printf("Native disjoint copy: text=%s anchor=%lld caret=%lld\n", selected.GetText().utf8_str().data(),
                     static_cast<long long>(editor->Send(GetAnchor)),
                     static_cast<long long>(editor->Send(GetCurrentPos)));
-        Require(copiedSelection && selected.GetText() == "c /*א", "disjoint visual selection copies its logical slice");
+        Require(copiedSelection && selected.GetText().ToStdString(wxConvUTF8) == "c /*א",
+                "disjoint visual selection copies its logical UTF-8 slice");
         const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
         for (const auto range : reference.selection) {
             const int center = (range.left + range.right) / 2;
