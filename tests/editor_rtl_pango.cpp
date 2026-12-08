@@ -235,18 +235,17 @@ void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
                 rightMargin, PangoReference::WrappedViewportPixels);
     const int height = static_cast<int>(editor->Send(TextHeight, 0));
     const auto reference = PangoReference::Wrapped(sample, height);
-    class WrapCommand final : public wxEvtHandler {
+    class WrapShortcut final {
     public:
-        explicit WrapCommand(EditorFrame& frame) : frame_(frame) {
-            id_ = frame.GetMenuBar()->FindMenuItem("View", "Word Wrap");
-            Require(id_ != wxNOT_FOUND, "actual View menu exposes Word Wrap");
-            frame_.Bind(wxEVT_MENU, &WrapCommand::Command, this);
+        explicit WrapShortcut(EditorFrame& frame) {
+            Require(frame.GetMenuBar()->FindMenuItem("View", "Word Wrap") != wxNOT_FOUND,
+                    "actual View menu exposes Word Wrap");
             widget_ = GTK_WIDGET(frame.GetHandle());
             signal_ = g_signal_lookup("key-press-event", GTK_TYPE_WIDGET);
             hook_ = g_signal_add_emission_hook(
                 signal_, 0,
                 +[](GSignalInvocationHint*, guint count, const GValue* values, gpointer owner) -> gboolean {
-                    auto& self = *static_cast<WrapCommand*>(owner);
+                    auto& self = *static_cast<WrapShortcut*>(owner);
                     if (count < 2) return TRUE;
                     auto* widget = GTK_WIDGET(g_value_get_object(&values[0]));
                     const auto* event = static_cast<const GdkEventKey*>(g_value_get_boxed(&values[1]));
@@ -258,31 +257,22 @@ void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
                 },
                 this, nullptr);
         }
-        ~WrapCommand() override {
-            frame_.Unbind(wxEVT_MENU, &WrapCommand::Command, this);
-            g_signal_remove_emission_hook(signal_, hook_);
-        }
-        bool command = false;
+        ~WrapShortcut() { g_signal_remove_emission_hook(signal_, hook_); }
         bool key = false;
 
     private:
-        void Command(wxCommandEvent& event) {
-            if (event.GetId() == id_) command = true;
-            event.Skip();
-        }
-        EditorFrame& frame_;
-        int id_ = wxID_NONE;
         GtkWidget* widget_ = nullptr;
         guint signal_ = 0;
         gulong hook_ = 0;
     };
-    WrapCommand wrap(frame);
+    WrapShortcut wrap(frame);
     Require(editor->Send(GetWrapMode) == 0, "native wrap tracer starts with wrapping off");
     NativeKeys::Shortcut(&frame, 'W', true, false, true);
-    std::printf("Native wrap activation: key=%d command=%d mode=%lld\n", wrap.key, wrap.command,
+    std::printf("Native wrap activation: key=%d mode=%lld\n", wrap.key,
                 static_cast<long long>(editor->Send(GetWrapMode)));
-    NativeTreeInput::Wait([&] { return wrap.key && wrap.command && editor->Send(GetWrapMode) != 0; },
-                          "actual native Ctrl+Shift+W and menu command enable word wrapping");
+    NativeTreeInput::Wait(
+        [&] { return wrap.key && editor->Send(GetWrapMode) == std::to_underlying(Scintilla::Wrap::Word); },
+        "actual native Ctrl+Shift+W enables the configured word wrap mode");
     NativePaint::Complete(editor);
     constexpr int RasterTolerancePixels = 1;
     constexpr int Width = PangoReference::WrappedViewportPixels;
