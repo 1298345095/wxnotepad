@@ -228,6 +228,14 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
     for (const auto hit : reference.hits) {
+        // Separate nearby half-cluster probes with a distant native click;
+        // otherwise GTK turns the second probe into a double-click selection.
+        const auto reset =
+            editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
+        const int resetScale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", reset.x * resetScale, reset.y * resetScale));
+        NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 0; },
+                              "independent Latin glyph resets the native click sequence");
         std::printf("Native cluster target: x=%.2f expectedByte=%zu beforeByte=%lld\n", hit.x, hit.position,
                     static_cast<long long>(editor->Send(GetCurrentPos)));
         const auto point = editor->ClientToScreen(wxPoint(textLeft + hit.x, height / 2));
@@ -238,7 +246,9 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
                 [editor, hit] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(hit.position); },
                 "native cluster pointer hit agrees with independent Pango UTF-8 insertion boundary");
         } catch (...) {
-            std::printf("Native cluster actualByte=%lld\n", static_cast<long long>(editor->Send(GetCurrentPos)));
+            std::printf("Native cluster actualByte=%lld anchor=%lld\n",
+                        static_cast<long long>(editor->Send(GetCurrentPos)),
+                        static_cast<long long>(editor->Send(GetAnchor)));
             throw;
         }
     }
