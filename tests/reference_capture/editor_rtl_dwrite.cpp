@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 #include <stdexcept>
 #include <vector>
@@ -15,6 +16,10 @@
 namespace {
 using Microsoft::WRL::ComPtr;
 constexpr wchar_t Text[] = L"abc \u05d0\u05d1\u05d2 123";
+constexpr wchar_t MixedText[] = L"\u05d0\u05d1\u05d2 \u0633\u0644\u0627\u0645 abc 123 | "
+                                L"\u05d0\u05d1\u05d2 \u0633\u0644\u0627\u0645 abc 123 | "
+                                L"\u05d0\u05d1\u05d2 \u0633\u0644\u0627\u0645 abc 123 | "
+                                L"\u05d0\u05d1\u05d2 \u0633\u0644\u0627\u0645 abc 123";
 constexpr wchar_t Font[] = L"Segoe UI";
 constexpr UINT32 TextLength = static_cast<UINT32>(std::size(Text) - 1);
 constexpr float Points = 16.0F;
@@ -185,7 +190,16 @@ void PrintPaint(IDWriteFactory& factory, IDWriteTextLayout& layout, float layout
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 3) throw std::runtime_error("usage: editor_rtl_dwrite DPI WIDTH_PIXELS");
+        if (argc < 3 || argc > 5)
+            throw std::runtime_error("usage: editor_rtl_dwrite DPI WIDTH_PIXELS [LTR|RTL] [mixed]");
+        const bool optional = argc > 3;
+        const bool ltr = optional && std::strcmp(argv[3], "LTR") == 0;
+        if (optional && !ltr && std::strcmp(argv[3], "RTL") != 0)
+            throw std::runtime_error("optional direction must be LTR or RTL");
+        const bool mixed = argc == 5;
+        if (mixed && std::strcmp(argv[4], "mixed") != 0) throw std::runtime_error("optional sample must be mixed");
+        const wchar_t* text = mixed ? MixedText : Text;
+        const UINT32 textLength = mixed ? static_cast<UINT32>(std::size(MixedText) - 1) : TextLength;
         const float dpi = std::strtof(argv[1], nullptr);
         const float width = std::strtof(argv[2], nullptr);
         if (dpi <= 0 || width < 100) throw std::runtime_error("invalid fixed native dimensions");
@@ -195,25 +209,26 @@ int main(int argc, char** argv) {
         ComPtr<IDWriteTextFormat> format;
         Check(factory->CreateTextFormat(Font, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                         DWRITE_FONT_STRETCH_NORMAL, Points * dpi / PointsPerInch, L"en-US", &format));
-        Check(format->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT));
+        Check(format->SetReadingDirection(ltr ? DWRITE_READING_DIRECTION_LEFT_TO_RIGHT
+                                              : DWRITE_READING_DIRECTION_RIGHT_TO_LEFT));
         Check(format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING));
         Check(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
         ComPtr<IDWriteTextLayout> layout;
-        Check(factory->CreateTextLayout(Text, TextLength, format.Get(), width, LayoutHeight, &layout));
+        Check(factory->CreateTextLayout(text, textLength, format.Get(), width, LayoutHeight, &layout));
         DWRITE_TEXT_METRICS metrics{};
         Check(layout->GetMetrics(&metrics));
-        std::printf("{\"source\":\"Windows SDK DirectWrite, independent explicit base RTL\","
+        std::printf("{\"source\":\"Windows SDK DirectWrite, independent explicit base %s\","
                     "\"font\":\"Segoe UI\",\"points\":16,\"dpi\":%.6f,\"layout_width\":%.6f,"
                     "\"text_width\":%.6f,\"carets\":[",
-                    dpi, width, metrics.widthIncludingTrailingWhitespace);
-        for (UINT32 position = 0; position <= TextLength; ++position) {
+                    ltr ? "LTR" : "RTL", dpi, width, metrics.widthIncludingTrailingWhitespace);
+        for (UINT32 position = 0; position <= textLength; ++position) {
             float x = 0, y = 0;
             DWRITE_HIT_TEST_METRICS hit{};
             Check(layout->HitTestTextPosition(position, FALSE, &x, &y, &hit));
             std::printf("%s{\"utf16\":%u,\"x\":%.6f,\"y\":%.6f}", position ? "," : "", position, x, y);
         }
         std::printf("],\"probes\":[");
-        for (UINT32 position = 0; position < TextLength; ++position) {
+        for (UINT32 position = 0; position < textLength; ++position) {
             float x = 0, y = 0;
             DWRITE_HIT_TEST_METRICS cluster{};
             Check(layout->HitTestTextPosition(position, FALSE, &x, &y, &cluster));
@@ -229,17 +244,22 @@ int main(int argc, char** argv) {
                         probeY, cluster.bidiLevel);
         }
         std::printf("],\"ranges\":[");
-        // Fixed logical Hebrew slice (UTF-16 4..7), independently of product byte positions.
+        // Fixed logical Hebrew slice, independently of product byte positions.
+        const UINT32 hebrewStart = mixed ? 0 : 4;
         UINT32 count = 0;
-        layout->HitTestTextRange(4, 3, 0, 0, nullptr, 0, &count);
+        layout->HitTestTextRange(hebrewStart, 3, 0, 0, nullptr, 0, &count);
         std::vector<DWRITE_HIT_TEST_METRICS> ranges(count);
-        Check(layout->HitTestTextRange(4, 3, 0, 0, ranges.data(), count, &count));
+        Check(layout->HitTestTextRange(hebrewStart, 3, 0, 0, ranges.data(), count, &count));
         for (UINT32 index = 0; index < count; ++index) {
             const auto& range = ranges[index];
             std::printf("%s{\"utf16\":%u,\"length\":%u,\"left\":%.6f,\"width\":%.6f}", index ? "," : "",
                         range.textPosition, range.length, range.left, range.width);
         }
         std::printf("]");
+        if (optional) {
+            std::printf(",\"base_direction\":\"%s\",\"sample\":\"%s\",\"utf16_length\":%u,\"layout_left\":%.6f",
+                        ltr ? "LTR" : "RTL", mixed ? "mixed" : "original", textLength, metrics.left);
+        }
         PrintPaint(*factory.Get(), *layout.Get(), width);
         std::printf("}\n");
         return 0;
