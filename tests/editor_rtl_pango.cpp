@@ -33,12 +33,17 @@ wxString Click(GtkWidget* item) {
 // from the timer while the opening shortcut waits for its native release.
 class DirectionMenu final : public wxTimer {
 public:
-    explicit DirectionMenu(wxMenu& settings) : settings_(settings) {
+    DirectionMenu(EditorFrame& frame, wxMenu& settings) : frame_(frame), settings_(settings) {
         advanced_ = Find(settings_, "Advanced Settings");
         Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
         Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &driver_), "native menu requires private display driver");
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        frame_.Bind(wxEVT_MENU, &DirectionMenu::Command, this);
         Start(10);
+    }
+    ~DirectionMenu() override {
+        Stop();
+        frame_.Unbind(wxEVT_MENU, &DirectionMenu::Command, this);
     }
     void Notify() override {
         try {
@@ -52,7 +57,8 @@ public:
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
-        if (std::chrono::steady_clock::now() >= deadline_ && step_ < Step::CloseAdvanced) {
+        if (std::chrono::steady_clock::now() >= deadline_ && failure.empty() &&
+            (step_ < Step::CloseAdvanced || (step_ == Step::Selected && !activated_))) {
             failure = "real pointer must open the native paragraph direction choices";
             step_ = Step::CloseAdvanced;
         }
@@ -78,6 +84,7 @@ public:
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
+            command_ = rtl->GetId();
             if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(settings_.m_menu))) {
                 step_ = Step::Selected;
                 std::puts("native Right to Left leaf clicked");
@@ -111,7 +118,10 @@ public:
         } else if (step_ == Step::CloseSettings) {
             step_ = Step::Selected;
             Send("key:Escape");
-        } else if (step_ == Step::Selected && !gtk_widget_get_mapped(settings_.m_menu)) {
+        } else if (step_ == Step::Selected && (activated_ || !failure.empty()) &&
+                   !gtk_widget_get_mapped(settings_.m_menu) &&
+                   !gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu) &&
+                   (!direction_ || !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))) {
             Stop();
             complete = true;
         }
@@ -120,6 +130,13 @@ public:
     std::string failure;
 
 private:
+    void Command(wxCommandEvent& event) {
+        if (event.GetId() == command_) {
+            activated_ = true;
+            std::puts("actual native Right to Left menu command dispatched");
+        }
+        event.Skip();
+    }
     enum class Step {
         Settings,
         Advanced,
@@ -137,6 +154,7 @@ private:
         output.Close();
         Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
     }
+    EditorFrame& frame_;
     wxMenu& settings_;
     wxMenuItem* advanced_ = nullptr;
     wxMenuItem* direction_ = nullptr;
@@ -144,6 +162,8 @@ private:
     std::chrono::steady_clock::time_point deadline_;
     Step step_ = Step::Settings;
     int directionSteps_ = 0;
+    int command_ = wxID_NONE;
+    bool activated_ = false;
 };
 void Geometry(EditorFrame& frame) {
     using enum Scintilla::Message;
@@ -236,7 +256,7 @@ public:
                 gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
                 const auto point = wxPoint(rootX + x, rootY + y);
                 const int scale = gtk_widget_get_scale_factor(owner);
-                DirectionMenu direction(*settings);
+                DirectionMenu direction(*frame, *settings);
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
