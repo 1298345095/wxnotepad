@@ -76,9 +76,13 @@ public:
             step_ = Step::CloseAdvanced;
         }
         if (step_ == Step::Settings && gtk_widget_get_mapped(settings_.m_menu)) {
+            if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) &&
+                !SelectWithKeys(settings_, *advanced_))
+                return;
             std::puts("native Settings mapped; selecting Advanced Settings");
             step_ = Step::Advanced;
-            Send(Click(advanced_->GetMenuItem()));
+            Send(GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ? wxString("key:Right")
+                                                                                  : Click(advanced_->GetMenuItem()));
         } else if (step_ == Step::Advanced && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
             std::puts("native Advanced Settings mapped; inspecting direction entry");
             direction_ = Find(*advanced_->GetSubMenu(), "Bidirectional");
@@ -86,9 +90,13 @@ public:
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
                 step_ = Step::CloseAdvanced;
             } else {
+                if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) &&
+                    !SelectWithKeys(*advanced_->GetSubMenu(), *direction_))
+                    return;
                 ObserveKeys(direction_->GetSubMenu()->m_menu);
-                step_ = Step::OpenDirection;
-                Send(Click(direction_->GetMenuItem()));
+                const bool wayland = GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu));
+                step_ = wayland ? Step::Direction : Step::OpenDirection;
+                Send(wayland ? wxString("key:Right") : Click(direction_->GetMenuItem()));
             }
         } else if (step_ == Step::OpenDirection) {
             step_ = Step::Direction;
@@ -144,6 +152,16 @@ public:
     std::string failure;
 
 private:
+    bool SelectWithKeys(wxMenu& menu, wxMenuItem& item) {
+        if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(menu.m_menu)) == item.GetMenuItem()) {
+            menuSteps_ = 0;
+            return true;
+        }
+        Require(menuSteps_ < menu.GetMenuItemCount(), "native arrows reach the requested submenu item");
+        ++menuSteps_;
+        Send("key:Down");
+        return false;
+    }
     void Command(wxCommandEvent& event) {
         if (event.GetId() == command_) {
             activated_ = true;
@@ -193,6 +211,7 @@ private:
     std::chrono::steady_clock::time_point deadline_;
     Step step_ = Step::Settings;
     int directionSteps_ = 0;
+    size_t menuSteps_ = 0;
     int command_ = wxID_NONE;
     bool activated_ = false;
     guint waitingKey_ = 0;
@@ -412,6 +431,9 @@ public:
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         if (styled) {
             using enum Scintilla::Message;
+            // Keep the exact selection-colour oracle independent of optional overlays.
+            frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
+            frame->Editor()->Occurrences().SetOptions(0);
             constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
