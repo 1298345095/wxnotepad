@@ -504,6 +504,21 @@ void EditorControl::SetIndentationWidths(int tabWidth, int indentWidth) {
     core_->UpdateWrapLayout();
 }
 
+#ifdef __WXMSW__
+void EditorControl::SetEditLayoutRTL(bool enabled) {
+    editLayoutRTL_ = enabled;
+    ApplyEditLayoutDirection();
+}
+
+void EditorControl::ApplyEditLayoutDirection() {
+    const bool mirror = editLayoutRTL_ && core_->WndProc(Message::GetTechnology, 0, 0) ==
+                                              std::to_underlying(Scintilla::Technology::Default);
+    // wxMSW updates the existing HWND's WS_EX_LAYOUTRTL and refreshes it.
+    // Keep the document, editor control and active input context alive.
+    SetLayoutDirection(mirror ? wxLayout_RightToLeft : wxLayout_LeftToRight);
+}
+#endif
+
 bool EditorControl::CanPasteText(bool clipboardHasText) const noexcept {
     return core_->CanPasteText(clipboardHasText);
 }
@@ -518,8 +533,12 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     }
     core_->SelectionRevision();
     const auto result = core_->WndProc(message, wParam, lParam);
-    if (message == Message::SetTechnology)
+    if (message == Message::SetTechnology) {
         core_->WndProc(Message::SetBidirectional, std::to_underlying(bidirectional_), 0);
+#ifdef __WXMSW__
+        ApplyEditLayoutDirection();
+#endif
+    }
     if (message == Message::ClearAll) {
         // A document replacement also invalidates search state when both the
         // old and new document are empty, so no text notification was emitted.

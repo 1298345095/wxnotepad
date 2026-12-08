@@ -373,6 +373,11 @@ msgstr "重复行(&D)\tCtrl+D"
 msgid "&Edit"
 msgstr "编辑(&E)"
 
+#. TRANSLATORS: Original IDM_SET_RTL_LAYOUT_EDIT, before Other Window; GDI-only editor mirroring.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Edit Window"
+msgstr "编辑窗口(&E)"
+
 # Original: locale/zh-Hans/Notepad4.rc, IDR_MAINWND / Enclose Selection submenu.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Enclose Selection"
@@ -4057,6 +4062,10 @@ msgstr "数字最小长度"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Minimum word length"
 msgstr "单词最小长度"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Mirror the editor with Legacy GDI; Direct2D retains this setting without applying it."
+msgstr "使用 Legacy GDI 镜像编辑区；Direct2D 保留此设置但不启用。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Modifier"

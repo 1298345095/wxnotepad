@@ -414,6 +414,11 @@ msgstr "重複行(&D)\tCtrl+D"
 msgid "&Edit"
 msgstr "編輯(&E)"
 
+#. TRANSLATORS: Original IDM_SET_RTL_LAYOUT_EDIT, before Other Window; GDI-only editor mirroring.
+#: src/app/editor_frame_settings_commands.cpp
+msgid "&Edit Window"
+msgstr "編輯視窗(&E)"
+
 # Original Notepad4 zh-Hant: IDR_MAINWND/Enclose Selection submenu; adapted where needed.
 #: src/app/editor_frame_edit_commands.cpp
 msgid "&Enclose Selection"
@@ -4188,6 +4193,10 @@ msgstr "最短數字長度"
 #: src/app/dialogs/auto_completion_settings_dialog.cpp
 msgid "Minimum word length"
 msgstr "最短單詞長度"
+
+#: src/app/editor_frame_settings_commands.cpp
+msgid "Mirror the editor with Legacy GDI; Direct2D retains this setting without applying it."
+msgstr "使用 Legacy GDI 鏡像編輯區；Direct2D 保留此設定但不啟用。"
 
 #: src/syntax/generated/style_profiles.h
 msgid "Modifier"

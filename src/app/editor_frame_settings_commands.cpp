@@ -430,6 +430,23 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     qualityMenu.release();
 #endif
     auto rtl = std::make_unique<wxMenu>();
+#ifdef __WXMSW__
+    const int editWindow = wxWindow::NewControlId();
+    // TRANSLATORS: Original IDM_SET_RTL_LAYOUT_EDIT, before Other Window; GDI-only editor mirroring.
+    rtl->AppendCheckItem(editWindow, _("&Edit Window"),
+                         _("Mirror the editor with Legacy GDI; Direct2D retains this setting without applying it."));
+    Bind(
+        wxEVT_MENU, [this](wxCommandEvent&) { editor_->SetEditLayoutRTL(!editor_->PreferredEditLayoutRTL()); },
+        editWindow);
+    Bind(
+        wxEVT_UPDATE_UI,
+        [this](wxUpdateUIEvent& event) {
+            event.Enable(editor_->Send(Scintilla::Message::GetTechnology) ==
+                         std::to_underlying(Scintilla::Technology::Default));
+            event.Check(editor_->PreferredEditLayoutRTL());
+        },
+        editWindow);
+#endif
     const int otherWindow = wxWindow::NewControlId();
     // TRANSLATORS: Original IDM_SET_RTL_LAYOUT_OTHER; applies to newly created trees and file lists.
     rtl->AppendCheckItem(otherWindow, _("&Other Window"));

@@ -57,6 +57,10 @@ public:
     intptr_t Send(Scintilla::Message message, uintptr_t wParam = 0, intptr_t lParam = 0);
     // GDI reports an effective None without erasing the DirectWrite preference.
     Scintilla::Bidirectional PreferredBidirectional() const { return bidirectional_; }
+#ifdef __WXMSW__
+    void SetEditLayoutRTL(bool enabled);
+    bool PreferredEditLayoutRTL() const { return editLayoutRTL_; }
+#endif
     // Use an already obtained clipboard offer without dispatching native events.
     bool CanPasteText(bool clipboardHasText) const noexcept;
     bool InputMethodComposing() const noexcept;
@@ -206,6 +210,10 @@ private:
     wxTimer dwellTimer_;
     ColorCallTipMode colorCallTipMode_ = ColorCallTipMode::Off;
     Scintilla::Bidirectional bidirectional_ = Scintilla::Bidirectional::Disabled;
+#ifdef __WXMSW__
+    bool editLayoutRTL_ = false;
+    void ApplyEditLayoutDirection();
+#endif
     struct ColorCallTipRange {
         intptr_t start;
         intptr_t end;

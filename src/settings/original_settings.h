@@ -94,6 +94,7 @@ struct OriginalSettings {
     int renderingTechnology = std::to_underlying(Scintilla::Technology::DirectWrite);
     Scintilla::Bidirectional bidirectional = Scintilla::Bidirectional::Disabled;
     int fontQuality = std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized);
+    bool editLayoutRTL = false;
     bool windowLayoutRTL = false;
     bool useInlineIME = true;
     CaretAppearance caret;
