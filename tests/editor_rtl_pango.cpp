@@ -318,8 +318,20 @@ void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
             const auto reset = editor->ClientToScreen(
                 wxPoint(textLeft + reference[line].resetX, static_cast<int>(line) * height + height / 2));
             NativeTreeInput::Request(wxString::Format("click:%d,%d,1", reset.x * scale, reset.y * scale));
-            NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sourceStart + 2); },
-                                  "native pointer resets between nearby wrapped cluster probes");
+            try {
+                NativeTreeInput::Wait(
+                    [&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sourceStart + 2); },
+                    "native pointer resets between nearby wrapped cluster probes");
+            } catch (...) {
+                std::printf("Native wrapped reset failure: row=%zu localX=%.2f screen=%d,%d expected=%zu actual=%lld "
+                            "anchor=%lld focus=%d caret2=%lld,%lld\n",
+                            line, reference[line].resetX, reset.x, reset.y, sourceStart + 2,
+                            static_cast<long long>(editor->Send(GetCurrentPos)),
+                            static_cast<long long>(editor->Send(GetAnchor)), editor->HasFocus(),
+                            static_cast<long long>(editor->Send(PointXFromPosition, 0, sourceStart + 2)),
+                            static_cast<long long>(editor->Send(PointYFromPosition, 0, sourceStart + 2)));
+                throw;
+            }
             const auto point =
                 editor->ClientToScreen(wxPoint(textLeft + hit.x, static_cast<int>(line) * height + height / 2));
             NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
