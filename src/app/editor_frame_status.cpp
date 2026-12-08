@@ -290,6 +290,9 @@ void EditorFrame::UpdateStatusWidths() {
         if (field == StatusField::Feedback) continue;
         widths[field] = status->GetTextExtent(status->GetStatusText(field)).x + padding;
     }
+    // Keep the toggle visible after INS becomes the wider OVR caption at the
+    // metadata-fit boundary, so the same status action can switch it back.
+    widths[StatusField::Overtype] = std::max(status->GetTextExtent("INS").x, status->GetTextExtent("OVR").x) + padding;
     // The original keeps the left counters and document size when space is
     // exhausted. Native controls clip anything beyond the window's right edge.
     widths[StatusField::Feedback] = -1;
