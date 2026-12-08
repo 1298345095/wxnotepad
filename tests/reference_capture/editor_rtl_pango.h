@@ -3,6 +3,7 @@
 // Independent native reference: no product layout or measurement helpers.
 #include <pango/pangocairo.h>
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,7 @@ namespace PangoReference {
 struct Hit {
     double x;
     size_t position;
+    double caretX = 0;
 };
 struct Range {
     double left;
@@ -27,7 +29,7 @@ struct Line {
     std::vector<Range> selection;
 };
 inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false,
-                  bool styled = false) {
+                  bool styled = false, bool boundaries = false) {
     auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
     auto* cairo = cairo_create(image);
     cairo_set_source_rgb(cairo, 1, 1, 1);
@@ -131,11 +133,67 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
         }
         g_free(ranges);
     }
+    if (boundaries) {
+        for (const size_t character : {size_t{0}, text.find_last_not_of(' ')}) {
+            PangoRectangle rectangle{};
+            pango_layout_index_to_pos(layout, static_cast<int>(character), &rectangle);
+            for (const double fraction : {0.25, 0.75}) {
+                const int x = rectangle.x + rectangle.width * fraction;
+                int index = 0, trailing = 0;
+                pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
+                const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
+                const size_t position = static_cast<size_t>(insertion - text.data());
+                PangoRectangle caret{};
+                pango_layout_index_to_pos(layout, static_cast<int>(position), &caret);
+                result.hits.push_back(
+                    {static_cast<double>(x) / PANGO_SCALE, position, static_cast<double>(caret.x) / PANGO_SCALE});
+            }
+        }
+    }
     pango_font_description_free(font);
     g_object_unref(layout);
     g_object_unref(context);
     cairo_destroy(cairo);
     cairo_surface_destroy(image);
+    return result;
+}
+inline constexpr int WrappedViewportPixels = 150;
+inline constexpr std::array<size_t, 4> WrappedSourceBoundaries{0, 13, 26, 38};
+inline std::vector<Line> Wrapped(std::string_view text, int height) {
+    if (text != "abcאבג123 DEFדהו456 ghiזחט789")
+        throw std::runtime_error("independent wrap oracle uses its fixed source sample");
+    auto* fontMap = pango_cairo_font_map_new();
+    auto* context = pango_font_map_create_context(fontMap);
+    pango_cairo_context_set_resolution(context, 96);
+    auto* layout = pango_layout_new(context);
+    auto* font = pango_font_description_from_string("DejaVu Sans 12");
+    pango_layout_set_font_description(layout, font);
+    std::vector<Line> result;
+    bool widthsSeparate = true;
+    constexpr int MinimumWrapGapPixels = 15;
+    for (size_t line = 0; line + 1 < WrappedSourceBoundaries.size(); ++line) {
+        const auto start = WrappedSourceBoundaries[line];
+        const auto end = WrappedSourceBoundaries[line + 1];
+        // The first two fixed spans include the separating U+0020 source byte.
+        const auto subline = text.substr(start, end - start);
+        pango_layout_set_text(layout, subline.data(), static_cast<int>(subline.size()));
+        int width = 0;
+        pango_layout_get_size(layout, &width, nullptr);
+        widthsSeparate &= width <= (WrappedViewportPixels - MinimumWrapGapPixels) * PANGO_SCALE;
+        if (line + 2 < WrappedSourceBoundaries.size()) {
+            const auto pair = text.substr(start, WrappedSourceBoundaries[line + 2] - start);
+            pango_layout_set_text(layout, pair.data(), static_cast<int>(pair.size()));
+            pango_layout_get_size(layout, &width, nullptr);
+            widthsSeparate &= width >= (WrappedViewportPixels + MinimumWrapGapPixels) * PANGO_SCALE;
+        }
+        result.push_back(Shape(subline, WrappedViewportPixels, height, 0, false, false, true));
+    }
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    g_object_unref(context);
+    g_object_unref(fontMap);
+    if (!widthsSeparate)
+        throw std::runtime_error("independent Pango widths establish the fixed one-word-per-row spans");
     return result;
 }
 } // namespace PangoReference

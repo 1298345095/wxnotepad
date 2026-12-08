@@ -218,6 +218,146 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
+void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
+    using enum Scintilla::Message;
+    auto* editor = frame.Editor();
+    int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
+    constexpr int MarginCount = 5;
+    for (int margin = 0; margin < MarginCount; ++margin)
+        textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
+    const int rightMargin = editor->GetClientSize().x - textLeft - PangoReference::WrappedViewportPixels;
+    Require(rightMargin > 0, "native wrap fixture has room for its fixed public text viewport");
+    editor->Send(SetMarginRight, 0, rightMargin);
+    Require(editor->GetClientSize().x - textLeft - editor->Send(GetMarginRight) ==
+                PangoReference::WrappedViewportPixels,
+            "public right margin establishes the independent 150-pixel text viewport");
+    std::printf("Native wrap viewport: client=%d left=%d right=%d width=%d\n", editor->GetClientSize().x, textLeft,
+                rightMargin, PangoReference::WrappedViewportPixels);
+    const int height = static_cast<int>(editor->Send(TextHeight, 0));
+    const auto reference = PangoReference::Wrapped(sample, height);
+    class WrapCommand final : public wxEvtHandler {
+    public:
+        explicit WrapCommand(EditorFrame& frame) : frame_(frame) {
+            id_ = frame.GetMenuBar()->FindMenuItem("View", "Word Wrap");
+            Require(id_ != wxNOT_FOUND, "actual View menu exposes Word Wrap");
+            frame_.Bind(wxEVT_MENU, &WrapCommand::Command, this);
+            widget_ = GTK_WIDGET(frame.GetHandle());
+            signal_ = g_signal_connect(widget_, "key-press-event",
+                                       G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer owner) -> gboolean {
+                                           if ((event->keyval == GDK_KEY_W || event->keyval == GDK_KEY_w) &&
+                                               (event->state & GDK_CONTROL_MASK) && (event->state & GDK_SHIFT_MASK))
+                                               static_cast<WrapCommand*>(owner)->key = true;
+                                           return FALSE;
+                                       }),
+                                       this);
+        }
+        ~WrapCommand() override {
+            frame_.Unbind(wxEVT_MENU, &WrapCommand::Command, this);
+            g_signal_handler_disconnect(widget_, signal_);
+        }
+        bool command = false;
+        bool key = false;
+
+    private:
+        void Command(wxCommandEvent& event) {
+            if (event.GetId() == id_) command = true;
+            event.Skip();
+        }
+        EditorFrame& frame_;
+        int id_ = wxID_NONE;
+        GtkWidget* widget_ = nullptr;
+        gulong signal_ = 0;
+    };
+    WrapCommand wrap(frame);
+    Require(editor->Send(GetWrapMode) == 0, "native wrap tracer starts with wrapping off");
+    NativeKeys::Shortcut(&frame, 'W', true, false, true);
+    NativeTreeInput::Wait([&] { return wrap.key && wrap.command && editor->Send(GetWrapMode) != 0; },
+                          "actual native Ctrl+Shift+W and menu command enable word wrapping");
+    NativePaint::Complete(editor);
+    constexpr int RasterTolerancePixels = 1;
+    constexpr int Width = PangoReference::WrappedViewportPixels;
+    for (size_t line = 0; line < reference.size(); ++line) {
+        const auto pixels = NativePaint::Read(editor, wxRect(textLeft, static_cast<int>(line) * height, Width, height));
+        std::vector<bool> actual(Width);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < Width; ++x) {
+                const auto& colour = pixels[y * Width + x];
+                if (colour.Red() < 128 && colour.Green() < 128 && colour.Blue() < 128) actual[x] = true;
+            }
+        int expectedColumns = 0, matchedExpected = 0, actualColumns = 0, matchedActual = 0;
+        for (int x = 0; x < Width; ++x) {
+            expectedColumns += reference[line].inkColumns[x];
+            actualColumns += actual[x];
+            for (int candidate = std::max(0, x - RasterTolerancePixels);
+                 candidate <= std::min(Width - 1, x + RasterTolerancePixels); ++candidate) {
+                if (reference[line].inkColumns[x] && actual[candidate]) {
+                    ++matchedExpected;
+                    break;
+                }
+            }
+            for (int candidate = std::max(0, x - RasterTolerancePixels);
+                 candidate <= std::min(Width - 1, x + RasterTolerancePixels); ++candidate) {
+                if (actual[x] && reference[line].inkColumns[candidate]) {
+                    ++matchedActual;
+                    break;
+                }
+            }
+        }
+        std::printf("Native wrapped row=%zu fixedSource=%zu..%zu expected=%d matched=%d actual=%d matchedActual=%d\n",
+                    line, PangoReference::WrappedSourceBoundaries[line],
+                    PangoReference::WrappedSourceBoundaries[line + 1], expectedColumns, matchedExpected, actualColumns,
+                    matchedActual);
+        Require(expectedColumns > 0 && matchedExpected * 10 >= expectedColumns * 9 && actualColumns > 0 &&
+                    matchedActual * 10 >= actualColumns * 9,
+                "actual wrapped row matches its independently shaped fixed source subline");
+    }
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+    for (size_t line = 0; line < reference.size(); ++line) {
+        const auto sourceStart = PangoReference::WrappedSourceBoundaries[line];
+        for (const auto hit : reference[line].hits) {
+            const auto reset = editor->ClientToScreen(
+                wxPoint(textLeft + reference[line].resetX, static_cast<int>(line) * height + height / 2));
+            NativeTreeInput::Request(wxString::Format("click:%d,%d,1", reset.x * scale, reset.y * scale));
+            NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sourceStart + 2); },
+                                  "native pointer resets between nearby wrapped cluster probes");
+            const auto point =
+                editor->ClientToScreen(wxPoint(textLeft + hit.x, static_cast<int>(line) * height + height / 2));
+            NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+            NativeTreeInput::Wait(
+                [&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sourceStart + hit.position); },
+                "native wrapped first/last cluster half hits the independent UTF-8 boundary");
+            const auto position = sourceStart + hit.position;
+            const auto x = editor->Send(PointXFromPosition, 0, position);
+            const auto y = editor->Send(PointYFromPosition, 0, position);
+            std::printf("Native wrapped caret: row=%zu byte=%zu x=%lld expectedX=%.2f y=%lld expectedY=%zu\n", line,
+                        position, static_cast<long long>(x), textLeft + hit.caretX, static_cast<long long>(y),
+                        line * static_cast<size_t>(height));
+            Require(std::abs(static_cast<double>(x) - textLeft - hit.caretX) <= RasterTolerancePixels &&
+                        y == static_cast<intptr_t>(line * static_cast<size_t>(height)),
+                    "native wrapped caret coordinates agree with the independent source subline");
+        }
+    }
+    NativeTreeInput::Request("key:ctrl+Home");
+    NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == 0 && editor->Send(GetSelectionEmpty); },
+                          "native Ctrl+Home starts a logical selection across wrapped rows");
+    constexpr int SelectedCharacters = 12;
+    for (int character = 0; character < SelectedCharacters; ++character) {
+        bool released = false;
+        NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+        NativeTreeInput::Request("key:shift+Right");
+        NativeTreeInput::Wait([&] { return released; }, "native cross-wrap selection arrow releases");
+    }
+    NativeKeys::Shortcut(&frame, 'C', true);
+    Require(wxTheClipboard->Open(), "native wrapped selection copy is available");
+    wxTextDataObject copied;
+    const bool available = wxTheClipboard->GetData(copied);
+    wxTheClipboard->Close();
+    Require(available && copied.GetText().ToStdString(wxConvUTF8) == "abcאבג123 DE",
+            "native cross-wrap Copy preserves its fixed logical UTF-8 slice");
+    NativeKeys::Shortcut(&frame, 'S', true);
+    Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == sample,
+            "native wrapping preserves independent exact saved UTF-8 bytes");
+}
 void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clusters, bool styled) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
@@ -408,14 +548,20 @@ public:
         const bool tabs = argc == 2 && argv[1] == "--tabs";
         const bool clusters = argc == 2 && argv[1] == "--clusters";
         const bool styled = argc == 2 && argv[1] == "--styled";
-        const std::string sample = styled                               ? "abc /*אבג*/ 123"
+        const bool wrapped = argc == 2 && argv[1] == "--wrap";
+        const std::string sample = wrapped                              ? "abcאבג123 DEFדהו456 ghiזחט789"
+                                   : styled                             ? "abc /*אבג*/ 123"
                                    : clusters                           ? "abc אבג á 👩‍💻 لا 123"
                                    : tabs                               ? "abc\tאבג 123"
                                    : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
                                                                         : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
-        if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
+        if (!settingsScenario)
+            TestFiles::WriteBytes(ini, wrapped
+                                           ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
+                                             "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
+                                           : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
@@ -429,11 +575,13 @@ public:
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
         frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
-        if (styled) {
-            using enum Scintilla::Message;
+        if (styled || wrapped) {
             // Keep the exact selection-colour oracle independent of optional overlays.
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             frame->Editor()->Occurrences().SetOptions(0);
+        }
+        if (styled) {
+            using enum Scintilla::Message;
             constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
@@ -445,7 +593,7 @@ public:
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(
-            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled](bool ready) {
+            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped](bool ready) {
                 try {
                     Require(ready, "editor direction fixture is natively presented");
                     auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -463,7 +611,10 @@ public:
                     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                     direction.Wait();
                     Require(direction.failure.empty(), direction.failure.c_str());
-                    Geometry(*frame, sample, tabs, clusters, styled);
+                    if (wrapped)
+                        WrappedGeometry(*frame, sample);
+                    else
+                        Geometry(*frame, sample, tabs, clusters, styled);
                     if (settingsScenario) {
                         NativeKeys::Shortcut(frame, WXK_F7, false);
                         std::puts("actual F7 Save Settings Now shortcut completed");
