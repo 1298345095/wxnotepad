@@ -172,3 +172,5 @@ add_subdirectory(tests/other_window_rtl_process)
 
 # Append editor RTL acceptance after every pre-existing registration.
 add_subdirectory(tests/editor_rtl_pango)
+
+add_subdirectory(tests/editor_rtl)
