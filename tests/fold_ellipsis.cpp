@@ -311,6 +311,19 @@ wxRect Box(EditorControl* editor, int line, bool visible) {
     std::println("box: line={:d} bounds={:d},{:d}..{:d},{:d} glyphs={:d} dpi={:d} zoom={:d} renderer={:d}", line,
                  x + left, y + top, x + right, y + bottom, groups, editor->GetDPI().y,
                  static_cast<long long>(editor->Send(GetZoom)), static_cast<long long>(editor->Send(GetTechnology)));
+    if (groups != 3) {
+        try {
+            DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] glyph-count={} margin-left={} margin-right={}\n", groups,
+                                   static_cast<long long>(editor->Send(GetMarginLeft)),
+                                   static_cast<long long>(editor->Send(GetMarginRight)));
+            for (int margin = 0; margin < editor->Send(GetMargins); ++margin)
+                DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] margin={} width={}\n", margin,
+                                       static_cast<long long>(editor->Send(GetMarginWidthN, margin)));
+        } catch (...) {
+            std::fputs("[DEBUG-pr384-ci] glyph-metadata-capture-error\n", stderr);
+        }
+        RetainMissingBox(editor, line, end, area, pixels, {left, right, top, bottom});
+    }
     Require(groups == 3, "the actual box must contain three separate middle-dot glyphs");
     return {x + static_cast<int>(left / pixels.scaleX), y + static_cast<int>(top / pixels.scaleY),
             static_cast<int>((right - left + 1) / pixels.scaleX), static_cast<int>((bottom - top + 1) / pixels.scaleY)};
