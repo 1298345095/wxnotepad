@@ -239,6 +239,15 @@ public:
                     gtk_adjustment_get_lower(adjustment_), gtk_adjustment_get_upper(adjustment_),
                     gtk_adjustment_get_page_size(adjustment_));
         Require(gtk_widget_get_mapped(GTK_WIDGET(range_)), "owned native horizontal scrollbar is mapped");
+        NativeTreeInput::Wait(
+            [&] {
+                int start = 0, end = 0;
+                GdkRectangle rectangle{};
+                gtk_range_get_slider_range(range_, &start, &end);
+                gtk_range_get_range_rect(range_, &rectangle);
+                return start < end && end - start < rectangle.width;
+            },
+            "native scrollbar layout reflects its configured adjustment before input");
         signal_ = g_signal_connect(adjustment_, "value-changed", G_CALLBACK(+[](GtkAdjustment*, gpointer owner) {
                                        ++static_cast<HorizontalGesture*>(owner)->nativeChanges_;
                                    }),
@@ -281,9 +290,19 @@ public:
         auto* widget = GTK_WIDGET(range_);
         int originX = 0, originY = 0;
         gdk_window_get_origin(gtk_widget_get_window(widget), &originX, &originY);
-        const int fromX = originX + (sliderStart + sliderEnd) / 2;
-        const int y = originY + rectangle.y + rectangle.height / 2;
-        const int toX = originX + rectangle.x + (right ? rectangle.width - 1 : 0);
+        auto* frame = gtk_widget_get_toplevel(widget);
+        int frameX = 0, frameY = 0;
+        gdk_window_get_origin(gtk_widget_get_window(frame), &frameX, &frameY);
+        int fromLocalX = 0, fromLocalY = 0, toLocalX = 0, toLocalY = 0;
+        Require(gtk_widget_translate_coordinates(widget, frame, (sliderStart + sliderEnd) / 2,
+                                                 rectangle.y + rectangle.height / 2, &fromLocalX, &fromLocalY) &&
+                    gtk_widget_translate_coordinates(widget, frame, rectangle.x + (right ? rectangle.width - 1 : 0),
+                                                     rectangle.y + rectangle.height / 2, &toLocalX, &toLocalY),
+                "actual native scrollbar geometry translates within its owned presented frame");
+        const int fromX = frameX + fromLocalX;
+        const int y = frameY + fromLocalY;
+        const int toX = frameX + toLocalX;
+        Require(y == frameY + toLocalY, "native horizontal gesture stays on the scrollbar row");
         const int scale = gtk_widget_get_scale_factor(widget);
         const auto beforeNative = nativeChanges_;
         const auto beforeScroll = scrollEvents_;
