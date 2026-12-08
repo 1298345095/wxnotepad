@@ -407,18 +407,16 @@ public:
 private:
     int NativePosition(size_t position) const noexcept {
         if (position >= sourceLength_) return static_cast<int>(text_.size());
-        const auto found = std::upper_bound(characters_.begin(), characters_.end(), position,
-                                            [](size_t value, const ScreenCharacter& character) {
-                                                return value < character.sourceStart;
-                                            });
+        const auto found = std::upper_bound(
+            characters_.begin(), characters_.end(), position,
+            [](size_t value, const ScreenCharacter& character) { return value < character.sourceStart; });
         return found == characters_.begin() ? 0 : std::prev(found)->nativeStart;
     }
     size_t SourcePosition(int position) const noexcept {
         if (position >= static_cast<int>(text_.size())) return sourceLength_;
-        const auto found = std::upper_bound(characters_.begin(), characters_.end(), position,
-                                            [](int value, const ScreenCharacter& character) {
-                                                return value < character.nativeStart;
-                                            });
+        const auto found =
+            std::upper_bound(characters_.begin(), characters_.end(), position,
+                             [](int value, const ScreenCharacter& character) { return value < character.nativeStart; });
         return found == characters_.begin() ? 0 : std::prev(found)->sourceStart;
     }
     int CursorBoundary(int position) const noexcept {
@@ -437,7 +435,7 @@ private:
 } // namespace
 
 std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScreenLine& line, bool rightToLeft,
-                                                         const MeasurementFont& (*fontOf)(const Font*)) const {
+                                                           const MeasurementFont& (*fontOf)(const Font*)) const {
     auto* cairo = static_cast<cairo_t*>(dc.GetImpl()->GetCairoContext());
     if (!cairo || cairo_status(cairo) != CAIRO_STATUS_SUCCESS)
         throw NativeDrawingError("The native Cairo screen-line context is unavailable");
@@ -466,8 +464,8 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     for (size_t position = 0; position < source.size();) {
         const auto value = g_utf8_get_char_validated(source.data() + position, source.size() - position);
         const bool valid = value != static_cast<gunichar>(-1) && value != static_cast<gunichar>(-2);
-        const auto length = valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) -
-                                                       (source.data() + position)) : 1;
+        const auto length =
+            valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) - (source.data() + position)) : 1;
         const auto start = text.size();
         const bool tab = source[position] == '\t';
         // Pango handles horizontal tabs before shape attributes. Vertical tab
@@ -525,7 +523,7 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     pango_layout_set_attributes(layout, attributes.get());
     pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
     return std::make_unique<PangoScreenLineLayout>(std::move(native->layout), std::move(text), std::move(characters),
-                                                  source.size(), cairo, line.Width(), line.Height(), rightToLeft);
+                                                   source.size(), cairo, line.Width(), line.Height(), rightToLeft);
 }
 
 void TextMeasurement::MeasureWidths(const MeasurementFont& font, std::string_view text, bool utf8,

@@ -21,29 +21,50 @@ wxString Click(GtkWidget* item) {
     auto* popup = gtk_widget_get_toplevel(item);
     int x = 0, y = 0, rootX = 0, rootY = 0;
     Require(gtk_widget_translate_coordinates(item, popup, gtk_widget_get_allocated_width(item) / 2,
-                                            gtk_widget_get_allocated_height(item) / 2, &x, &y),
+                                             gtk_widget_get_allocated_height(item) / 2, &x, &y),
             "mapped native menu item has pointer coordinates");
     gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
     const int scale = gtk_widget_get_scale_factor(item);
-    std::printf("native pointer item=%s at %d,%d\n", gtk_menu_item_get_label(GTK_MENU_ITEM(item)), rootX + x, rootY + y);
+    std::printf("native pointer item=%s at %d,%d\n", gtk_menu_item_get_label(GTK_MENU_ITEM(item)), rootX + x,
+                rootY + y);
     return wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale);
 }
 // GTK runs native menus in a nested event loop. Continue real keyboard input
 // from the timer while the opening shortcut waits for its native release.
 class DirectionMenu final : public wxTimer {
 public:
-    explicit DirectionMenu(wxMenu& settings) : settings_(settings) {
+    DirectionMenu(EditorFrame& frame, wxMenu& settings) : frame_(frame), settings_(settings) {
         advanced_ = Find(settings_, "Advanced Settings");
         Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
+        ObserveKeys(settings_.m_menu);
+        ObserveKeys(advanced_->GetSubMenu()->m_menu);
         Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &driver_), "native menu requires private display driver");
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        frame_.Bind(wxEVT_MENU, &DirectionMenu::Command, this);
         Start(10);
     }
+    ~DirectionMenu() override {
+        Stop();
+        frame_.Unbind(wxEVT_MENU, &DirectionMenu::Command, this);
+        for (const auto& [widget, connection] : keyConnections_)
+            g_signal_handler_disconnect(widget, connection);
+    }
     void Notify() override {
+        try {
+            Advance();
+        } catch (const std::exception& error) {
+            failure = error.what();
+            step_ = Step::CloseAdvanced;
+        }
+    }
+    void Advance() {
+        if (waitingKey_ && !keyObserved_ && std::chrono::steady_clock::now() < deadline_) return;
+        waitingKey_ = 0;
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
-        if (std::chrono::steady_clock::now() >= deadline_ && step_ < Step::CloseAdvanced) {
+        if (std::chrono::steady_clock::now() >= deadline_ && failure.empty() &&
+            (step_ < Step::CloseAdvanced || (step_ == Step::Selected && !activated_))) {
             failure = "real pointer must open the native paragraph direction choices";
             step_ = Step::CloseAdvanced;
         }
@@ -58,25 +79,56 @@ public:
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
                 step_ = Step::CloseAdvanced;
             } else {
+                ObserveKeys(direction_->GetSubMenu()->m_menu);
                 step_ = Step::OpenDirection;
                 Send(Click(direction_->GetMenuItem()));
             }
         } else if (step_ == Step::OpenDirection) {
             step_ = Step::Direction;
-            if (!gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) Send("key:Right");
+            if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ||
+                !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))
+                Send("key:Right");
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
-            std::puts("native Right to Left leaf clicked");
+            command_ = rtl->GetId();
+            if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(settings_.m_menu))) {
+                step_ = Step::Selected;
+                std::puts("native Right to Left leaf clicked");
+                Send(Click(rtl->GetMenuItem()));
+            } else {
+                // Wayland popup surfaces do not expose global pointer origins.
+                step_ = Step::ConfirmDirection;
+                Send("key:Down");
+                ++directionSteps_;
+            }
+        } else if (step_ == Step::ConfirmDirection) {
+            auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
+            if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(direction_->GetSubMenu()->m_menu)) !=
+                rtl->GetMenuItem()) {
+                constexpr int DirectionChoiceCount = 3;
+                Require(directionSteps_ < DirectionChoiceCount,
+                        "native arrows select Right to Left within the three direction choices");
+                ++directionSteps_;
+                Send("key:Down");
+                return;
+            }
+            std::puts("native Right to Left leaf selected by Return");
             step_ = Step::Selected;
-            Send(Click(rtl->GetMenuItem()));
+            Send("key:Return");
         } else if (step_ == Step::CloseAdvanced) {
+            step_ = Step::CloseDirection;
+            Send("key:Escape");
+        } else if (step_ == Step::CloseDirection) {
             step_ = Step::CloseSettings;
             Send("key:Escape");
         } else if (step_ == Step::CloseSettings) {
             step_ = Step::Selected;
             Send("key:Escape");
-        } else if (step_ == Step::Selected && !gtk_widget_get_mapped(settings_.m_menu)) {
+        } else if (step_ == Step::Selected && (activated_ || !failure.empty()) &&
+                   !gtk_widget_get_mapped(settings_.m_menu) &&
+                   !gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu) &&
+                   (!direction_ || !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))) {
             Stop();
             complete = true;
         }
@@ -85,19 +137,57 @@ public:
     std::string failure;
 
 private:
-    enum class Step { Settings, Advanced, OpenDirection, Direction, CloseAdvanced, CloseSettings, Selected };
+    void Command(wxCommandEvent& event) {
+        if (event.GetId() == command_) {
+            activated_ = true;
+            std::puts("actual native Right to Left menu command dispatched");
+        }
+        event.Skip();
+    }
+    enum class Step {
+        Settings,
+        Advanced,
+        OpenDirection,
+        Direction,
+        ConfirmDirection,
+        CloseAdvanced,
+        CloseDirection,
+        CloseSettings,
+        Selected
+    };
     void Send(const wxString& request) {
+        if (request == "key:Right" || request == "key:Down") {
+            waitingKey_ = request == "key:Right" ? GDK_KEY_Right : GDK_KEY_Down;
+            keyObserved_ = false;
+        }
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
         output.Close();
         Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
     }
+    void ObserveKeys(GtkWidget* widget) {
+        const auto connection = g_signal_connect(
+            widget, "key-press-event", G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer owner) -> gboolean {
+                auto& self = *static_cast<DirectionMenu*>(owner);
+                if (event->keyval == self.waitingKey_) self.keyObserved_ = true;
+                return FALSE;
+            }),
+            this);
+        keyConnections_.emplace_back(widget, connection);
+    }
+    EditorFrame& frame_;
     wxMenu& settings_;
     wxMenuItem* advanced_ = nullptr;
     wxMenuItem* direction_ = nullptr;
     wxString driver_;
     std::chrono::steady_clock::time_point deadline_;
     Step step_ = Step::Settings;
+    int directionSteps_ = 0;
+    int command_ = wxID_NONE;
+    bool activated_ = false;
+    guint waitingKey_ = 0;
+    bool keyObserved_ = false;
+    std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
 void Geometry(EditorFrame& frame) {
     using enum Scintilla::Message;
@@ -135,13 +225,17 @@ void Geometry(EditorFrame& frame) {
                 static_cast<long long>(editor->Send(GetBidirectional)));
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
-    const auto point = editor->ClientToScreen(
-        wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
+    const auto point =
+        editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
     Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
-    for (int character = 0; character < 3; ++character)
-        NativeKeys::Shortcut(&frame, WXK_RIGHT, false, false, true);
+    for (int character = 0; character < 3; ++character) {
+        bool released = false;
+        NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+        NativeTreeInput::Request("key:shift+Right");
+        NativeTreeInput::Wait([&released] { return released; }, "native Shift+Right release reaches the editor");
+    }
     NativeKeys::Shortcut(&frame, 'C', true);
     Require(wxTheClipboard->Open(), "native copied logical text is available");
     wxTextDataObject copied;
@@ -179,14 +273,14 @@ public:
                 auto* owner = settings->m_owner;
                 int x = 0, y = 0;
                 Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
-                                                        gtk_widget_get_allocated_width(owner) / 2,
-                                                        gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                                                         gtk_widget_get_allocated_width(owner) / 2,
+                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
                         "native Settings label has real pointer coordinates");
                 int rootX = 0, rootY = 0;
                 gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
                 const auto point = wxPoint(rootX + x, rootY + y);
                 const int scale = gtk_widget_get_scale_factor(owner);
-                DirectionMenu direction(*settings);
+                DirectionMenu direction(*frame, *settings);
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
