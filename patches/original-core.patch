@@ -1219,7 +1219,7 @@
  	// If the text is empty, then no need to go through this function
  	if (!screenLine || !screenLine->Length()) {
  		return;
-@@ -1184,8 +1191,19 @@
+@@ -1184,8 +1191,27 @@
  		return;
  	}
  
@@ -1230,6 +1230,14 @@
 +		DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
 +	textLayout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
  	FillTextLayoutFormats(screenLine, textLayout.Get(), blobs);
++	if (surface.mode.bidirectional == Bidirectional::R2L) {
++		DWRITE_TEXT_METRICS textMetrics{};
++		if (SUCCEEDED(textLayout->GetMetrics(&textMetrics)) &&
++			textMetrics.widthIncludingTrailingWhitespace > screenLine->Width()) {
++			// Keep unwrapped overflow in the scrollable, non-negative text extent.
++			textLayout->SetMaxWidth(textMetrics.widthIncludingTrailingWhitespace);
++		}
++	}
 +	height = screenLine->Height();
 +	baseline = pfm->yAscent;
 +	fontQuality = pfm->extraFontFlag;
@@ -1240,7 +1248,7 @@
  }
  
  // Get the position from the provided x
-@@ -1325,8 +1343,24 @@
+@@ -1325,8 +1351,24 @@
  	return ret;
  }
  
