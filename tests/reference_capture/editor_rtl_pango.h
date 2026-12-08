@@ -196,4 +196,75 @@ inline std::vector<Line> Wrapped(std::string_view text, int height) {
         throw std::runtime_error("independent Pango widths establish the fixed one-word-per-row spans");
     return result;
 }
+struct ScrollCluster {
+    double left;
+    double right;
+    std::array<Hit, 2> halves;
+};
+struct ScrollingLine {
+    int width;
+    Line shape;
+    std::vector<ScrollCluster> clusters;
+};
+inline ScrollingLine Scrolling(std::string_view text, int height) {
+    if (text != "abcאבג123 DEFדהו456 ghiזחט789")
+        throw std::runtime_error("independent scroll oracle uses its fixed source sample");
+    auto* fontMap = pango_cairo_font_map_new();
+    auto* context = pango_font_map_create_context(fontMap);
+    pango_cairo_context_set_resolution(context, 96);
+    pango_context_set_base_dir(context, PANGO_DIRECTION_RTL);
+    auto* layout = pango_layout_new(context);
+    pango_layout_set_auto_dir(layout, false);
+    pango_layout_set_single_paragraph_mode(layout, true);
+    auto* font = pango_font_description_from_string("DejaVu Sans 12");
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
+    int units = 0;
+    pango_layout_get_size(layout, &units, nullptr);
+    const int width = (units + PANGO_SCALE - 1) / PANGO_SCALE;
+    ScrollingLine result{width, Shape(text, width, height), {}};
+    for (const char* character = text.data(); character < text.data() + text.size();
+         character = g_utf8_next_char(character)) {
+        const int index = static_cast<int>(character - text.data());
+        PangoRectangle rectangle{};
+        pango_layout_index_to_pos(layout, index, &rectangle);
+        const auto left = std::min(rectangle.x, rectangle.x + rectangle.width);
+        const auto right = std::max(rectangle.x, rectangle.x + rectangle.width);
+        ScrollCluster cluster{static_cast<double>(left) / PANGO_SCALE, static_cast<double>(right) / PANGO_SCALE, {}};
+        for (size_t half = 0; half < cluster.halves.size(); ++half) {
+            const double fraction = half == 0 ? 0.25 : 0.75;
+            const int x = static_cast<int>(left + (right - left) * fraction);
+            int hitIndex = 0, trailing = 0;
+            pango_layout_xy_to_index(layout, x, 0, &hitIndex, &trailing);
+            const auto* insertion = g_utf8_offset_to_pointer(text.data() + hitIndex, trailing);
+            const auto position = static_cast<size_t>(insertion - text.data());
+            PangoRectangle caret{};
+            pango_layout_index_to_pos(layout, static_cast<int>(position), &caret);
+            cluster.halves[half] = {static_cast<double>(x) / PANGO_SCALE, position,
+                                    static_cast<double>(caret.x) / PANGO_SCALE};
+        }
+        result.clusters.push_back(cluster);
+    }
+    std::ranges::sort(result.clusters, {}, &ScrollCluster::left);
+    constexpr int SelectionStart = 2;
+    constexpr int SelectionEnd = 18;
+    int* ranges = nullptr;
+    int count = 0;
+    pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), SelectionStart, SelectionEnd, &ranges,
+                                   &count);
+    for (int range = 0; range < count; ++range) {
+        const double left = static_cast<double>(ranges[2 * range]) / PANGO_SCALE;
+        const double right = static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE;
+        if (!result.shape.selection.empty() && result.shape.selection.back().right == left)
+            result.shape.selection.back().right = right;
+        else
+            result.shape.selection.push_back({left, right});
+    }
+    g_free(ranges);
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    g_object_unref(context);
+    g_object_unref(fontMap);
+    return result;
+}
 } // namespace PangoReference

@@ -218,6 +218,225 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
+class HorizontalGesture final : public wxEvtHandler {
+public:
+    explicit HorizontalGesture(EditorControl& editor) : editor_(editor) {
+        auto* widget = GTK_WIDGET(editor.GetHandle());
+        Require(GTK_IS_SCROLLED_WINDOW(widget), "owned editor has its actual native scrollbar container");
+        range_ = GTK_RANGE(gtk_scrolled_window_get_hscrollbar(GTK_SCROLLED_WINDOW(widget)));
+        Require(range_ && gtk_widget_get_mapped(GTK_WIDGET(range_)), "owned native horizontal scrollbar is mapped");
+        adjustment_ = gtk_range_get_adjustment(range_);
+        signal_ = g_signal_connect(adjustment_, "value-changed", G_CALLBACK(+[](GtkAdjustment*, gpointer owner) {
+                                       ++static_cast<HorizontalGesture*>(owner)->nativeChanges_;
+                                   }),
+                                   this);
+        editor_.Bind(wxEVT_SCROLLWIN_THUMBTRACK, &HorizontalGesture::Scroll, this);
+        editor_.Bind(wxEVT_SCROLLWIN_THUMBRELEASE, &HorizontalGesture::Scroll, this);
+    }
+    ~HorizontalGesture() override {
+        editor_.Unbind(wxEVT_SCROLLWIN_THUMBTRACK, &HorizontalGesture::Scroll, this);
+        editor_.Unbind(wxEVT_SCROLLWIN_THUMBRELEASE, &HorizontalGesture::Scroll, this);
+        g_signal_handler_disconnect(adjustment_, signal_);
+    }
+    double Position() const { return gtk_adjustment_get_value(adjustment_) - gtk_adjustment_get_lower(adjustment_); }
+    double Maximum() const {
+        return gtk_adjustment_get_upper(adjustment_) - gtk_adjustment_get_page_size(adjustment_) -
+               gtk_adjustment_get_lower(adjustment_);
+    }
+    void Drag(bool right) {
+        int sliderStart = 0, sliderEnd = 0;
+        gtk_range_get_slider_range(range_, &sliderStart, &sliderEnd);
+        GdkRectangle rectangle{};
+        gtk_range_get_range_rect(range_, &rectangle);
+        Require(sliderEnd > sliderStart && rectangle.width > sliderEnd - sliderStart,
+                "native scrollbar has a movable thumb within its actual trough");
+        auto* widget = GTK_WIDGET(range_);
+        int originX = 0, originY = 0;
+        gdk_window_get_origin(gtk_widget_get_window(widget), &originX, &originY);
+        const int fromX = originX + (sliderStart + sliderEnd) / 2;
+        const int y = originY + rectangle.y + rectangle.height / 2;
+        const int toX = originX + rectangle.x + (right ? rectangle.width - 1 : 0);
+        const int scale = gtk_widget_get_scale_factor(widget);
+        const auto beforeNative = nativeChanges_;
+        const auto beforeScroll = scrollEvents_;
+        std::printf("Native horizontal drag: from=%d,%d to=%d,%d before=%.2f maximum=%.2f\n", fromX, y, toX, y,
+                    Position(), Maximum());
+        NativeTreeInput::Request(
+            wxString::Format("tree-drag:%d,%d,%d,%d", fromX * scale, y * scale, toX * scale, y * scale));
+        NativeTreeInput::Wait(
+            [&] {
+                return nativeChanges_ > beforeNative && scrollEvents_ > beforeScroll &&
+                       std::abs(Position() - (right ? Maximum() : 0)) <= 1 &&
+                       std::abs(static_cast<double>(editor_.Send(Scintilla::Message::GetXOffset)) - Position()) <= 1;
+            },
+            "actual native thumb drag updates both GTK adjustment and editor scroll callback");
+        NativePaint::Complete(&editor_);
+    }
+
+private:
+    void Scroll(wxScrollWinEvent& event) {
+        if (event.GetOrientation() == wxHORIZONTAL) ++scrollEvents_;
+        event.Skip();
+    }
+    EditorControl& editor_;
+    GtkRange* range_ = nullptr;
+    GtkAdjustment* adjustment_ = nullptr;
+    gulong signal_ = 0;
+    unsigned nativeChanges_ = 0;
+    unsigned scrollEvents_ = 0;
+};
+void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
+    using enum Scintilla::Message;
+    auto* editor = frame.Editor();
+    constexpr int ViewportPixels = 150;
+    constexpr int ScrollEndPaddingPixels = 1;
+    constexpr int RasterTolerancePixels = 1;
+    int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
+    constexpr int MarginCount = 5;
+    for (int margin = 0; margin < MarginCount; ++margin)
+        textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
+    const int rightMargin = editor->GetClientSize().x - textLeft - ViewportPixels;
+    Require(rightMargin > 0, "owned horizontal-scroll fixture has room for its fixed text viewport");
+    editor->Send(SetMarginRight, 0, rightMargin);
+    const int height = static_cast<int>(editor->Send(TextHeight, 0));
+    const auto reference = PangoReference::Scrolling(sample, height);
+    Require(reference.width > ViewportPixels && reference.clusters.front().left == 0 &&
+                reference.clusters.back().right == reference.width,
+            "independent native line defines an overflowing visual extent and both endpoints");
+    editor->SetAutoShrinkScrollWidth(false);
+    editor->Send(SetScrollWidthTracking, 0);
+    editor->Send(SetScrollWidth, reference.width);
+    NativePaint::Complete(editor);
+    Require(editor->GetClientSize().x - textLeft - editor->Send(GetMarginRight) == ViewportPixels &&
+                editor->Send(GetWrapMode) == 0,
+            "public inputs retain the fixed 150-pixel unwrapped viewport");
+    HorizontalGesture scroll(*editor);
+    Require(std::abs(scroll.Maximum() - (reference.width - ViewportPixels + ScrollEndPaddingPixels)) <= 1,
+            "native scrollbar range reflects the independent width configured as input");
+    std::printf("Native horizontal input: client=%d left=%d right=%d viewport=%d independentWidth=%d maximum=%.2f\n",
+                editor->GetClientSize().x, textLeft, rightMargin, ViewportPixels, reference.width, scroll.Maximum());
+    // Exercise the native scrollbar before judging reachability at visual left.
+    scroll.Drag(true);
+    scroll.Drag(false);
+    const auto paint = [&] {
+        const int position = static_cast<int>(scroll.Position());
+        const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, ViewportPixels, height));
+        std::vector<bool> actual(ViewportPixels), expected(ViewportPixels);
+        for (int x = 0; x < ViewportPixels; ++x) {
+            const int documentX = position + x;
+            if (documentX >= 0 && documentX < reference.width) expected[x] = reference.shape.inkColumns[documentX];
+            for (int y = 0; y < height; ++y) {
+                const auto& colour = pixels[y * ViewportPixels + x];
+                if (colour.Red() < 128 && colour.Green() < 128 && colour.Blue() < 128) actual[x] = true;
+            }
+        }
+        int expectedCount = 0, matched = 0, actualCount = 0, matchedActual = 0;
+        for (int x = 0; x < ViewportPixels; ++x) {
+            expectedCount += expected[x];
+            actualCount += actual[x];
+            for (int candidate = std::max(0, x - RasterTolerancePixels);
+                 candidate <= std::min(ViewportPixels - 1, x + RasterTolerancePixels); ++candidate)
+                if (expected[x] && actual[candidate]) {
+                    ++matched;
+                    break;
+                }
+            for (int candidate = std::max(0, x - RasterTolerancePixels);
+                 candidate <= std::min(ViewportPixels - 1, x + RasterTolerancePixels); ++candidate)
+                if (actual[x] && expected[candidate]) {
+                    ++matchedActual;
+                    break;
+                }
+        }
+        std::printf("Native horizontal paint: position=%d expected=%d matched=%d actual=%d matchedActual=%d\n",
+                    position, expectedCount, matched, actualCount, matchedActual);
+        Require(expectedCount > 0 && matched * 10 >= expectedCount * 9 && actualCount > 0 &&
+                    matchedActual * 10 >= actualCount * 9,
+                "native scrolled viewport exposes the independently translated document endpoint");
+    };
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+    const auto click = [&](PangoReference::Hit hit) {
+        const auto point =
+            editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(hit.x - scroll.Position()), height / 2));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+        NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(hit.position); },
+                              "real scrolled cluster click agrees with the independent native byte boundary");
+    };
+    const auto endpointHits = [&](const PangoReference::ScrollCluster& endpoint) {
+        for (const auto hit : endpoint.halves) {
+            const auto reset = std::ranges::find_if(reference.clusters, [&](const auto& cluster) {
+                return cluster.left >= scroll.Position() + 2 &&
+                       cluster.right < scroll.Position() + ViewportPixels - 2 &&
+                       std::abs(cluster.halves[0].x - hit.x) > 20;
+            });
+            Require(reset != reference.clusters.end(), "independent viewport contains a distant reset cluster");
+            click(reset->halves[0]);
+            click(hit);
+            const auto x = editor->Send(PointXFromPosition, 0, static_cast<intptr_t>(hit.position));
+            const auto y = editor->Send(PointYFromPosition, 0, static_cast<intptr_t>(hit.position));
+            std::printf("Native horizontal caret: position=%.2f byte=%zu x=%lld expected=%.2f y=%lld\n",
+                        scroll.Position(), hit.position, static_cast<long long>(x),
+                        textLeft + hit.caretX - scroll.Position(), static_cast<long long>(y));
+            Require(std::abs(static_cast<double>(x) - textLeft - hit.caretX + scroll.Position()) <=
+                            RasterTolerancePixels &&
+                        y == 0,
+                    "scrolled endpoint caret agrees with independent native coordinates");
+        }
+    };
+    paint();
+    endpointHits(reference.clusters.front());
+    scroll.Drag(true);
+    paint();
+    endpointHits(reference.clusters.back());
+    const PangoReference::Hit* selectionStart = nullptr;
+    for (const auto& cluster : reference.clusters)
+        for (const auto& hit : cluster.halves)
+            if (hit.position == 2) selectionStart = &hit;
+    Require(selectionStart, "independent native oracle identifies logical selection byte two");
+    click(*selectionStart);
+    constexpr intptr_t SelectionGreen = 0xff00ff00;
+    editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionBack), SelectionGreen);
+    editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionText), 0xff000000);
+    editor->Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
+    constexpr int SelectedCharacters = 12;
+    for (int character = 0; character < SelectedCharacters; ++character) {
+        bool released = false;
+        NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+        NativeTreeInput::Request("key:shift+Right");
+        NativeTreeInput::Wait([&] { return released; }, "native scrolled logical selection arrow releases");
+    }
+    NativeKeys::Shortcut(&frame, 'C', true);
+    Require(wxTheClipboard->Open(), "native scrolled logical copy is available");
+    wxTextDataObject copied;
+    const bool available = wxTheClipboard->GetData(copied);
+    wxTheClipboard->Close();
+    Require(available && copied.GetText().ToStdString(wxConvUTF8) == "cאבג123 DEFד",
+            "horizontal scrolling preserves the fixed logical UTF-8 copy slice");
+    const auto selection = [&] {
+        const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, ViewportPixels, 1));
+        int checked = 0;
+        for (int x = 2; x < ViewportPixels - 2; ++x) {
+            const double documentX = scroll.Position() + x;
+            bool edge = false, selected = false;
+            for (const auto range : reference.shape.selection) {
+                edge |= std::abs(documentX - range.left) <= 2 || std::abs(documentX - range.right) <= 2;
+                selected |= documentX > range.left && documentX < range.right;
+            }
+            if (edge) continue;
+            const auto& colour = row[x];
+            const bool green = colour.Red() == 0 && colour.Green() == 255 && colour.Blue() == 0;
+            Require(green == selected, "native scrolled Base selection retains independent visual ranges and gaps");
+            ++checked;
+        }
+        Require(checked > 0, "independent selection oracle samples the visible scrolled range");
+    };
+    scroll.Drag(false);
+    selection();
+    scroll.Drag(true);
+    selection();
+    NativeKeys::Shortcut(&frame, 'S', true);
+    Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == sample,
+            "native horizontal scrolling preserves independent exact saved UTF-8 bytes");
+}
 void WrappedGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
@@ -561,7 +780,8 @@ public:
         const bool clusters = argc == 2 && argv[1] == "--clusters";
         const bool styled = argc == 2 && argv[1] == "--styled";
         const bool wrapped = argc == 2 && argv[1] == "--wrap";
-        const std::string sample = wrapped                              ? "abcאבג123 DEFדהו456 ghiזחט789"
+        const bool scrolling = argc == 2 && argv[1] == "--horizontal-scroll";
+        const std::string sample = wrapped || scrolling                 ? "abcאבג123 DEFדהו456 ghiזחט789"
                                    : styled                             ? "abc /*אבג*/ 123"
                                    : clusters                           ? "abc אבג á 👩‍💻 لا 123"
                                    : tabs                               ? "abc\tאבג 123"
@@ -587,7 +807,7 @@ public:
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
         frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
-        if (styled || wrapped) {
+        if (styled || wrapped || scrolling) {
             // Keep the exact selection-colour oracle independent of optional overlays.
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             frame->Editor()->Occurrences().SetOptions(0);
@@ -605,7 +825,7 @@ public:
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(
-            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped](bool ready) {
+            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped, scrolling](bool ready) {
                 try {
                     Require(ready, "editor direction fixture is natively presented");
                     auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -623,7 +843,9 @@ public:
                     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                     direction.Wait();
                     Require(direction.failure.empty(), direction.failure.c_str());
-                    if (wrapped)
+                    if (scrolling)
+                        ScrollingGeometry(*frame, sample);
+                    else if (wrapped)
                         WrappedGeometry(*frame, sample);
                     else
                         Geometry(*frame, sample, tabs, clusters, styled);
