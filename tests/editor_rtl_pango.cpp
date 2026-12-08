@@ -171,8 +171,12 @@ void Geometry(EditorFrame& frame) {
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
     Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
-    for (int character = 0; character < 3; ++character)
-        NativeKeys::Shortcut(&frame, WXK_RIGHT, false, false, true);
+    for (int character = 0; character < 3; ++character) {
+        bool released = false;
+        NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+        NativeTreeInput::Request("key:shift+Right");
+        NativeTreeInput::Wait([&released] { return released; }, "native Shift+Right release reaches the editor");
+    }
     NativeKeys::Shortcut(&frame, 'C', true);
     Require(wxTheClipboard->Open(), "native copied logical text is available");
     wxTextDataObject copied;
