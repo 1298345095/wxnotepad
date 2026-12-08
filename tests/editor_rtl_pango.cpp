@@ -237,7 +237,8 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs) {
         editor->ClientToScreen(wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
     const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
     NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-    Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
+    NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 0; },
+                          "native pointer on independent Latin glyph hits logical byte zero");
     for (int character = 0; character < 3; ++character) {
         bool released = false;
         NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
