@@ -336,8 +336,8 @@ void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
     auto* widget = GTK_WIDGET(editor->GetHandle());
-    Require(GTK_IS_SCROLLED_WINDOW(widget), "owned scroll fixture has its native scroll container");
-    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(widget), false);
+    Require(GTK_IS_SCROLLED_WINDOW(widget) && !gtk_scrolled_window_get_overlay_scrolling(GTK_SCROLLED_WINDOW(widget)),
+            "owned scroll fixture uses its prepared traditional native scrollbar");
     NativePaint::Complete(editor);
     constexpr int ViewportPixels = 150;
     constexpr int ScrollEndPaddingPixels = 1;
@@ -880,6 +880,8 @@ public:
             frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, EmphasizedSizeHundredths);
             frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, std::to_underlying(Scintilla::FontWeight::Bold));
         }
+        if (scrolling)
+            gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(frame->Editor()->GetHandle()), false);
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
