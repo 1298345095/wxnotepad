@@ -836,7 +836,7 @@
  
  			// Get the point from current position
 -			const ScreenLine screenLine(ll.get(), subLine, vs, rcClient.right, tabWidthMinimumPixels);
-+			const ScreenLine screenLine(ll.get(), subLine, vs, ScreenLineWidth(vs, ll.get(), subLine, rcClient.right - vs.rightMarginWidth), tabWidthMinimumPixels);
++			const ScreenLine screenLine(ll.get(), subLine, vs, ScreenLineWidth(vs, ll.get(), subLine, rcClient.right), tabWidthMinimumPixels);
  			const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
  			pt.x = slLayout->XFromPosition(caretPosition);
  
@@ -850,7 +850,7 @@
  				UpdateBidiData(model, vs, ll.get());
  
 -				const ScreenLine screenLine(ll.get(), subLine, vs, rcClient.right, tabWidthMinimumPixels);
-+				const ScreenLine screenLine(ll.get(), subLine, vs, ScreenLineWidth(vs, ll.get(), subLine, rcClient.right - vs.rightMarginWidth), tabWidthMinimumPixels);
++				const ScreenLine screenLine(ll.get(), subLine, vs, ScreenLineWidth(vs, ll.get(), subLine, rcClient.right), tabWidthMinimumPixels);
  				const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
  				positionInLine = slLayout->PositionFromX(pt.x, charPosition) +
  					rangeSubLine.start;
