@@ -345,7 +345,8 @@ public:
         const auto* attributes = pango_layout_get_log_attrs_readonly(layout_.get(), &attributeCount);
         const char* position = text_.data();
         for (int character = 0; character < attributeCount; ++character) {
-            if (attributes[character].is_cursor_position) cursorBytes_.push_back(position - text_.data());
+            if (attributes[character].is_cursor_position)
+                cursorBytes_.push_back(static_cast<int>(position - text_.data()));
             if (position < text_.data() + text_.size()) position = g_utf8_next_char(position);
         }
     }
@@ -380,9 +381,11 @@ public:
         pango_layout_line_get_x_ranges(line, NativePosition(start), NativePosition(end), &ranges, &count);
         const std::unique_ptr<int, decltype(&g_free)> ownedRanges(ranges, &g_free);
         result.reserve(count);
-        for (int range = 0; range < count; ++range)
-            result.push_back({offset_ + static_cast<double>(ranges[2 * range]) / PANGO_SCALE,
-                              offset_ + static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE});
+        for (int range = 0; range < count; ++range) {
+            const size_t index = 2 * static_cast<size_t>(range);
+            result.push_back({offset_ + static_cast<double>(ranges[index]) / PANGO_SCALE,
+                              offset_ + static_cast<double>(ranges[index + 1]) / PANGO_SCALE});
+        }
         return result;
     }
 
@@ -462,7 +465,8 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     std::string text;
     std::vector<ScreenCharacter> characters;
     for (size_t position = 0; position < source.size();) {
-        const auto value = g_utf8_get_char_validated(source.data() + position, source.size() - position);
+        const auto value =
+            g_utf8_get_char_validated(source.data() + position, static_cast<gssize>(source.size() - position));
         const bool valid = value != static_cast<gunichar>(-1) && value != static_cast<gunichar>(-2);
         const auto length =
             valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) - (source.data() + position)) : 1;
@@ -494,10 +498,12 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
     for (size_t index = 0; index < characters.size();) {
         auto character = characters[index];
         const auto& font = *fontOf(line.FontOfPosition(character.sourceStart)).data_;
-        while (++index < characters.size() &&
+        ++index;
+        while (index < characters.size() &&
                fontOf(line.FontOfPosition(characters[index].sourceStart)).data_.get() == &font) {
             character.sourceEnd = characters[index].sourceEnd;
             character.nativeEnd = characters[index].nativeEnd;
+            ++index;
         }
         FontDescription description(pango_font_description_copy(font.description.get()), &pango_font_description_free);
         if (data_->fontScale != 1 || data_->printerPointAdjustment != 0) {
