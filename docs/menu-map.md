@@ -122,6 +122,10 @@ Settings
   Advanced Settings
     Rendering Technology > Legacy GDI; Direct2D (Windows)
     Font Quality > Default; None; Standard; ClearType
+    RTL Layout (GDI) > Edit Window; Other Window (Windows)
+    RTL Layout > Other Window (Linux)
+    Bidirectional (Direct2D) > None; Left to Right; Right to Left (Windows)
+    Bidirectional > None; Left to Right; Right to Left (Linux)
     System Integration (Windows)
     Open Notepad4.ini
   Save Settings On Exit; Save Settings Now
