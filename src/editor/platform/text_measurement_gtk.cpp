@@ -491,8 +491,14 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
         attribute->end_index = character.nativeEnd;
         pango_attr_list_insert(attributes.get(), attribute);
     };
-    for (const auto& character : characters) {
+    for (size_t index = 0; index < characters.size();) {
+        auto character = characters[index];
         const auto& font = *fontOf(line.FontOfPosition(character.sourceStart)).data_;
+        while (++index < characters.size() &&
+               fontOf(line.FontOfPosition(characters[index].sourceStart)).data_.get() == &font) {
+            character.sourceEnd = characters[index].sourceEnd;
+            character.nativeEnd = characters[index].nativeEnd;
+        }
         FontDescription description(pango_font_description_copy(font.description.get()), &pango_font_description_free);
         if (data_->fontScale != 1 || data_->printerPointAdjustment != 0) {
             const double points = static_cast<double>(pango_font_description_get_size(description.get())) / PANGO_SCALE;
