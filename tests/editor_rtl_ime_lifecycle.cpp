@@ -104,6 +104,37 @@ private:
         deadline_ = Clock::now() + PhaseTimeout;
     }
     bool Focused() const { return GetForegroundWindow() == frame_->GetHandle() && GetFocus() == window_; }
+    bool ClickTitleBar() {
+        const auto frame = static_cast<HWND>(frame_->GetHandle());
+        if (!IsWindowVisible(frame) || !IsWindowEnabled(frame) || IsIconic(frame)) return false;
+        TITLEBARINFO title{sizeof(title)};
+        Require(GetTitleBarInfo(frame, &title), "read the actual owned title bar bounds");
+        const auto& bounds = title.rcTitleBar;
+        if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return false;
+        const POINT point{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2};
+        if (WindowFromPoint(point) != frame) return false;
+        DWORD process = 0;
+        GetWindowThreadProcessId(frame, &process);
+        Require(process == GetCurrentProcessId(), "activation pointer targets this fixture's owned frame");
+        Require(SendMessageW(frame, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCAPTION,
+                "activation click targets the title bar rather than an editor or caption button");
+        activationCaret_ = editor_->Send(Message::GetCurrentPos);
+        activationAnchor_ = editor_->Send(Message::GetAnchor);
+        Require(SetCursorPos(point.x, point.y), "move to the actual owned title bar");
+        // Shell_TrayWnd held foreground after the first serial subject. One
+        // real title-bar click activates this frame without editing the sample.
+        // Use the same physical press/release packet as the native menu driver.
+        INPUT input[2]{};
+        for (auto& event : input)
+            event.type = INPUT_MOUSE;
+        input[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+        input[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        Require(SendInput(2, input, sizeof(INPUT)) == 2, "deliver one real owned title-bar activation click");
+        std::printf("PREPARE owned title-bar click frame=%p point=%ld,%ld\n", static_cast<void*>(frame), point.x,
+                    point.y);
+        std::fflush(stdout);
+        return true;
+    }
     void Key(WORD key, bool control = false) {
         Require(Focused(), "physical keyboard targets the owned editor");
         std::vector<INPUT> input;
@@ -291,6 +322,8 @@ private:
     UINT nativeCommand_ = 0;
     int technology_ = 0, ended_ = 0, result_ = 1;
     bool inline_ = true;
+    bool activationClickSent_ = false;
+    intptr_t activationCaret_ = 0, activationAnchor_ = 0;
     std::string preedit_, committed_, beforeLeaf_, beforeLeafPreedit_, resultText_;
     int beforeLeafEnded_ = 0;
 };
@@ -300,7 +333,14 @@ void ImeLifecycleApp::Step() {
         Require(Clock::now() < deadline_, "real Pinyin lifecycle phase completes within five seconds");
         switch (phase_) {
         case Phase::Prepare: {
+            if (!activationClickSent_) {
+                activationClickSent_ = ClickTitleBar();
+                return;
+            }
             if (!Focused()) return;
+            Require(editor_->Send(Message::GetCurrentPos) == activationCaret_ &&
+                        editor_->Send(Message::GetAnchor) == activationAnchor_,
+                    "title-bar activation preserves the original caret and selection before the initial checkpoint");
             Require(editor_->Send(Message::GetTechnology) == technology_ &&
                         editor_->Send(Message::GetIMEInteraction) == static_cast<intptr_t>(inline_),
                     "imported renderer and real interaction mode are active");
