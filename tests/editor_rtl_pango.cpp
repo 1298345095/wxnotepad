@@ -189,7 +189,7 @@ private:
     bool keyObserved_ = false;
     std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
 };
-void Geometry(EditorFrame& frame) {
+void Geometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
@@ -199,7 +199,7 @@ void Geometry(EditorFrame& frame) {
         textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
     const int width = editor->GetClientSize().x - textLeft - static_cast<int>(editor->Send(GetMarginRight));
     const int height = static_cast<int>(editor->Send(TextHeight, 0));
-    const auto reference = PangoReference::Shape("abc אבג 123", width, height);
+    const auto reference = PangoReference::Shape(sample, width, height);
     Require(reference.first > reference.hebrew, "independent native RTL reference places Latin after Hebrew");
     const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
     std::vector<bool> actual(width);
@@ -243,7 +243,7 @@ void Geometry(EditorFrame& frame) {
     wxTheClipboard->Close();
     Require(available && copied.GetText() == "abc", "actual Shift+Right and Copy preserve the logical Latin slice");
     NativeKeys::Shortcut(&frame, 'S', true);
-    Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == "abc אבג 123",
+    Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == sample,
             "direction and native selection preserve independently read UTF-8 file bytes");
 }
 class EditorRtlPangoApp final : public wxApp {
@@ -251,13 +251,14 @@ public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
         const bool settingsScenario = argc == 3 && argv[1] == "--settings";
+        const std::string sample = argc == 2 && argv[1] == "--arabic" ? "abc سلام 123" : "abc אבג 123";
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / "mixed.txt";
-        TestFiles::WriteBytes(input, "abc אבג 123");
+        TestFiles::WriteBytes(input, sample);
         frame->Open(TestFiles::Filename(input));
         auto fonts = frame->Editor()->Fonts();
         fonts.codeStyle = "font:DejaVu Sans; size:12";
@@ -268,7 +269,7 @@ public:
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
                 auto* settings = frame->GetMenuBar()->GetMenu(5);
@@ -286,7 +287,7 @@ public:
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
-                Geometry(*frame);
+                Geometry(*frame, sample);
                 if (settingsScenario) {
                     NativeKeys::Shortcut(frame, WXK_F7, false);
                     std::puts("actual F7 Save Settings Now shortcut completed");

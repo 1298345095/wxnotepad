@@ -6,4 +6,6 @@ if(NOT WIN32)
     add_test(NAME editor_rtl_pango_settings COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/tests/editor_rtl_pango_settings.py" "$<TARGET_FILE:editor_rtl_pango>")
     set_tests_properties(editor_rtl_pango_settings PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+    add_test(NAME editor_rtl_pango_arabic COMMAND editor_rtl_pango --arabic)
+    set_tests_properties(editor_rtl_pango_arabic PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 endif()
