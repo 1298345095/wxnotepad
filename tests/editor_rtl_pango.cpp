@@ -283,9 +283,10 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
             "direction and native selection preserve independently read UTF-8 file bytes");
     if (styled) {
         Require(reference.selection.size() >= 2, "independent logical range has separated visual selection intervals");
-        constexpr intptr_t SelectionGreen = 0x00ff00;
-        editor->Send(SetSelBack, 1, SelectionGreen);
-        editor->Send(SetSelFore, 1, 0);
+        constexpr intptr_t SelectionGreen = 0xff00ff00;
+        constexpr intptr_t OpaqueBlack = 0xff000000;
+        editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionBack), SelectionGreen);
+        editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionText), OpaqueBlack);
         editor->Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
         const auto start = editor->ClientToScreen(wxPoint(textLeft + reference.resetX, height / 2));
         NativeTreeInput::Request(wxString::Format("click:%d,%d,1", start.x * scale, start.y * scale));
@@ -372,10 +373,11 @@ public:
             constexpr int EmphasizedStyle = 5;
             constexpr int HebrewStartByte = 4;
             constexpr int HebrewLengthBytes = 6;
+            constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
             frame->Editor()->Send(StyleSetFont, EmphasizedStyle, reinterpret_cast<intptr_t>("DejaVu Serif"));
-            frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, 1600);
-            frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, 700);
+            frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, EmphasizedSizeHundredths);
+            frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, std::to_underlying(Scintilla::FontWeight::Bold));
             frame->Editor()->Send(StartStyling, HebrewStartByte);
             frame->Editor()->Send(SetStyling, HebrewLengthBytes, EmphasizedStyle);
         }
