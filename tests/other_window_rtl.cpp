@@ -285,6 +285,15 @@ public:
 class SaveQuestion final : public wxTimer {
 public:
     explicit SaveQuestion(bool rtl = true) : rtl_(rtl) { Start(20); }
+#ifdef __WXGTK__
+    ~SaveQuestion() override {
+        if (frameClock_) {
+            if (afterPaint_ && g_signal_handler_is_connected(frameClock_, afterPaint_))
+                g_signal_handler_disconnect(frameClock_, afterPaint_);
+            g_object_unref(frameClock_);
+        }
+    }
+#endif
     std::string failure;
     bool visited = false;
     void Notify() override {
@@ -349,6 +358,18 @@ public:
             auto* no = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_NO);
             auto* cancel = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_CANCEL);
             if (!yes || !no || !cancel || !gtk_widget_get_mapped(cancel)) continue;
+            if (!frameClock_) {
+                frameClock_ = gtk_widget_get_frame_clock(widget);
+                if (!frameClock_) continue;
+                g_object_ref(frameClock_);
+                afterPaint_ = g_signal_connect(frameClock_, "after-paint", G_CALLBACK(AfterPaint), this);
+                // Mapping and direction changes precede GTK's queued layout.
+                // Observe the next completed frame before reading geometry;
+                // readiness must not depend on the expected button order.
+                gdk_frame_clock_request_phase(frameClock_, GDK_FRAME_CLOCK_PHASE_AFTER_PAINT);
+                continue;
+            }
+            if (!presented_) continue;
             Stop();
             visited = true;
             try {
@@ -379,6 +400,17 @@ public:
 
 private:
     bool rtl_;
+#ifdef __WXGTK__
+    static void AfterPaint(GdkFrameClock* clock, gpointer data) {
+        auto& self = *static_cast<SaveQuestion*>(data);
+        g_signal_handler_disconnect(clock, self.afterPaint_);
+        self.afterPaint_ = 0;
+        self.presented_ = true;
+    }
+    GdkFrameClock* frameClock_ = nullptr;
+    gulong afterPaint_ = 0;
+    bool presented_ = false;
+#endif
 };
 class PreemptMessage final : public wxModalDialogHook {
 public:
