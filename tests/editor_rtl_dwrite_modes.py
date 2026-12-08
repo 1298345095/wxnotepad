@@ -12,20 +12,23 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
+from editor_rtl_runtime_preferences import BIDI_GROUP, canonical_menus
 from editor_rtl_startup import (
     CARET_ROUNDING_TOLERANCE_PIXELS,
     NATIVE_DEADLINE_SECONDS,
     PAINT_DARK_CHANNEL_THRESHOLD,
     PAINT_RASTER_TOLERANCE_PIXELS,
+    GuiInfo,
     Input,
     Keyboard,
+    Mouse,
     Native,
     captured_rgb,
     record,
     text_viewport,
 )
 from localization_layout import screenshot_windows
-from localization_package import menu_id, menus
+from localization_package import menus
 from native_windows import read_unicode_clipboard
 from style_theme_process import ThemeAcceptance
 from temporary_directory import TemporaryDirectory
@@ -44,6 +47,9 @@ VK_HOME, VK_END, VK_RIGHT = 0x24, 0x23, 0x27
 VK_CONTROL, VK_SHIFT = 0x11, 0x10
 SWP_NOZORDER, SWP_NOACTIVATE = 0x0004, 0x0010
 SB_HORZ, SIF_ALL = 0, 0x0017
+OBJID_HSCROLL = -6
+STATE_SYSTEM_INVISIBLE = 0x8000
+MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
 KEYEVENTF_UNICODE, KEYEVENTF_KEYUP = 0x0004, 0x0002
 DOCUMENT_FIELDS = ("length", "dirty", "encoding", "bom", "eol_mode", "can_undo", "can_redo")
 
@@ -58,6 +64,89 @@ class ScrollInfo(ctypes.Structure):
         ("position", ctypes.c_int),
         ("track", ctypes.c_int),
     ]
+
+
+class ScrollbarInfo(ctypes.Structure):
+    _fields_ = [
+        ("size", w.DWORD),
+        ("bounds", w.RECT),
+        ("line_button", ctypes.c_int),
+        ("thumb_start", ctypes.c_int),
+        ("thumb_end", ctypes.c_int),
+        ("reserved", ctypes.c_int),
+        ("states", w.DWORD * 6),
+    ]
+
+
+def scroll_left_for_endpoint(native, name):
+    # The End caret can be visible while its LTR digit cluster extends left.
+    # One real thumb drag exposes the fixed SDK hit target without moving it.
+    before = {
+        key: native.app.state[key] for key in ("caret_position", "selection_start", "selection_end", *DOCUMENT_FIELDS)
+    }
+    user = native.user
+    user.GetScrollBarInfo.argtypes = [w.HWND, w.LONG, ctypes.POINTER(ScrollbarInfo)]
+    user.GetScrollBarInfo.restype = w.BOOL
+    user.WindowFromPoint.argtypes = [w.POINT]
+    user.WindowFromPoint.restype = w.HWND
+    bar = ScrollbarInfo(size=ctypes.sizeof(ScrollbarInfo))
+    assert user.GetScrollBarInfo(native.editor, OBJID_HSCROLL, ctypes.byref(bar))
+    assert not bar.states[0] & STATE_SYSTEM_INVISIBLE and bar.thumb_end > bar.thumb_start, "Owned scrollbar is visible"
+    bounds = bar.bounds
+    start = w.POINT(bounds.left + (bar.thumb_start + bar.thumb_end) // 2, (bounds.top + bounds.bottom) // 2)
+    finish = w.POINT(bounds.left + 1, start.y)
+    assert user.WindowFromPoint(start) == native.editor, "Real thumb belongs to the owned editor"
+    assert user.GetForegroundWindow() == native.frame
+    scroll = ScrollInfo(size=ctypes.sizeof(ScrollInfo), mask=SIF_ALL)
+    assert user.GetScrollInfo(native.editor, SB_HORZ, ctypes.byref(scroll))
+    assert scroll.minimum == 0 and scroll.position > scroll.minimum, "Offscreen endpoint has real leftward scroll space"
+    report = {
+        "before": before,
+        "public_offset_before": native.app.state["x_offset"],
+        "native_position_before": scroll.position,
+        "native_minimum": scroll.minimum,
+        "bounds": [bounds.left, bounds.top, bounds.right, bounds.bottom],
+        "thumb": [bar.thumb_start, bar.thumb_end],
+        "from_screen": [start.x, start.y],
+        "to_screen": [finish.x, finish.y],
+    }
+    record(native.fixture.logs / (name + "-scroll.json"), report)
+    down, up = Input(kind=0), Input(kind=0)
+    down.payload.mouse = Mouse(0, 0, 0, MOUSEEVENTF_LEFTDOWN, 0, 0)
+    up.payload.mouse = Mouse(0, 0, 0, MOUSEEVENTF_LEFTUP, 0, 0)
+    thread = user.GetWindowThreadProcessId(native.editor, None)
+    info = GuiInfo(size=ctypes.sizeof(GuiInfo))
+    deadline = time.monotonic() + NATIVE_DEADLINE_SECONDS
+    assert user.SetCursorPos(start.x, start.y)
+    native.packet([down])
+    try:
+        while time.monotonic() < deadline:
+            assert user.GetGUIThreadInfo(thread, ctypes.byref(info))
+            if info.capture == native.editor:
+                break
+            time.sleep(0.01)
+        assert info.capture == native.editor, "Native thumb drag acquires the owned editor capture"
+        assert user.SetCursorPos(finish.x, finish.y)
+        while time.monotonic() < deadline:
+            assert user.GetScrollInfo(native.editor, SB_HORZ, ctypes.byref(scroll))
+            if scroll.track == scroll.minimum:
+                break
+            time.sleep(0.01)
+        assert scroll.track == 0, "One real thumb drag reaches the native minimum"
+    finally:
+        native.packet([up])
+    native.state()
+    assert user.GetScrollInfo(native.editor, SB_HORZ, ctypes.byref(scroll))
+    assert scroll.position == 0 and int(native.app.state["x_offset"]) == 0, (
+        "Native and public scroll offsets reach zero"
+    )
+    after = {key: native.app.state[key] for key in before}
+    assert after == before, "Scrollbar preparation preserves the endpoint caret, selection and document"
+    report.update(
+        {"after": after, "native_position_after": scroll.position, "public_offset_after": native.app.state["x_offset"]}
+    )
+    record(native.fixture.logs / (name + "-scroll.json"), report)
+    native.trace("endpoint-thumb-drag-complete", native_scroll_position=scroll.position)
 
 
 def viewport(native):
@@ -285,6 +374,13 @@ def narrow_rtl(native, args, wide_sdk, errors):
         probe = next(item for item in sdk["probes"] if item["utf16"] == probe_index)
         x = left + probe["x"] - offset
         row["independent_probe_x"] = x
+        if not left <= x < left + viewport_width:
+            scroll_left_for_endpoint(native, f"04-narrow-endpoint-{index}")
+            offset = int(native.app.state["x_offset"])
+            x = left + probe["x"] - offset
+            row["hit_preparation"] = "One real owned scrollbar thumb drag to native minimum"
+            row["hit_x_offset"] = offset
+            row["prepared_independent_probe_x"] = x
         if left <= x < left + viewport_width:
             native.click(x, caret["y"] + caret["height"] / 2)
             native.state(
@@ -369,9 +465,10 @@ def modes(fixture, args):
             )
         )
         for label, mode, value, name in stages:
-            native.menu(menu_id(app.state, label))
+            identity = canonical_menus(app.state)[BIDI_GROUP][label]["identity"]
+            native.menu(identity)
             native.state({"bidirectional": value})
-            assert menus(app.state)[menu_id(app.state, label)]["checked"] == "1"
+            assert menus(app.state)[identity]["checked"] == "1"
             assert int(app.state["editor_handle"]) == original_hwnd and app.process.pid == original_pid
             assert {key: app.state[key] for key in DOCUMENT_FIELDS} == before, app.state
             rows = wide_stage(native, args, mode, name, errors)
