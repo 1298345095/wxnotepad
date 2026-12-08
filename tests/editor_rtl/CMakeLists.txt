@@ -1,0 +1,14 @@
+# Append this subdirectory after all existing CTest registrations.
+if(WIN32)
+    add_executable(editor_rtl_dwrite "${PROJECT_SOURCE_DIR}/tests/reference_capture/editor_rtl_dwrite.cpp")
+    target_link_libraries(editor_rtl_dwrite PRIVATE dwrite)
+    if(MSVC)
+        target_compile_options(editor_rtl_dwrite PRIVATE /utf-8)
+    endif()
+    add_test(NAME packaged_editor_rtl_startup
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${PROJECT_SOURCE_DIR}/tests/editor_rtl_startup.py"
+            "$<TARGET_FILE:wxnotepad>" --reference "$<TARGET_FILE:editor_rtl_dwrite>"
+            --cmake-dir "${CMAKE_BINARY_DIR}"
+            --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-startup")
+    set_tests_properties(packaged_editor_rtl_startup PROPERTIES TIMEOUT 90)
+endif()
