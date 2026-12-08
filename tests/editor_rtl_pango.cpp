@@ -13,6 +13,58 @@ wxMenuItem* Find(wxMenu& menu, const char* label) {
         if (item->GetItemLabelText() == label) return item;
     return nullptr;
 }
+// GTK runs native menus in a nested event loop. Continue real keyboard input
+// from the timer while the opening shortcut waits for its native release.
+class DirectionMenu final : public wxTimer {
+public:
+    explicit DirectionMenu(wxMenu& settings) : settings_(settings) {
+        advanced_ = Find(settings_, "Advanced Settings");
+        Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
+        Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &driver_), "native menu requires private display driver");
+        deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        Start(10);
+    }
+    void Notify() override {
+        wxString pending;
+        wxFFile file(driver_, "rb");
+        if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
+        if (std::chrono::steady_clock::now() >= deadline_ && phase_ < 2) {
+            failure = "real keyboard must open the native Advanced Settings submenu";
+            phase_ = 2;
+        }
+        if (phase_ == 0 && gtk_widget_get_mapped(settings_.m_menu)) {
+            phase_ = 1;
+            Send("key:d");
+        } else if (phase_ == 1 && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+            const auto* direction = Find(*advanced_->GetSubMenu(), "Bidirectional");
+            if (!direction || !direction->GetSubMenu())
+                failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
+            phase_ = 2;
+            Send("key:Escape");
+        } else if (phase_ == 2) {
+            phase_ = 3;
+            Send("key:Escape");
+        } else if (phase_ == 3 && !gtk_widget_get_mapped(settings_.m_menu)) {
+            Stop();
+            complete = true;
+        }
+    }
+    bool complete = false;
+    std::string failure;
+
+private:
+    void Send(const char* request) {
+        wxFFile output(driver_ + ".tmp", "wb");
+        Require(output.IsOpened() && output.Write(wxString::FromUTF8(request)), "write owned native menu gesture");
+        output.Close();
+        Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
+    }
+    wxMenu& settings_;
+    wxMenuItem* advanced_ = nullptr;
+    wxString driver_;
+    std::chrono::steady_clock::time_point deadline_;
+    int phase_ = 0;
+};
 class EditorRtlPangoApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -25,19 +77,10 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
+                DirectionMenu direction(*frame->GetMenuBar()->GetMenu(5));
                 NativeKeys::Shortcut(frame, 'I', false, true);
-                NativeTreeInput::Request("key:d");
-                auto* settings = frame->GetMenuBar()->GetMenu(5);
-                auto* advanced = Find(*settings, "Advanced Settings");
-                Require(advanced && advanced->GetSubMenu(), "native Settings retains Advanced Settings");
-                NativeTreeInput::Wait(
-                    [advanced] { return gtk_widget_get_mapped(advanced->GetSubMenu()->m_menu); },
-                    "real keyboard opens the native Advanced Settings submenu");
-                auto* direction = Find(*advanced->GetSubMenu(), "Bidirectional");
-                Require(direction && direction->GetSubMenu(),
-                        "public Advanced Settings offers Pango None/LTR/RTL direction choices");
-                NativeTreeInput::Request("key:Escape");
-                NativeTreeInput::Request("key:Escape");
+                NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
+                Require(direction.failure.empty(), direction.failure.c_str());
                 std::puts("PASS: native Pango direction entry is available");
                 result_ = 0;
             } catch (const std::exception& error) {
