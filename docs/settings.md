@@ -385,7 +385,7 @@ Other Window (`WindowLayoutRTL`) remains independent of editor direction.
 This also changes how an older INI is interpreted. With Direct2D available,
 `EditLayoutRTL=1`, `RenderingTechnology=1`, `Bidirectional=2` now starts Direct2D
 with true RTL paragraphs and keeps the GDI mirror preference inactive. The pinned
-original Notepad4 instead forced GDI for that combination. To choose its GDI
+original Notepad4 instead forced GDI for that combination. To keep that INI's GDI
 viewport behavior, select Legacy GDI and save settings. An unavailable renderer
 continues to use the existing capability fallback; a retained mirror preference
 does not force an available Direct2D renderer back to GDI. The same rule applies
@@ -393,8 +393,8 @@ to old and newly written INI files without guessing which application wrote them
 
 On Linux, Pango uses `Bidirectional`; imported `EditLayoutRTL` is inactive.
 Saving Linux preferences preserves an existing Windows `EditLayoutRTL` row and
-value without applying an editor viewport mirror. This preserves the foreign
-setting, rather than promising that every byte of the complete INI stays the same.
+value without applying an editor viewport mirror. The normal save lifecycle can
+still rewrite other settings and the INI encoding.
 
 `[Settings] AutoInsertMask` defaults to `511` and uses the original integer-prefix
 parser. Settings > Auto Completion Settings edits the original independent bits:
