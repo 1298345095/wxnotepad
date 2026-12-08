@@ -436,16 +436,18 @@ inline CompatibilityLine Compatibility(std::string_view text, int viewportWidth,
         pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), start, end, &ranges, &count);
         for (int range = 0; range < count; ++range)
             for (const double fraction : {0.25, 0.75}) {
-                const int x =
-                    static_cast<int>(ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction);
+                // The native pointer uses integer logical pixels. Resolve the
+                // oracle at that delivered point, not a fractional ligature boundary.
+                const int pointerX = static_cast<int>(
+                    (ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction) / PANGO_SCALE);
                 int index = 0, trailing = 0;
-                pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
+                pango_layout_xy_to_index(layout, pointerX * PANGO_SCALE, 0, &index, &trailing);
                 const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
                 const auto position = static_cast<size_t>(insertion - text.data());
                 PangoRectangle caret{};
                 pango_layout_index_to_pos(layout, static_cast<int>(position), &caret);
                 result.shape.hits.push_back(
-                    {static_cast<double>(x) / PANGO_SCALE, position, static_cast<double>(caret.x) / PANGO_SCALE});
+                    {static_cast<double>(pointerX), position, static_cast<double>(caret.x) / PANGO_SCALE});
             }
         g_free(ranges);
     }
