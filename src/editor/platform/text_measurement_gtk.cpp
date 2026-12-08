@@ -1,4 +1,5 @@
 #include "editor/platform/text_measurement.h"
+#include "core_headers.h"
 #include "editor/display_units.h"
 #include "editor/platform/native_drawing_error.h"
 #include <wx/dc.h>
@@ -313,6 +314,218 @@ TextMeasurement::TextMeasurement(GtkPrintContext& printer, int fontDpi) : data_(
 }
 
 TextMeasurement::~TextMeasurement() = default;
+
+namespace {
+using Attributes = std::unique_ptr<PangoAttrList, decltype(&pango_attr_list_unref)>;
+struct ScreenCharacter {
+    size_t sourceStart;
+    size_t sourceEnd;
+    int nativeStart;
+    int nativeEnd;
+    double representation;
+    bool tab;
+};
+
+int PangoUnits(double pixels) noexcept {
+    const auto units = std::round(pixels * PANGO_SCALE);
+    return static_cast<int>(std::clamp(units, static_cast<double>(std::numeric_limits<int>::min()),
+                                       static_cast<double>(std::numeric_limits<int>::max())));
+}
+
+class PangoScreenLineLayout final : public IScreenLineLayout {
+public:
+    PangoScreenLineLayout(ObjectPtr<PangoLayout> layout, std::string text, std::vector<ScreenCharacter> characters,
+                          size_t sourceLength, cairo_t* target, double width, double height, bool rightToLeft)
+        : layout_(std::move(layout)), text_(std::move(text)), characters_(std::move(characters)),
+          sourceLength_(sourceLength), target_(target), height_(height) {
+        int nativeWidth = 0;
+        pango_layout_get_size(layout_.get(), &nativeWidth, nullptr);
+        offset_ = rightToLeft ? width - static_cast<double>(nativeWidth) / PANGO_SCALE : 0;
+        int attributeCount = 0;
+        const auto* attributes = pango_layout_get_log_attrs_readonly(layout_.get(), &attributeCount);
+        const char* position = text_.data();
+        for (int character = 0; character < attributeCount; ++character) {
+            if (attributes[character].is_cursor_position) cursorBytes_.push_back(position - text_.data());
+            if (position < text_.data() + text_.size()) position = g_utf8_next_char(position);
+        }
+    }
+
+    size_t PositionFromX(XYPOSITION xDistance, bool charPosition) override {
+        int index = 0, trailing = 0;
+        pango_layout_xy_to_index(layout_.get(), PangoUnits(xDistance - offset_), 0, &index, &trailing);
+        index = std::clamp(index, 0, static_cast<int>(text_.size()));
+        const char* position = text_.data() + index;
+        if (!charPosition)
+            while (trailing-- > 0 && position < text_.data() + text_.size())
+                position = g_utf8_next_char(position);
+        const auto native = CursorBoundary(static_cast<int>(position - text_.data()));
+        return SourcePosition(native);
+    }
+
+    XYPOSITION XFromPosition(size_t position) noexcept override {
+        auto* line = pango_layout_get_line_readonly(layout_.get(), 0);
+        if (!line) return offset_;
+        int x = 0;
+        pango_layout_line_index_to_x(line, CursorBoundary(NativePosition(position)), false, &x);
+        return offset_ + static_cast<double>(x) / PANGO_SCALE;
+    }
+
+    std::vector<Interval> FindRangeIntervals(size_t start, size_t end) override {
+        std::vector<Interval> result;
+        if (start >= end) return result;
+        auto* line = pango_layout_get_line_readonly(layout_.get(), 0);
+        if (!line) return result;
+        int* ranges = nullptr;
+        int count = 0;
+        pango_layout_line_get_x_ranges(line, NativePosition(start), NativePosition(end), &ranges, &count);
+        const std::unique_ptr<int, decltype(&g_free)> ownedRanges(ranges, &g_free);
+        result.reserve(count);
+        for (int range = 0; range < count; ++range)
+            result.push_back({offset_ + static_cast<double>(ranges[2 * range]) / PANGO_SCALE,
+                              offset_ + static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE});
+        return result;
+    }
+
+    bool DrawText(Point origin, XYPOSITION baseline, size_t start, size_t end, ColourRGBA foreground) override {
+        const auto intervals = FindRangeIntervals(start, end);
+        if (intervals.empty()) return true;
+        cairo_save(target_);
+        for (const auto interval : intervals)
+            cairo_rectangle(target_, origin.x + interval.left, origin.y, interval.Width(), height_);
+        cairo_clip(target_);
+        cairo_set_operator(target_, CAIRO_OPERATOR_OVER);
+        constexpr double ColourMaximum = 255;
+        cairo_set_source_rgba(target_, foreground.GetRed() / ColourMaximum, foreground.GetGreen() / ColourMaximum,
+                              foreground.GetBlue() / ColourMaximum, foreground.GetAlpha() / ColourMaximum);
+        cairo_move_to(target_, origin.x + offset_,
+                      baseline - static_cast<double>(pango_layout_get_baseline(layout_.get())) / PANGO_SCALE);
+        pango_cairo_show_layout(target_, layout_.get());
+        cairo_restore(target_);
+        return true;
+    }
+
+private:
+    int NativePosition(size_t position) const noexcept {
+        if (position >= sourceLength_) return static_cast<int>(text_.size());
+        const auto found = std::upper_bound(characters_.begin(), characters_.end(), position,
+                                            [](size_t value, const ScreenCharacter& character) {
+                                                return value < character.sourceStart;
+                                            });
+        return found == characters_.begin() ? 0 : std::prev(found)->nativeStart;
+    }
+    size_t SourcePosition(int position) const noexcept {
+        if (position >= static_cast<int>(text_.size())) return sourceLength_;
+        const auto found = std::upper_bound(characters_.begin(), characters_.end(), position,
+                                            [](int value, const ScreenCharacter& character) {
+                                                return value < character.nativeStart;
+                                            });
+        return found == characters_.begin() ? 0 : std::prev(found)->sourceStart;
+    }
+    int CursorBoundary(int position) const noexcept {
+        const auto boundary = std::upper_bound(cursorBytes_.begin(), cursorBytes_.end(), position);
+        return boundary == cursorBytes_.begin() ? 0 : *std::prev(boundary);
+    }
+    ObjectPtr<PangoLayout> layout_;
+    const std::string text_;
+    const std::vector<ScreenCharacter> characters_;
+    const size_t sourceLength_;
+    cairo_t* target_;
+    double height_;
+    double offset_ = 0;
+    std::vector<int> cursorBytes_;
+};
+} // namespace
+
+std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScreenLine& line, bool rightToLeft,
+                                                         const MeasurementFont& (*fontOf)(const Font*)) const {
+    auto* cairo = static_cast<cairo_t*>(dc.GetImpl()->GetCairoContext());
+    if (!cairo || cairo_status(cairo) != CAIRO_STATUS_SUCCESS)
+        throw NativeDrawingError("The native Cairo screen-line context is unavailable");
+    auto native = std::make_unique<WorkerState>(data_->pool->type, data_->pool->resolution);
+    auto* context = native->context.get();
+    pango_cairo_context_set_resolution(context, data_->resolution);
+    pango_context_set_matrix(context, data_->matrix ? &*data_->matrix : nullptr);
+    pango_context_set_base_dir(context, rightToLeft ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR);
+    pango_context_set_base_gravity(context, data_->gravity);
+    pango_context_set_gravity_hint(context, data_->gravityHint);
+    pango_context_set_round_glyph_positions(context, data_->rounded);
+    pango_context_set_language(context, data_->language);
+    pango_cairo_context_set_font_options(context, data_->options.get());
+    auto* layout = native->layout.get();
+    pango_layout_set_auto_dir(layout, false);
+    pango_layout_set_single_paragraph_mode(layout, true);
+    // The core already chose this screen subline. Keep it unwrapped and apply
+    // leading alignment ourselves, including a negative offset for long RTL lines.
+    pango_layout_set_width(layout, -1);
+
+    const auto source = line.Text();
+    if (source.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+        throw std::length_error("Pango screen-line text exceeds its native length limit");
+    std::string text;
+    std::vector<ScreenCharacter> characters;
+    for (size_t position = 0; position < source.size();) {
+        const auto value = g_utf8_get_char_validated(source.data() + position, source.size() - position);
+        const bool valid = value != static_cast<gunichar>(-1) && value != static_cast<gunichar>(-2);
+        const auto length = valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) - source.data() - position) : 1;
+        const auto start = text.size();
+        const bool tab = source[position] == '\t';
+        // Pango handles horizontal tabs before shape attributes. Vertical tab
+        // has the same bidi segment-separator class but accepts our exact shape
+        // width in single-paragraph mode. SOH similarly preserves NUL's BN class.
+        if (tab)
+            text += '\v';
+        else if (value == 0)
+            text += '\x01';
+        else if (!valid)
+            text += "\xef\xbf\xbc";
+        else
+            text.append(source.substr(position, length));
+        if (text.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+            throw std::length_error("Pango screen-line representations exceed its native length limit");
+        characters.push_back({position, position + length, static_cast<int>(start), static_cast<int>(text.size()),
+                              line.RepresentationWidth(position), tab});
+        position += length;
+    }
+    Attributes attributes(pango_attr_list_new(), &pango_attr_list_unref);
+    const auto addAttribute = [&attributes](PangoAttribute* attribute, const ScreenCharacter& character) {
+        attribute->start_index = character.nativeStart;
+        attribute->end_index = character.nativeEnd;
+        pango_attr_list_insert(attributes.get(), attribute);
+    };
+    for (const auto& character : characters) {
+        const auto& font = *fontOf(line.FontOfPosition(character.sourceStart)).data_;
+        FontDescription description(pango_font_description_copy(font.description.get()), &pango_font_description_free);
+        if (data_->fontScale != 1 || data_->printerPointAdjustment != 0) {
+            const double points = static_cast<double>(pango_font_description_get_size(description.get())) / PANGO_SCALE;
+            auto size = static_cast<int>(std::lround(points * data_->fontScale * PANGO_SCALE));
+            if (data_->printerPointAdjustment != 0)
+                size = static_cast<int>(static_cast<float>(size) * data_->printerPointAdjustment);
+            pango_font_description_set_size(description.get(), size);
+        }
+        addAttribute(pango_attr_font_desc_new(description.get()), character);
+        if (font.language) addAttribute(pango_attr_language_new(font.language), character);
+    }
+    for (const auto& character : characters) {
+        auto width = character.representation;
+        if (character.tab && width == 0) {
+            pango_layout_set_attributes(layout, attributes.get());
+            pango_layout_set_text(layout, text.data(), character.nativeStart);
+            int prefixWidth = 0;
+            pango_layout_get_size(layout, &prefixWidth, nullptr);
+            const double logicalAdvance = static_cast<double>(prefixWidth) / PANGO_SCALE;
+            width = line.TabPositionAfter(logicalAdvance) - logicalAdvance;
+        }
+        if (width > 0) {
+            const PangoRectangle ink{};
+            const PangoRectangle logical{0, 0, PangoUnits(width), 0};
+            addAttribute(pango_attr_shape_new(&ink, &logical), character);
+        }
+    }
+    pango_layout_set_attributes(layout, attributes.get());
+    pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
+    return std::make_unique<PangoScreenLineLayout>(std::move(native->layout), std::move(text), std::move(characters),
+                                                  source.size(), cairo, line.Width(), line.Height(), rightToLeft);
+}
 
 void TextMeasurement::MeasureWidths(const MeasurementFont& font, std::string_view text, bool utf8,
                                     double* positions) const {

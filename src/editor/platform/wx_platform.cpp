@@ -91,6 +91,9 @@ class WxSurface final : public Surface {
     std::unique_ptr<TextMeasurement> ownedMeasurement_;
     const TextMeasurement* measurement_ = nullptr;
     bool utf8_ = true;
+#ifdef __WXGTK__
+    Scintilla::Bidirectional bidirectional_ = Scintilla::Bidirectional::Disabled;
+#endif
     bool printing_ = false;
     wxFont sourcePrintFont_;
     wxFont printerFont_;
@@ -159,7 +162,12 @@ public:
         p->dc_ = p->owned_.get();
         return p;
     }
-    void SetMode(SurfaceMode m) noexcept override { utf8_ = m.codePage == Scintilla::CpUtf8; }
+    void SetMode(SurfaceMode m) noexcept override {
+        utf8_ = m.codePage == Scintilla::CpUtf8;
+#ifdef __WXGTK__
+        bidirectional_ = m.bidirectional;
+#endif
+    }
     void SetRenderingParams(void*, void*) noexcept override {
         // wxDC owns native rendering parameters; DirectWrite overrides do not apply.
     }
@@ -307,7 +315,16 @@ public:
         auto& other = static_cast<WxSurface&>(source);
         dc_->Blit(r.left, r.top, r.Width(), r.Height(), other.dc_, from.x, from.y);
     }
-    std::unique_ptr<IScreenLineLayout> Layout(const IScreenLine*) override { return nullptr; }
+    std::unique_ptr<IScreenLineLayout> Layout([[maybe_unused]] const IScreenLine* line) override {
+#ifdef __WXGTK__
+        if (bidirectional_ != Scintilla::Bidirectional::Disabled)
+            return measurement_->Layout(*dc_, *line, bidirectional_ == Scintilla::Bidirectional::R2L,
+                                        [](const Font* font) -> const MeasurementFont& {
+                                            return static_cast<const WxFont*>(font)->measurement;
+                                        });
+#endif
+        return nullptr;
+    }
     FontMetrics Metrics(const Font* f) noexcept override {
         FontSet(f);
         int width, height, descent, leading;
