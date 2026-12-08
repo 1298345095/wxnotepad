@@ -203,6 +203,14 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
     if (styled) {
+        constexpr int EmphasizedStyle = 5;
+        constexpr int HebrewStartByte = 4;
+        constexpr int HebrewLengthBytes = 6;
+        editor->Send(StartStyling, 0);
+        editor->Send(SetStyling, HebrewStartByte, 0);
+        editor->Send(SetStyling, HebrewLengthBytes, EmphasizedStyle);
+        editor->Send(SetStyling, sample.size() - HebrewStartByte - HebrewLengthBytes, 0);
+        NativePaint::Complete(editor);
         const auto nameLength = editor->Send(StyleGetFont, 5);
         std::string name(static_cast<size_t>(nameLength) + 1, '\0');
         editor->Send(StyleGetFont, 5, reinterpret_cast<intptr_t>(name.data()));
