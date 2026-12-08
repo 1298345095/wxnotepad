@@ -48,7 +48,7 @@ void EditorFrame::AddFileFavorite() {
 void EditorFrame::OpenFileFavorites() {
     if (!ConfirmDiscardChanges(_("Save changes to %s before opening favorites?"))) return;
     auto& preferences = settings_ ? settings_->values : defaults_;
-    auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory);
+    auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory, preferences.windowLayoutRTL);
     if (!selected) return;
     // Approved defect fix: original Cancel exits; keep this window/document.
     if (!wxFileExists(*selected) && !wxDirExists(*selected) &&

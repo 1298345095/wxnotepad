@@ -421,7 +421,7 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     return selected();
 }
 
-void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options) {
+void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options, bool windowLayoutRTL) {
     // Adapted from Notepad4 89b8b36 SelectDefEncodingDlgProc and IDD_DEFENCODING.
     // The accepted nested choice commits immediately; only the five flags wait
     // for outer OK. See licenses/Notepad4.txt.
@@ -441,8 +441,9 @@ void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options) {
     auto* choose = new wxButton(&dialog, wxID_ANY, _("Click here to &select default encoding."));
     choose->SetName("Choose default encoding");
     contents->Add(choose, 0, wxLEFT | wxRIGHT | wxBOTTOM, dialog.FromDIP(DialogPaddingDip));
-    choose->Bind(wxEVT_BUTTON, [&dialog, &options, current, &label](wxCommandEvent&) {
-        if (const auto choice = ChooseCurrentEncoding(&dialog, DefaultEncodingChoice(options.defaultEncoding), true)) {
+    choose->Bind(wxEVT_BUTTON, [&dialog, &options, current, &label, windowLayoutRTL](wxCommandEvent&) {
+        if (const auto choice =
+                ChooseCurrentEncoding(&dialog, DefaultEncodingChoice(options.defaultEncoding), true, windowLayoutRTL)) {
             options.defaultEncoding = EncodingSetting(*choice);
             current->SetLabel(label());
             dialog.Layout();

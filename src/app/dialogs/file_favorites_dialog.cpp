@@ -36,12 +36,18 @@ std::optional<wxString> NameFileFavorite(wxWindow* parent, const wxString& initi
     return name->GetValue();
 }
 
-std::optional<wxString> ChooseFileFavorite(wxWindow* parent, wxString& directory) {
+std::optional<wxString> ChooseFileFavorite(wxWindow* parent, wxString& directory, bool windowLayoutRTL) {
     wxDialog dialog(parent, wxID_ANY, _("Favorites"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto layout = std::make_unique<wxBoxSizer>(wxVERTICAL);
     auto* files = new wxListCtrl(&dialog, wxID_ANY, wxDefaultPosition, dialog.FromDIP(wxSize(520, 260)),
                                  wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_NO_HEADER);
+    files->SetLayoutDirection(windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
+#ifdef __WXGTK__
+    // Keep the generic list's existing drawing/input children in its coordinates.
+    for (auto* child : files->GetChildren())
+        child->SetLayoutDirection(files->GetLayoutDirection());
+#endif
     files->SetName("File favorites");
     AppLocalization::SetAccessibleName(*files, _("File favorites"));
     files->InsertColumn(0, _("Name"));
