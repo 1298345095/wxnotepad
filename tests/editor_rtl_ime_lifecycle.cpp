@@ -198,8 +198,13 @@ private:
         if (!Presented(menuStep_, bounds)) return false;
         Require(GetForegroundWindow() == frame_->GetHandle(), "menu input stays in the owned foreground frame");
         const auto& item = steps_[menuStep_];
-        const auto state = GetMenuState(item.menu, item.position, MF_BYPOSITION);
-        Require(!(state & (MF_DISABLED | MF_GRAYED | MF_SEPARATOR)), "actual direction menu target is available");
+        MENUITEMINFOW information{sizeof(information)};
+        information.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_SUBMENU;
+        Require(GetMenuItemInfoW(item.menu, item.position, TRUE, &information), "read actual native menu item fields");
+        // GetMenuState's popup high byte is a child count, not item type flags.
+        // Read fType/fState separately, as in the packaged Native menu driver.
+        Require(!(information.fType & MFT_SEPARATOR) && !(information.fState & MFS_DISABLED),
+                "actual direction menu target is available");
         const POINT point{(bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2};
         POINT cursor{};
         Require(GetCursorPos(&cursor), "observe native pointer readiness");
@@ -207,9 +212,9 @@ private:
             Require(SetCursorPos(point.x, point.y), "move to the displayed native menu item");
             return false;
         }
-        if (menuStep_ && !(state & MF_HILITE)) return false;
+        if (menuStep_ && !(information.fState & MFS_HILITE)) return false;
         if (menuStep_ + 1 == steps_.size())
-            Require(!GetSubMenu(item.menu, item.position) && GetMenuItemID(item.menu, item.position) == nativeCommand_,
+            Require(!information.hSubMenu && information.wID == nativeCommand_,
                     "physical leaf click activates the exact direction command");
         INPUT input[2]{};
         for (auto& event : input)
@@ -228,6 +233,37 @@ private:
         return TestFiles::Bytes(directory_ / "mixed.txt") == TestFiles::Bytes(directory_ / file);
     }
     void Save() { Key('S', true); }
+    void CaptureFocusFailure() const {
+        const auto frame = static_cast<HWND>(frame_->GetHandle());
+        const auto foreground = GetForegroundWindow();
+        DWORD foregroundPid = 0;
+        const auto foregroundThread = GetWindowThreadProcessId(foreground, &foregroundPid);
+        wchar_t foregroundClass[128]{};
+        GetClassNameW(foreground, foregroundClass, static_cast<int>(std::size(foregroundClass)));
+        GUITHREADINFO thread{sizeof(thread)};
+        const bool read = GetGUIThreadInfo(GetCurrentThreadId(), &thread) != FALSE;
+        const auto error = read ? ERROR_SUCCESS : GetLastError();
+        std::ofstream out(directory_ / "failure-native-focus.json", std::ios::binary);
+        out << "{\"phase\":" << static_cast<int>(phase_) << ",\"menu_step\":" << menuStep_
+            << ",\"frame\":" << reinterpret_cast<uintptr_t>(frame)
+            << ",\"editor\":" << reinterpret_cast<uintptr_t>(window_)
+            << ",\"foreground\":" << reinterpret_cast<uintptr_t>(foreground) << ",\"foreground_pid\":" << foregroundPid
+            << ",\"foreground_thread\":" << foregroundThread << ",\"foreground_class_utf8_hex\":\""
+            << Hex(wxString(foregroundClass).utf8_string())
+            << "\",\"local_active\":" << reinterpret_cast<uintptr_t>(GetActiveWindow())
+            << ",\"local_focus\":" << reinterpret_cast<uintptr_t>(GetFocus()) << ",\"gui_thread_read\":" << read
+            << ",\"gui_thread_error\":" << error << ",\"gui_active\":" << reinterpret_cast<uintptr_t>(thread.hwndActive)
+            << ",\"gui_focus\":" << reinterpret_cast<uintptr_t>(thread.hwndFocus)
+            << ",\"gui_caret\":" << reinterpret_cast<uintptr_t>(thread.hwndCaret)
+            << ",\"gui_menu_owner\":" << reinterpret_cast<uintptr_t>(thread.hwndMenuOwner)
+            << ",\"gui_flags\":" << thread.flags << ",\"frame_visible\":" << (IsWindowVisible(frame) != FALSE)
+            << ",\"frame_enabled\":" << (IsWindowEnabled(frame) != FALSE)
+            << ",\"frame_iconic\":" << (IsIconic(frame) != FALSE)
+            << ",\"editor_exists\":" << (IsWindow(window_) != FALSE)
+            << ",\"editor_visible\":" << (IsWindowVisible(window_) != FALSE)
+            << ",\"editor_enabled\":" << (IsWindowEnabled(window_) != FALSE) << "}\n";
+        if (!out.good()) std::fputs("CAPTURE: could not retain native focus failure\n", stderr);
+    }
     void Finish(int result) {
         result_ = result;
         timer_.Stop();
@@ -407,6 +443,11 @@ void ImeLifecycleApp::Step() {
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL renderer=%d inline=%d phase=%d: %s\n", technology_, inline_,
                      static_cast<int>(phase_), error.what());
+        try {
+            CaptureFocusFailure();
+        } catch (const std::exception& capture) {
+            std::fprintf(stderr, "CAPTURE: native focus failure: %s\n", capture.what());
+        }
         if (context_) {
             try {
                 Snapshot("failure-before-cleanup");
