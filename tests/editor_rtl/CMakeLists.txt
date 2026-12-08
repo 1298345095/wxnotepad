@@ -46,3 +46,12 @@ if(WIN32)
             --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-runtime-preferences")
     set_tests_properties(packaged_editor_rtl_runtime_preferences PROPERTIES TIMEOUT 90)
 endif()
+
+# One explicit Save Now / actual Tools Restart preference flow.
+if(WIN32)
+    add_test(NAME packaged_editor_rtl_saved_preferences
+        COMMAND "${Python3_EXECUTABLE}" -X utf8 "${PROJECT_SOURCE_DIR}/tests/editor_rtl_saved_preferences.py"
+            "$<TARGET_FILE:wxnotepad>" --cmake-dir "${CMAKE_BINARY_DIR}"
+            --evidence "${CMAKE_BINARY_DIR}/Testing/Temporary/editor-rtl-saved-preferences")
+    set_tests_properties(packaged_editor_rtl_saved_preferences PROPERTIES TIMEOUT 90)
+endif()

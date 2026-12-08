@@ -382,7 +382,7 @@ class Native:
         self.trace("menu-highlight-failed", stage_name=stage, path=path, expected_position=position, items=latest)
         raise RuntimeError(f"Native menu {path} did not highlight target position {position} during {stage}")
 
-    def menu(self, identity):
+    def menu(self, identity, *, acknowledge=True):
         """Navigate the observed public hierarchy with real keyboard input; no WM_COMMAND."""
         path = [int(part) for part in menus(self.app.state)[identity]["path"].split("/")]
         menu = self.user.GetMenu(self.frame)
@@ -434,7 +434,8 @@ class Native:
                     raise RuntimeError(f"Native leaf differs from intended wx ID {identity}: {target}")
                 self.trace("menu-leaf-verified", wx_id=identity, path=path, target=target)
                 self.key(0x0D)  # Enter activates only the verified intended leaf.
-        self.state()
+        if acknowledge:
+            self.state()
 
 
 def startup(fixture, args):
