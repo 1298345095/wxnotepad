@@ -30,14 +30,14 @@ struct Line {
     std::vector<Range> selection;
 };
 inline Line Shape(std::string_view text, int width, int height, int tabCharacters = 0, bool clusters = false,
-                  bool styled = false, bool boundaries = false) {
+                  bool styled = false, bool boundaries = false, PangoDirection direction = PANGO_DIRECTION_RTL) {
     auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
     auto* cairo = cairo_create(image);
     cairo_set_source_rgb(cairo, 1, 1, 1);
     cairo_paint(cairo);
     auto* context = pango_cairo_create_context(cairo);
     pango_cairo_context_set_resolution(context, 96);
-    pango_context_set_base_dir(context, PANGO_DIRECTION_RTL);
+    pango_context_set_base_dir(context, direction);
     auto* layout = pango_layout_new(context);
     pango_layout_set_auto_dir(layout, false);
     auto* font = pango_font_description_from_string("DejaVu Sans 12");
@@ -64,7 +64,7 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     }
     pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
     pango_layout_set_width(layout, width * PANGO_SCALE);
-    pango_layout_set_alignment(layout, PANGO_ALIGN_RIGHT);
+    pango_layout_set_alignment(layout, direction == PANGO_DIRECTION_RTL ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
     cairo_set_source_rgb(cairo, 0, 0, 0);
     pango_cairo_show_layout(cairo, layout);
     cairo_surface_flush(image);
@@ -80,7 +80,7 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     PangoRectangle first{}, hebrew{}, next{};
     pango_layout_index_to_pos(layout, 0, &first);
     pango_layout_index_to_pos(layout, styled ? 6 : 4, &hebrew);
-    pango_layout_index_to_pos(layout, 1, &next);
+    pango_layout_index_to_pos(layout, static_cast<int>(g_utf8_next_char(text.data()) - text.data()), &next);
     result.first = static_cast<double>(first.x) / PANGO_SCALE;
     result.hebrew = static_cast<double>(hebrew.x) / PANGO_SCALE;
     result.firstCharacterWidth = static_cast<double>(next.x - first.x) / PANGO_SCALE;
@@ -397,6 +397,69 @@ inline NulLine Nul(int width) {
     cairo_surface_destroy(image);
     if (!usable || result.height > ReferenceCanvasHeightPixels)
         throw std::runtime_error("independent SOH/BN representation reserves its fixed native label width");
+    return result;
+}
+struct CompatibilityLine {
+    int height;
+    double width;
+    double copyX;
+    Line shape;
+};
+inline CompatibilityLine Compatibility(std::string_view text, int viewportWidth, PangoDirection direction) {
+    if (text != "אבג سلام abc 123")
+        throw std::runtime_error("independent compatibility oracle uses its fixed first-strong RTL sample");
+    auto* fontMap = pango_cairo_font_map_new();
+    auto* context = pango_font_map_create_context(fontMap);
+    pango_cairo_context_set_resolution(context, 96);
+    pango_context_set_base_dir(context, direction);
+    auto* font = pango_font_description_from_string("DejaVu Sans 12");
+    auto* metrics = pango_context_get_metrics(context, font, pango_language_get_default());
+    const int height = static_cast<int>(std::ceil(
+        static_cast<double>(pango_font_metrics_get_ascent(metrics) + pango_font_metrics_get_descent(metrics)) /
+        PANGO_SCALE));
+    pango_font_metrics_unref(metrics);
+    auto* layout = pango_layout_new(context);
+    pango_layout_set_auto_dir(layout, false);
+    pango_layout_set_single_paragraph_mode(layout, true);
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, text.data(), static_cast<int>(text.size()));
+    int units = 0;
+    pango_layout_get_size(layout, &units, nullptr);
+    CompatibilityLine result{height, static_cast<double>(units) / PANGO_SCALE, 0,
+                             Shape(text, viewportWidth, height, 0, false, false, false, direction)};
+    pango_layout_set_width(layout, viewportWidth * PANGO_SCALE);
+    pango_layout_set_alignment(layout, direction == PANGO_DIRECTION_RTL ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+    constexpr std::array<std::pair<int, int>, 3> Clusters{{{0, 2}, {9, 13}, {16, 17}}};
+    for (const auto [start, end] : Clusters) {
+        int* ranges = nullptr;
+        int count = 0;
+        pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), start, end, &ranges, &count);
+        for (int range = 0; range < count; ++range)
+            for (const double fraction : {0.25, 0.75}) {
+                const int x =
+                    static_cast<int>(ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction);
+                int index = 0, trailing = 0;
+                pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
+                const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
+                const auto position = static_cast<size_t>(insertion - text.data());
+                PangoRectangle caret{};
+                pango_layout_index_to_pos(layout, static_cast<int>(position), &caret);
+                result.shape.hits.push_back(
+                    {static_cast<double>(x) / PANGO_SCALE, position, static_cast<double>(caret.x) / PANGO_SCALE});
+            }
+        g_free(ranges);
+    }
+    PangoRectangle reset{}, copy{};
+    pango_layout_index_to_pos(layout, 18, &reset);
+    pango_layout_index_to_pos(layout, 16, &copy);
+    result.shape.resetX = static_cast<double>(reset.x + reset.width / 4) / PANGO_SCALE;
+    result.copyX = static_cast<double>(copy.x + copy.width / 4) / PANGO_SCALE;
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    g_object_unref(context);
+    g_object_unref(fontMap);
+    if (result.width >= viewportWidth)
+        throw std::runtime_error("independent compatibility sample fits its fixed unwrapped viewport");
     return result;
 }
 } // namespace PangoReference
