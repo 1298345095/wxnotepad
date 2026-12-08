@@ -4,6 +4,7 @@
 #include <pango/pangocairo.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -265,6 +266,137 @@ inline ScrollingLine Scrolling(std::string_view text, int height) {
     g_object_unref(layout);
     g_object_unref(context);
     g_object_unref(fontMap);
+    return result;
+}
+struct NulLine {
+    int height;
+    double baseline;
+    Line shape;
+    Range box;
+    std::vector<bool> blackBox;
+    std::vector<bool> whiteLabel;
+};
+inline NulLine Nul(int width) {
+    constexpr std::string_view Display = "abc אבג\x01 123";
+    constexpr int RepresentationByte = 10;
+    // Pinned Notepad4 ViewStyle::ctrlCharPadding: front blank plus rounded edges.
+    constexpr int BlobPaddingPixels = 3;
+    constexpr int ReferenceCanvasHeightPixels = 64;
+    auto* image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, ReferenceCanvasHeightPixels);
+    auto* cairo = cairo_create(image);
+    cairo_set_source_rgb(cairo, 1, 1, 1);
+    cairo_paint(cairo);
+    auto* context = pango_cairo_create_context(cairo);
+    pango_cairo_context_set_resolution(context, 96);
+    pango_context_set_base_dir(context, PANGO_DIRECTION_RTL);
+    auto* layout = pango_layout_new(context);
+    pango_layout_set_auto_dir(layout, false);
+    pango_layout_set_single_paragraph_mode(layout, true);
+    auto* font = pango_font_description_from_string("DejaVu Sans 12");
+    pango_layout_set_font_description(layout, font);
+    auto* metrics = pango_context_get_metrics(context, font, pango_language_get_default());
+    const double ascent = static_cast<double>(pango_font_metrics_get_ascent(metrics)) / PANGO_SCALE;
+    const double descent = static_cast<double>(pango_font_metrics_get_descent(metrics)) / PANGO_SCALE;
+    pango_font_metrics_unref(metrics);
+    pango_layout_set_text(layout, "NUL", 3);
+    int labelWidth = 0;
+    pango_layout_get_size(layout, &labelWidth, nullptr);
+    const int blobWidth = labelWidth + BlobPaddingPixels * PANGO_SCALE;
+    auto* attributes = pango_attr_list_new();
+    const PangoRectangle ink{};
+    const PangoRectangle logical{0, 0, blobWidth, 0};
+    auto* shape = pango_attr_shape_new(&ink, &logical);
+    shape->start_index = RepresentationByte;
+    shape->end_index = RepresentationByte + 1;
+    pango_attr_list_insert(attributes, shape);
+    pango_layout_set_attributes(layout, attributes);
+    pango_layout_set_text(layout, Display.data(), static_cast<int>(Display.size()));
+    pango_layout_set_width(layout, width * PANGO_SCALE);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_RIGHT);
+    NulLine result{};
+    result.height = static_cast<int>(std::ceil(ascent + descent));
+    result.baseline = ascent;
+    int* ranges = nullptr;
+    int count = 0;
+    pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), RepresentationByte,
+                                   RepresentationByte + 1, &ranges, &count);
+    const bool usable = count == 1 && ranges[1] - ranges[0] == blobWidth;
+    if (usable) {
+        result.box = {static_cast<double>(ranges[0]) / PANGO_SCALE, static_cast<double>(ranges[1]) / PANGO_SCALE};
+        for (const double fraction : {0.25, 0.75}) {
+            const int x = static_cast<int>(ranges[0] + (ranges[1] - ranges[0]) * fraction);
+            int index = 0, trailing = 0;
+            pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
+            const auto* insertion = g_utf8_offset_to_pointer(Display.data() + index, trailing);
+            const auto position = static_cast<size_t>(insertion - Display.data());
+            PangoRectangle caret{};
+            pango_layout_index_to_pos(layout, static_cast<int>(position), &caret);
+            result.shape.hits.push_back(
+                {static_cast<double>(x) / PANGO_SCALE, position, static_cast<double>(caret.x) / PANGO_SCALE});
+        }
+    }
+    g_free(ranges);
+    PangoRectangle reset{};
+    pango_layout_index_to_pos(layout, 2, &reset);
+    result.shape.resetX = static_cast<double>(reset.x + reset.width / 4) / PANGO_SCALE;
+    pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), 2, 12, &ranges, &count);
+    for (int range = 0; range < count; ++range) {
+        const double left = static_cast<double>(ranges[2 * range]) / PANGO_SCALE;
+        const double right = static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE;
+        if (!result.shape.selection.empty() && result.shape.selection.back().right == left)
+            result.shape.selection.back().right = right;
+        else
+            result.shape.selection.push_back({left, right});
+    }
+    g_free(ranges);
+    cairo_set_source_rgb(cairo, 0, 0, 0);
+    pango_cairo_show_layout(cairo, layout);
+    if (usable) {
+        const double left = result.box.left;
+        const double blobPixels = result.box.right - left;
+        const double capitalHeight = std::ceil(ascent); // Fixed host internal-leading input is zero.
+        cairo_rectangle(cairo, left + 1, ascent - capitalHeight + 1, blobPixels - 1, capitalHeight - 1);
+        cairo_fill(cairo);
+        cairo_rectangle(cairo, left + 2, ascent - capitalHeight, blobPixels - 3, capitalHeight + 1);
+        cairo_fill(cairo);
+        pango_layout_set_attributes(layout, nullptr);
+        pango_layout_set_width(layout, -1);
+        pango_layout_set_text(layout, "NUL", 3);
+        cairo_save(cairo);
+        cairo_rectangle(cairo, left + 2, ascent - capitalHeight, blobPixels - 3, capitalHeight + 1);
+        cairo_clip(cairo);
+        cairo_set_source_rgb(cairo, 1, 1, 1);
+        cairo_move_to(cairo, left + 2, 0);
+        pango_cairo_show_layout(cairo, layout);
+        cairo_restore(cairo);
+    }
+    cairo_surface_flush(image);
+    const auto* pixels = cairo_image_surface_get_data(image);
+    const int stride = cairo_image_surface_get_stride(image);
+    result.shape.inkColumns.resize(width);
+    result.blackBox.resize(width * result.height);
+    result.whiteLabel.resize(width * result.height);
+    constexpr int DarkThreshold = 55;
+    constexpr int LightThreshold = 200;
+    for (int y = 0; y < std::min(result.height, ReferenceCanvasHeightPixels); ++y)
+        for (int x = 0; x < width; ++x) {
+            const auto* pixel = pixels + y * stride + x * 4;
+            if (pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128) result.shape.inkColumns[x] = true;
+            if (x >= result.box.left + 2 && x < result.box.right - 1 && y <= ascent) {
+                result.blackBox[y * width + x] =
+                    pixel[0] < DarkThreshold && pixel[1] < DarkThreshold && pixel[2] < DarkThreshold;
+                result.whiteLabel[y * width + x] =
+                    pixel[0] > LightThreshold && pixel[1] > LightThreshold && pixel[2] > LightThreshold;
+            }
+        }
+    pango_attr_list_unref(attributes);
+    pango_font_description_free(font);
+    g_object_unref(layout);
+    g_object_unref(context);
+    cairo_destroy(cairo);
+    cairo_surface_destroy(image);
+    if (!usable || result.height > ReferenceCanvasHeightPixels)
+        throw std::runtime_error("independent SOH/BN representation reserves its fixed native label width");
     return result;
 }
 } // namespace PangoReference

@@ -312,6 +312,158 @@ private:
     unsigned nativeChanges_ = 0;
     unsigned scrollEvents_ = 0;
 };
+void NulGeometry(EditorFrame& frame, std::string_view sample) {
+    using enum Scintilla::Message;
+    auto* editor = frame.Editor();
+    constexpr int ViewportPixels = 150;
+    constexpr int RasterTolerancePixels = 1;
+    constexpr int RepresentationByte = 10;
+    const auto controlStyle = std::to_underlying(Scintilla::StylesCommon::ControlChar);
+    const auto defaultStyle = std::to_underlying(Scintilla::StylesCommon::Default);
+    NativePaint::Complete(editor);
+    int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
+    constexpr int MarginCount = 5;
+    for (int margin = 0; margin < MarginCount; ++margin)
+        textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
+    editor->Send(SetMarginRight, 0, editor->GetClientSize().x - textLeft - ViewportPixels);
+    const auto reference = PangoReference::Nul(ViewportPixels);
+    Require(editor->Send(TextHeight, 0) == reference.height && editor->Send(GetExtraAscent) == 0 &&
+                editor->Send(GetExtraDescent) == 0 && editor->Send(GetWrapMode) == 0 &&
+                editor->Send(StyleGetBack, controlStyle) == 0 && editor->Send(StyleGetBack, defaultStyle) == 0xffffff &&
+                editor->Send(StyleGetSizeFractional, controlStyle) == 1200 && editor->Send(GetControlCharSymbol) == 0,
+            "public NUL inputs retain native font metrics, white main background and black control blob");
+    NativePaint::Complete(editor);
+    const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, ViewportPixels, reference.height));
+    const auto matchingMask = [&](const std::vector<bool>& mask, bool white) {
+        int expected = 0, matched = 0;
+        constexpr int DarkThreshold = 55;
+        constexpr int LightThreshold = 200;
+        for (int y = 0; y < reference.height; ++y)
+            for (int x = 0; x < ViewportPixels; ++x) {
+                if (!mask[y * ViewportPixels + x]) continue;
+                ++expected;
+                bool found = false;
+                for (int yy = std::max(0, y - RasterTolerancePixels);
+                     yy <= std::min(reference.height - 1, y + RasterTolerancePixels); ++yy)
+                    for (int xx = std::max(0, x - RasterTolerancePixels);
+                         xx <= std::min(ViewportPixels - 1, x + RasterTolerancePixels); ++xx) {
+                        const auto& colour = pixels[yy * ViewportPixels + xx];
+                        found |= white ? colour.Red() > LightThreshold && colour.Green() > LightThreshold &&
+                                             colour.Blue() > LightThreshold
+                                       : colour.Red() < DarkThreshold && colour.Green() < DarkThreshold &&
+                                             colour.Blue() < DarkThreshold;
+                    }
+                matched += found;
+            }
+        std::printf("Native NUL %s pixels: matched=%d expected=%d box=%.2f..%.2f baseline=%.2f height=%d\n",
+                    white ? "label" : "black-box", matched, expected, reference.box.left, reference.box.right,
+                    reference.baseline, reference.height);
+        Require(expected > 0 && matched * 10 >= expected * 9,
+                white ? "visible NUL label matches independent two-dimensional native glyph ink"
+                      : "visible NUL black blob matches the independently measured representation width");
+    };
+    matchingMask(reference.blackBox, false);
+    matchingMask(reference.whiteLabel, true);
+    std::vector<bool> actualColumns(ViewportPixels);
+    for (int y = 0; y < reference.height; ++y)
+        for (int x = 0; x < ViewportPixels; ++x) {
+            const auto& colour = pixels[y * ViewportPixels + x];
+            if (colour.Red() < 128 && colour.Green() < 128 && colour.Blue() < 128) actualColumns[x] = true;
+        }
+    int expectedColumns = 0, matchedColumns = 0;
+    for (int x = 0; x < ViewportPixels; ++x) {
+        if (!reference.shape.inkColumns[x]) continue;
+        ++expectedColumns;
+        for (int xx = std::max(0, x - RasterTolerancePixels);
+             xx <= std::min(ViewportPixels - 1, x + RasterTolerancePixels); ++xx)
+            if (actualColumns[xx]) {
+                ++matchedColumns;
+                break;
+            }
+    }
+    Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
+            "mixed native text retains independent positions around the visible NUL representation");
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+    const auto click = [&](double x, size_t expected) {
+        const auto point = editor->ClientToScreen(wxPoint(textLeft + static_cast<int>(x), reference.height / 2));
+        NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+        NativeTreeInput::Wait(
+            [&] {
+                return editor->Send(GetCurrentPos) == static_cast<intptr_t>(expected) &&
+                       editor->Send(GetAnchor) == static_cast<intptr_t>(expected);
+            },
+            "real representation pointer hits its independent source-byte boundary");
+    };
+    for (const auto hit : reference.shape.hits) {
+        click(reference.shape.resetX, 2);
+        click(hit.x, hit.position);
+        const auto x = editor->Send(PointXFromPosition, 0, static_cast<intptr_t>(hit.position));
+        std::printf("Native NUL hit: x=%.2f byte=%zu caret=%lld expectedCaret=%.2f\n", hit.x, hit.position,
+                    static_cast<long long>(x), textLeft + hit.caretX);
+        Require(std::abs(static_cast<double>(x) - textLeft - hit.caretX) <= RasterTolerancePixels &&
+                    editor->Send(PointYFromPosition, 0, static_cast<intptr_t>(hit.position)) == 0,
+                "NUL representation caret follows the native one-byte placeholder mapping");
+    }
+    constexpr intptr_t SelectionGreen = 0xff00ff00;
+    editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionBack), SelectionGreen);
+    editor->Send(SetElementColour, std::to_underlying(Scintilla::Element::SelectionText), 0xff000000);
+    editor->Send(SetSelectionLayer, std::to_underlying(Scintilla::Layer::Base));
+    click(reference.shape.resetX, 2);
+    constexpr int SelectedCharacters = 7;
+    for (int character = 0; character < SelectedCharacters; ++character) {
+        bool released = false;
+        NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
+        NativeTreeInput::Request("key:shift+Right");
+        NativeTreeInput::Wait([&] { return released; }, "native selection across NUL releases its logical arrow");
+    }
+    Require(editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 12,
+            "native cross-NUL logical selection retains its fixed source bytes");
+    NativeKeys::Shortcut(&frame, 'C', true);
+    auto* copied = gtk_clipboard_wait_for_contents(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+                                                   gdk_atom_intern_static_string("UTF8_STRING"));
+    Require(copied, "native GTK clipboard publishes the cross-NUL selection");
+    const int copiedLength = gtk_selection_data_get_length(copied);
+    std::string copiedBytes;
+    if (copiedLength > 0)
+        copiedBytes.assign(reinterpret_cast<const char*>(gtk_selection_data_get_data(copied)), copiedLength);
+    gtk_selection_data_free(copied);
+    Require(copiedBytes == "c אבג  ", "normal native Copy uses the original NUL-to-space clipboard contract");
+    const auto row = NativePaint::Read(editor, wxRect(textLeft, reference.height - 2, ViewportPixels, 1));
+    constexpr int SelectionEdgeTolerancePixels = 2;
+    for (int x = SelectionEdgeTolerancePixels; x < ViewportPixels - SelectionEdgeTolerancePixels; ++x) {
+        bool selected = false, edge = false;
+        for (const auto range : reference.shape.selection) {
+            selected |= x > range.left && x < range.right;
+            edge |= std::abs(x - range.left) <= SelectionEdgeTolerancePixels ||
+                    std::abs(x - range.right) <= SelectionEdgeTolerancePixels;
+        }
+        if (edge) continue;
+        const auto& colour = row[x];
+        Require((colour.Red() == 0 && colour.Green() == 255 && colour.Blue() == 0) == selected,
+                "native NUL Base selection preserves independent intervals and visual gaps");
+    }
+    const auto afterNul = std::ranges::find_if(reference.shape.hits,
+                                               [](const auto& hit) { return hit.position == RepresentationByte + 1; });
+    Require(afterNul != reference.shape.hits.end(), "independent native box hit resolves the byte after NUL");
+    click(afterNul->x, RepresentationByte + 1);
+    NativeTreeInput::Request("key:x");
+    NativeTreeInput::Wait(
+        [&] {
+            return editor->Send(GetLength) == static_cast<intptr_t>(sample.size() + 1) &&
+                   editor->Send(GetCurrentPos) == RepresentationByte + 2;
+        },
+        "actual native insertion follows the NUL source byte");
+    NativeKeys::Shortcut(&frame, 'S', true);
+    auto edited = std::string(sample);
+    edited.insert(RepresentationByte + 1, 1, 'x');
+    const auto path = TestFiles::Utf8Path(frame.DocumentPath().utf8_string());
+    Require(TestFiles::Bytes(path) == edited, "native Save preserves the original NUL byte beside inserted text");
+    NativeKeys::Shortcut(&frame, 'Z', true);
+    NativeTreeInput::Wait([&] { return editor->Send(GetLength) == static_cast<intptr_t>(sample.size()); },
+                          "native Undo removes the insertion adjacent to NUL");
+    NativeKeys::Shortcut(&frame, 'S', true);
+    Require(TestFiles::Bytes(path) == sample, "native Undo and Save restore the independent original NUL bytes");
+}
 void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
     using enum Scintilla::Message;
     auto* editor = frame.Editor();
@@ -819,7 +971,10 @@ public:
         const bool styled = argc == 2 && argv[1] == "--styled";
         const bool wrapped = argc == 2 && argv[1] == "--wrap";
         const bool scrolling = argc == 2 && argv[1] == "--horizontal-scroll";
-        const std::string sample = wrapped || scrolling                 ? "abcאבג123 DEFדהו456 ghiזחט789"
+        const bool nul = argc == 2 && argv[1] == "--nul";
+        constexpr size_t NulSampleBytes = 15;
+        const std::string sample = nul                                  ? std::string("abc אבג\0 123", NulSampleBytes)
+                                   : wrapped || scrolling               ? "abcאבג123 DEFדהו456 ghiזחט789"
                                    : styled                             ? "abc /*אבג*/ 123"
                                    : clusters                           ? "abc אבג á 👩‍💻 لا 123"
                                    : tabs                               ? "abc\tאבג 123"
@@ -828,25 +983,47 @@ public:
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario)
-            TestFiles::WriteBytes(ini,
-                                  wrapped ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
-                                            "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
-                                  : scrolling ? "[Settings]\nSaveSettings=0\nWordWrap=0\n[Settings2]\nUILanguage=1033\n"
-                                              : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
+            TestFiles::WriteBytes(
+                ini, wrapped            ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
+                                          "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
+                     : scrolling || nul ? "[Settings]\nSaveSettings=0\nWordWrap=0\n[Settings2]\nUILanguage=1033\n"
+                                        : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
         TestFiles::WriteBytes(input, sample);
-        frame->Open(TestFiles::Filename(input));
+        if (nul)
+            Require(frame->Open(TestFiles::Filename(input), FileEncoding::Utf8).status == OpenStatus::Opened,
+                    "explicit UTF-8 Open retains the fixed embedded-NUL source bytes");
+        else
+            frame->Open(TestFiles::Filename(input));
         auto fonts = frame->Editor()->Fonts();
         fonts.codeStyle = "font:DejaVu Sans; size:12";
         fonts.textStyle = fonts.codeStyle;
         frame->Editor()->SetFontSettings(fonts);
         ApplyFontSettings(*frame->Editor(), styled ? SyntaxLanguage::Cpp : SyntaxLanguage::PlainText);
+        if (nul) {
+            using enum Scintilla::Message;
+            const auto style = std::to_underlying(Scintilla::StylesCommon::Default);
+            frame->Editor()->Send(StyleSetFore, style, 0);
+            frame->Editor()->Send(StyleSetBack, style, 0xffffff);
+            frame->Editor()->Send(StyleSetWeight, style, std::to_underlying(Scintilla::FontWeight::Normal));
+        }
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
         frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
-        if (styled || wrapped || scrolling) {
+        if (nul) {
+            using enum Scintilla::Message;
+            const auto style = std::to_underlying(Scintilla::StylesCommon::ControlChar);
+            frame->Editor()->Send(StyleSetFont, style, reinterpret_cast<intptr_t>("DejaVu Sans"));
+            frame->Editor()->Send(StyleSetSizeFractional, style, 1200);
+            frame->Editor()->Send(StyleSetBack, style, 0);
+            frame->Editor()->Send(StyleSetFore, style, 0xffffff);
+            frame->Editor()->Send(SetControlCharSymbol, 0);
+            frame->Editor()->Send(SetExtraAscent, 0);
+            frame->Editor()->Send(SetExtraDescent, 0);
+        }
+        if (styled || wrapped || scrolling || nul) {
             // Keep the exact selection-colour oracle independent of optional overlays.
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             frame->Editor()->Occurrences().SetOptions(0);
@@ -870,43 +1047,45 @@ public:
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
-        NativeKeys::AfterPresentation(
-            frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped, scrolling](bool ready) {
-                try {
-                    Require(ready, "editor direction fixture is natively presented");
-                    auto* settings = frame->GetMenuBar()->GetMenu(5);
-                    auto* owner = settings->m_owner;
-                    int x = 0, y = 0;
-                    Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
-                                                             gtk_widget_get_allocated_width(owner) / 2,
-                                                             gtk_widget_get_allocated_height(owner) / 2, &x, &y),
-                            "native Settings label has real pointer coordinates");
-                    int rootX = 0, rootY = 0;
-                    gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
-                    const auto point = wxPoint(rootX + x, rootY + y);
-                    const int scale = gtk_widget_get_scale_factor(owner);
-                    DirectionMenu direction(*frame, *settings);
-                    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
-                    direction.Wait();
-                    Require(direction.failure.empty(), direction.failure.c_str());
-                    if (scrolling)
-                        ScrollingGeometry(*frame, sample);
-                    else if (wrapped)
-                        WrappedGeometry(*frame, sample);
-                    else
-                        Geometry(*frame, sample, tabs, clusters, styled);
-                    if (settingsScenario) {
-                        NativeKeys::Shortcut(frame, WXK_F7, false);
-                        std::puts("actual F7 Save Settings Now shortcut completed");
-                    }
-                    std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
-                    result_ = 0;
-                } catch (const std::exception& error) {
-                    std::fprintf(stderr, "FAIL: %s\n", error.what());
+        NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped,
+                                              scrolling, nul](bool ready) {
+            try {
+                Require(ready, "editor direction fixture is natively presented");
+                auto* settings = frame->GetMenuBar()->GetMenu(5);
+                auto* owner = settings->m_owner;
+                int x = 0, y = 0;
+                Require(gtk_widget_translate_coordinates(owner, GTK_WIDGET(frame->GetHandle()),
+                                                         gtk_widget_get_allocated_width(owner) / 2,
+                                                         gtk_widget_get_allocated_height(owner) / 2, &x, &y),
+                        "native Settings label has real pointer coordinates");
+                int rootX = 0, rootY = 0;
+                gdk_window_get_origin(gtk_widget_get_window(GTK_WIDGET(frame->GetHandle())), &rootX, &rootY);
+                const auto point = wxPoint(rootX + x, rootY + y);
+                const int scale = gtk_widget_get_scale_factor(owner);
+                DirectionMenu direction(*frame, *settings);
+                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+                direction.Wait();
+                Require(direction.failure.empty(), direction.failure.c_str());
+                if (nul)
+                    NulGeometry(*frame, sample);
+                else if (scrolling)
+                    ScrollingGeometry(*frame, sample);
+                else if (wrapped)
+                    WrappedGeometry(*frame, sample);
+                else
+                    Geometry(*frame, sample, tabs, clusters, styled);
+                if (settingsScenario) {
+                    NativeKeys::Shortcut(frame, WXK_F7, false);
+                    std::puts("actual F7 Save Settings Now shortcut completed");
                 }
-                frame->Destroy();
-                ExitMainLoop();
-            });
+                std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
+                result_ = 0;
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "FAIL: %s\n", error.what());
+            }
+            frame->Destroy();
+            ExitMainLoop();
+        });
         return true;
     }
     int OnRun() override {
