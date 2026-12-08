@@ -52,6 +52,7 @@ public:
         auto contents = std::make_unique<wxBoxSizer>(wxVERTICAL);
         tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(300, 300)),
                                wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT | wxTR_SINGLE);
+        tree_->SetLayoutDirection(settings.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         tree_->SetName("Syntax schemes");
         AppLocalization::SetAccessibleName(*tree_, _("Syntax schemes"));
         if (favoriteMode_) tree_->AssignStateImageList(MakeCheckStateImages(*tree_).release());

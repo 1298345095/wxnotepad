@@ -162,3 +162,10 @@ endif()
 
 # Append startup-printing acceptance after every pre-existing registration.
 add_subdirectory(tests/startup_printing)
+
+# Append Other Window RTL after every existing native registration.
+add_gui_program(other_window_rtl tests/other_window_rtl.cpp app_shell)
+add_dependencies(other_window_rtl wxnotepad_catalogs)
+add_subdirectory(tests/other_window_rtl)
+
+add_subdirectory(tests/other_window_rtl_process)

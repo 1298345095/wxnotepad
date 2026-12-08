@@ -245,6 +245,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
                                     std::to_underlying(Scintilla::FontQuality::QualityDefault),
                                     std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
     values.useInlineIME = document_.ReadBool("UseInlineIME", defaults.useInlineIME);
+    values.windowLayoutRTL = document_.ReadBool("WindowLayoutRTL", defaults.windowLayoutRTL);
     int caretStyle = document_.ReadInt("CaretStyle", defaults.caret.lineWidth);
     values.caret.blockAfterSelection = caretStyle >= 100;
     caretStyle %= 100;
@@ -592,6 +593,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
     document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
 #endif
+    document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
     document_.WriteInt("CaretStyle",
                        values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +
                            (values.caret.blockAfterSelection ? 100 : 0),

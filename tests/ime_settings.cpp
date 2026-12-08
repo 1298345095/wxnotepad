@@ -6,7 +6,7 @@
 
 namespace {
 using Scintilla::Message;
-constexpr size_t InlineImeMenuPosition = 2;
+constexpr size_t InlineImeMenuPosition = 3;
 void Require(bool condition, const char* message) {
     if (!condition) throw TestEditor::Failure(message);
 }
@@ -38,7 +38,7 @@ public:
                         "original localized IME caption and checkbox are retained");
                 Require(advanced->FindItemByPosition(InlineImeMenuPosition) == item &&
                             advanced->FindItemByPosition(InlineImeMenuPosition + 1)->IsSeparator(),
-                        "IME follows delivered rendering and font choices before integration separator");
+                        "IME follows delivered rendering, font and RTL choices before integration separator");
                 const bool expected = argc > 1 ? wxAtoi(argv[1]) != 0 : true;
                 Check(*frame, command, expected);
                 if (argc > 2 && argv[2] == "toggle") {

@@ -2,6 +2,7 @@
 #include "app/windows_system_integration.h"
 #endif
 #include "app/editor_frame.h"
+#include "app/dialogs/message_layout.h"
 #include "app/tray_icon.h"
 #include "app/paste_board.h"
 #include <wx/weakref.h>
@@ -106,6 +107,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     // Establish the single editor child before preferences calculate wrapped geometry.
     Layout();
     const auto& preferences = settings ? settings->values : defaults_;
+    messageLayout_ = std::make_unique<MessageLayout>(*this, preferences.windowLayoutRTL);
 #ifdef __WXMSW__
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
     editor_->Send(Scintilla::Message::SetFontQuality, preferences.fontQuality);

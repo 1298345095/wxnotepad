@@ -27,6 +27,13 @@ RecentFilesDialog::RecentFilesDialog(wxWindow* parent, OriginalSettings& prefere
     auto* layout = new wxBoxSizer(wxVERTICAL);
     files_ = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(620, 280)),
                             wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_NO_HEADER);
+    files_->SetLayoutDirection(preferences.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
+#ifdef __WXGTK__
+    // wxGTK's generic list creates its drawing/input children before the
+    // direction changes. They must share the list's native coordinates.
+    for (auto* child : files_->GetChildren())
+        child->SetLayoutDirection(files_->GetLayoutDirection());
+#endif
     files_->SetName("Recent files");
     AppLocalization::SetAccessibleName(*files_, _("Recent files"));
     files_->InsertColumn(0, _("File"));

@@ -234,7 +234,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
 }
 
 std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optional<EncodingChoice> initial,
-                                                    bool defaultSelection) {
+                                                    bool defaultSelection, bool windowLayoutRTL) {
     // Notepad4 89b8b36 EditEncoding.cpp sEncodingGroupList and resource labels.
     // Retain delivered catalog entries in a native tree instead of HWND item data.
     wxDialog dialog(parent, wxID_ANY, _("Select Encoding"), wxDefaultPosition, wxDefaultSize,
@@ -246,6 +246,8 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
         0, wxALL, dialog.FromDIP(DialogPaddingDip));
     auto* tree = new wxTreeCtrl(&dialog, wxID_ANY, wxDefaultPosition, dialog.FromDIP(wxSize(360, 260)),
                                 wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_SINGLE);
+    // Original InitWindowCommon applies Other Window RTL to the new tree only.
+    tree->SetLayoutDirection(windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
     tree->SetName(defaultSelection ? "Default encoding" : "Current encoding");
     AppLocalization::SetAccessibleName(*tree, defaultSelection ? _("Default encoding") : _("Current encoding"));
     const auto root = tree->AddRoot(_("Encodings"));
@@ -419,7 +421,7 @@ std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optio
     return selected();
 }
 
-void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options) {
+void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options, bool windowLayoutRTL) {
     // Adapted from Notepad4 89b8b36 SelectDefEncodingDlgProc and IDD_DEFENCODING.
     // The accepted nested choice commits immediately; only the five flags wait
     // for outer OK. See licenses/Notepad4.txt.
@@ -439,8 +441,9 @@ void ChooseDefaultEncoding(wxWindow* parent, EncodingOptions& options) {
     auto* choose = new wxButton(&dialog, wxID_ANY, _("Click here to &select default encoding."));
     choose->SetName("Choose default encoding");
     contents->Add(choose, 0, wxLEFT | wxRIGHT | wxBOTTOM, dialog.FromDIP(DialogPaddingDip));
-    choose->Bind(wxEVT_BUTTON, [&dialog, &options, current, &label](wxCommandEvent&) {
-        if (const auto choice = ChooseCurrentEncoding(&dialog, DefaultEncodingChoice(options.defaultEncoding), true)) {
+    choose->Bind(wxEVT_BUTTON, [&dialog, &options, current, &label, windowLayoutRTL](wxCommandEvent&) {
+        if (const auto choice =
+                ChooseCurrentEncoding(&dialog, DefaultEncodingChoice(options.defaultEncoding), true, windowLayoutRTL)) {
             options.defaultEncoding = EncodingSetting(*choice);
             current->SetLabel(label());
             dialog.Layout();

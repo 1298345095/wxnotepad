@@ -263,7 +263,10 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (const auto choice = ChooseCurrentEncoding(this, document_.CurrentEncoding())) SelectEncoding(*choice);
+            const auto& preferences = settings_ ? settings_->values : defaults_;
+            if (const auto choice =
+                    ChooseCurrentEncoding(this, document_.CurrentEncoding(), false, preferences.windowLayoutRTL))
+                SelectEncoding(*choice);
         },
         more);
     const int defaults = wxWindow::NewControlId();
@@ -272,9 +275,9 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& options = settings_ ? settings_->values.encoding : defaults_.encoding;
-            ChooseDefaultEncoding(this, options);
-            document_.SetEncodingOptions(options);
+            auto& preferences = settings_ ? settings_->values : defaults_;
+            ChooseDefaultEncoding(this, preferences.encoding, preferences.windowLayoutRTL);
+            document_.SetEncodingOptions(preferences.encoding);
         },
         defaults);
     file->AppendSeparator();

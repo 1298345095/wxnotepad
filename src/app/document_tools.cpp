@@ -49,7 +49,7 @@ wxString DefaultProgramDirectory() {
 
 class OpenWithDialog final : public wxDialog {
 public:
-    OpenWithDialog(wxWindow* parent, wxString& directory)
+    OpenWithDialog(wxWindow* parent, wxString& directory, bool windowLayoutRTL)
         // TRANSLATORS: IDD_OPENWITH title; choose a program to open the current document.
         : wxDialog(parent, wxID_ANY, _("Open Document With"), wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
@@ -58,6 +58,7 @@ public:
         path_ = new wxTextCtrl(this, wxID_ANY, directory_, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
         path_->SetName("open-with-directory");
         programs_ = new wxListBox(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(360, 225)));
+        programs_->SetLayoutDirection(windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         programs_->SetName("open-with-programs");
         layout->Add(programs_, 1, wxEXPAND | wxALL, FromDIP(8));
         // TRANSLATORS: IDD_OPENWITH button selecting the directory containing available programs.
@@ -263,7 +264,7 @@ bool EditorFrame::OpenDocumentWith() {
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;
     if (preferences.openWithDirectory.empty()) preferences.openWithDirectory = DefaultProgramDirectory();
-    OpenWithDialog chooser(this, preferences.openWithDirectory);
+    OpenWithDialog chooser(this, preferences.openWithDirectory, preferences.windowLayoutRTL);
     if (chooser.ShowModal() != wxID_OK) return false;
     const auto directory = document_.Path().empty() ? wxString{} : wxFileName(document_.Path()).GetPath();
     wxString error;
