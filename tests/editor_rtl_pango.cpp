@@ -412,6 +412,11 @@ public:
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         if (styled) {
             using enum Scintilla::Message;
+            std::printf("Native current-line input: mode=%d layer=%lld colour=%llx\n",
+                        static_cast<int>(frame->Editor()->GetCurrentLineHighlightMode()),
+                        static_cast<long long>(frame->Editor()->Send(GetCaretLineLayer)),
+                        static_cast<unsigned long long>(frame->Editor()->Send(
+                            GetElementColour, std::to_underlying(Scintilla::Element::CaretLineBack))));
             frame->Editor()->SetCurrentLineHighlightMode(LineHighlightMode::None);
             constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
