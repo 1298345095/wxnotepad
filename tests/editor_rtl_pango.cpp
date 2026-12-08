@@ -253,6 +253,17 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
                 static_cast<size_t>(std::count(actual.begin(), actual.end(), true)), height, reference.baseline);
     Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
             "native RTL editor paint matches independently shaped right-aligned mixed text");
+    if (styled) {
+        const int firstInk = static_cast<int>(
+            std::find(reference.inkColumns.begin(), reference.inkColumns.end(), true) - reference.inkColumns.begin());
+        constexpr int BlankSamplingDivisor = 16;
+        Require(firstInk > BlankSamplingDivisor, "independent RTL reference leaves a blank background area");
+        const auto& near = pixels[(height - 2) * width + firstInk / BlankSamplingDivisor];
+        const auto& middle = pixels[(height - 2) * width + firstInk / 2];
+        std::printf("Native blank background: near=%u,%u,%u middle=%u,%u,%u\n", near.Red(), near.Green(), near.Blue(),
+                    middle.Red(), middle.Green(), middle.Blue());
+        Require(near == middle, "native RTL nontext background is uniform before selecting the styled line");
+    }
     for (const auto hit : reference.hits) {
         // Separate nearby half-cluster probes with a distant native click;
         // otherwise GTK turns the second probe into a double-click selection.
