@@ -1,0 +1,18 @@
+Notepad4 syntax-dialog artwork
+Source: https://github.com/zufuliu/notepad4
+Revision: 89b8b36e0ee2c23f73be922315f17261ccfbbe1a
+Original paths: res/<filename>
+Copied without modification. Copyright and BSD 3-Clause license: licenses/Notepad4.txt.
+
+SHA-256:
+e76c6bab5cda92fdad45e92683693b64d53ddcb22d357dad0814a5678be413cd  Styles.ico
+5fb328bf3a328fc07ef1f7292dc00e23ecf0c319224d6737e8318e8b727eb585  Prev16.bmp
+5ecebee594c11402e6d00c7f5a7700c9ed32fc9e4c50b63f6647fb483614d523  Prev24.bmp
+bae20ccb110dc5e5b46f38403968fe6867978e3afe4619d23d846c2cad352842  Prev32.bmp
+e05a54807d024ac5a79e949d0e12dd707562857c5179ebe7c41938a0af62f0b1  Prev40.bmp
+ff5dfa7b9a3f20bc098e4935a981124cd13109fcbe5da13a0ef14213445591c1  Prev48.bmp
+465bc6866454ae3e5a10804c29f0eb0cc0ca3f3f4be69bd2abc6cd9acc2847f2  Next16.bmp
+4427d1d972eb2023b40ecb05ce31898a425230e8155e2be961648ebbaa589b6a  Next24.bmp
+2e181484e8a0cb76b25b4105ddcb000c0669a96b037e1d6c2d70ed9e25612e4a  Next32.bmp
+688b2f8190d4f94ce92bd0b0b8d526f3ec242439101b7fc79f6f089a13cb0831  Next40.bmp
+5d81783866afeccaba1217c081c36f55e4847116ec9d9925ff52f38c27bb7388  Next48.bmp

@@ -177,6 +177,10 @@ add_subdirectory(tests/editor_rtl)
 
 add_subdirectory(tests/editor_rtl_lifecycle)
 
+add_gui_program(syntax_dialog_content tests/syntax_dialog_content.cpp app_shell)
+add_dependencies(syntax_dialog_content wxnotepad_catalogs)
+add_subdirectory(tests/syntax_dialog_content)
+
 # Append genuine Windows IME lifecycle cases after every existing registration.
 if(WIN32)
     add_gui_program(editor_rtl_ime_lifecycle tests/editor_rtl_ime_lifecycle.cpp app_shell)

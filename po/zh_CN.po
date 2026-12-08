@@ -2461,6 +2461,10 @@ msgid "Customi&ze Toolbar..."
 msgstr "自定义工具栏(&Z)..."
 
 #: src/app/dialogs/style_customization.cpp
+msgid "Customize Schemes"
+msgstr "自定义语法高亮"
+
+#: src/app/dialogs/style_customization.cpp
 msgid "Customize Schemes - Dark Theme"
 msgstr "自定义语法高亮 - 暗色主题"
 
@@ -2912,6 +2916,20 @@ msgstr "文件收藏"
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Filename"
 msgstr "文件名"
+
+#: src/app/dialogs/style_customization.cpp
+msgid ""
+"Filename extensions must be separated by semicolon (;)\n"
+"\n"
+"Style format:\n"
+"    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n"
+"    underline; strike; overline; charset:dd; locale:Name;\n"
+"    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n"
+"\n"
+"Style properties can be copied using copy and paste or drag and drop.\n"
+"\n"
+"Preview applies the settings to the document. Cancel restores the original styles."
+msgstr "文件扩展名必须由分号 (;) 分隔\n\n样式格式：\n    font:Name; size:[+|-]nn.mm; weight:nnn; bold; italic;\n    underline; strike; overline; charset:dd; locale:Name;\n    fore:#RRGGBB; back:#RRGGBB; alpha:aa; outline:aa; eolfilled;\n\n样式属性可以用复制粘贴或拖放来复制。\n\n预览将设置应用到文档。取消将恢复原来的样式。"
 
 #. TRANSLATORS: IDS_PRINT_HEADER choice: show the filename and current date without the time.
 #: src/app/dialogs/print_page_setup_dialog.cpp
@@ -3443,6 +3461,10 @@ msgstr "缩进指示"
 #: src/app/dialogs/tab_settings_dialog.cpp
 msgid "Indentation Width (0–256):"
 msgstr "缩进尺寸 (0–256):"
+
+#: src/app/dialogs/style_customization.cpp
+msgid "Info"
+msgstr "信息"
 
 #. TRANSLATORS: Original NP2LEX_INI scheme title; persistence uses its English key.
 #: src/syntax/syntax_catalog.cpp
@@ -4131,6 +4153,10 @@ msgstr "新的 &GUID"
 msgid "New &Window\tAlt+N"
 msgstr "新建窗口(&W)\tAlt+N"
 
+#: src/app/dialogs/style_customization.cpp
+msgid "Next style"
+msgstr "下一个样式"
+
 #: src/syntax/syntax_catalog.cpp
 msgid "Nim Script"
 msgstr "Nim 脚本"
@@ -4532,6 +4558,10 @@ msgstr "预处理器"
 #: src/app/dialogs/print_page_setup_dialog.cpp
 msgid "Preview"
 msgstr "预览"
+
+#: src/app/dialogs/style_customization.cpp
+msgid "Previous style"
+msgstr "上一个样式"
 
 #. TRANSLATORS: Title of the print failure message.
 #: src/app/editor_print_job.cpp src/app/main.cpp
@@ -5121,16 +5151,6 @@ msgstr "选择当前代码块中的行(&C)\tAlt+Shift+]"
 #: src/app/dialogs/scheme_chooser.cpp
 msgid "Select Scheme"
 msgstr "选择语法高亮"
-
-#: src/app/dialogs/style_customization.cpp
-msgid ""
-"Select a scheme to edit its filename extensions, or select a style.\n"
-"font:$(Code); size:+1; bold; italic; fore:#008000; back:#FFFFFF\n"
-"Preview applies the settings to the document. Cancel restores the original styles."
-msgstr ""
-"选择语法高亮以编辑文件扩展名，或选择要编辑的样式。\n"
-"font:$(Code); size:+1; bold; italic; fore:#008000; back:#FFFFFF\n"
-"预览将设置应用到文档。取消将恢复原来的样式。"
 
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Select and &Edit Options"
@@ -6644,6 +6664,15 @@ msgstr "m4"
 
 #~ msgid "SQL"
 #~ msgstr "SQL"
+
+#~ msgid ""
+#~ "Select a scheme to edit its filename extensions, or select a style.\n"
+#~ "font:$(Code); size:+1; bold; italic; fore:#008000; back:#FFFFFF\n"
+#~ "Preview applies the settings to the document. Cancel restores the original styles."
+#~ msgstr ""
+#~ "选择语法高亮以编辑文件扩展名，或选择要编辑的样式。\n"
+#~ "font:$(Code); size:+1; bold; italic; fore:#008000; back:#FFFFFF\n"
+#~ "预览将设置应用到文档。取消将恢复原来的样式。"
 
 #~ msgid "St&yle Theme"
 #~ msgstr "样式主题(&Y)"
