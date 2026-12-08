@@ -13,6 +13,7 @@
 #include <wx/modalhook.h>
 #include <wx/weakref.h>
 #include <optional>
+#include <source_location>
 #ifdef __WXGTK__
 #include <X11/Xatom.h>
 #endif
@@ -130,14 +131,120 @@ bool WindowManagerActive([[maybe_unused]] wxTopLevelWindow* frame) {
     return true;
 }
 
-void Activate(wxTopLevelWindow* frame) {
+void ReportActivationFailure(wxTopLevelWindow* frame, const std::source_location& caller) noexcept {
+    // Read only after the original activation assertion has failed. These are
+    // post-failure observations, not the last predicate sample or a retry.
+    try {
+        const wxLogNull silenceCaptureErrors;
+        const auto bounds = frame->GetScreenRect();
+        DiagnosticPrint::Print(
+            stderr,
+            "[DEBUG-pr384-ci] activation-failure post-failure file={} line={} stage={} pid={} shown={} "
+            "iconized={} fullscreen={} stay-on-top={} bounds={},{},{},{}\n",
+            caller.file_name(), caller.line(), caller.function_name(), wxGetProcessId(), frame->IsShown(),
+            frame->IsIconized(), frame->IsFullScreen(), (frame->GetWindowStyleFlag() & wxSTAY_ON_TOP) != 0, bounds.x,
+            bounds.y, bounds.width, bounds.height);
+#ifdef __WXGTK__
+        auto* widget = GTK_WIDGET(frame->GetHandle());
+        auto* window = gtk_widget_get_window(widget);
+        DiagnosticPrint::Print(
+            stderr, "[DEBUG-pr384-ci] gtk mapped={} realized={} visible={} active={} gdk-window={}\n",
+            gtk_widget_get_mapped(widget), gtk_widget_get_realized(widget), gtk_widget_get_visible(widget),
+            gtk_window_is_active(GTK_WINDOW(widget)), reinterpret_cast<uintptr_t>(window));
+        if (!window) return;
+        auto* nativeDisplay = gdk_window_get_display(window);
+        if (!GDK_IS_X11_DISPLAY(nativeDisplay)) return;
+        auto* display = GDK_WINDOW_XDISPLAY(window);
+        const auto target = GDK_WINDOW_XID(window);
+        const auto root = DefaultRootWindow(display);
+        gdk_x11_display_error_trap_push(nativeDisplay);
+        Window focus = 0;
+        int revert = 0;
+        XGetInputFocus(display, &focus, &revert);
+        DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] x11 target={} root={} native-focus={} revert={}\n", target,
+                               root, focus, revert);
+        const auto property = [&](Window owner, const char* name, bool atomValues = false) {
+            const auto propertyAtom = XInternAtom(display, name, True);
+            if (!propertyAtom) {
+                DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] property owner={} name={} absent-atom\n", owner, name);
+                return;
+            }
+            Atom type = 0;
+            int format = 0;
+            unsigned long count = 0, remaining = 0;
+            unsigned char* bytes = nullptr;
+            constexpr long MaximumPropertyWords = 64; // 32-bit X11 protocol words.
+            const int status = XGetWindowProperty(display, owner, propertyAtom, 0, MaximumPropertyWords, False,
+                                                  AnyPropertyType, &type, &format, &count, &remaining, &bytes);
+            DiagnosticPrint::Print(stderr,
+                                   "[DEBUG-pr384-ci] property owner={} name={} status={} type={} format={} "
+                                   "count={} remaining={}\n",
+                                   owner, name, status, type, format, count, remaining);
+            if (format == 32 && bytes) {
+                const auto* values = reinterpret_cast<unsigned long*>(bytes);
+                for (unsigned long index = 0; index < count; ++index) {
+                    char* atomName = atomValues ? XGetAtomName(display, values[index]) : nullptr;
+                    DiagnosticPrint::Print(stderr,
+                                           "[DEBUG-pr384-ci] property-value name={} index={} value={} atom={}\n", name,
+                                           index, values[index], atomName ? atomName : "");
+                    if (atomName) XFree(atomName);
+                }
+            }
+            if (bytes) XFree(bytes);
+        };
+        property(root, "_NET_ACTIVE_WINDOW");
+        property(target, "WM_STATE");
+        property(target, "_NET_WM_STATE", true);
+        property(target, "_NET_WM_USER_TIME");
+        property(target, "_NET_WM_WINDOW_OPACITY");
+        const auto hierarchy = [&](Window current, const char* role) {
+            constexpr unsigned MaximumHierarchyDepth = 16;
+            for (unsigned depth = 0; current != 0 && current != PointerRoot && depth < MaximumHierarchyDepth; ++depth) {
+                XWindowAttributes attributes{};
+                const int attributesRead = XGetWindowAttributes(display, current, &attributes);
+                Window queriedRoot = 0, parent = 0, *children = nullptr;
+                unsigned count = 0;
+                const int treeRead = XQueryTree(display, current, &queriedRoot, &parent, &children, &count);
+                if (children) XFree(children);
+                DiagnosticPrint::Print(
+                    stderr,
+                    "[DEBUG-pr384-ci] hierarchy role={} depth={} window={} attributes-read={} map-state={} "
+                    "override-redirect={} rect={},{},{},{} tree-read={} root={} parent={}\n",
+                    role, depth, current, attributesRead, attributes.map_state, attributes.override_redirect,
+                    attributes.x, attributes.y, attributes.width, attributes.height, treeRead, queriedRoot, parent);
+                if (!treeRead || current == queriedRoot || parent == current) break;
+                current = parent;
+            }
+        };
+        hierarchy(target, "target");
+        hierarchy(focus, "focus");
+        DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] x11-query-error={}\n",
+                               gdk_x11_display_error_trap_pop(nativeDisplay));
+#elif defined(__WXMSW__)
+        DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] windows target={} native-foreground={}\n",
+                               reinterpret_cast<uintptr_t>(frame->GetHandle()),
+                               reinterpret_cast<uintptr_t>(::GetForegroundWindow()));
+#endif
+    } catch (const std::exception& error) {
+        DiagnosticPrint::Print(stderr, "[DEBUG-pr384-ci] activation-capture-error={}\n", error.what());
+    } catch (...) {
+        std::fputs("[DEBUG-pr384-ci] activation-capture-error=unknown exception\n", stderr);
+    }
+}
+
+void Activate(wxTopLevelWindow* frame, const std::source_location& caller = std::source_location::current()) {
 #ifdef __WXMSW__
     NativeFocus::Activate(static_cast<HWND>(frame->GetHandle()), static_cast<HWND>(frame->GetHandle()));
 #elif defined(__WXGTK__)
     gtk_window_present(GTK_WINDOW(frame->GetHandle()));
 #endif
-    Await([frame] { return NativeActive(frame) == true && WindowManagerActive(frame); },
-          "owned native top-level really receives activation");
+    try {
+        Await([frame] { return NativeActive(frame) == true && WindowManagerActive(frame); },
+              "owned native top-level really receives activation");
+    } catch (...) {
+        ReportActivationFailure(frame, caller);
+        throw;
+    }
 }
 
 wxColour DesktopPixel(wxTopLevelWindow* owner, const wxPoint& point) {
