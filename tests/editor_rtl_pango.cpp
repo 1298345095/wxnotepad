@@ -67,9 +67,18 @@ public:
         } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
             auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
             Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
-            std::puts("native Right to Left leaf clicked");
+            // Wayland popup surfaces do not expose global pointer origins.
+            // End/Return select the actual last native radio item in both backends.
+            step_ = Step::ConfirmDirection;
+            Send("key:End");
+        } else if (step_ == Step::ConfirmDirection) {
+            auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
+            Require(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(direction_->GetSubMenu()->m_menu)) ==
+                        rtl->GetMenuItem(),
+                    "native End selects the actual Right to Left leaf");
+            std::puts("native Right to Left leaf selected by Return");
             step_ = Step::Selected;
-            Send(Click(rtl->GetMenuItem()));
+            Send("key:Return");
         } else if (step_ == Step::CloseAdvanced) {
             step_ = Step::CloseSettings;
             Send("key:Escape");
@@ -85,7 +94,7 @@ public:
     std::string failure;
 
 private:
-    enum class Step { Settings, Advanced, OpenDirection, Direction, CloseAdvanced, CloseSettings, Selected };
+    enum class Step { Settings, Advanced, OpenDirection, Direction, ConfirmDirection, CloseAdvanced, CloseSettings, Selected };
     void Send(const wxString& request) {
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
