@@ -5,6 +5,7 @@
 #include "settings/settings_store.h"
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
+#include <SciLexer.h>
 #include <wx/menu.h>
 #include <memory>
 
@@ -203,25 +204,19 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
     auto* editor = frame.Editor();
     NativePaint::Complete(editor);
     if (styled) {
-        constexpr int EmphasizedStyle = 5;
-        constexpr int HebrewStartByte = 4;
-        constexpr int HebrewLengthBytes = 6;
-        editor->Send(StartStyling, 0);
-        editor->Send(SetStyling, HebrewStartByte, 0);
-        editor->Send(SetStyling, HebrewLengthBytes, EmphasizedStyle);
-        editor->Send(SetStyling, sample.size() - HebrewStartByte - HebrewLengthBytes, 0);
+        editor->Send(Colourise, 0, -1);
         NativePaint::Complete(editor);
-        const auto nameLength = editor->Send(StyleGetFont, 5);
+        const auto nameLength = editor->Send(StyleGetFont, SCE_C_COMMENT);
         std::string name(static_cast<size_t>(nameLength) + 1, '\0');
-        editor->Send(StyleGetFont, 5, reinterpret_cast<intptr_t>(name.data()));
+        editor->Send(StyleGetFont, SCE_C_COMMENT, reinterpret_cast<intptr_t>(name.data()));
         name.pop_back();
         std::printf("Styled input: at4=%lld font=%s size=%lld weight=%lld\n",
                     static_cast<long long>(editor->Send(GetStyleIndexAt, 4)), name.c_str(),
-                    static_cast<long long>(editor->Send(StyleGetSizeFractional, 5)),
-                    static_cast<long long>(editor->Send(StyleGetWeight, 5)));
-        Require(editor->Send(GetStyleIndexAt, 4) == 5 && name == "DejaVu Serif" &&
-                    editor->Send(StyleGetSizeFractional, 5) == 1600 &&
-                    editor->Send(StyleGetWeight, 5) == std::to_underlying(Scintilla::FontWeight::Bold),
+                    static_cast<long long>(editor->Send(StyleGetSizeFractional, SCE_C_COMMENT)),
+                    static_cast<long long>(editor->Send(StyleGetWeight, SCE_C_COMMENT)));
+        Require(editor->Send(GetStyleIndexAt, 4) == SCE_C_COMMENT && name == "DejaVu Serif" &&
+                    editor->Send(StyleGetSizeFractional, SCE_C_COMMENT) == 1600 &&
+                    editor->Send(StyleGetWeight, SCE_C_COMMENT) == std::to_underlying(Scintilla::FontWeight::Bold),
                 "public style setup remains applied before comparing native shaped output");
     }
     int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
@@ -314,7 +309,7 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         NativeTreeInput::Request(wxString::Format("click:%d,%d,1", start.x * scale, start.y * scale));
         NativeTreeInput::Wait([editor] { return editor->Send(GetCurrentPos) == 2; },
                               "native pointer starts the cross-direction logical selection");
-        for (int character = 0; character < 3; ++character) {
+        for (int character = 0; character < 5; ++character) {
             bool released = false;
             NativeKeys::KeyReleaseObserver observer(WXK_RIGHT, released, nullptr, editor);
             NativeTreeInput::Request("key:shift+Right");
@@ -325,7 +320,7 @@ void Geometry(EditorFrame& frame, std::string_view sample, bool tabs, bool clust
         wxTextDataObject selected;
         const bool copiedSelection = wxTheClipboard->GetData(selected);
         wxTheClipboard->Close();
-        Require(copiedSelection && selected.GetText() == "c א", "disjoint visual selection copies its logical slice");
+        Require(copiedSelection && selected.GetText() == "c /*א", "disjoint visual selection copies its logical slice");
         const auto row = NativePaint::Read(editor, wxRect(textLeft, height - 2, width, 1));
         for (const auto range : reference.selection) {
             const int center = (range.left + range.right) / 2;
@@ -370,7 +365,8 @@ public:
         const bool tabs = argc == 2 && argv[1] == "--tabs";
         const bool clusters = argc == 2 && argv[1] == "--clusters";
         const bool styled = argc == 2 && argv[1] == "--styled";
-        const std::string sample = clusters                             ? "abc אבג á 👩‍💻 لا 123"
+        const std::string sample = styled                               ? "abc /*אבג*/ 123"
+                                   : clusters                           ? "abc אבג á 👩‍💻 لا 123"
                                    : tabs                               ? "abc\tאבג 123"
                                    : argc == 2 && argv[1] == "--arabic" ? "abc سلام 123"
                                                                         : "abc אבג 123";
@@ -379,29 +375,25 @@ public:
         if (!settingsScenario) TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
-        const auto input = ini.parent_path() / "mixed.txt";
+        const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
         TestFiles::WriteBytes(input, sample);
         frame->Open(TestFiles::Filename(input));
         auto fonts = frame->Editor()->Fonts();
         fonts.codeStyle = "font:DejaVu Sans; size:12";
         fonts.textStyle = fonts.codeStyle;
         frame->Editor()->SetFontSettings(fonts);
-        ApplyFontSettings(*frame->Editor(), SyntaxLanguage::PlainText);
+        ApplyFontSettings(*frame->Editor(), styled ? SyntaxLanguage::Cpp : SyntaxLanguage::PlainText);
         frame->Editor()->Send(Scintilla::Message::StyleClearAll);
         frame->Editor()->Send(Scintilla::Message::SetTabWidth, 4);
         frame->Editor()->Send(Scintilla::Message::SetTabMinimumWidth, 2);
         if (styled) {
             using enum Scintilla::Message;
-            constexpr int EmphasizedStyle = 5;
-            constexpr int HebrewStartByte = 4;
-            constexpr int HebrewLengthBytes = 6;
+            constexpr int EmphasizedStyle = SCE_C_COMMENT;
             constexpr int EmphasizedSizeHundredths = 1600;
             frame->Editor()->Send(Colourise, 0, -1);
             frame->Editor()->Send(StyleSetFont, EmphasizedStyle, reinterpret_cast<intptr_t>("DejaVu Serif"));
             frame->Editor()->Send(StyleSetSizeFractional, EmphasizedStyle, EmphasizedSizeHundredths);
             frame->Editor()->Send(StyleSetWeight, EmphasizedStyle, std::to_underlying(Scintilla::FontWeight::Bold));
-            frame->Editor()->Send(StartStyling, HebrewStartByte);
-            frame->Editor()->Send(SetStyling, HebrewLengthBytes, EmphasizedStyle);
         }
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))

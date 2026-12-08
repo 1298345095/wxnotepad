@@ -44,7 +44,7 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
         auto* attributes = pango_attr_list_new();
         auto* attribute = pango_attr_font_desc_new(emphasis);
         attribute->start_index = 4;
-        attribute->end_index = 10;
+        attribute->end_index = 14;
         pango_attr_list_insert(attributes, attribute);
         pango_layout_set_attributes(layout, attributes);
         pango_attr_list_unref(attributes);
@@ -76,7 +76,7 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
                 result.inkColumns[x] = true;
     PangoRectangle first{}, hebrew{}, next{};
     pango_layout_index_to_pos(layout, 0, &first);
-    pango_layout_index_to_pos(layout, 4, &hebrew);
+    pango_layout_index_to_pos(layout, styled ? 6 : 4, &hebrew);
     pango_layout_index_to_pos(layout, 1, &next);
     result.first = static_cast<double>(first.x) / PANGO_SCALE;
     result.hebrew = static_cast<double>(hebrew.x) / PANGO_SCALE;
@@ -120,10 +120,15 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
     if (styled) {
         int* ranges = nullptr;
         int count = 0;
-        pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), 2, 6, &ranges, &count);
-        for (int range = 0; range < count; ++range)
-            result.selection.push_back({static_cast<double>(ranges[2 * range]) / PANGO_SCALE,
-                                        static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE});
+        pango_layout_line_get_x_ranges(pango_layout_get_line_readonly(layout, 0), 2, 8, &ranges, &count);
+        for (int range = 0; range < count; ++range) {
+            const double left = static_cast<double>(ranges[2 * range]) / PANGO_SCALE;
+            const double right = static_cast<double>(ranges[2 * range + 1]) / PANGO_SCALE;
+            if (!result.selection.empty() && result.selection.back().right == left)
+                result.selection.back().right = right;
+            else
+                result.selection.push_back({left, right});
+        }
         g_free(ranges);
     }
     pango_font_description_free(font);
