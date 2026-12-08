@@ -797,10 +797,11 @@ public:
         const auto ini = settingsScenario ? TestFiles::Utf8Path(argv[2].utf8_string())
                                           : TestFiles::TemporaryDirectory() / "Notepad4.ini";
         if (!settingsScenario)
-            TestFiles::WriteBytes(ini, wrapped
-                                           ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
-                                             "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
-                                           : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
+            TestFiles::WriteBytes(ini,
+                                  wrapped ? "[Settings]\nSaveSettings=0\nWordWrap=0\nWordWrapMode=1\n"
+                                            "WordWrapIndent=0\nShowWordWrapSymbols=0\n[Settings2]\nUILanguage=1033\n"
+                                  : scrolling ? "[Settings]\nSaveSettings=0\nWordWrap=0\n[Settings2]\nUILanguage=1033\n"
+                                              : "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
         const auto input = ini.parent_path() / (styled ? "mixed.cpp" : "mixed.txt");
