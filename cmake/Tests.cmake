@@ -164,5 +164,6 @@ endif()
 add_subdirectory(tests/startup_printing)
 
 # Append Other Window RTL after every existing native registration.
-add_editor_test(other_window_rtl original_other_window_rtl 60)
+add_gui_program(other_window_rtl tests/other_window_rtl.cpp app_shell)
 add_dependencies(other_window_rtl wxnotepad_catalogs)
+add_subdirectory(tests/other_window_rtl)
