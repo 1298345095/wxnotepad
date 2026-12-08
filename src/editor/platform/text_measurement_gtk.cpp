@@ -469,9 +469,14 @@ std::unique_ptr<IScreenLineLayout> TextMeasurement::Layout(wxDC& dc, const IScre
         const auto length = valid ? static_cast<size_t>(g_utf8_next_char(source.data() + position) - source.data() - position) : 1;
         const auto start = text.size();
         const bool tab = source[position] == '\t';
-        // Pango handles tabs before shape attributes and stops at NULs. A
-        // neutral object preserves a stable map while the core paints its label.
-        if (tab || !valid || value == 0)
+        // Pango handles horizontal tabs before shape attributes. Vertical tab
+        // has the same bidi segment-separator class but accepts our exact shape
+        // width in single-paragraph mode. SOH similarly preserves NUL's BN class.
+        if (tab)
+            text += '\v';
+        else if (value == 0)
+            text += '\x01';
+        else if (!valid)
             text += "\xef\xbf\xbc";
         else
             text.append(source.substr(position, length));
