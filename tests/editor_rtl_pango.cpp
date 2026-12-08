@@ -1,6 +1,10 @@
 #include "file_helpers.h"
 #include "native_tree_input.h"
+#include "native_paint_helpers.h"
+#include "reference_capture/editor_rtl_pango.h"
 #include "settings/settings_store.h"
+#include <wx/clipbrd.h>
+#include <wx/dataobj.h>
 #include <wx/menu.h>
 #include <memory>
 
@@ -12,6 +16,16 @@ wxMenuItem* Find(wxMenu& menu, const char* label) {
     for (auto* item : menu.GetMenuItems())
         if (item->GetItemLabelText() == label) return item;
     return nullptr;
+}
+wxString Click(GtkWidget* item) {
+    auto* popup = gtk_widget_get_toplevel(item);
+    int x = 0, y = 0, rootX = 0, rootY = 0;
+    Require(gtk_widget_translate_coordinates(item, popup, gtk_widget_get_allocated_width(item) / 2,
+                                            gtk_widget_get_allocated_height(item) / 2, &x, &y),
+            "mapped native menu item has pointer coordinates");
+    gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
+    const int scale = gtk_widget_get_scale_factor(item);
+    return wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale);
 }
 // GTK runs native menus in a nested event loop. Continue real keyboard input
 // from the timer while the opening shortcut waits for its native release.
@@ -28,34 +42,37 @@ public:
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
-        if (std::chrono::steady_clock::now() >= deadline_ && phase_ < 3) {
-            failure = "real keyboard must open the native Advanced Settings submenu";
-            std::fprintf(stderr, "menu timeout: phase=%d settings=%d advanced=%d selected=%p expected=%p\n", phase_, gtk_widget_get_mapped(settings_.m_menu), gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu), static_cast<void*>(gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(settings_.m_menu))), static_cast<void*>(advanced_->GetMenuItem()));
-            phase_ = 3;
+        if (std::chrono::steady_clock::now() >= deadline_ && step_ < Step::CloseAdvanced) {
+            failure = "real pointer must open the native paragraph direction choices";
+            step_ = Step::CloseAdvanced;
         }
-        if (phase_ == 0 && gtk_widget_get_mapped(settings_.m_menu)) {
+        if (step_ == Step::Settings && gtk_widget_get_mapped(settings_.m_menu)) {
             std::puts("native Settings mapped; selecting Advanced Settings");
-            phase_ = 2;
-            auto* item = advanced_->GetMenuItem();
-            auto* popup = gtk_widget_get_toplevel(item);
-            int x = 0, y = 0, rootX = 0, rootY = 0;
-            Require(gtk_widget_translate_coordinates(item, popup, gtk_widget_get_allocated_width(item) / 2,
-                                                    gtk_widget_get_allocated_height(item) / 2, &x, &y),
-                    "mapped native Advanced Settings item has pointer coordinates");
-            gdk_window_get_origin(gtk_widget_get_window(popup), &rootX, &rootY);
-            const int scale = gtk_widget_get_scale_factor(item);
-            Send(wxString::Format("click:%d,%d,1", (rootX + x) * scale, (rootY + y) * scale));
-        } else if (phase_ == 2 && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+            step_ = Step::Advanced;
+            Send(Click(advanced_->GetMenuItem()));
+        } else if (step_ == Step::Advanced && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
             std::puts("native Advanced Settings mapped; inspecting direction entry");
-            const auto* direction = Find(*advanced_->GetSubMenu(), "Bidirectional");
-            if (!direction || !direction->GetSubMenu())
+            direction_ = Find(*advanced_->GetSubMenu(), "Bidirectional");
+            if (!direction_ || !direction_->GetSubMenu()) {
                 failure = "public Advanced Settings offers Pango None/LTR/RTL direction choices";
-            phase_ = 3;
+                step_ = Step::CloseAdvanced;
+            } else {
+                step_ = Step::Direction;
+                Send(Click(direction_->GetMenuItem()));
+            }
+        } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
+            auto* rtl = Find(*direction_->GetSubMenu(), "Right to Left");
+            Require(rtl && rtl->IsEnabled(), "actual Right to Left direction choice is available");
+            std::puts("native Right to Left leaf clicked");
+            step_ = Step::Selected;
+            Send(Click(rtl->GetMenuItem()));
+        } else if (step_ == Step::CloseAdvanced) {
+            step_ = Step::CloseSettings;
             Send("key:Escape");
-        } else if (phase_ == 3) {
-            phase_ = 4;
+        } else if (step_ == Step::CloseSettings) {
+            step_ = Step::Selected;
             Send("key:Escape");
-        } else if (phase_ == 4 && !gtk_widget_get_mapped(settings_.m_menu)) {
+        } else if (step_ == Step::Selected && !gtk_widget_get_mapped(settings_.m_menu)) {
             Stop();
             complete = true;
         }
@@ -64,6 +81,7 @@ public:
     std::string failure;
 
 private:
+    enum class Step { Settings, Advanced, Direction, CloseAdvanced, CloseSettings, Selected };
     void Send(const wxString& request) {
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
@@ -72,10 +90,64 @@ private:
     }
     wxMenu& settings_;
     wxMenuItem* advanced_ = nullptr;
+    wxMenuItem* direction_ = nullptr;
     wxString driver_;
     std::chrono::steady_clock::time_point deadline_;
-    int phase_ = 0;
+    Step step_ = Step::Settings;
 };
+void Geometry(EditorFrame& frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame.Editor();
+    NativePaint::Complete(editor);
+    int textLeft = static_cast<int>(editor->Send(GetMarginLeft));
+    constexpr int MarginCount = 5;
+    for (int margin = 0; margin < MarginCount; ++margin)
+        textLeft += static_cast<int>(editor->Send(GetMarginWidthN, margin));
+    const int width = editor->GetClientSize().x - textLeft - static_cast<int>(editor->Send(GetMarginRight));
+    const int height = static_cast<int>(editor->Send(TextHeight, 0));
+    const auto reference = PangoReference::Shape("abc אבג 123", width, height);
+    Require(reference.first > reference.hebrew, "independent native RTL reference places Latin after Hebrew");
+    const auto pixels = NativePaint::Read(editor, wxRect(textLeft, 0, width, height));
+    std::vector<bool> actual(width);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            const auto& colour = pixels[y * width + x];
+            if (colour.Red() < 128 && colour.Green() < 128 && colour.Blue() < 128) actual[x] = true;
+        }
+    int expectedColumns = 0, matchedColumns = 0;
+    constexpr int RasterTolerancePixels = 1;
+    for (int x = 0; x < width; ++x) {
+        if (!reference.inkColumns[x]) continue;
+        ++expectedColumns;
+        for (int candidate = std::max(0, x - RasterTolerancePixels);
+             candidate <= std::min(width - 1, x + RasterTolerancePixels); ++candidate)
+            if (actual[candidate]) {
+                ++matchedColumns;
+                break;
+            }
+    }
+    std::printf("Native RTL ink columns: matched=%d expected=%d width=%d first=%.2f Hebrew=%.2f effective=%lld\n",
+                matchedColumns, expectedColumns, width, reference.first, reference.hebrew,
+                static_cast<long long>(editor->Send(GetBidirectional)));
+    Require(expectedColumns > 0 && matchedColumns * 10 >= expectedColumns * 9,
+            "native RTL editor paint matches independently shaped right-aligned mixed text");
+    const auto point = editor->ClientToScreen(
+        wxPoint(textLeft + reference.first + reference.firstCharacterWidth / 4, height / 2));
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(editor->GetHandle()));
+    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+    Require(editor->Send(GetCurrentPos) == 0, "native pointer on independent Latin glyph hits logical byte zero");
+    for (int character = 0; character < 3; ++character)
+        NativeKeys::Shortcut(&frame, WXK_RIGHT, false, false, true);
+    NativeKeys::Shortcut(&frame, 'C', true);
+    Require(wxTheClipboard->Open(), "native copied logical text is available");
+    wxTextDataObject copied;
+    const bool available = wxTheClipboard->GetData(copied);
+    wxTheClipboard->Close();
+    Require(available && copied.GetText() == "abc", "actual Shift+Right and Copy preserve the logical Latin slice");
+    NativeKeys::Shortcut(&frame, 'S', true);
+    Require(TestFiles::Bytes(TestFiles::Utf8Path(frame.DocumentPath().utf8_string())) == "abc אבג 123",
+            "direction and native selection preserve independently read UTF-8 file bytes");
+}
 class EditorRtlPangoApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -84,6 +156,15 @@ public:
         TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\n[Settings2]\nUILanguage=1033\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         auto* frame = new EditorFrame(settings_.get());
+        const auto input = ini.parent_path() / "mixed.txt";
+        TestFiles::WriteBytes(input, "abc אבג 123");
+        frame->Open(TestFiles::Filename(input));
+        auto fonts = frame->Editor()->Fonts();
+        fonts.codeStyle = "font:DejaVu Sans; size:12";
+        fonts.textStyle = fonts.codeStyle;
+        frame->Editor()->SetFontSettings(fonts);
+        ApplyFontSettings(*frame->Editor(), SyntaxLanguage::PlainText);
+        frame->Editor()->Send(Scintilla::Message::StyleClearAll);
         frame->Show();
         if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
             frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
@@ -105,7 +186,8 @@ public:
                 NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
                 NativeTreeInput::Wait([&direction] { return direction.complete; }, "native direction menu closes");
                 Require(direction.failure.empty(), direction.failure.c_str());
-                std::puts("PASS: native Pango direction entry is available");
+                Geometry(*frame);
+                std::puts("PASS: native Pango RTL paint, hit, logical selection, copy and bytes");
                 result_ = 0;
             } catch (const std::exception& error) {
                 std::fprintf(stderr, "FAIL: %s\n", error.what());
