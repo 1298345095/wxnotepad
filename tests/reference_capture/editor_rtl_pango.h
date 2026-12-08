@@ -110,7 +110,11 @@ inline Line Shape(std::string_view text, int width, int height, int tabCharacter
                                            &ranges, &count);
             for (int range = 0; range < count; ++range)
                 for (const double fraction : {0.25, 0.75}) {
-                    const int x = ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction;
+                    // Query the same integer logical pixel that the native pointer can deliver.
+                    const int x = static_cast<int>(std::ceil(
+                                      (ranges[2 * range] + (ranges[2 * range + 1] - ranges[2 * range]) * fraction) /
+                                      PANGO_SCALE)) *
+                                  PANGO_SCALE;
                     int index = 0, trailing = 0;
                     pango_layout_xy_to_index(layout, x, 0, &index, &trailing);
                     const auto* insertion = g_utf8_offset_to_pointer(text.data() + index, trailing);
