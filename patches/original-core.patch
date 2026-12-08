@@ -822,6 +822,15 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		LayoutWorker *worker = static_cast<LayoutWorker *>(context);
  		worker->DoWork();
+@@ -773,7 +784,7 @@
+ 	const Sci::Line lineVisible = model.pcs->DisplayFromDoc(lineDoc);
+ 	const XYPOSITION lineVisibleY = static_cast<XYPOSITION>((lineVisible - topLine) * vs.lineHeight);
+ 	const int posInLine = static_cast<int>(pos.Position() - posLineStart);
+-	if ((posInLine == 0) && (pos.VirtualSpace() == 0)) {
++	if ((posInLine == 0) && (pos.VirtualSpace() == 0) && !model.BidirectionalEnabled()) {
+ 		// Simple case at start of document line avoids expensive LayoutLine().
+ 		return Point(vs.textStart - model.xOffset, lineVisibleY);
+ 	}
 @@ -793,11 +804,11 @@
  			const int caretPosition = posInLine - lineStart;
  
