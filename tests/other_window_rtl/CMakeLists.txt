@@ -1,2 +1,11 @@
 add_test(NAME original_other_window_rtl COMMAND other_window_rtl)
 set_tests_properties(original_other_window_rtl PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+foreach(language 2052 1028)
+    add_test(NAME original_other_window_rtl_${language} COMMAND other_window_rtl ${language})
+    set_tests_properties(original_other_window_rtl_${language} PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+endforeach()
+if(NOT WIN32)
+    add_test(NAME original_other_window_rtl_scale2 COMMAND other_window_rtl)
+    set_tests_properties(original_other_window_rtl_scale2 PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        ENVIRONMENT "GDK_SCALE=2;GDK_DPI_SCALE=1")
+endif()

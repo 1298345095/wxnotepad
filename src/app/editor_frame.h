@@ -19,6 +19,7 @@
 class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
+class MessageLayout;
 class ApplicationTrayIcon;
 class PasteBoard;
 enum class ExpressionScope;
@@ -184,6 +185,7 @@ private:
     void RefreshFullScreen();
 #endif
     OriginalSettings defaults_;
+    std::unique_ptr<MessageLayout> messageLayout_;
     wxPrintData printerData_;
     IndentationSettings indentation_;
     WordWrapState wordWrap_;

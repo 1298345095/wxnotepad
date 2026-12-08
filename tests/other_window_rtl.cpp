@@ -7,10 +7,36 @@
 #include <wx/statusbr.h>
 #include <wx/listctrl.h>
 #include <wx/listbox.h>
+#include <wx/msgdlg.h>
 #include <algorithm>
 #include <memory>
 
 namespace {
+constexpr int EnglishLanguage = 1033;
+int Menu(EditorFrame& frame, const char* group, const char* command) {
+    return frame.GetMenuBar()->FindMenuItem(wxGetTranslation(group), wxGetTranslation(command));
+}
+void Present(wxDialog& dialog) {
+#ifdef __WXGTK__
+    auto* widget = GTK_WIDGET(dialog.GetHandle());
+    if (gtk_widget_get_scale_factor(widget) > 1 && !GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+        // Keep this fixture's enlarged surface within the private X11 output.
+        const auto display = wxGetDisplaySize();
+        dialog.SetSize(0, 0, display.x, display.y);
+        bool presented = false;
+        NativeKeys::AfterPresentation(&dialog, [&presented](bool ready) { presented = ready; });
+        NativeTreeInput::Wait([&] { return presented; }, "scaled native dialog is presented before pointer input");
+        return;
+    }
+#endif
+    NativeTreeInput::Present(dialog);
+}
+#ifdef __WXGTK__
+void Click(wxWindow& control, const wxPoint& point) {
+    const int scale = gtk_widget_get_scale_factor(GTK_WIDGET(control.GetHandle()));
+    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x * scale, point.y * scale));
+}
+#endif
 void Require(bool value, const char* message) {
     if (!value) throw TestEditor::Failure(message);
 }
@@ -38,7 +64,7 @@ void ClickLabel(wxTreeCtrl& tree, wxTreeItemId item) {
     std::printf("Pointer target: %s at %d,%d selected=%s\n", tree.GetItemText(item).utf8_str().data(), point.x, point.y,
                 tree.GetItemText(tree.GetSelection()).utf8_str().data());
 #ifdef __WXGTK__
-    NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x, point.y));
+    Click(tree, point);
 #else
     NativeTreeInput::SendGesture(tree, [point](HWND target) {
         NativeTreeInput::Move(target, point);
@@ -67,7 +93,7 @@ public:
                 visited = true;
                 auto* tree = wxDynamicCast(wxWindow::FindWindowByName(name_, dialog), wxTreeCtrl);
                 Require(tree, "public Encoding More opens its production native tree");
-                NativeTreeInput::Present(*dialog);
+                Present(*dialog);
                 const auto unicode = Find(*tree, tree->GetRootItem(), group_);
                 const auto utf8 = Find(*tree, tree->GetRootItem(), item_);
                 Require(unicode.IsOk() && utf8.IsOk(), "native tree retains Unicode hierarchy and UTF-8 choice");
@@ -146,7 +172,7 @@ public:
                 auto* files = wxDynamicCast(wxWindow::FindWindowByName(name_, dialog), wxListCtrl);
                 Require(files && files->GetItemCount() == 1,
                         "public Recent Files loads the independent original INI item");
-                NativeTreeInput::Present(*dialog);
+                Present(*dialog);
                 wxRect label;
                 Require(files->GetItemRect(0, label, wxLIST_RECT_LABEL),
                         "native file row exposes its visible label bounds");
@@ -160,7 +186,7 @@ public:
                         "the Recent Files container and its controls retain native LTR order");
                 const auto point = wxPoint((first.x + last.x) / 2, (first.y + last.y) / 2);
 #ifdef __WXGTK__
-                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", point.x, point.y));
+                Click(*files, point);
 #else
                 NativeFocus::Activate(static_cast<HWND>(dialog->GetHandle()), static_cast<HWND>(files->GetHandle()));
                 auto input = std::async(std::launch::async, [files, point] {
@@ -202,7 +228,7 @@ public:
                 auto* programs = wxDynamicCast(wxWindow::FindWindowByName("open-with-programs", dialog), wxListBox);
                 Require(programs && programs->GetCount() == 100,
                         "public Open With lists the owned independent program entries");
-                NativeTreeInput::Present(*dialog);
+                Present(*dialog);
 #ifdef __WXMSW__
                 SCROLLBARINFO scrollbar{};
                 scrollbar.cbSize = sizeof(scrollbar);
@@ -230,7 +256,7 @@ public:
                     }
                 Require(found, "the mirrored native program row is visible and hit-testable");
 #ifdef __WXGTK__
-                NativeTreeInput::Request(wxString::Format("click:%d,%d,1", target.x, target.y));
+                Click(*programs, target);
 #else
                 NativeFocus::Activate(static_cast<HWND>(dialog->GetHandle()), static_cast<HWND>(programs->GetHandle()));
                 auto input = std::async(std::launch::async, [programs, target] {
@@ -256,11 +282,166 @@ public:
         return wxID_NONE;
     }
 };
+class SaveQuestion final : public wxTimer {
+public:
+    explicit SaveQuestion(bool rtl = true) : rtl_(rtl) { Start(20); }
+    std::string failure;
+    bool visited = false;
+    void Notify() override {
+#ifdef __WXMSW__
+        EnumThreadWindows(
+            GetCurrentThreadId(),
+            [](HWND window, LPARAM data) -> BOOL {
+                auto& self = *reinterpret_cast<SaveQuestion*>(data);
+                wchar_t title[128]{};
+                GetWindowTextW(window, title, 128);
+                if (wxString(title) != _("Save changes?") || !IsWindowVisible(window)) return TRUE;
+                struct Buttons {
+                    HWND yes = nullptr, no = nullptr, cancel = nullptr;
+                } buttons;
+                EnumChildWindows(
+                    window,
+                    [](HWND child, LPARAM state) -> BOOL {
+                        wchar_t type[32]{}, text[256]{};
+                        GetClassNameW(child, type, 32);
+                        if (wxString(type) != "Button" || !IsWindowVisible(child)) return TRUE;
+                        GetWindowTextW(child, text, 256);
+                        const auto label = wxStripMenuCodes(wxString(text), wxStrip_Menu);
+                        auto& buttons = *reinterpret_cast<Buttons*>(state);
+                        if (label == wxStripMenuCodes(_("&Save"), wxStrip_Menu)) buttons.yes = child;
+                        if (label == wxStripMenuCodes(_("&Discard"), wxStrip_Menu)) buttons.no = child;
+                        if (label == wxStripMenuCodes(_("&Cancel"), wxStrip_Menu)) buttons.cancel = child;
+                        return TRUE;
+                    },
+                    reinterpret_cast<LPARAM>(&buttons));
+                const auto [yes, no, cancel] = buttons;
+                if (!yes || !no || !cancel) return TRUE;
+                self.Stop();
+                self.visited = true;
+                try {
+                    RECT save{}, discard{}, close{};
+                    Require(GetWindowRect(yes, &save) && GetWindowRect(no, &discard) && GetWindowRect(cancel, &close),
+                            "native save question exposes all actual button bounds");
+                    const bool mirrored = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0;
+                    Require(mirrored == self.rtl_ &&
+                                (self.rtl_ ? close.right <= discard.left && discard.right <= save.left
+                                           : save.right <= discard.left && discard.right <= close.left),
+                            "Other Window controls actual native save question layout and Yes/No/Cancel order");
+                    Require(GetFocus() == yes, "mirrored and LTR questions retain native keyboard focus on Save");
+                } catch (const std::exception& error) {
+                    self.failure = error.what();
+                }
+                // wx's stock TaskDialog buttons have nested HWNDs with ID 0;
+                // retain the established native task-dialog response path.
+                SendMessageW(window, TDM_CLICK_BUTTON, IDCANCEL, 0);
+                return FALSE;
+            },
+            reinterpret_cast<LPARAM>(this));
+#else
+        GList* windows = gtk_window_list_toplevels();
+        for (auto* entry = windows; entry; entry = entry->next) {
+            auto* widget = GTK_WIDGET(entry->data);
+            if (!GTK_IS_MESSAGE_DIALOG(widget) || !gtk_widget_get_mapped(widget) ||
+                wxString::FromUTF8(gtk_window_get_title(GTK_WINDOW(widget))) != _("Save changes?"))
+                continue;
+            auto* dialog = GTK_DIALOG(widget);
+            auto* yes = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_YES);
+            auto* no = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_NO);
+            auto* cancel = gtk_dialog_get_widget_for_response(dialog, GTK_RESPONSE_CANCEL);
+            if (!yes || !no || !cancel || !gtk_widget_get_mapped(cancel)) continue;
+            Stop();
+            visited = true;
+            try {
+                int saveX = 0, noX = 0, cancelX = 0, y = 0;
+                Require(gtk_widget_translate_coordinates(yes, widget, 0, 0, &saveX, &y) &&
+                            gtk_widget_translate_coordinates(no, widget, 0, 0, &noX, &y) &&
+                            gtk_widget_translate_coordinates(cancel, widget, 0, 0, &cancelX, &y),
+                        "native GTK save question exposes actual button coordinates");
+                std::printf("Native save question: direction=%d Save=%d No=%d Cancel=%d\n",
+                            gtk_widget_get_direction(widget), saveX, noX, cancelX);
+                // GTK's native LTR order is Discard, Cancel, Save; RTL reverses it.
+                Require(rtl_ ? saveX + gtk_widget_get_allocated_width(yes) <= cancelX &&
+                                   cancelX + gtk_widget_get_allocated_width(cancel) <= noX
+                             : noX + gtk_widget_get_allocated_width(no) <= cancelX &&
+                                   cancelX + gtk_widget_get_allocated_width(cancel) <= saveX,
+                        "Other Window controls the actual native GTK save question button order");
+                Require(gtk_window_get_default_widget(GTK_WINDOW(widget)) == yes,
+                        "mirrored save question retains its original default Save action");
+            } catch (const std::exception& error) {
+                failure = error.what();
+            }
+            gtk_button_clicked(GTK_BUTTON(cancel));
+            break;
+        }
+        g_list_free(windows);
+#endif
+    }
+
+private:
+    bool rtl_;
+};
+class PreemptMessage final : public wxModalDialogHook {
+public:
+    PreemptMessage() { Register(); }
+    ~PreemptMessage() override { Unregister(); }
+    bool active = false;
+    bool visited = false;
+    int Enter(wxDialog* dialog) override {
+        if (active && wxDynamicCast(dialog, wxMessageDialog)) {
+            visited = true;
+            return wxID_CANCEL;
+        }
+        return wxID_NONE;
+    }
+};
+class OrdinaryDialog final : public wxModalDialogHook {
+public:
+    explicit OrdinaryDialog(bool nestedMessage = false) : nestedMessage_(nestedMessage) { Register(); }
+    ~OrdinaryDialog() override { Unregister(); }
+    bool visited = false;
+    std::string failure;
+    int Enter(wxDialog* dialog) override {
+        if (wxDynamicCast(dialog, wxMessageDialog) || dialog->GetTitle() != _("Save changes?")) return wxID_NONE;
+        wxTheApp->CallAfter([this, dialog] {
+            NativeKeys::AfterPresentation(dialog, [this, dialog](bool ready) {
+                try {
+                    visited = true;
+                    if (nestedMessage_) {
+                        SaveQuestion question;
+                        wxMessageDialog message(dialog, "Owned nested question", _("Save changes?"),
+                                                wxYES_NO | wxCANCEL | wxICON_QUESTION);
+                        message.SetYesNoCancelLabels(_("&Save"), _("&Discard"), _("&Cancel"));
+                        Require(message.ShowModal() == wxID_CANCEL && question.visited && question.failure.empty(),
+                                question.failure.empty() ? "nested owned native message mirrors and cancels"
+                                                         : question.failure.c_str());
+                    }
+                    Require(ready && dialog->GetLayoutDirection() == wxLayout_LeftToRight,
+                            "ordinary dialog remains native LTR after message preemption or nested cancellation");
+                    const auto ok = dialog->FindWindow(wxID_OK)->GetScreenRect();
+                    const auto cancel = dialog->FindWindow(wxID_CANCEL)->GetScreenRect();
+#ifdef __WXMSW__
+                    Require(ok.x < cancel.x, "preemption preserves actual Windows ordinary-dialog button order");
+#else
+                    Require(cancel.x < ok.x, "preemption preserves actual GTK ordinary-dialog button order");
+#endif
+                } catch (const std::exception& error) {
+                    failure = error.what();
+                }
+                dialog->EndModal(wxID_CANCEL);
+            });
+        });
+        return wxID_NONE;
+    }
+
+private:
+    bool nestedMessage_;
+};
 class OtherWindowRtlApp final : public wxApp {
 public:
     bool OnInit() override {
         std::setvbuf(stdout, nullptr, _IONBF, 0);
-        AppLocalization::Initialize(1033);
+        const int language = argc > 1 ? wxAtoi(argv[1]) : EnglishLanguage;
+        AppLocalization::Initialize(static_cast<uint16_t>(language));
         const auto ini = TestFiles::TemporaryDirectory() / "Notepad4.ini";
         const auto favorites = ini.parent_path() / "favorites";
         std::filesystem::create_directories(favorites);
@@ -272,16 +453,20 @@ public:
         TestFiles::WriteBytes(ini, "[Settings]\nSaveSettings=0\nWindowLayoutRTL=1\nSaveRecentFiles=33\nFavorites=" +
                                        TestFiles::Filename(favorites).utf8_string() +
                                        "\nOpenWithDir=" + TestFiles::Filename(programs).utf8_string() +
-                                       "\n[Settings2]\nUILanguage=1033\n[Recent Files]\n01=/rtl327.txt\n");
+                                       "\n[Settings2]\nUILanguage=" + std::to_string(language) +
+                                       "\n[Recent Files]\n01=/rtl327.txt\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
+        // Register before the frame's production modal adapter so its Enter()
+        // has run when this public hook preempts the native message.
+        preempt_ = std::make_unique<PreemptMessage>();
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
+        NativeKeys::AfterPresentation(frame, [this, frame, language](bool ready) {
             try {
                 Require(ready, "Other Window RTL fixture is natively presented");
                 {
                     RecentDialog recent;
-                    const int history = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
+                    const int history = Menu(*frame, "&File", "Recent (&History)...\tAlt+H");
                     Require(history != wxNOT_FOUND, "public File Recent History command exists");
                     NativeSearch::Command(frame, history);
                     Require(recent.visited && recent.failure.empty(),
@@ -289,7 +474,7 @@ public:
                 }
                 {
                     RecentDialog favorites(_("Favorites"), "File favorites");
-                    const int browse = frame->GetMenuBar()->FindMenuItem("File", "Open Favorites...");
+                    const int browse = Menu(*frame, "&File", "&Open Favorites...\tAlt+I");
                     Require(browse != wxNOT_FOUND, "public File Favorites command exists");
                     NativeSearch::Command(frame, browse);
                     Require(favorites.visited && favorites.failure.empty(),
@@ -300,14 +485,44 @@ public:
                 const auto undo = frame->Editor()->Send(Scintilla::Message::GetUndoActions);
                 const auto encoding = frame->DocumentEncoding();
                 {
+                    SaveQuestion question;
+                    NativeSearch::Command(frame, wxID_NEW);
+                    Require(question.visited && question.failure.empty(),
+                            question.failure.empty() ? "opens actual native save question" : question.failure.c_str());
+                }
+                {
+                    preempt_->active = true;
+                    NativeSearch::ActivateCommand(frame, wxID_NEW);
+                    Require(preempt_->visited, "the existing public modal seam preempts the actual save question");
+                    // Create before yielding, with the same owner and caption:
+                    // deferred cleanup alone cannot protect this native window.
+                    wxDialog ordinary(frame, wxID_ANY, _("Save changes?"));
+                    ordinary.SetSizerAndFit(ordinary.CreateButtonSizer(wxOK | wxCANCEL));
+                    OrdinaryDialog observe;
+                    ordinary.ShowModal();
+                    Require(observe.visited && observe.failure.empty(), observe.failure.empty()
+                                                                            ? "shows ordinary dialog after preemption"
+                                                                            : observe.failure.c_str());
+                    preempt_->active = false;
+                }
+                {
+                    wxDialog ordinary(frame, wxID_ANY, _("Save changes?"));
+                    ordinary.SetSizerAndFit(ordinary.CreateButtonSizer(wxOK | wxCANCEL));
+                    OrdinaryDialog observe(true);
+                    ordinary.ShowModal();
+                    Require(observe.visited && observe.failure.empty(),
+                            observe.failure.empty() ? "ordinary dialog survives nested native message cancellation"
+                                                    : observe.failure.c_str());
+                }
+                {
                     OpenWithDialog programs;
-                    const int openWith = frame->GetMenuBar()->FindMenuItem("Tools", "Open Document With...");
+                    const int openWith = Menu(*frame, "&Tools", "O&pen Document With...");
                     Require(openWith != wxNOT_FOUND, "public Open Document With command exists");
                     NativeSearch::Command(frame, openWith);
                     Require(programs.visited && programs.failure.empty(),
                             programs.failure.empty() ? "opens the actual program list" : programs.failure.c_str());
                 }
-                const int command = frame->GetMenuBar()->FindMenuItem("File", "More...");
+                const int command = Menu(*frame, "&File", "&More...\tF9");
                 Require(command != wxNOT_FOUND, "public File Encoding More command exists");
                 {
                     EncodingDialog dialog;
@@ -318,7 +533,7 @@ public:
                 {
                     DefaultEncodingDialog outer;
                     EncodingDialog nested(true, _("Select Encoding"), "Default encoding");
-                    const int defaults = frame->GetMenuBar()->FindMenuItem("File", "Default...");
+                    const int defaults = Menu(*frame, "&File", "&Default...");
                     Require(defaults != wxNOT_FOUND, "public default-encoding options command exists");
                     NativeSearch::Command(frame, defaults);
                     Require(outer.visited && nested.visited && nested.failure.empty(),
@@ -326,7 +541,7 @@ public:
                                                    : nested.failure.c_str());
                 }
                 auto* menus = frame->GetMenuBar();
-                const int other = menus->FindMenuItem("Settings", "Other Window");
+                const int other = Menu(*frame, "Sett&ings", "&Other Window");
                 Require(other != wxNOT_FOUND, "Advanced Settings exposes the original Other Window checkbox");
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(menus->IsChecked(other), "Other Window menu reflects the imported preference");
@@ -340,7 +555,14 @@ public:
                 frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
                 Require(!menus->IsChecked(other),
                         "Other Window toggles independently for subsequently created controls");
-                const int save = menus->FindMenuItem("Settings", "Save Settings Now");
+                {
+                    SaveQuestion question(false);
+                    NativeSearch::Command(frame, wxID_NEW);
+                    Require(question.visited && question.failure.empty(), question.failure.empty()
+                                                                              ? "opens native LTR question after toggle"
+                                                                              : question.failure.c_str());
+                }
+                const int save = Menu(*frame, "Sett&ings", "Save Settings &Now");
                 Require(save != wxNOT_FOUND, "the public explicit settings save command exists");
                 NativeSearch::Command(frame, save);
                 const auto saved = TestFiles::Bytes(TestFiles::Utf8Path(settings_->Path().utf8_string()));
@@ -350,7 +572,7 @@ public:
                 NativeSearch::Command(frame, other);
                 {
                     EncodingDialog scheme(true, _("Select Scheme"), "Syntax schemes", "P", _("Python Script"));
-                    const int syntax = menus->FindMenuItem("Scheme", "Syntax Scheme...");
+                    const int syntax = Menu(*frame, "Sche&me", "&Syntax Scheme...\tF12");
                     Require(syntax != wxNOT_FOUND, "public Syntax Scheme chooser exists");
                     NativeSearch::Command(frame, syntax);
                     Require(scheme.visited && scheme.failure.empty(),
@@ -359,7 +581,7 @@ public:
                 {
                     EncodingDialog styles(true, _("Customize Schemes - Default Theme"), "Scheme styles",
                                           _("Global Styles"), _("Default Code Style"));
-                    const int customize = menus->FindMenuItem("Scheme", "Customize Schemes...");
+                    const int customize = Menu(*frame, "Sche&me", "&Customize Schemes...\tCtrl+F12");
                     Require(customize != wxNOT_FOUND, "public Customize Schemes chooser exists");
                     NativeSearch::Command(frame, customize);
                     Require(styles.visited && styles.failure.empty(),
@@ -382,7 +604,7 @@ public:
                         frame->Editor()->Send(Scintilla::Message::GetAnchor) == 2 &&
                         frame->Editor()->Send(Scintilla::Message::GetCurrentPos) == 7 &&
                         frame->Editor()->Send(Scintilla::Message::GetUndoActions) == undo &&
-                        frame->DocumentEncoding() == encoding && settings_->values.uiLanguage == 1033,
+                        frame->DocumentEncoding() == encoding && settings_->values.uiLanguage == language,
                     "RTL encoding browsing preserves document text, logical selection, history, encoding and language");
                 result_ = 0;
             } catch (const std::exception& error) {
@@ -400,6 +622,7 @@ public:
 
 private:
     std::unique_ptr<SettingsStore> settings_;
+    std::unique_ptr<PreemptMessage> preempt_;
     int result_ = 1;
 };
 } // namespace
