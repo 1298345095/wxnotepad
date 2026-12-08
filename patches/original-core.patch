@@ -854,7 +854,77 @@
  
  				const int caretPosition = offset - lineStart;
  
-@@ -1958,7 +1969,7 @@
+@@ -1820,7 +1831,7 @@
+ 
+ void DrawBackground(Surface *surface, const EditModel &model, const ViewStyle &vsDraw, const LineLayout *ll,
+ 	int xStart, PRectangle rcLine, int subLine, ForwardRange lineRange, Sci::Position posLineStart,
+-	ColourOptional background) {
++	int tabWidthMinimumPixels, ColourOptional background) {
+ 
+ 	const bool selBackDrawn = vsDraw.SelectionBackgroundDrawn();
+ 	bool inIndentation = subLine == 0;	// Do not handle indentation except on first subline.
+@@ -1829,6 +1840,13 @@
+ 	// Does not take margin into account but not significant
+ 	const XYPOSITION xStartVisible = -horizontalOffset;
+ 
++	std::unique_ptr<IScreenLineLayout> slLayout;
++	if (model.BidirectionalEnabled() && ll->bidiData) {
++		const ScreenLine screenLine(ll, subLine, vsDraw,
++			ScreenLineWidth(vsDraw, ll, subLine, rcLine.right), tabWidthMinimumPixels);
++		slLayout = surface->Layout(&screenLine);
++	}
++
+ 	const BreakFinder::BreakFor breakFor = selBackDrawn ? BreakFinder::BreakFor::Selection : BreakFinder::BreakFor::Text;
+ 	BreakFinder bfBack(ll, &model.sel, lineRange, posLineStart, xStartVisible, breakFor, model, &vsDraw, 0);
+ 
+@@ -1841,7 +1859,19 @@
+ 		const int i = ts.end() - 1;
+ 		const Sci::Position iDoc = i + posLineStart;
+ 
+-		const Interval horizontal = ll->Span(ts.start, ts.end()).Offset(horizontalOffset);
++		Interval horizontal = ll->Span(ts.start, ts.end()).Offset(horizontalOffset);
++		std::vector<Interval> visualIntervals;
++		if (slLayout) {
++			visualIntervals = slLayout->FindRangeIntervals(
++				ts.start - lineRange.First(), ts.end() - lineRange.First());
++			if (visualIntervals.empty())
++				continue;
++			horizontal = visualIntervals.front().Offset(xStart);
++			for (const Interval &interval : visualIntervals) {
++				horizontal.left = std::min(horizontal.left, interval.left + xStart);
++				horizontal.right = std::max(horizontal.right, interval.right + xStart);
++			}
++		}
+ 		// Only try to draw if really visible - enhances performance by not calling environment to
+ 		// draw strings that are completely past the right side of the window.
+ 		if (!horizontal.Empty() && rcLine.Intersects(horizontal)) {
+@@ -1864,7 +1894,15 @@
+ 					inIndentation = false;
+ 				}
+ 			}
+-			surface->FillRectangleAligned(rcSegment, Fill(textBack));
++			if (slLayout) {
++				for (const Interval &interval : visualIntervals) {
++					const Interval visual = interval.Offset(xStart);
++					if (!visual.Empty() && rcLine.Intersects(visual))
++						surface->FillRectangleAligned(Intersection(rcLine, visual), Fill(textBack));
++				}
++			} else {
++				surface->FillRectangleAligned(rcSegment, Fill(textBack));
++			}
+ 			if (!ts.representation) {
+ 				// Normal text display
+ 				if (vsDraw.viewWhitespace != WhiteSpace::Invisible) {
+@@ -1888,7 +1926,7 @@
+ 					}
+ 				}
+ 			}
+-		} else if (horizontal.left > rcLine.right) {
++		} else if (!slLayout && horizontal.left > rcLine.right) {
+ 			break;
+ 		}
+ 	}
+@@ -1958,7 +1996,7 @@
  				if (model.BidirectionalEnabled()) {
  					const SelectionSegment portionInSubLine = portionInLine.Subtract(lineRange.First());
  
@@ -863,7 +933,7 @@
  					const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
  
  					if (slLayout) {
-@@ -2112,7 +2123,7 @@
+@@ -2112,7 +2150,7 @@
  		std::max(ybase + 3, rcLine.bottom));
  
  	if (bidiEnabled) {
@@ -872,7 +942,7 @@
  		const ForwardRange lineRange = ForwardRange(ll->SubLineRange(subLine, LineLayout::Scope::visibleOnly));
  
  		const std::unique_ptr<IScreenLineLayout> slLayout = surface->Layout(&screenLine);
-@@ -2307,6 +2318,13 @@
+@@ -2307,6 +2345,13 @@
  	// Same baseline used for all text
  	const XYPOSITION ybase = rcLine.top + vsDraw.maxAscent;
  
@@ -886,7 +956,7 @@
  	// Foreground drawing loop
  	const BreakFinder::BreakFor breakFor = (((phasesDraw == PhasesDraw::One) && selBackDrawn) || vsDraw.SelectionTextDrawn())
  		? BreakFinder::BreakFor::ForegroundAndSelection : BreakFinder::BreakFor::Foreground;
-@@ -2318,7 +2336,18 @@
+@@ -2318,7 +2363,18 @@
  		const int i = ts.end() - 1;
  		const Sci::Position iDoc = i + posLineStart;
  
@@ -906,7 +976,7 @@
  		// Only try to draw if really visible - enhances performance by not calling environment to
  		// draw strings that are completely past the right side of the window.
  		if (rcLine.Intersects(horizontal)) {
-@@ -2431,10 +2460,17 @@
+@@ -2431,10 +2487,17 @@
  				// Normal text display
  				if (vsDraw.styles[styleMain].visible) {
  					const std::string_view text(&ll->chars[ts.start], i - ts.start + 1);
@@ -926,7 +996,7 @@
  						surface->DrawTextNoClip(rcSegment, textFont,
  							ybase, text, textFore, textBack);
  					}
-@@ -2507,7 +2543,7 @@
+@@ -2507,7 +2570,7 @@
  				rcUL.bottom = rcUL.top + 1;
  				surface->FillRectangleAligned(rcUL, Fill(textFore));
  			}
@@ -935,7 +1005,16 @@
  			break;
  		}
  	}
-@@ -2999,14 +3035,8 @@
+@@ -2604,7 +2667,7 @@
+ 	if (phasesDraw != PhasesDraw::One) {
+ 		if (FlagSet(phase, DrawPhase::back)) {
+ 			DrawBackground(surface, model, vsDraw, ll,
+-				xStart, rcLine, subLine, lineRange, posLineStart, background);
++				xStart, rcLine, subLine, lineRange, posLineStart, tabWidthMinimumPixels, background);
+ 			DrawFoldDisplayText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, DrawPhase::back);
+ 			DrawEOLAnnotationText(surface, model, vsDraw, ll, line, xStart, rcLine, subLine, subLineStart, DrawPhase::back);
+ 			// Remove drawBack to not draw again in DrawFoldDisplayText
+@@ -2999,14 +3062,8 @@
  		// line of the page.
  		if (lineVisible == 0) {
  			const Sci::Position startWithinLine = nPrintPos - posLineStart;
@@ -952,7 +1031,7 @@
  			}
  		}
  
-@@ -3042,12 +3072,11 @@
+@@ -3042,12 +3099,11 @@
  						DrawLine(surface, model, vsPrint, &ll, lineDoc, lineVisible, xOrigin, rcLine, iwl, DrawPhase::all);
  					}
  					ypos += vsPrint.lineHeight;
