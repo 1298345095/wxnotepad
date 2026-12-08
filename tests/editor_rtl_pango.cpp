@@ -307,6 +307,13 @@ void ScrollingGeometry(EditorFrame& frame, std::string_view sample) {
     editor->Send(SetScrollWidthTracking, 0);
     editor->Send(SetScrollWidth, reference.width);
     NativePaint::Complete(editor);
+    std::printf("Native horizontal setup: client=%d left=%d right=%lld viewport=%lld mode=%lld independentWidth=%d "
+                "widthInput=%lld tracking=%lld shrink=%d\n",
+                editor->GetClientSize().x, textLeft, static_cast<long long>(editor->Send(GetMarginRight)),
+                static_cast<long long>(editor->GetClientSize().x - textLeft - editor->Send(GetMarginRight)),
+                static_cast<long long>(editor->Send(GetWrapMode)), reference.width,
+                static_cast<long long>(editor->Send(GetScrollWidth)),
+                static_cast<long long>(editor->Send(GetScrollWidthTracking)), editor->AutoShrinkScrollWidth());
     Require(editor->GetClientSize().x - textLeft - editor->Send(GetMarginRight) == ViewportPixels &&
                 editor->Send(GetWrapMode) == 0,
             "public inputs retain the fixed 150-pixel unwrapped viewport");
