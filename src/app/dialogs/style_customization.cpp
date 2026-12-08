@@ -73,7 +73,8 @@ public:
         const auto button = [this, tools = tools.get()](int id, const wxString& caption, const wxString& name) {
             auto* control = new wxButton(this, id, caption);
             control->SetName(name);
-            tools->Add(control, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
+            tools->Add(control, 0, wxEXPAND | wxRIGHT, FromDIP(DialogLayout::GapDip));
+            tools->AddStretchSpacer();
             return control;
         };
         fore_ = button(wxID_ANY, _("For&e..."), "Style foreground");
@@ -95,9 +96,10 @@ public:
         next->SetToolTip(_("Next style"));
         AppLocalization::SetAccessibleName(*previous, _("Previous style"));
         AppLocalization::SetAccessibleName(*next, _("Next style"));
-        tools->Add(previous, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
-        tools->Add(next, 0);
-        fields->Add(tools.get(), 0, wxALIGN_RIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
+        tools->Add(previous, 0, wxEXPAND | wxRIGHT, FromDIP(DialogLayout::GapDip));
+        tools->AddStretchSpacer();
+        tools->Add(next, 0, wxEXPAND);
+        fields->Add(tools.get(), 0, wxEXPAND | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
         tools.release();
         auto footer = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
         auto* importStyles = new wxButton(this, wxID_OPEN, _("&Import..."));
@@ -106,13 +108,21 @@ public:
         exportStyles->SetName("Export schemes");
         importStyles->Enable(store_ != nullptr);
         exportStyles->Enable(store_ != nullptr);
-        footer->Add(importStyles, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
-        footer->Add(exportStyles, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
+        footer->Add(importStyles, 0, wxEXPAND | wxRIGHT, FromDIP(DialogLayout::GapDip));
+        footer->Add(exportStyles, 0, wxEXPAND | wxRIGHT, FromDIP(DialogLayout::GapDip));
         auto* resetAll = new wxButton(this, wxID_ANY, _("Reset All"));
         resetAll->SetName("Reset all styles");
-        footer->Add(resetAll, 0, wxRIGHT, FromDIP(DialogLayout::GapDip));
+        footer->Add(resetAll, 0, wxEXPAND | wxRIGHT, FromDIP(DialogLayout::GapDip));
         footer->AddStretchSpacer();
-        footer->Add(CreateButtonSizer(wxOK | wxCANCEL));
+        // Retain wx's native button order and default/keyboard setup while
+        // sharing the footer's spacing instead of nesting its outer margins.
+        auto standard = std::unique_ptr<wxSizer>(CreateButtonSizer(wxOK | wxCANCEL));
+        std::vector<wxWindow*> acceptance;
+        for (auto* item : standard->GetChildren())
+            if (auto* control = item->GetWindow()) acceptance.push_back(control);
+        standard->Clear(false);
+        for (auto* control : acceptance)
+            footer->Add(control, 0, wxEXPAND | wxLEFT, FromDIP(DialogLayout::GapDip));
         fields->Add(footer.get(), 0, wxEXPAND);
         footer.release();
         layout->Add(fields.get(), 1, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, FromDIP(DialogLayout::MarginDip));
@@ -167,6 +177,7 @@ public:
         next->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Navigate(true); });
         importStyles->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SchemeFile(true); });
         exportStyles->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SchemeFile(false); });
+        AlignButtonHeights();
         Populate(current);
         DialogLayout::Fit(*this, std::move(layout), DialogLayout::Resize::Both);
         CentreOnParent();
@@ -176,6 +187,15 @@ public:
     bool Previewed() const { return previewed_; }
 
 private:
+    void AlignButtonHeights() {
+        int height = ConvertDialogToPixels(wxSize(0, 14)).y;
+        for (auto* child : GetChildren())
+            if (auto* button = wxDynamicCast(child, wxButton)) height = std::max(height, button->GetBestSize().y);
+        for (auto* child : GetChildren()) {
+            if (auto* button = wxDynamicCast(child, wxButton))
+                button->SetMinSize(wxSize(button->GetMinSize().x, height));
+        }
+    }
     void AddInformation(wxSizer& fields) {
         auto info = std::make_unique<wxStaticBoxSizer>(wxVERTICAL, this, _("Info"));
         info->GetStaticBox()->SetName("Style information");

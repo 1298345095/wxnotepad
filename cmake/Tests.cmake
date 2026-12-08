@@ -187,3 +187,7 @@ if(WIN32)
     add_dependencies(editor_rtl_ime_lifecycle wxnotepad_catalogs)
     add_subdirectory(tests/editor_rtl_ime_lifecycle)
 endif()
+
+add_gui_program(syntax_dialog_buttons tests/syntax_dialog_buttons.cpp app_shell)
+add_dependencies(syntax_dialog_buttons wxnotepad_catalogs)
+add_subdirectory(tests/syntax_dialog_buttons)

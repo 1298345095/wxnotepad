@@ -13,6 +13,13 @@ and next bitmap buttons. The initial tree retains the leading Global Styles
 entry when a text document is selected. Filename-extension editing and the
 built-in defaults remain separate fields.
 
+Both button rows use a shared minimum height from the native controls and the
+original dialog units. Their outer edges align with the style fields when the
+dialog is resized. The acceptance buttons retain wx's platform order, default
+button and keyboard setup, with their spacing supplied by the common footer.
+The `native_syntax_dialog_buttons_*` cases check initial layout, visible color
+swatches and enlargement in all three languages, including GTK 1x and 2x scale.
+
 Both dialogs show file and folder icons. Windows resolves file icons from the
 first configured extension through the Shell, as the pinned original does;
 other platforms use toolkit file and folder artwork. The private bitmap bundles
