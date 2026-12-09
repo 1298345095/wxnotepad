@@ -167,7 +167,6 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
         request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
         search_.Configure(std::move(request));
     });
-    parent->Bind(wxEVT_EDITOR_STATE_CHANGED, &FindReplaceDialog::OnEditorState, this);
     BindSearchKeys(std::move(onKey));
     Bind(
         wxEVT_BUTTON, [this](wxCommandEvent&) { Find(SearchDirection::Forward, wxGetKeyState(WXK_SHIFT)); },
@@ -307,19 +306,13 @@ bool FindReplaceDialog::HandleSearchKey(const wxKeyEvent& event) {
     return true;
 }
 
-FindReplaceDialog::~FindReplaceDialog() {
-    GetParent()->Unbind(wxEVT_EDITOR_STATE_CHANGED, &FindReplaceDialog::OnEditorState, this);
-}
-
-void FindReplaceDialog::OnEditorState(wxCommandEvent& event) {
-    ApplyAppearanceFont();
+void FindReplaceDialog::UpdateFindAllResult() {
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {
         findAllResult_->SetLabel("");
         findAllErrorRevision_.reset();
     }
-    event.Skip();
 }
 
 void FindReplaceDialog::FindAll(bool selectAll) {

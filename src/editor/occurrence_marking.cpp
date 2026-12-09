@@ -111,10 +111,10 @@ OccurrenceMarking::~OccurrenceMarking() {
     timer_.Stop();
 }
 
-void OccurrenceMarking::Reset(unsigned flags, std::string text) {
-    const bool hadResult = matchCount_ || (flags_ & FromFindAll);
+void OccurrenceMarking::Reset(unsigned flags, std::string text, bool clearIndicators) {
+    const bool hadResult = matchCount_ || pending_ || (flags_ & FromFindAll);
     timer_.Stop();
-    if (matchCount_) {
+    if (clearIndicators && matchCount_) {
         editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
         editor_.Send(Message::IndicatorClearRange, 0, editor_.Send(Message::GetLength));
     }
@@ -131,11 +131,7 @@ void OccurrenceMarking::Reset(unsigned flags, std::string text) {
     lastMatch_ = 0;
     stopPosition_ = 0;
     bookmarkLine_ = -1;
-    if (hadResult) {
-        auto* event = new wxCommandEvent(wxEVT_EDITOR_STATE_CHANGED, editor_.GetId());
-        event->SetEventObject(&editor_);
-        wxQueueEvent(&editor_, event);
-    }
+    if (hadResult) editor_.QueueStateChange(EditorStateChange::Matches);
 }
 
 void OccurrenceMarking::Clear() {
@@ -144,8 +140,7 @@ void OccurrenceMarking::Clear() {
 
 void OccurrenceMarking::Stop() {
     // EditMarkAll::Stop is called after the old document has been released.
-    matchCount_ = 0;
-    Clear();
+    Reset(0, {}, false);
 }
 
 void OccurrenceMarking::SetOptions(int options) {
@@ -207,6 +202,7 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() == 1 &&
         (text_[0] == '^' || text_[0] == '$')) {
         matchCount_ = static_cast<size_t>(editor_.Send(Message::GetLineCount) - (text_[0] == '^' ? 1 : 0));
+        editor_.QueueStateChange(EditorStateChange::Matches);
         return;
     }
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() > 1 &&
@@ -239,6 +235,7 @@ void OccurrenceMarking::Continue() {
     using Clock = std::chrono::steady_clock;
     const auto begin = Clock::now();
     const auto previousCount = matchCount_;
+    const bool wasPending = pending_;
     const auto length = editor_.Send(Message::GetLength);
     auto position = stopPosition_;
     auto limit = std::min(length, stopPosition_ + incrementSize_ * MeasuredSize + static_cast<intptr_t>(text_.size()));
@@ -289,9 +286,5 @@ void OccurrenceMarking::Continue() {
     }
     lastMatch_ = position;
     stopPosition_ = stop;
-    if (!pending_ || previousCount != matchCount_) {
-        auto* event = new wxCommandEvent(wxEVT_EDITOR_STATE_CHANGED, editor_.GetId());
-        event->SetEventObject(&editor_);
-        wxQueueEvent(&editor_, event);
-    }
+    if (!pending_ || !wasPending || previousCount != matchCount_) editor_.QueueStateChange(EditorStateChange::Matches);
 }

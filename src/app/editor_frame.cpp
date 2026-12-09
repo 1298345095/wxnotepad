@@ -295,9 +295,21 @@ void EditorFrame::BindDocumentEvents() {
         event.Skip();
     });
 #endif
-    Bind(wxEVT_EDITOR_STATE_CHANGED, [this](wxCommandEvent&) {
-        document_.DocumentChanged();
-        UpdateDocumentState();
+    Bind(wxEVT_EDITOR_STATE_CHANGED, [this](wxCommandEvent& event) {
+        const auto change = static_cast<EditorStateChange>(event.GetInt());
+        // A save-point notification can arrive before a hidden editor paints its first text update.
+        if (change == EditorStateChange::Text || change == EditorStateChange::SavePoint) document_.DocumentChanged();
+        if (change == EditorStateChange::SavePoint) {
+            UpdateDocumentTitle();
+            return;
+        }
+        if (change == EditorStateChange::Font) {
+            if (findDialog_) findDialog_->UpdateEditorFont(Preferences().fonts.Scheme(document_.Language()).useCode);
+            return;
+        }
+        if (findDialog_ && (change == EditorStateChange::Text || change == EditorStateChange::Matches))
+            findDialog_->UpdateFindAllResult();
+        UpdatePositionStatus(change);
     });
     editor_->Bind(wxEVT_DROP_FILES, &EditorFrame::OnDropFiles, this);
     Bind(wxEVT_DROP_FILES, &EditorFrame::OnDropFiles, this);
@@ -776,12 +788,14 @@ bool EditorFrame::ShowFeedbackMessage(Feedback::Message type, const wxString& me
 }
 
 void EditorFrame::UpdateDocumentState() {
-    if (findDialog_) {
-        auto& preferences = Preferences();
-        findDialog_->ConfigureAppearance(settings_, preferences,
-                                         preferences.fonts.Scheme(document_.Language()).useCode);
-    }
     ApplyUnicodeControlCharacter();
+    UpdateDocumentTitle();
+    const wxString encoding = DocumentEncodingLabel(document_);
+    SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
+    UpdatePositionStatus();
+}
+
+void EditorFrame::UpdateDocumentTitle() {
     const wxFileName path(document_.Path());
     const auto format = Preferences().pathNameFormat;
     wxString name = _("Untitled");
@@ -799,12 +813,12 @@ void EditorFrame::UpdateDocumentState() {
                                                                                  : wxString{};
     // TRANSLATORS: Window title arguments: modified marker ("* " or empty), document name/path or untitled name,
     // and optional read-only file/mode annotation.
-    SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
-    if (pasteBoard_) SetTitle(GetTitle() + " [" + pasteBoard_->Label() + "]");
-    tray_.UpdateTitle(GetTitle());
-    const wxString encoding = DocumentEncodingLabel(document_);
-    SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
-    UpdatePositionStatus();
+    wxString title = wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection);
+    if (pasteBoard_) title += " [" + pasteBoard_->Label() + "]";
+    if (title != GetTitle()) {
+        SetTitle(title);
+        tray_.UpdateTitle(title);
+    }
 }
 
 void EditorFrame::ShowSyntaxScheme(bool favorite) {

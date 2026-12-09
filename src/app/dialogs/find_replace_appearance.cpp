@@ -15,6 +15,9 @@
 #include <wx/choice.h>
 #include <algorithm>
 #include <limits>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 
 namespace {
 // Notepad4 89b8b36 Edit.h, low FindReplaceOption bits.
@@ -85,14 +88,29 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
         if (event.IsShown()) ApplyAppearanceTransparency(true);
         event.Skip();
     });
+#ifdef __WXGTK__
+    auto* screen = gtk_widget_get_screen(GTK_WIDGET(GetHandle()));
+    const auto handler = g_signal_connect(screen, "composited-changed", G_CALLBACK(+[](GdkScreen*, gpointer data) {
+                                              static_cast<FindReplaceDialog*>(data)->UpdateAppearanceCapabilities();
+                                          }),
+                                          this);
+    Bind(wxEVT_DESTROY, [this, screen, handler](wxWindowDestroyEvent& event) {
+        if (event.GetEventObject() == this) g_signal_handler_disconnect(screen, handler);
+        event.Skip();
+    });
+#endif
 }
 
 void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle) {
     appearanceStore_ = store;
     appearanceSettings_ = &settings;
-    appearanceUseCodeStyle_ = useCodeStyle;
     transparentOnBlur_->SetValue((settings.findReplaceOption & TransparentOnBlurOption) != 0);
     monospacedFont_->SetValue((settings.findReplaceOption & MonospacedFontOption) != 0);
+    UpdateAppearanceCapabilities();
+    UpdateEditorFont(useCodeStyle);
+}
+
+void FindReplaceDialog::UpdateAppearanceCapabilities() {
     const bool available = !appearanceTransparencyFailed_ && SupportsNativeWindowTransparency(*this);
     transparentOnBlur_->Enable(available);
     // TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
@@ -111,8 +129,12 @@ void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettin
     const bool capabilityChanged = appearanceCapability_->GetLabel() != unavailable;
     appearanceCapability_->SetLabel(unavailable);
     appearanceCapability_->Show(!unavailable.empty());
-    ApplyAppearanceFont();
     if (capabilityChanged) DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+}
+
+void FindReplaceDialog::UpdateEditorFont(bool useCodeStyle) {
+    appearanceUseCodeStyle_ = useCodeStyle;
+    ApplyAppearanceFont();
 }
 
 void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
@@ -120,8 +142,7 @@ void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
     const bool transparent = !active && (appearanceSettings_->findReplaceOption & TransparentOnBlurOption) != 0;
     if (!ApplyNativeWindowTransparency(*this, transparent, appearanceSettings_->findReplaceOpacityLevel)) {
         appearanceTransparencyFailed_ = true;
-        ConfigureAppearance(appearanceStore_, *appearanceSettings_, appearanceUseCodeStyle_);
-        DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+        UpdateAppearanceCapabilities();
     }
 }
 

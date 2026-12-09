@@ -206,14 +206,14 @@ AppCommand NextEolCommand(Scintilla::EndOfLine mode) {
     if (mode == Scintilla::EndOfLine::Lf) return EolCr;
     return EolCrLf;
 }
+void SetField(wxStatusBar& status, int field, const wxString& text) {
+    if (status.GetStatusText(field) != text) status.SetStatusText(text, field);
+}
 } // namespace
 
-void EditorFrame::UpdatePositionStatus() {
+void EditorFrame::UpdateCaretStatus() {
     using enum Scintilla::Message;
-    auto* status = GetStatusBar();
-    const auto set = [status](int field, const wxString& text) {
-        if (status->GetStatusText(field) != text) status->SetStatusText(text, field);
-    };
+    auto& status = *GetStatusBar();
     const auto caret = editor_->Send(GetCurrentPos);
     const auto line = editor_->Send(LineFromPosition, caret);
     const auto start = editor_->Send(PositionFromLine, line);
@@ -234,11 +234,14 @@ void EditorFrame::UpdatePositionStatus() {
         statusTabWidth_ = tabWidth;
     }
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based line / total document lines, both formatted numbers.
-    set(StatusField::Line, wxString::Format(_("Ln %s / %s"), Number(line + 1), Number(editor_->Send(GetLineCount))));
+    const auto lineText = wxString::Format(_("Ln %s / %s"), Number(line + 1), Number(editor_->Send(GetLineCount)));
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based visual column / line columns, including tab expansion.
-    set(StatusField::Column, wxString::Format(_("Col %s / %s"), Number(column), Number(statusLineColumns_)));
+    const auto columnText = wxString::Format(_("Col %s / %s"), Number(column), Number(statusLineColumns_));
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based character position / line Unicode character count.
-    set(StatusField::Character, wxString::Format(_("Ch %s / %s"), Number(character), Number(statusLineCharacters_)));
+    const auto characterText = wxString::Format(_("Ch %s / %s"), Number(character), Number(statusLineCharacters_));
+    SetField(status, StatusField::Line, lineText);
+    SetField(status, StatusField::Column, columnText);
+    SetField(status, StatusField::Character, characterText);
     const auto selectionStart = editor_->Send(GetSelectionStart);
     const auto selectionEnd = editor_->Send(GetSelectionEnd);
     const bool selected = selectionStart != selectionEnd;
@@ -250,25 +253,37 @@ void EditorFrame::UpdatePositionStatus() {
     else
         bytes = Number(selected ? SelectionBytes(*editor_) : 0);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; selected Unicode characters / bytes; rectangular counts use "--".
-    set(StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
+    SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
     const auto lines =
         selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
-    set(StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
-    const auto& marking = editor_->Occurrences();
-    // TRANSLATORS: IDS_STATUSITEM_FORMAT; match count followed by " ..." while occurrence marking is pending.
-    set(StatusField::Matches, wxString::Format(_("Fnd %s%s"), Number(static_cast<intptr_t>(marking.MatchCount())),
-                                               marking.Pending() ? " ..." : ""));
-    set(StatusField::Scheme,
+    SetField(status, StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
+    // Scintilla reports an overtype toggle as a selection update.
+    SetField(status, StatusField::Overtype, editor_->Send(GetOvertype) ? "OVR" : "INS");
+}
+
+void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) {
+    using enum Scintilla::Message;
+    auto& status = *GetStatusBar();
+    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text) UpdateCaretStatus();
+    if (!change || change == EditorStateChange::Matches) {
+        const auto& marking = editor_->Occurrences();
+        const auto count = Number(static_cast<intptr_t>(marking.MatchCount()));
+        // TRANSLATORS: IDS_STATUSITEM_FORMAT; match count followed by " ..." while occurrence marking is pending.
+        SetField(status, StatusField::Matches, wxString::Format(_("Fnd %s%s"), count, marking.Pending() ? " ..." : ""));
+    }
+    if (!change) {
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
-        LanguageName(document_.EffectiveLanguage()) + (document_.LanguageOverride() ? _(" (override)") : wxString{}));
-    const auto eol = static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode));
-    set(StatusField::Eol, EolLabel(eol));
-    set(StatusField::Overtype, editor_->Send(GetOvertype) ? "OVR" : "INS");
-    set(StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
-    set(StatusField::DocumentSize, DocumentSize(editor_->Send(GetLength)));
+        const auto suffix = document_.LanguageOverride() ? _(" (override)") : wxString{};
+        SetField(status, StatusField::Scheme, LanguageName(document_.EffectiveLanguage()) + suffix);
+        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
+    }
+    if (!change || change == EditorStateChange::Zoom)
+        SetField(status, StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
+    if (!change || change == EditorStateChange::Text)
+        SetField(status, StatusField::DocumentSize, DocumentSize(editor_->Send(GetLength)));
     UpdateStatusWidths();
 }
 

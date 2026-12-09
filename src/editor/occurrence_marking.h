@@ -40,7 +40,7 @@ private:
     bool ignoreSelectionUpdate_ = false;
     int incrementSize_ = 1;
     double duration_ = 64;
-    void Reset(unsigned flags, std::string text);
+    void Reset(unsigned flags, std::string text, bool clearIndicators = true);
     void Start(bool changed, unsigned flags, std::string text);
     void MarkSelection(bool changed);
     void Continue();

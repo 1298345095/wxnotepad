@@ -174,6 +174,7 @@ const SchemeFontStyle& FontSettings::Scheme(SyntaxLanguage language) const {
 }
 void EditorControl::SetFontSettings(const FontSettings& settings) {
     fontSettings_ = std::make_shared<FontSettings>(settings);
+    QueueStateChange(EditorStateChange::Font);
 }
 const FontSettings& EditorControl::Fonts() const {
     static const FontSettings defaults;

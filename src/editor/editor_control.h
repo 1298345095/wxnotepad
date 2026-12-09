@@ -25,6 +25,7 @@
 #include <string_view>
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
+enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
 struct SyntaxOriginalMetadata;
@@ -68,6 +69,7 @@ public:
                                          Scintilla::CharacterRangeFull range, Scintilla::Rectangle area);
     void SetColorCallTipMode(ColorCallTipMode mode);
     uint64_t DocumentRevision() const { return documentRevision_; }
+    void QueueStateChange(EditorStateChange change);
     uint64_t SelectionRevision() const;
     intptr_t SelectionCharacterCount();
     void ToggleWordWrap();
