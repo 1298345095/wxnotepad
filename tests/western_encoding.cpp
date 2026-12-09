@@ -3,14 +3,13 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "editor_test_helpers.h"
+#include "encoding_dialog_helpers.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "file_command_driver.h"
 #include <wx/wx.h>
-#include <wx/treectrl.h>
-#include <wx/listbox.h>
 #include <wx/statusbr.h>
 #include <cstdio>
 #include <print>
@@ -53,50 +52,19 @@ void OriginalBytes(EditorFrame* frame) {
     }
     std::puts("PASS: original all-256 decoding and exact save, NUL, C1 controls, box drawing and identifiers");
 }
-class Picker final : public wxTimer {
-public:
-    wxString selected;
-    int shown = 0;
-    bool reload = false;
-    bool cancel = false;
-    explicit Picker(wxString label, bool source = false) : selected(std::move(label)), reload(source) { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() ||
-                dialog->GetTitle() != (reload ? "Reload With Encoding" : "Select Encoding"))
-                continue;
-            ++shown;
-            bool found = false;
-            if (reload) {
-                auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
-                const auto index = list ? list->FindString(selected) : wxNOT_FOUND;
-                if (index != wxNOT_FOUND) {
-                    list->SetSelection(index);
-                    found = true;
-                }
-            } else {
-                auto* tree = wxDynamicCast(dialog->FindWindowByName("Current encoding", dialog), wxTreeCtrl);
-                if (tree) found = NativeDialogs::SelectTreeLabel(*tree, selected);
-            }
-            wxCommandEvent event(wxEVT_BUTTON, found && !cancel ? wxID_OK : wxID_CANCEL);
-            dialog->GetEventHandler()->ProcessEvent(event);
-        }
-    }
-};
 void Pickers(EditorFrame* frame, bool native) {
     const auto path = TestFiles::TemporaryDirectory("picker-western.txt");
     TestFiles::WriteBytes(path, "€");
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
             "western picker source opens");
     {
-        Picker driver("Latin-1 (Windows-1252)");
+        auto driver = EncodingDialogs::Picker::Current("Latin-1 (Windows-1252)");
         if (native)
             NativeKeys::Shortcut(frame, WXK_F9, false);
         else
             Command(frame, "File", "More...");
         driver.Stop();
-        Require(driver.shown == 1 && frame->DocumentEncoding() == FileEncoding::Windows1252 &&
+        Require(driver.shown == 1 && driver.found && frame->DocumentEncoding() == FileEncoding::Windows1252 &&
                     TestEditor::Text(frame) == "€" && TestFiles::Bytes(path) == "€" && frame->DocumentIsModified(),
                 "F9 chooses original Windows-1252 destination without reading or writing source");
     }
@@ -104,22 +72,22 @@ void Pickers(EditorFrame* frame, bool native) {
             "selected Windows-1252 saves exact Euro byte");
     TestFiles::WriteBytes(path, "\x{da}\x{c4}\x{bf}");
     {
-        Picker driver("DOS-437", true);
+        auto driver = EncodingDialogs::Picker::Reload("DOS-437");
         if (native)
             NativeKeys::Shortcut(frame, WXK_F8, false);
         else
             Require(frame->ReloadWithEncoding().status == OpenStatus::Opened, "reload DOS-437 succeeds");
         driver.Stop();
-        Require(driver.shown == 1 && frame->DocumentEncoding() == FileEncoding::Dos437 &&
+        Require(driver.shown == 1 && driver.found && frame->DocumentEncoding() == FileEncoding::Dos437 &&
                     TestEditor::Text(frame) == "┌─┐",
                 "F8 reloads explicit DOS-437 source bytes");
     }
     {
-        Picker driver("Latin-1 (Windows-1252)");
-        driver.cancel = true;
+        auto driver = EncodingDialogs::Picker::Current("Latin-1 (Windows-1252)", wxID_CANCEL);
         Command(frame, "File", "More...");
         driver.Stop();
-        Require(driver.shown == 1 && frame->DocumentEncoding() == FileEncoding::Dos437 && !frame->DocumentIsModified(),
+        Require(driver.shown == 1 && driver.found && frame->DocumentEncoding() == FileEncoding::Dos437 &&
+                    !frame->DocumentIsModified(),
                 "F9 Cancel preserves current codec and saved state");
     }
     Require(StatusMetadata(frame).Contains("DOS-437"), "status reports DOS-437");

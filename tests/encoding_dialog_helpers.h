@@ -3,10 +3,67 @@
 #include "native_dialog_helpers.h"
 #include "native_search_helpers.h"
 #include <wx/dialog.h>
+#include <wx/listbox.h>
 #include <wx/timer.h>
+#include <wx/treectrl.h>
 #include <iterator>
 
 namespace EncodingDialogs {
+class Picker final : public wxTimer {
+public:
+    static Picker Current(const wxString& label, wxStandardID response = wxID_OK) {
+        return Picker(Kind::Current, label, response);
+    }
+    static Picker Reload(const wxString& label, wxStandardID response = wxID_OK) {
+        return Picker(Kind::Reload, label, response);
+    }
+
+    wxString initial;
+    int shown = 0;
+    bool found = false;
+
+private:
+    enum class Kind { Current, Reload };
+    Kind kind_;
+    wxString label_;
+    wxStandardID response_;
+
+    Picker(Kind kind, const wxString& label, wxStandardID response) : kind_(kind), label_(label), response_(response) {
+        constexpr int PollIntervalMilliseconds = 30;
+        Start(PollIntervalMilliseconds);
+    }
+    bool SelectCurrent(wxDialog& dialog) {
+        auto* tree = wxDynamicCast(dialog.FindWindowByName("Current encoding", &dialog), wxTreeCtrl);
+        if (!tree) return false;
+        initial = tree->GetItemText(tree->GetSelection());
+        return NativeDialogs::SelectTreeLabel(*tree, label_);
+    }
+    bool SelectSource(wxDialog& dialog) {
+        auto* list = wxDynamicCast(dialog.FindWindowByName("Source encoding", &dialog), wxListBox);
+        if (!list) return false;
+        if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
+        const int index = list->FindString(label_);
+        if (index == wxNOT_FOUND) return false;
+        list->SetSelection(index);
+        wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
+        list->GetEventHandler()->ProcessEvent(changed);
+        return true;
+    }
+    void Notify() override {
+        const auto title =
+            kind_ == Kind::Current ? wxGetTranslation("Select Encoding") : wxGetTranslation("Reload With Encoding");
+        for (auto* window : wxTopLevelWindows) {
+            auto* dialog = wxDynamicCast(window, wxDialog);
+            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != title) continue;
+            ++shown;
+            found = kind_ == Kind::Current ? SelectCurrent(*dialog) : SelectSource(*dialog);
+            wxCommandEvent response(wxEVT_BUTTON, found ? response_ : wxID_CANCEL);
+            dialog->GetEventHandler()->ProcessEvent(response);
+            return;
+        }
+    }
+};
+
 class LossPrompt final : public wxTimer {
 public:
     bool accept = false;

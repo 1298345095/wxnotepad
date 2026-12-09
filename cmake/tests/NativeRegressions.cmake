@@ -1502,6 +1502,10 @@ add_test(NAME packaged_startup_file_policy COMMAND "${Python3_EXECUTABLE}" -X ut
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
     --cmake-dir "${CMAKE_BINARY_DIR}")
 set_tests_properties(packaged_startup_file_policy PROPERTIES TIMEOUT 120)
+add_test(NAME packaged_empty_file_ansi_source COMMAND "${Python3_EXECUTABLE}" -X utf8
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"
+    --cmake-dir "${CMAKE_BINARY_DIR}" --scenario ansi-empty)
+set_tests_properties(packaged_empty_file_ansi_source PROPERTIES TIMEOUT 120)
 
 add_test(NAME packaged_startup_file_monitor COMMAND "${Python3_EXECUTABLE}" -X utf8
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/startup_file_policy_process.py" "$<TARGET_FILE:wxnotepad>"

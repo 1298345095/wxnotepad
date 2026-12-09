@@ -120,7 +120,7 @@ private:
     void AppendWindowOptions(wxMenu* view);
     void AppendEscapeFunctionOptions(wxMenu* view);
     int AppendFileModeCommands(wxMenu* file);
-    void BindFileCommands(int readOnly, int openGbk, int openUtf16);
+    void BindFileCommands(int readOnly);
     bool HandleEditingCommandKey(const wxKeyEvent& event);
     void BindInitialWindowEvents(bool startInTray);
     void BindInitialShowEvent(bool startInTray);

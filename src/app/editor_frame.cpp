@@ -1011,16 +1011,14 @@ void EditorFrame::ShowRecentFiles() {
         [this] {
             if (settings_)
                 settings_->ClearRecentFiles(document_.Path());
-            else {
-                Preferences().recentFiles.clear();
-                RecordRecentFile();
-            }
+            else
+                RecentFiles::ClearKeepingCurrent(Preferences().recentFiles, document_.Path());
         },
         [this](size_t index) {
             if (settings_)
                 settings_->RemoveRecentFile(index);
             else
-                Preferences().recentFiles.erase(Preferences().recentFiles.begin() + static_cast<std::ptrdiff_t>(index));
+                RecentFiles::RemoveAt(Preferences().recentFiles, index);
         });
     const auto selected = dialog.Choose();
     if (selected) {

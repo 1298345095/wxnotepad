@@ -21,7 +21,7 @@ struct WindowRequest {
     std::optional<wxString> titleExcerpt;
     using SourceEncoding = std::variant<std::monostate, DocumentLoad::NativeAnsiSource, EncodingChoice>;
     SourceEncoding source;
-    DocumentLoad::SourceDecoding LoadSource() const;
+    DocumentLoad::SourceDecoding LoadSource(bool newlyCreated = false) const;
     std::optional<InitialLocation> initialLocation;
     bool readOnly = false;
     bool ordinaryFile = false;

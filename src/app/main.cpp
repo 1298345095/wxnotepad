@@ -231,8 +231,8 @@ class NotepadApp final : public wxApp {
         return startupClipboardCapture_.Acquire() || CheckStartupClipboardCapture(frame);
     }
 
-    enum class StartupLoad { Load, Skip, Cancelled, Failed };
-    StartupLoad PrepareMissingStartupFile(EditorFrame& frame, StartupOptions& options, const wxString& path) {
+    enum class StartupLoad { Load, Created, Skip, Cancelled, Failed };
+    StartupLoad PrepareMissingStartupFile(EditorFrame& frame, const StartupOptions& options, const wxString& path) {
         const auto result = ConfirmCreateMissingFile(&frame, path, options.request.quietCreate);
         if (result == MissingFileResult::Cancelled) {
             frame.Destroy();
@@ -240,15 +240,7 @@ class NotepadApp final : public wxApp {
             return StartupLoad::Cancelled;
         }
         if (result == MissingFileResult::Failed) return StartupLoad::Failed;
-        const bool skipLoad = result != MissingFileResult::Created;
-        // Original FileLoad's Create branch initializes ANSI
-        // directly; an existing empty file goes through recoding.
-        if (const auto native =
-                !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.request.source)
-                    ? NativeEncodingChoice()
-                    : std::nullopt)
-            options.request.source = *native;
-        return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
+        return result == MissingFileResult::Created ? StartupLoad::Created : StartupLoad::Skip;
     }
 
     StartupLoad PrepareStartupFile(EditorFrame& frame, StartupOptions& options) {
@@ -310,11 +302,12 @@ class NotepadApp final : public wxApp {
         if (!CheckStartupClipboardCapture(frame)) return false;
         if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
-        if (load == StartupLoad::Load) {
-            const auto result = frame->OpenRestartDocument(
-                options.request.startup, options.request.encoding, options.request.scheme, options.request.readOnly,
-                options.request.line, options.request.column,
-                {options.request.LoadSource(), options.request.changeNotify, options.schemeAlias});
+        if (load == StartupLoad::Load || load == StartupLoad::Created) {
+            const auto result =
+                frame->OpenRestartDocument(options.request.startup, options.request.encoding, options.request.scheme,
+                                           options.request.readOnly, options.request.line, options.request.column,
+                                           {options.request.LoadSource(load == StartupLoad::Created),
+                                            options.request.changeNotify, options.schemeAlias});
             if (!CheckStartupClipboardCapture(frame)) return false;
             opened = result.status == OpenStatus::Opened;
             if (!opened) {

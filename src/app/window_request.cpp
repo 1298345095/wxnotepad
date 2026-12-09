@@ -119,7 +119,11 @@ bool DecodeRequestEncoding(const wxArrayString& parts, WindowRequest& request) {
 
 } // namespace
 
-DocumentLoad::SourceDecoding WindowRequest::LoadSource() const {
+DocumentLoad::SourceDecoding WindowRequest::LoadSource(bool newlyCreated) const {
+    // Original FileLoad initializes ANSI directly on creation. Existing empty files go through recoding.
+    if (newlyCreated && std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
+        if (const auto native = NativeEncodingChoice()) return *native;
+    }
     return std::visit([](auto value) -> DocumentLoad::SourceDecoding { return value; }, source);
 }
 

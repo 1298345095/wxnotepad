@@ -412,12 +412,11 @@ void SettingsStore::AddRecentFile(const wxString& path) {
 }
 
 void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
-    values.recentFiles.clear();
+    RecentFiles::ClearKeepingCurrent(values.recentFiles, currentPath);
     if (values.saveRecentFiles && document_.Load()) {
         WriteRecentFiles({});
         if (document_.Save() && savedValues_) savedValues_->recentFiles.clear();
     }
-    AddRecentFile(currentPath);
 }
 
 void SettingsStore::ClearSearchHistory(bool replacement) {
@@ -432,15 +431,13 @@ void SettingsStore::ClearSearchHistory(bool replacement) {
 }
 
 void SettingsStore::RemoveRecentFile(size_t index) {
-    if (index >= values.recentFiles.size()) return;
-    const wxString removed = values.recentFiles[index];
-    if (document_.Load()) {
+    const auto removed = RecentFiles::RemoveAt(values.recentFiles, index);
+    if (removed && document_.Load()) {
         auto stored = ReadRecentFiles();
-        std::erase_if(stored, [&removed](const auto& path) { return RecentFiles::Equal(path, removed); });
+        std::erase_if(stored, [&removed](const auto& path) { return RecentFiles::Equal(path, *removed); });
         WriteRecentFiles(stored);
         document_.Save();
     }
-    values.recentFiles.erase(values.recentFiles.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
 void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<wxString>& history) {

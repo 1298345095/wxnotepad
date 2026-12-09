@@ -113,17 +113,16 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
 }
 
 OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
-    auto source = request.LoadSource();
+    bool newlyCreated = false;
     if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
         const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
         if (creation != MissingFileResult::Created)
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
-        if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
-            if (const auto native = NativeEncodingChoice()) source = *native;
-        }
+        newlyCreated = true;
     }
-    const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line,
-                                            request.column, {source, request.changeNotify, std::nullopt});
+    const auto result =
+        OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line, request.column,
+                            {request.LoadSource(newlyCreated), request.changeNotify, std::nullopt});
     if (result.status == OpenStatus::Opened) {
         ApplyStartupFormat(request);
         if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);

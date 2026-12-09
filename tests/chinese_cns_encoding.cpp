@@ -90,7 +90,7 @@ void Detection(EditorFrame* frame) {
 void RequireLocalizedLabel(const wxString& label, const Codec& codec) {
     Require(label != codec.label, "release Chinese catalog translates the new original encoding choice");
 }
-void SelectionDiagnostic(EditorFrame* frame, const MultibyteWorkflow::EncodingPicker& driver) {
+void SelectionDiagnostic(EditorFrame* frame, const EncodingDialogs::Picker& driver) {
     using enum Scintilla::Message;
     std::println(stderr, "CP20000 F9 shown={} found={} initial={} encoding={} metadata={} redo={} caret={} dirty={}",
                  driver.shown, driver.found, driver.initial.utf8_string(),

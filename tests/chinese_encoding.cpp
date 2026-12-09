@@ -6,13 +6,9 @@
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "native_key_helpers.h"
-#include "native_dialog_helpers.h"
 #include "encoding_dialog_helpers.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
-#include <wx/treectrl.h>
-#include <wx/timer.h>
-#include <wx/listbox.h>
 #include <wx/statusbr.h>
 #include <cstdio>
 #include <print>
@@ -37,36 +33,12 @@ void Declared(EditorFrame* frame) {
     Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
             "GB18030 Save writes exact original bytes");
 }
-class EncodingPicker final : public wxTimer {
-public:
-    bool found = false;
-    int shown = 0;
-    wxString initial;
-    wxString selected = "Simplified Chinese (GB18030)";
-    bool cancel = false;
-    EncodingPicker() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != "Select Encoding") continue;
-            ++shown;
-            auto* tree = wxDynamicCast(dialog->FindWindowByName("Current encoding", dialog), wxTreeCtrl);
-            if (tree) {
-                initial = tree->GetItemText(tree->GetSelection());
-                found = NativeDialogs::SelectTreeLabel(*tree, selected);
-            }
-            wxCommandEvent response(wxEVT_BUTTON, cancel || !found ? wxID_CANCEL : wxID_OK);
-            dialog->GetEventHandler()->ProcessEvent(response);
-            return;
-        }
-    }
-};
 void Picker(EditorFrame* frame, bool native) {
     const auto path = TestFiles::TemporaryDirectory("chinese-picker.txt");
     TestFiles::WriteBytes(path, "live");
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
             "picker UTF-8 fixture opens");
-    EncodingPicker driver;
+    auto driver = EncodingDialogs::Picker::Current("Simplified Chinese (GB18030)");
     if (native)
         NativeKeys::Shortcut(frame, WXK_F9, false);
     else {
@@ -91,36 +63,6 @@ constexpr std::array<ChineseFixture, 2> codecs = {{
     {FileEncoding::Gb18030, "Simplified Chinese (GB18030)", "GB18030 (CP54936)", "GB18030"},
     {FileEncoding::Big5, "Traditional Chinese (Big5, Big5-HKSCS)", "Big5 (CP950)", "BIG5"},
 }};
-class ReloadPicker final : public wxTimer {
-public:
-    wxString selected;
-    wxString initial;
-    bool cancel = false;
-    bool found = false;
-    int shown = 0;
-    ReloadPicker() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != "Reload With Encoding") continue;
-            ++shown;
-            auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
-            if (list) {
-                if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
-                const int index = list->FindString(selected);
-                if (index != wxNOT_FOUND) {
-                    found = true;
-                    list->SetSelection(index);
-                    wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
-                    list->GetEventHandler()->ProcessEvent(changed);
-                }
-            }
-            wxCommandEvent response(wxEVT_BUTTON, cancel || !found ? wxID_CANCEL : wxID_OK);
-            dialog->GetEventHandler()->ProcessEvent(response);
-            return;
-        }
-    }
-};
 void Fixtures(EditorFrame* frame) {
     using Scintilla::Message;
     // Literal Windows original-app observations: reference/README.md and
@@ -188,8 +130,7 @@ void Reload(EditorFrame* frame, bool native) {
         const std::string bytes = codec.encoding == FileEncoding::Gb18030 ? "\x{d6}\x{d0}\x{94}\x{39}\x{fc}\x{36}"
                                                                           : "\x{a4}\x{a4}\x{fa}\x{40}";
         TestFiles::WriteBytes(path, bytes);
-        ReloadPicker driver;
-        driver.selected = codec.sourceLabel;
+        auto driver = EncodingDialogs::Picker::Reload(codec.sourceLabel);
         if (native)
             NativeKeys::Shortcut(frame, WXK_F8, false);
         else
@@ -200,9 +141,7 @@ void Reload(EditorFrame* frame, bool native) {
                     frame->DocumentEncoding() == codec.encoding && !frame->DocumentIsModified() &&
                     TestFiles::Bytes(path) == bytes,
                 "F8 reloads original Chinese bytes without saving the old live text");
-        ReloadPicker cancelled;
-        cancelled.selected = "UTF-8";
-        cancelled.cancel = true;
+        auto cancelled = EncodingDialogs::Picker::Reload("UTF-8", wxID_CANCEL);
         Require(frame->ReloadWithEncoding().status == OpenStatus::Cancelled, "Chinese reload picker cancels");
         cancelled.Stop();
         Require(cancelled.initial == codec.sourceLabel && frame->DocumentEncoding() == codec.encoding &&
@@ -222,8 +161,7 @@ void Destination(EditorFrame* frame, bool native) {
         frame->Editor()->Send(Message::Undo);
         frame->Editor()->Send(Message::SetSel, 0, 3);
         {
-            EncodingPicker driver;
-            driver.selected = codec.label;
+            auto driver = EncodingDialogs::Picker::Current(codec.label);
             if (native)
                 NativeKeys::Shortcut(frame, WXK_F9, false);
             else {
@@ -238,9 +176,7 @@ void Destination(EditorFrame* frame, bool native) {
                     "F9 original Chinese destination retains rich text, selection, redo and distinct status");
         }
         {
-            EncodingPicker driver;
-            driver.cancel = true;
-            driver.selected = "UTF-8";
+            auto driver = EncodingDialogs::Picker::Current("UTF-8", wxID_CANCEL);
             wxCommandEvent command(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("File", "More..."));
             frame->GetEventHandler()->ProcessEvent(command);
             driver.Stop();

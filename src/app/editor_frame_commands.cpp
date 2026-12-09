@@ -332,19 +332,11 @@ int EditorFrame::AppendFileModeCommands(wxMenu* file) {
     return readOnly;
 }
 
-void EditorFrame::BindFileCommands(int readOnly, int openGbk, int openUtf16) {
+void EditorFrame::BindFileCommands(int readOnly) {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ToggleReadOnlyMode(); }, readOnly);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Check(editor_->Send(Scintilla::Message::GetReadOnly) != 0); }, readOnly);
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            const auto result = OpenAs(FileEncoding::Gbk);
-            if (result.status == OpenStatus::Failed)
-                wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
-        },
-        openGbk);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { NewDocument(); }, wxID_NEW);
     Bind(
         wxEVT_MENU,
@@ -354,14 +346,6 @@ void EditorFrame::BindFileCommands(int readOnly, int openGbk, int openUtf16) {
                 wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
         },
         wxID_OPEN);
-    Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            const auto result = OpenAs(FileEncoding::Utf16Le);
-            if (result.status == OpenStatus::Failed)
-                wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
-        },
-        openUtf16);
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
@@ -405,11 +389,9 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
         newWindow);
     file->Append(wxID_OPEN, _("&Open...\tCtrl+O"));
     auto openAs = std::make_unique<wxMenu>();
-    const int openGbk = wxWindow::NewControlId();
-    openAs->Append(openGbk, _("Open As &GBK..."));
-    const int openUtf16 = wxWindow::NewControlId();
-    openAs->Append(openUtf16, _("Open As UTF-16LE..."));
-    for (const auto& [label, encoding] : {std::pair{wxTRANSLATE("Open As Windows-1252..."), FileEncoding::Windows1252},
+    for (const auto& [label, encoding] : {std::pair{wxTRANSLATE("Open As &GBK..."), FileEncoding::Gbk},
+                                          std::pair{wxTRANSLATE("Open As UTF-16LE..."), FileEncoding::Utf16Le},
+                                          std::pair{wxTRANSLATE("Open As Windows-1252..."), FileEncoding::Windows1252},
                                           std::pair{wxTRANSLATE("Open As DOS-437..."), FileEncoding::Dos437}}) {
         const int id = wxWindow::NewControlId();
         openAs->Append(id, wxGetTranslation(label));
@@ -464,7 +446,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
         },
         revertId_);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!document_.Path().empty()); }, revertId_);
-    BindFileCommands(readOnly, openGbk, openUtf16);
+    BindFileCommands(readOnly);
     auto endings = std::make_unique<wxMenu>();
     AppendLineEndingCommands(endings.get());
     file->AppendSubMenu(endings.get(), _("Line Endin&gs"));
