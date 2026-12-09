@@ -511,8 +511,12 @@ DetectedEncoding AsciiChoice(int index, bool empty, const EncodingOptions& optio
     if (!empty && index == CPI_UTF8SIGN) index = CPI_UTF8;
     if (index == CPI_DEFAULT && (options.loadANSIasUTF8 || options.loadASCIIasUTF8 || native == 65001))
         index = CodePageIndex(native);
-    return Choice(index, legacy, oem, index == CPI_DEFAULT);
+    auto choice = Choice(index, legacy, oem, index == CPI_DEFAULT);
+    choice.utf8Validated = true;
+    return choice;
 }
+
+constexpr DetectedEncoding validatedUtf8Encoding{.encoding = FileEncoding::Utf8, .utf8Validated = true};
 
 std::optional<DetectedEncoding> DetectSignatureEncoding(std::string_view bytes,
                                                         std::optional<FileEncoding> explicitEncoding, unsigned legacy,
@@ -534,7 +538,8 @@ std::optional<DetectedEncoding> DetectSignatureEncoding(std::string_view bytes,
         if (bytes.starts_with("\x{fe}\x{ff}")) return Choice(CPI_UNICODEBEBOM, legacy, oem);
     }
     if (bytes.starts_with("\x{ef}\x{bb}\x{bf}")) return Choice(CPI_UTF8SIGN, legacy, oem);
-    if (bytes.size() >= maxConvertedSize) return Choice(IsUtf8(bytes) ? CPI_UTF8 : CPI_DEFAULT, legacy, oem);
+    if (bytes.size() >= maxConvertedSize)
+        return IsUtf8(bytes) ? validatedUtf8Encoding : Choice(CPI_DEFAULT, legacy, oem);
     return std::nullopt;
 }
 } // namespace
@@ -657,6 +662,7 @@ DetectedEncoding DetectQuickReloadEncoding(std::string_view bytes, QuickReloadEn
         return DetectSignatureEncoding(bytes, detected.encoding, pages.legacyAnsi, pages.oem).value_or(detected);
     const bool utf8Ansi = pages.ansi == catalog[CPI_UTF8].codePage;
     const bool ascii = ansi && std::ranges::all_of(bytes, [](unsigned char ch) { return ch < 128; });
+    detected.utf8Validated = ascii;
     constexpr size_t legacyRecodeLimit = (size_t{1} << 30) - 16;
     if (ansi && !ascii && utf8Ansi && pages.legacyAnsi != pages.ansi && bytes.size() < legacyRecodeLimit) {
         auto legacy = Choice(CPI_DEFAULT, pages.legacyAnsi, pages.oem);
@@ -697,7 +703,7 @@ DetectedEncoding DetectEncoding(const wxString& path, std::string_view bytes,
     if (ascii) {
         return AsciiChoice(AsciiFileEncoding(candidates, options.loadASCIIasUTF8), false, options, native, legacy, oem);
     }
-    if (IsUtf8(bytes)) return choose(CPI_UTF8);
+    if (IsUtf8(bytes)) return validatedUtf8Encoding;
     const int legacyChoice = LegacyFileEncoding(bytes, candidates, oem);
     if (legacyChoice >= 0) return choose(legacyChoice);
     const bool nativeValid = native != 65001 && ValidLegacy(native, bytes);

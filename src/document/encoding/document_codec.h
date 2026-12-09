@@ -16,6 +16,6 @@ struct LoadedDocument {
 };
 
 wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& options,
-                              std::optional<unsigned> nativeAnsiCodePage);
+                              std::optional<unsigned> nativeAnsiCodePage, bool utf8Validated = false);
 std::expected<LegacyEncoded, wxString> EncodeDocument(std::string bytes, EncodingChoice current,
                                                       const NativeByteRanges& raw);
