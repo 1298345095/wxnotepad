@@ -22,6 +22,28 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+struct DocumentHistoryOptions {
+    uintptr_t changes;
+    uintptr_t selections;
+
+    void Restore(EditorControl& editor) const {
+        using enum Scintilla::Message;
+        editor.Send(SetChangeHistory, changes);
+        editor.Send(SetUndoSelectionHistory, selections);
+    }
+};
+
+DocumentHistoryOptions PauseDocumentHistory(EditorControl& editor) {
+    using enum Scintilla::Message;
+    const DocumentHistoryOptions options{static_cast<uintptr_t>(editor.Send(GetChangeHistory)),
+                                         static_cast<uintptr_t>(editor.Send(GetUndoSelectionHistory))};
+    editor.Send(SetChangeHistory, 0);
+    editor.Send(SetUndoSelectionHistory, 0);
+    editor.Send(SetUndoCollection, 0);
+    // Each operation resumes undo collection at its own save-point boundary.
+    return options;
+}
+
 void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     using enum Scintilla::Message;
     // Original EditReplaceDocument plus fvCurFile.Apply: these preferences
@@ -40,6 +62,7 @@ void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     editor.Send(ReleaseDocument, 0, document);
     for (size_t index = 0; index < properties.size(); ++index)
         editor.Send(properties[index].second, static_cast<uintptr_t>(values[index]));
+    editor.Send(SetUndoCollection, 0);
 }
 
 LineEndingCounts CountLineEndings(std::string_view bytes) {
@@ -551,17 +574,10 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
         if (!replacement) return {OpenStatus::Failed, _("Could not create large-file storage.")};
     }
     editor_.Send(SetReadOnly, 0);
-    const auto changeHistory = editor_.Send(GetChangeHistory);
-    editor_.Send(SetChangeHistory, 0);
-    const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
-    editor_.Send(SetUndoSelectionHistory, 0);
-    editor_.Send(SetUndoCollection, 0);
+    const auto history = PauseDocumentHistory(editor_);
     editor_.Send(ClearAll);
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
-    if (replacement) {
-        ReplaceEditorDocument(editor_, replacement);
-        editor_.Send(SetUndoCollection, 0);
-    }
+    if (replacement) ReplaceEditorDocument(editor_, replacement);
     if (raw.empty())
         editor_.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     else {
@@ -575,8 +591,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(GotoPos, 0);
     editor_.Send(SetXOffset, 0);
     editor_.Send(SetSavePoint);
-    editor_.Send(SetChangeHistory, changeHistory);
-    editor_.Send(SetUndoSelectionHistory, selectionHistory);
+    history.Restore(editor_);
     path_ = path;
     fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
@@ -623,19 +638,14 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const auto raw = editor_.RawNativeBytes();
     const auto xOffset = editor_.Send(GetXOffset);
     const auto scrollWidth = editor_.Send(GetScrollWidth);
-    const auto changeHistory = editor_.Send(GetChangeHistory);
-    const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
     const auto document = editor_.Send(CreateDocument, static_cast<uintptr_t>(length + 1), options);
     if (!document) return false;
     editor_.Send(SetReadOnly, 0);
     editor_.Send(Cancel);
-    editor_.Send(SetChangeHistory, 0);
-    editor_.Send(SetUndoSelectionHistory, 0);
-    editor_.Send(SetUndoCollection, 0);
+    const auto history = PauseDocumentHistory(editor_);
     editor_.Send(EmptyUndoBuffer);
     editor_.Send(ClearAll);
     ReplaceEditorDocument(editor_, document);
-    editor_.Send(SetUndoCollection, 0);
     if (raw->empty())
         editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
     else {
@@ -653,8 +663,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
         constexpr int UnreachableSavePoint = -1;
         editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
     }
-    editor_.Send(SetChangeHistory, static_cast<uintptr_t>(changeHistory));
-    editor_.Send(SetUndoSelectionHistory, static_cast<uintptr_t>(selectionHistory));
+    history.Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
     // its horizontal view while clearing the vertical view and selection.
@@ -691,13 +700,9 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
             text = NativeDefaultEncodingText(wxString::FromUTF8(text.data(), text.size())).utf8_string();
         else if (const auto raw = editor_.RawNativeBytes(); !raw->empty())
             text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw));
-        const auto history = editor_.Send(GetChangeHistory);
-        const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
         editor_.Send(SetReadOnly, 0);
         editor_.Send(Cancel);
-        editor_.Send(SetChangeHistory, 0);
-        editor_.Send(SetUndoSelectionHistory, 0);
-        editor_.Send(SetUndoCollection, 0);
+        const auto history = PauseDocumentHistory(editor_);
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(ClearAll);
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
@@ -705,8 +710,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
-        editor_.Send(SetChangeHistory, history);
-        editor_.Send(SetUndoSelectionHistory, selectionHistory);
+        history.Restore(editor_);
     }
     // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
     // Untitled document adopts the format; a named one compares BOM presence.
