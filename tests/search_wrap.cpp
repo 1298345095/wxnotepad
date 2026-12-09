@@ -58,6 +58,22 @@ void WrapAfterDocumentChange(EditorControl& editor) {
                 "confirmed wrap uses the current document length and the original case-sensitive query");
     }
 }
+void ReplaceAfterDocumentChange(EditorControl& editor) {
+    using enum Scintilla::Message;
+    SearchSession search(editor);
+    search.Configure({.query = "new", .replacement = "replacement"});
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("1old"));
+    editor.Send(SetSel, 1, 4);
+    search.SetWrapConfirmation([&](SearchDirection) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("1new"));
+        return true;
+    });
+    const auto result = search.ReplaceOne();
+    Require(!result.changed && result.next && result.next->status == FindStatus::Found && result.next->wrapped &&
+                NativeSearch::Text(&editor) == "1new",
+            "a wrapped match at the old selection is a new candidate, even at the same offsets");
+    NativeSearch::Selection(&editor, 1, 4, "Replace selects the candidate found after confirmation");
+}
 class Feedback final : public wxModalDialogHook {
 public:
     Feedback() { Register(); }
@@ -145,6 +161,7 @@ public:
                 }
                 auto* editor = frame->Editor();
                 WrapAfterDocumentChange(*editor);
+                ReplaceAfterDocumentChange(*editor);
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("oneone one"));
                 NativeSearch::Command(frame, wxID_FIND);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);

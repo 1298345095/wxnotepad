@@ -285,12 +285,24 @@ void SearchSession::SetWrapConfirmation(std::function<bool(SearchDirection)> con
 }
 
 FindResult SearchSession::Find(SearchDirection direction, bool extendSelection) {
-    const auto start = editor_.Send(direction == SearchDirection::Forward ? Scintilla::Message::GetSelectionEnd
-                                                                          : Scintilla::Message::GetSelectionStart);
-    return FindFrom(start, direction, extendSelection);
+    using enum Scintilla::Message;
+    const bool forward = direction == SearchDirection::Forward;
+    const auto start = editor_.Send(forward ? GetSelectionEnd : GetSelectionStart);
+    const auto match = FindTarget(start, direction, !extendSelection);
+    if (match.status != FindStatus::Found) return match;
+    if (extendSelection) {
+        const auto anchor = editor_.Send(forward ? GetSelectionStart : GetSelectionEnd);
+        SelectMatch(match);
+        editor_.Send(EnsureVisible, editor_.Send(LineFromPosition, anchor));
+        editor_.Send(SetSel, anchor, forward ? match.end : match.start);
+        editor_.Send(ScrollCaret);
+    } else {
+        SelectMatch(match);
+    }
+    return match;
 }
 
-FindResult SearchSession::FindFrom(intptr_t start, SearchDirection direction, bool extendSelection) {
+FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, bool allowWrap) {
     const bool forward = direction == SearchDirection::Forward;
     const auto query = QueryBytes();
     if (!query.length()) return {FindStatus::EmptyQuery};
@@ -309,7 +321,7 @@ FindResult SearchSession::FindFrom(intptr_t start, SearchDirection direction, bo
     // EditFindNext/EditFindPrev use the selection endpoint directly, even
     // after an empty match. Let the pinned matcher choose the backward path.
     bool found = search(start, forward ? length : 0);
-    if (!found && request_.wrapAround && !extendSelection && (forward ? start > 0 : start < length)) {
+    if (!found && allowWrap && request_.wrapAround && (forward ? start > 0 : start < length)) {
         if (confirmWrap_ && !confirmWrap_(direction)) return {FindStatus::Cancelled};
         wrapped = true;
         const auto wrapLength = editor_.Send(Message::GetLength);
@@ -321,32 +333,20 @@ FindResult SearchSession::FindFrom(intptr_t start, SearchDirection direction, bo
     if (!found) {
         return {FindStatus::NotFound};
     }
-    if (extendSelection) {
-        const auto anchor = editor_.Send(forward ? Message::GetSelectionStart : Message::GetSelectionEnd);
-        const auto end = editor_.Send(forward ? Message::GetTargetEnd : Message::GetTargetStart);
-        const auto result = SelectTarget(wrapped);
-        editor_.Send(Message::EnsureVisible, editor_.Send(Message::LineFromPosition, anchor));
-        editor_.Send(Message::SetSel, anchor, end);
-        editor_.Send(Message::ScrollCaret);
-        return result;
-    }
-    return SelectTarget(wrapped);
+    return {FindStatus::Found, wrapped, editor_.Send(Message::GetTargetStart), editor_.Send(Message::GetTargetEnd)};
 }
 
-FindResult SearchSession::SelectTarget(bool wrapped) {
+void SearchSession::SelectMatch(const FindResult& match) {
     using enum Scintilla::Message;
-    const auto matchStart = editor_.Send(GetTargetStart);
-    const auto matchEnd = editor_.Send(GetTargetEnd);
-    const auto firstLine = editor_.Send(LineFromPosition, matchStart);
+    const auto firstLine = editor_.Send(LineFromPosition, match.start);
     // The target is end-exclusive. A zero-width match still needs its own line;
     // a match ending at the next line start need not open that line's folds.
-    const auto lastPosition = matchEnd > matchStart ? editor_.Send(PositionBefore, matchEnd) : matchStart;
+    const auto lastPosition = match.end > match.start ? editor_.Send(PositionBefore, match.end) : match.start;
     const auto lastLine = editor_.Send(LineFromPosition, lastPosition);
     for (auto line = firstLine; line <= lastLine; ++line)
         editor_.Send(EnsureVisible, line);
-    editor_.Send(SetSel, matchStart, matchEnd);
+    editor_.Send(SetSel, match.start, match.end);
     editor_.Send(ScrollCaret);
-    return {FindStatus::Found, wrapped, matchStart, matchEnd};
 }
 
 Scintilla::FindOption SearchSession::SearchFlags() const {
@@ -376,21 +376,14 @@ ReplaceOneResult SearchSession::ReplaceNext() {
 
 ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     using enum Scintilla::Message;
-    const auto query = QueryBytes();
-    if (!query.length()) return {false, FindResult{FindStatus::EmptyQuery}};
     const auto start = editor_.Send(GetSelectionStart);
     const auto end = editor_.Send(GetSelectionEnd);
-    editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
-    editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
-    editor_.Send(SetTargetStart, start);
-    editor_.Send(SetTargetEnd, editor_.Send(GetLength));
     // Pinned EditReplace revalidates captures from selection start to EOF.
-    const auto found = editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data()));
-    if (found >= 0 && (found != start || editor_.Send(GetTargetEnd) != end)) {
-        return {false, SelectTarget(false)};
-    }
-    if (found < 0) {
-        return {false, FindFrom(start, SearchDirection::Forward)};
+    const auto match = FindTarget(start, SearchDirection::Forward, true);
+    if (match.status != FindStatus::Found) return {false, match};
+    if (match.wrapped || match.start != start || match.end != end) {
+        SelectMatch(match);
+        return {false, match};
     }
     const auto replacement = ReplacementBytes();
     const auto effect =
