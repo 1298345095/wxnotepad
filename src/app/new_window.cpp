@@ -120,9 +120,7 @@ OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wx
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
         newlyCreated = true;
     }
-    const auto result =
-        OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line, request.column,
-                            {request.LoadSource(newlyCreated), request.changeNotify, std::nullopt});
+    const auto result = OpenRequestedDocument(request, path, newlyCreated);
     if (result.status == OpenStatus::Opened) {
         ApplyStartupFormat(request);
         if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);
@@ -188,6 +186,12 @@ bool EditorFrame::RunAsAdministrator() {
     return true;
 }
 #endif
+
+OpenResult EditorFrame::OpenRequestedDocument(const WindowRequest& request, const wxString& path, bool newlyCreated,
+                                              std::optional<SyntaxLanguage> schemeAlias) {
+    return OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line, request.column,
+                               {request.LoadSource(newlyCreated), request.changeNotify, schemeAlias});
+}
 
 OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                             std::optional<SyntaxLanguage> language, bool readOnly,

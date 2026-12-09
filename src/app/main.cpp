@@ -303,11 +303,8 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
         if (load == StartupLoad::Load || load == StartupLoad::Created) {
-            const auto result =
-                frame->OpenRestartDocument(options.request.startup, options.request.encoding, options.request.scheme,
-                                           options.request.readOnly, options.request.line, options.request.column,
-                                           {options.request.LoadSource(load == StartupLoad::Created),
-                                            options.request.changeNotify, options.schemeAlias});
+            const auto result = frame->OpenRequestedDocument(options.request, options.request.startup,
+                                                             load == StartupLoad::Created, options.schemeAlias);
             if (!CheckStartupClipboardCapture(frame)) return false;
             opened = result.status == OpenStatus::Opened;
             if (!opened) {

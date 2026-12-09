@@ -104,6 +104,8 @@ public:
     bool ExecuteDocument();
     bool OpenDocumentWith();
     void ApplyStartupSearch(const StartupSearch& request, bool jumped);
+    OpenResult OpenRequestedDocument(const WindowRequest& request, const wxString& path, bool newlyCreated,
+                                     std::optional<SyntaxLanguage> schemeAlias = std::nullopt);
     OpenResult OpenRestartDocument(const wxString& path, std::optional<EncodingChoice> encoding,
                                    std::optional<SyntaxLanguage> language, bool readOnly, Scintilla::Position line,
                                    Scintilla::Position column, const RestartDocumentOptions& options = {});
