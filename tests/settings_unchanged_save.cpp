@@ -43,33 +43,39 @@ void UnchangedSave(const wxString& path, const std::filesystem::path& file) {
             "changing a preference back to its loaded value also skips the write");
 }
 
-class DenyRead final {
+class DenyIniAccess final {
 public:
-    explicit DenyRead(const wxString& path) : path_(path) {
+    enum class Operation { Read, Replace };
+    explicit DenyIniAccess(const wxString& path, Operation operation = Operation::Read) {
 #ifdef __WXMSW__
-        handle_ = CreateFileW(path.wc_str(), GENERIC_WRITE, FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        Require(handle_ != INVALID_HANDLE_VALUE, "deny subsequent INI readers with the real Windows sharing mode");
+        const bool denyRead = operation == Operation::Read;
+        handle_ = CreateFileW(path.wc_str(), denyRead ? GENERIC_WRITE : GENERIC_READ,
+                              denyRead ? FILE_SHARE_WRITE | FILE_SHARE_DELETE : FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+        Require(handle_ != INVALID_HANDLE_VALUE, "restrict INI access with the real Windows sharing mode");
 #else
-        Require(stat(path.fn_str(), &before_) == 0 && chmod(path.fn_str(), S_IWUSR) == 0,
-                "deny subsequent INI readers with the real owner permissions");
+        // wxTempFile creates the replacement alongside the readable INI.
+        path_ = operation == Operation::Read ? path : wxFileName(path).GetPath();
+        Require(stat(path_.fn_str(), &before_) == 0 &&
+                    chmod(path_.fn_str(), operation == Operation::Read ? S_IWUSR : S_IRUSR | S_IXUSR) == 0,
+                "restrict INI access with the real owner permissions");
 #endif
     }
-    ~DenyRead() {
+    ~DenyIniAccess() {
 #ifdef __WXMSW__
         CloseHandle(handle_);
 #else
         chmod(path_.fn_str(), before_.st_mode);
 #endif
     }
-    DenyRead(const DenyRead&) = delete;
-    DenyRead& operator=(const DenyRead&) = delete;
+    DenyIniAccess(const DenyIniAccess&) = delete;
+    DenyIniAccess& operator=(const DenyIniAccess&) = delete;
 
 private:
-    wxString path_;
 #ifdef __WXMSW__
     HANDLE handle_ = INVALID_HANDLE_VALUE;
 #else
+    wxString path_;
     struct stat before_{};
 #endif
 };
@@ -97,7 +103,7 @@ void UnchangedHistory(const std::filesystem::path& directory) {
     const auto before = TestFiles::Bytes(file);
     const auto beforeTime = std::filesystem::last_write_time(file);
     {
-        const DenyRead denied(path);
+        const DenyIniAccess denied(path);
         Require(settings.Save(false), "unchanged unquoted history after F7 does not reopen the INI");
     }
     Require(TestFiles::Bytes(file) == before && std::filesystem::last_write_time(file) == beforeTime,
@@ -113,7 +119,7 @@ void UnchangedHistory(const std::filesystem::path& directory) {
             "a real history change retains both paths and the established quoted save format");
     settings.RemoveRecentFile(0);
     {
-        const DenyRead denied(path);
+        const DenyIniAccess denied(path);
         Require(settings.Save(false), "an immediately removed recent file does not trigger another INI read");
     }
     settings.AddRecentFile(added);
@@ -122,10 +128,60 @@ void UnchangedHistory(const std::filesystem::path& directory) {
             "an immediate removal leaves an unrelated new recent file pending");
 }
 
+void RetryHistoryChanges(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "retry-history.ini");
+    const auto first = TestFiles::Filename(directory / "first.txt");
+    const auto second = TestFiles::Filename(directory / "second.txt");
+    const auto external = TestFiles::Filename(directory / "external.txt");
+    SettingsStore settings(path);
+    settings.values.saveRecentFiles = true;
+    settings.values.saveFindReplace = true;
+    settings.AddRecentFile(first);
+    settings.AddRecentFile(second);
+    settings.values.recentFind = {"old query"};
+    settings.values.recentReplace = {"old replacement"};
+    Require(settings.Save(false), "seed all three histories");
+    {
+        const DenyIniAccess denied(path);
+        settings.RemoveRecentFile(0);
+        settings.ClearSearchHistory(false);
+        settings.ClearSearchHistory(true);
+        Require(settings.values.recentFiles == std::vector<wxString>{first} && settings.values.recentFind.empty() &&
+                    settings.values.recentReplace.empty(),
+                "history commands take effect in memory while the INI is unreadable");
+    }
+    SettingsStore other(path);
+    other.AddRecentFile(external);
+    other.values.recentFind.insert(other.values.recentFind.begin(), "external query");
+    Require(other.Save(false), "another instance saves its entries before the retry");
+    settings.values.recentFind = {"new query"};
+    Require(settings.Save(true) && SettingsStore(path).values.recentFiles == other.values.recentFiles,
+            "an explicit preference save leaves the history commands pending");
+    Require(settings.Save(false), "retry history commands and merge new entries");
+    const SettingsStore restarted(path);
+    Require(restarted.values.recentFiles == std::vector<wxString>({first, external}) &&
+                restarted.values.recentFind == std::vector<wxString>({"new query", "external query"}) &&
+                restarted.values.recentReplace.empty(),
+            "retry removes old entries while preserving subsequent local and external entries");
+    {
+        const DenyIniAccess denied(path);
+        Require(settings.Save(false), "a completed retry no longer reopens the INI");
+    }
+    {
+        const DenyIniAccess denied(path, DenyIniAccess::Operation::Replace);
+        settings.ClearRecentFiles(first);
+        Require(!settings.Save(false) && SettingsStore(path).values.recentFiles == restarted.values.recentFiles,
+                "a failed replacement keeps the readable INI intact and the clear pending");
+    }
+    settings.AddRecentFile(second);
+    Require(settings.Save(false) && SettingsStore(path).values.recentFiles == std::vector<wxString>({second, first}),
+            "a retried clear keeps the current file and a subsequently reopened file");
+}
+
 void NoReadAndRetry(const wxString& path, const std::filesystem::path& file) {
     SettingsStore settings(path);
     {
-        const DenyRead denied(path);
+        const DenyIniAccess denied(path);
         Require(settings.Save(false), "unchanged save does not reopen the INI for reading");
         settings.values.wordWrap = false;
         Require(!settings.Save(false), "a real change still rejects an unreadable INI");
@@ -147,7 +203,7 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
     settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
     Require(settings.Save(false), "window and dialog geometry is persisted");
     {
-        const DenyRead denied(path);
+        const DenyIniAccess denied(path);
         settings.CaptureWindowPosition(window);
         settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
         Require(settings.Save(false), "identical captured positions do not reopen the INI");
@@ -168,7 +224,7 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
                 restarted.values.recentReplace == settings.values.recentReplace &&
                 restarted.values.recentFiles == settings.values.recentFiles,
             "search, replacement and file history retain their independent persistence");
-    const DenyRead denied(path);
+    const DenyIniAccess denied(path);
     Require(settings.Save(false), "saved histories do not cause another INI read");
 }
 
@@ -192,6 +248,61 @@ void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file
     Require(fresh.Save(true) && std::filesystem::is_regular_file(missing), "explicit F7 still creates a missing INI");
 }
 
+void ConcurrentViewPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-view.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nWordWrap=1\nShowToolbar=1\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.wordWrap = false;
+    Require(first.Save(false), "the first window saves its wrap setting");
+    second.values.showToolbar = false;
+    Require(second.Save(false), "the second window saves its toolbar setting");
+    SettingsStore reopened(path);
+    Require(!reopened.values.wordWrap && !reopened.values.showToolbar,
+            "saving the toolbar preserves the other window's wrap change");
+    second.values.saveSettings = false;
+    second.values.wordWrapMode = std::to_underlying(Scintilla::Wrap::Char);
+    Require(second.Save(false) && SettingsStore(path).values.wordWrapMode == reopened.values.wordWrapMode,
+            "disabled automatic preference saving retains the stored wrap mode");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "enabling automatic saving persists deferred changes");
+    const SettingsStore enabled(path);
+    Require(!enabled.values.wordWrap && enabled.values.wordWrapMode == second.values.wordWrapMode,
+            "deferred wrap changes merge independently of other windows' changes");
+    Require(second.Save(true) && SettingsStore(path).values.wordWrap,
+            "explicit Save Settings Now writes the current window's complete preferences");
+}
+
+void ViewNormalization(const std::filesystem::path& directory) {
+    const auto file = directory / "view-normalization.ini";
+    const std::string original = "[Settings]\nEndAtLastLine=1\n";
+    TestFiles::WriteBytes(file, original);
+    const auto path = TestFiles::Filename(file);
+    SettingsStore settings(path);
+    {
+        const DenyIniAccess denied(path);
+        Require(settings.Save(false), "an unchanged imported default does not reopen the INI");
+    }
+    Require(TestFiles::Bytes(file) == original, "an unchanged imported default retains its original representation");
+    SettingsStore other(path);
+    settings.values.showToolbar = false;
+    IniDocument stored(path);
+    Require(settings.Save(false) && stored.Load() && !stored.FindValue("EndAtLastLine", "Settings"),
+            "a real preference save removes an unchanged explicitly stored default");
+    other.values.endAtLastLine = 3;
+    Require(other.Save(false), "another window saves a distinct scroll mode");
+    settings.values.showStatusbar = false;
+    Require(settings.Save(false) && stored.Load() && stored.ReadInt("EndAtLastLine", -1) == 3,
+            "normalization preserves the other window's changed scroll mode");
+    {
+        const DenyIniAccess denied(path);
+        Require(settings.Save(false), "a completed merged save still skips unchanged INI access");
+    }
+    Require(settings.Save(true) && stored.Load() && !stored.FindValue("EndAtLastLine", "Settings"),
+            "explicit save still writes this window's complete view preferences");
+}
+
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
     const auto check = [&](auto group, auto field, const auto& value, const char* message) {
@@ -202,7 +313,7 @@ void PreferenceGroups(const std::filesystem::path& directory) {
         Require(settings.Save(false), "an isolated nested preference change is saved automatically");
         const SettingsStore restarted(path);
         Require(std::invoke(group, restarted.values).*field == value, message);
-        const DenyRead denied(path);
+        const DenyIniAccess denied(path);
         Require(settings.Save(false), "the saved nested preference does not trigger another INI read");
     };
     check(&OriginalSettings::printing, &PrintOptions::header, PrintHeader::Blank, "print header survives restart");
@@ -299,7 +410,7 @@ void LoadOnlyPreference(const std::filesystem::path& directory) {
     settings.values.encoding.noFileVariables = false;
     Require(settings.Save(false) && SettingsStore(path).values.encoding.noFileVariables,
             "a temporary runtime override preserves the stored load-only preference");
-    const DenyRead denied(path);
+    const DenyIniAccess denied(path);
     Require(settings.Save(false), "a saved runtime override does not repeatedly reopen the INI");
 }
 } // namespace
@@ -318,8 +429,11 @@ public:
                 UnchangedSave(path, file);
             NoReadAndRetry(path, file);
             UnchangedHistory(file.parent_path());
+            RetryHistoryChanges(file.parent_path());
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
+            ConcurrentViewPreferences(file.parent_path());
+            ViewNormalization(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());

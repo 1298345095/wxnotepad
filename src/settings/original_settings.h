@@ -3,11 +3,10 @@
 #include "settings/original_settings_constants.h"
 #include "settings/indentation_preferences.h"
 #include "editor/font_settings.h"
-#include "editor/color_calltip_mode.h"
+#include "settings/view_preferences.h"
 #include "editor/comment_commands.h"
 #include <utility>
 #include "settings/ui_language.h"
-#include "editor/display_units.h"
 #include "document/encoding/encoding_detection.h"
 #include "editor/caret_appearance.h"
 #include "editor/word_completion.h"
@@ -25,10 +24,7 @@ enum class ColorMode { System = 0, Light = 1, Dark = 2 };
 enum class TitlePathNameFormat { NameOnly = 0, NameFirst = 1, FullPath = 2 };
 enum class SelectionAction : unsigned char { Google, Bing, Wikipedia, Custom1, Custom2 };
 
-// Defaults and INI names follow Notepad4 89b8b36, Notepad4.cpp::LoadSettings.
-struct OriginalSettings {
-    static constexpr auto DefaultToolbarButtons =
-        "22 3 0 1 27 2 0 4 18 19 0 5 6 0 7 8 9 20 0 10 11 0 12 0 24 0 13 14 0 15 16 0 17";
+struct OriginalSettings : ViewPreferences {
     FontSettings fonts;
     ColorMode colorMode = ColorMode::System;
     SyntaxExtensions schemeExtensions;
@@ -44,32 +40,10 @@ struct OriginalSettings {
     wxString defaultDirectory;
     int runCommandWidthDIP = 0;
     uint16_t uiLanguage = UILanguage::System;
-    bool showMenu = true;
-    bool showToolbar = true;
-    bool alwaysOnTop = false;
-    bool minimizeToTray = false;
-    TransparentMode transparentMode = TransparentMode::Off;
     int opacityLevel = 75;
-    int autoScaleToolbar = DisplayUnits::DefaultDpi;
-    wxString toolbarButtons = DefaultToolbarButtons;
     wxString toolbarImage;
-    bool showStatusbar = true;
-    int fullScreenMode = FullScreenMode_Default;
     EscapeFunction escapeFunction = EscapeFunction::None;
     TitlePathNameFormat pathNameFormat = TitlePathNameFormat::NameFirst;
-    bool wordWrap = true;
-    int wordWrapMode = std::to_underlying(Scintilla::Wrap::Auto);
-    WrapContinuationIndent wordWrapIndent = WrapContinuationIndent::None;
-    bool wordWrapSelectSubLine = false;
-    int endAtLastLine = 1;
-    bool showLineNumbers = true;
-    bool showBookmarkMargin = false;
-    int changeHistoryMarker = 0;
-    bool matchBraces = true;
-    bool showCodeFolding = true;
-    bool highlightCurrentBlock = true;
-    bool viewWhiteSpace = false;
-    bool showIndentGuides = false;
     bool simpleIndentGuides = false;
     bool autoSelect = true;
     int defaultScheme = 0;
@@ -91,7 +65,6 @@ struct OriginalSettings {
     bool windowLayoutRTL = false;
     bool useInlineIME = true;
     CaretAppearance caret;
-    int highlightCurrentLine = 12;
     int longLinesLimit = 80;
     bool markLongLines = false;
     int longLineMode = 1;
@@ -117,12 +90,5 @@ struct OriginalSettings {
     IndentationPreferences indentation;
     wxString dateTimeShort;
     wxString dateTimeLong;
-    bool viewEOLs = false;
-    bool showUnicodeControlCharacter = false;
-    ColorCallTipMode showCallTip = ColorCallTipMode::Off;
-    bool showWordWrapSymbols = false;
-    int wordWrapSymbols = 2;
-    // wxnotepad opt-in; false retains original growth-only width tracking.
-    bool autoShrinkScrollWidth = false;
     bool operator==(const OriginalSettings&) const = default;
 };

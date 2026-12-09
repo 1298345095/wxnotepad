@@ -50,6 +50,16 @@
 #endif
 
 namespace {
+SyntaxDetectionOptions DetectionOptions(const OriginalSettings& settings) {
+    return {.autoSelect = settings.autoSelect,
+            .noCgiGuess = settings.noCgiGuess,
+            .noHtmlGuess = settings.noHtmlGuess,
+            .defaultLanguage = SyntaxFromOriginalSchemeId(settings.defaultScheme).value_or(SyntaxLanguage::PlainText),
+            .extensions = settings.schemeExtensions,
+            .favoriteSchemes = settings.favoriteSchemes,
+            .noAutoDetection = settings.noAutoDetection};
+}
+
 wxString DocumentEncodingLabel(const DocumentSession& document) {
     const auto encoding = document.Encoding();
     const auto& info = FindFileEncodingInfo(encoding);
@@ -88,15 +98,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
       memoryPreferences_(settings ? nullptr : std::make_unique<OriginalSettings>()),
       preferences_(settings ? settings->values : *memoryPreferences_), editor_(CreateInitialEditor()),
       alwaysOnTopOverride_(alwaysOnTopOverride), indentation_(Preferences().indentation), wordWrap_(*editor_),
-      document_(*editor_, Preferences().encoding,
-                settings ? SyntaxDetectionOptions{settings->values.autoSelect, settings->values.noCgiGuess,
-                                                  settings->values.noHtmlGuess,
-                                                  SyntaxFromOriginalSchemeId(settings->values.defaultScheme)
-                                                      .value_or(SyntaxLanguage::PlainText),
-                                                  settings->values.schemeExtensions, settings->values.favoriteSchemes,
-                                                  settings->values.noAutoDetection}
-                         : SyntaxDetectionOptions{},
-                Preferences().autoSave),
+      document_(*editor_, Preferences().encoding, DetectionOptions(Preferences()), Preferences().autoSave),
       fileWatchingOptions_(Preferences().fileWatching),
       fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
 #ifdef __WXGTK__
@@ -808,10 +810,7 @@ void EditorFrame::UpdateDocumentState() {
 void EditorFrame::ShowSyntaxScheme(bool favorite) {
     auto& preferences = Preferences();
     const auto language = ChooseSyntaxScheme(this, document_.Language(), preferences, favorite);
-    document_.SetSyntaxDetectionOptions(
-        {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
-         SyntaxFromOriginalSchemeId(preferences.defaultScheme).value_or(SyntaxLanguage::PlainText),
-         preferences.schemeExtensions, preferences.favoriteSchemes, preferences.noAutoDetection});
+    document_.SetSyntaxDetectionOptions(DetectionOptions(preferences));
     if (language == SyntaxLanguage::Csv) {
         if (document_.Language() != SyntaxLanguage::Csv) ChooseCsvLanguage();
     } else if (language)
@@ -827,10 +826,7 @@ void EditorFrame::CustomizeStyles() {
         RefreshColorMode();
     else
         editor_->SetFontSettings(preferences.fonts);
-    document_.SetSyntaxDetectionOptions(
-        {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
-         SyntaxFromOriginalSchemeId(preferences.defaultScheme).value_or(SyntaxLanguage::PlainText),
-         preferences.schemeExtensions, preferences.favoriteSchemes, preferences.noAutoDetection});
+    document_.SetSyntaxDetectionOptions(DetectionOptions(preferences));
     editor_->SetFocus();
 }
 

@@ -102,8 +102,8 @@ private:
     std::function<bool(SearchDirection)> confirmWrap_;
     Scintilla::FindOption SearchFlags() const;
     bool UsesRegex() const;
-    FindResult SelectTarget(bool wrapped);
-    FindResult FindFrom(intptr_t start, SearchDirection direction, bool extendSelection = false);
+    void SelectMatch(const FindResult& match);
+    FindResult FindTarget(intptr_t start, SearchDirection direction, bool allowWrap);
     ReplaceOneResult ReplaceOne(bool applyReplacement);
     ReplaceAllResult ReplaceRange(bool inSelection);
 };

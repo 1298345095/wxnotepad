@@ -6,7 +6,6 @@
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
 #include <utility>
-#include "search/search_limits.h"
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
 #include <wx/ffile.h>
@@ -146,56 +145,18 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     recentFileCapacity_ = values.maxRecentFiles;
     values.relativeFileMRU = document_.ReadBool("RelativeFileMRU", true, "Settings2");
     values.portableMyDocs = document_.ReadBool("PortableMyDocs", values.relativeFileMRU, "Settings2");
-    if (values.saveRecentFiles) values.recentFiles = ReadRecentFiles();
-    values.showMenu = document_.ReadBool("ShowMenu", defaults.showMenu);
-    values.showToolbar = document_.ReadBool("ShowToolbar", defaults.showToolbar);
-    values.alwaysOnTop = document_.ReadBool("AlwaysOnTop", defaults.alwaysOnTop);
-    values.minimizeToTray = document_.ReadBool("MinimizeToTray", defaults.minimizeToTray);
-    values.transparentMode = static_cast<TransparentMode>(
-        document_.ReadInt("TransparentMode", std::to_underlying(defaults.transparentMode)));
+    if (values.saveRecentFiles) values.recentFiles = ReadHistory(recentFiles_);
+    ViewPreferencesIO::Read(document_, values);
     const int opacity = document_.ReadInt("OpacityLevel", defaults.opacityLevel, "Settings2");
     values.opacityLevel = opacity >= 0 && opacity <= 100 ? opacity : defaults.opacityLevel;
-    values.autoScaleToolbar = document_.ReadInt("AutoScaleToolbar", defaults.autoScaleToolbar);
-    values.toolbarButtons = document_.ReadString("ToolbarButtons", defaults.toolbarButtons);
     values.toolbarImage = document_.ReadString("ToolbarImage", {}, "Settings2");
-    values.showStatusbar = document_.ReadBool("ShowStatusbar", defaults.showStatusbar);
-    values.fullScreenMode = document_.ReadInt("FullScreenMode", defaults.fullScreenMode);
     values.escapeFunction = static_cast<EscapeFunction>(
         std::clamp(document_.ReadInt("EscFunction", std::to_underlying(defaults.escapeFunction)),
                    std::to_underlying(EscapeFunction::None), std::to_underlying(EscapeFunction::Exit)));
     values.pathNameFormat = static_cast<TitlePathNameFormat>(std::clamp(
         document_.ReadInt("PathNameFormat", std::to_underlying(defaults.pathNameFormat)),
         std::to_underlying(TitlePathNameFormat::NameOnly), std::to_underlying(TitlePathNameFormat::FullPath)));
-    values.wordWrap = document_.ReadBool("WordWrap", defaults.wordWrap);
-    values.wordWrapMode =
-        std::clamp(document_.ReadInt("WordWrapMode", defaults.wordWrapMode), std::to_underlying(Scintilla::Wrap::Word),
-                   std::to_underlying(Scintilla::Wrap::Auto));
-    values.wordWrapIndent = static_cast<WrapContinuationIndent>(std::clamp(
-        document_.ReadInt("WordWrapIndent", std::to_underlying(defaults.wordWrapIndent)),
-        std::to_underlying(WrapContinuationIndent::None), std::to_underlying(WrapContinuationIndent::DeepIndent)));
-    values.wordWrapSelectSubLine = document_.ReadBool("WordWrapSelectSubLine", defaults.wordWrapSelectSubLine);
-    values.endAtLastLine = std::clamp(document_.ReadInt("EndAtLastLine", defaults.endAtLastLine), 0, 4);
-    values.autoShrinkScrollWidth =
-        document_.ReadBool("AutoShrinkScrollWidth", defaults.autoShrinkScrollWidth, "wxnotepad");
-    values.showLineNumbers = document_.ReadBool("ShowLineNumbers", defaults.showLineNumbers);
-    values.showBookmarkMargin = document_.ReadBool("ShowBookmarkMargin", defaults.showBookmarkMargin);
-    values.changeHistoryMarker = document_.ReadInt("ChangeHistoryMarker", defaults.changeHistoryMarker);
-    values.matchBraces = document_.ReadBool("MatchBraces", defaults.matchBraces);
-    values.showCodeFolding = document_.ReadBool("ShowCodeFolding", defaults.showCodeFolding);
-    values.highlightCurrentBlock = document_.ReadBool("HighlightCurrentBlock", defaults.highlightCurrentBlock);
-    values.viewWhiteSpace = document_.ReadBool("ViewWhiteSpace", defaults.viewWhiteSpace);
-    values.showIndentGuides = document_.ReadBool("ShowIndentGuides", defaults.showIndentGuides);
     values.simpleIndentGuides = document_.ReadBool("SimpleIndentGuides", defaults.simpleIndentGuides, "Settings2");
-    values.viewEOLs = document_.ReadBool("ViewEOLs", defaults.viewEOLs);
-    values.showUnicodeControlCharacter =
-        document_.ReadBool("ShowUnicodeControlCharacter", defaults.showUnicodeControlCharacter);
-    const int callTipMode = document_.ReadInt("ShowCallTip", std::to_underlying(defaults.showCallTip));
-    if (callTipMode >= std::to_underlying(ColorCallTipMode::Off) &&
-        callTipMode <= std::to_underlying(ColorCallTipMode::ABGR))
-        values.showCallTip = static_cast<ColorCallTipMode>(callTipMode);
-    values.showWordWrapSymbols = document_.ReadBool("ShowWordWrapSymbols", defaults.showWordWrapSymbols);
-    const int wrapSymbols = std::clamp(document_.ReadInt("WordWrapSymbols", defaults.wordWrapSymbols), 0, 32);
-    values.wordWrapSymbols = std::min(wrapSymbols % 10, 2) + (wrapSymbols / 10) * 10;
     values.autoSelect = document_.ReadBool("AutoSelect", defaults.autoSelect, "Styles");
     values.defaultScheme = document_.ReadInt("DefaultScheme", defaults.defaultScheme, "Styles");
     values.favoriteSchemes = document_.ReadString("FavoriteSchemes", {}, "Styles");
@@ -245,8 +206,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.caret.overstrikeBlock = caretStyle >= 10;
     values.caret.lineWidth = std::clamp(caretStyle % 10, 0, 3);
     values.caret.blinkPeriod = document_.ReadInt("CaretBlinkPeriod", defaults.caret.blinkPeriod);
-    const int currentLine = document_.ReadInt("HighlightCurrentLine", defaults.highlightCurrentLine);
-    values.highlightCurrentLine = std::clamp(currentLine % 10, 0, 2) + (currentLine >= 10 ? 10 : 0);
     values.longLinesLimit = std::clamp(document_.ReadInt("LongLinesLimit", defaults.longLinesLimit), 0,
                                        OriginalSettingLimits::MaxLongLineColumn);
     values.markLongLines = document_.ReadBool("MarkLongLines", defaults.markLongLines);
@@ -265,8 +224,8 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         findOpacity >= 0 && findOpacity <= 100 ? findOpacity : defaults.findReplaceOpacityLevel;
     if (values.saveFindReplace) {
         values.findReplaceFlag = document_.ReadInt("FindReplaceFlag", defaults.findReplaceFlag);
-        values.recentFind = document_.ReadHistory("Recent Find", SearchLimits::HistoryEntries);
-        values.recentReplace = document_.ReadHistory("Recent Replace", SearchLimits::HistoryEntries);
+        values.recentFind = ReadHistory(recentFind_);
+        values.recentReplace = ReadHistory(recentReplace_);
     }
     values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
     values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
@@ -282,7 +241,10 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedFonts_ = values.fonts;
     ReadSchemeExtensions(document_, values);
     loadedExtensions_ = values.schemeExtensions;
-    if (loaded) savedValues_ = values;
+    if (loaded) {
+        savedValues_ = values;
+        savedView_ = values;
+    }
 }
 
 void SettingsStore::WriteExtensions() {
@@ -392,67 +354,7 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 #endif
 }
 
-std::vector<wxString> SettingsStore::ReadRecentFiles() const {
-    auto history = document_.ReadHistory("Recent Files", recentFileCapacity_, true);
-    for (auto& path : history)
-        path = RecentFiles::ExpandPath(path);
-    return history;
-}
-
-void SettingsStore::WriteRecentFiles(const std::vector<wxString>& history) {
-    std::vector<wxString> portable;
-    portable.reserve(history.size());
-    for (const auto& path : history)
-        portable.push_back(RecentFiles::PortablePath(path, values.relativeFileMRU, values.portableMyDocs));
-    document_.ReplaceHistorySection("Recent Files", portable);
-}
-
-void SettingsStore::AddRecentFile(const wxString& path) {
-    RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
-}
-
-void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
-    RecentFiles::ClearKeepingCurrent(values.recentFiles, currentPath);
-    if (values.saveRecentFiles && document_.Load()) {
-        WriteRecentFiles({});
-        if (document_.Save() && savedValues_) savedValues_->recentFiles.clear();
-    }
-}
-
-void SettingsStore::ClearSearchHistory(bool replacement) {
-    (replacement ? values.recentReplace : values.recentFind).clear();
-    // Original MRUList::Empty(bSaveFindReplace) removes just this section
-    // immediately, independently of ordinary preference/exit saving.
-    if (values.saveFindReplace && document_.Load()) {
-        document_.ReplaceHistorySection(replacement ? "Recent Replace" : "Recent Find", {});
-        if (document_.Save() && savedValues_)
-            (replacement ? savedValues_->recentReplace : savedValues_->recentFind).clear();
-    }
-}
-
-void SettingsStore::RemoveRecentFile(size_t index) {
-    const auto removed = RecentFiles::RemoveAt(values.recentFiles, index);
-    if (removed && document_.Load()) {
-        auto stored = ReadRecentFiles();
-        const auto matches = [&removed](const auto& path) { return RecentFiles::Equal(path, *removed); };
-        std::erase_if(stored, matches);
-        WriteRecentFiles(stored);
-        if (document_.Save() && savedValues_) std::erase_if(savedValues_->recentFiles, matches);
-    }
-}
-
-void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<wxString>& history) {
-    if (history.empty()) return;
-    auto merged = document_.ReadHistory(sectionName, SearchLimits::HistoryEntries);
-    for (auto item = history.rbegin(); item != history.rend(); ++item) {
-        std::erase(merged, *item);
-        merged.insert(merged.begin(), *item);
-    }
-    if (merged.size() > SearchLimits::HistoryEntries) merged.resize(SearchLimits::HistoryEntries);
-    document_.ReplaceHistorySection(sectionName, merged);
-}
-
-bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
+bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writeAll) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
         WriteFindReplacePositions();
@@ -464,6 +366,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     }
     if (!SaveStyleProfile()) return false;
     WriteExtensions();
+    ViewPreferencesIO::Write(document_, values, !writeAll && savedView_ ? &*savedView_ : nullptr);
     document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
     document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
                           true);
@@ -496,44 +399,10 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
                        static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
                                         static_cast<unsigned>(values.saveRecentFiles)),
                        RecentFiles::MinimumCapacity << 1);
-    document_.WriteBool("ShowMenu", values.showMenu, defaults.showMenu);
-    document_.WriteBool("ShowToolbar", values.showToolbar, defaults.showToolbar);
-    document_.WriteBool("AlwaysOnTop", values.alwaysOnTop, defaults.alwaysOnTop);
-    document_.WriteBool("MinimizeToTray", values.minimizeToTray, defaults.minimizeToTray);
-    document_.WriteInt("TransparentMode", std::to_underlying(values.transparentMode),
-                       std::to_underlying(defaults.transparentMode));
-    // Original OpacityLevel is a Settings2 load-only setting. Preserve its
-    // literal stored value, including an invalid value using the default at runtime.
-    document_.WriteInt("AutoScaleToolbar", values.autoScaleToolbar, defaults.autoScaleToolbar);
-    document_.WriteString("ToolbarButtons", values.toolbarButtons, defaults.toolbarButtons);
-    document_.WriteBool("ShowStatusbar", values.showStatusbar, defaults.showStatusbar);
-    document_.WriteInt("FullScreenMode", values.fullScreenMode, defaults.fullScreenMode);
     document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
                        std::to_underlying(defaults.escapeFunction));
     document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
                        std::to_underlying(defaults.pathNameFormat));
-    document_.WriteBool("WordWrap", values.wordWrap, defaults.wordWrap);
-    document_.WriteInt("WordWrapMode", values.wordWrapMode, defaults.wordWrapMode);
-    document_.WriteInt("WordWrapIndent", std::to_underlying(values.wordWrapIndent),
-                       std::to_underlying(defaults.wordWrapIndent));
-    document_.WriteBool("WordWrapSelectSubLine", values.wordWrapSelectSubLine, defaults.wordWrapSelectSubLine);
-    document_.WriteInt("EndAtLastLine", values.endAtLastLine, defaults.endAtLastLine);
-    document_.WriteBool("AutoShrinkScrollWidth", values.autoShrinkScrollWidth, defaults.autoShrinkScrollWidth,
-                        "wxnotepad");
-    document_.WriteBool("ShowLineNumbers", values.showLineNumbers, defaults.showLineNumbers);
-    document_.WriteBool("ShowBookmarkMargin", values.showBookmarkMargin, defaults.showBookmarkMargin);
-    document_.WriteInt("ChangeHistoryMarker", values.changeHistoryMarker, defaults.changeHistoryMarker);
-    document_.WriteBool("MatchBraces", values.matchBraces, defaults.matchBraces);
-    document_.WriteBool("ShowCodeFolding", values.showCodeFolding, defaults.showCodeFolding);
-    document_.WriteBool("HighlightCurrentBlock", values.highlightCurrentBlock, defaults.highlightCurrentBlock);
-    document_.WriteBool("ViewWhiteSpace", values.viewWhiteSpace, defaults.viewWhiteSpace);
-    document_.WriteBool("ShowIndentGuides", values.showIndentGuides, defaults.showIndentGuides);
-    document_.WriteBool("ViewEOLs", values.viewEOLs, defaults.viewEOLs);
-    document_.WriteBool("ShowUnicodeControlCharacter", values.showUnicodeControlCharacter,
-                        defaults.showUnicodeControlCharacter);
-    document_.WriteInt("ShowCallTip", std::to_underlying(values.showCallTip), std::to_underlying(defaults.showCallTip));
-    document_.WriteBool("ShowWordWrapSymbols", values.showWordWrapSymbols, defaults.showWordWrapSymbols);
-    document_.WriteInt("WordWrapSymbols", values.wordWrapSymbols, defaults.wordWrapSymbols);
     document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
     document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
     document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
@@ -559,7 +428,6 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
                            (values.caret.blockAfterSelection ? 100 : 0),
                        defaults.caret.lineWidth);
     document_.WriteInt("CaretBlinkPeriod", values.caret.blinkPeriod, defaults.caret.blinkPeriod);
-    document_.WriteInt("HighlightCurrentLine", values.highlightCurrentLine, defaults.highlightCurrentLine);
     document_.WriteInt("LongLinesLimit", values.longLinesLimit, defaults.longLinesLimit);
     document_.WriteBool("MarkLongLines", values.markLongLines, defaults.markLongLines);
     document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
@@ -600,6 +468,7 @@ FindReplacePosition ReadFindReplacePosition(const IniDocument& document, const w
 
 bool SettingsStore::HasPendingChanges() const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
+    if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
     if (values.saveFindReplace &&
         (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
         return true;
@@ -647,35 +516,36 @@ bool SettingsStore::Save(bool explicitSave) {
     if (!explicitSave && !HasPendingChanges()) return true;
     savePending_ = true;
     const OriginalSettings defaults;
-    if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
+    const bool existing = wxFileExists(document_.Path());
+    if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
     if (!document_.Load()) return false;
     document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
     if (values.saveSettings || explicitSave) {
-        if (!WritePreferences(defaults)) return false;
+        if (!WritePreferences(defaults, explicitSave || !existing)) return false;
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.
-    if (!explicitSave && values.saveFindReplace) {
-        WriteHistory("Recent Find", values.recentFind);
-        WriteHistory("Recent Replace", values.recentReplace);
-    }
-    // MRUList::MergeSave re-reads disk and adds this process oldest to newest.
-    // It saves independently of SaveSettings and leaves stored history alone when disabled.
-    if (!explicitSave && values.saveRecentFiles && !values.recentFiles.empty()) {
-        auto merged = ReadRecentFiles();
-        for (auto item = values.recentFiles.rbegin(); item != values.recentFiles.rend(); ++item)
-            RecentFiles::Add(merged, *item, recentFileCapacity_);
-        values.recentFiles = std::move(merged);
-        WriteRecentFiles(values.recentFiles);
+    std::optional<HistoryEntries> mergedFiles;
+    if (!explicitSave) {
+        MergeHistory(recentFind_, values.saveFindReplace);
+        MergeHistory(recentReplace_, values.saveFindReplace);
+        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
     }
     const bool saved = document_.Save();
     if (saved && (values.saveSettings || explicitSave)) {
+        savedView_ = values;
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }
     if (saved) {
+        if (!explicitSave) {
+            if (mergedFiles && values.saveRecentFiles) values.recentFiles = std::move(*mergedFiles);
+            ConfirmHistoryRemovals(recentFiles_);
+            ConfirmHistoryRemovals(recentFind_);
+            ConfirmHistoryRemovals(recentReplace_);
+        }
         RememberSavedValues(explicitSave);
         savePending_ = false;
     }

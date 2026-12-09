@@ -41,6 +41,8 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
+    // A save with SaveSettings off can acknowledge runtime changes without writing view preferences.
+    std::optional<ViewPreferences> savedView_;
     bool savePending_ = false;
     bool HasPendingChanges() const;
     void RememberSavedValues(bool explicitSave);
@@ -56,10 +58,25 @@ private:
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
     bool SaveStyleProfile();
-    bool WritePreferences(const OriginalSettings& defaults);
+    bool WritePreferences(const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
-    std::vector<wxString> ReadRecentFiles() const;
-    void WriteRecentFiles(const std::vector<wxString>& history);
-    void WriteHistory(const wxString& sectionName, const std::vector<wxString>& history);
+    using HistoryEntries = std::vector<wxString>;
+    struct HistorySection {
+        const char* name;
+        HistoryEntries OriginalSettings::* entries;
+        HistoryEntries removed{};
+        bool IsFileHistory() const { return entries == &OriginalSettings::recentFiles; }
+        bool IsRemoved(const wxString& item) const;
+        void MarkRemoved(const HistoryEntries& items);
+        void EraseRemoved(HistoryEntries& items) const;
+    };
+    HistorySection recentFiles_{"Recent Files", &OriginalSettings::recentFiles};
+    HistorySection recentFind_{"Recent Find", &OriginalSettings::recentFind};
+    HistorySection recentReplace_{"Recent Replace", &OriginalSettings::recentReplace};
+    HistoryEntries ReadHistory(const HistorySection& section) const;
+    void WriteHistory(const HistorySection& section, const HistoryEntries& items);
+    void RemoveStoredHistory(HistorySection& section, const wxString* singleFile = nullptr);
+    void ConfirmHistoryRemovals(HistorySection& section);
+    std::optional<HistoryEntries> MergeHistory(const HistorySection& section, bool enabled);
 };
