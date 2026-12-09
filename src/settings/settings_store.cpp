@@ -118,6 +118,7 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
 SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const OriginalSettings defaults;
     const bool loaded = document_.Load();
+    document_.IndexValues();
     values.saveSettings = document_.ReadBool("SaveSettings", defaults.saveSettings);
     values.autoSave = AutoSaveOptionsIO::Read(document_);
     values.saveBeforeRunningTools = document_.ReadBool("SaveBeforeRunningTools", defaults.saveBeforeRunningTools);
@@ -230,7 +231,8 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
     const auto theme = static_cast<StyleTheme>(std::clamp(document_.ReadInt("StyleTheme", 0, "Styles"), 0, 1));
-    values.fonts = LoadStyleProfile(theme);
+    values.fonts =
+        theme == StyleTheme::Default ? StyleProfileIO::Read(document_, theme, values.fonts) : LoadStyleProfile(theme);
     const int legacyMode = wxFileExists(path) ? (theme == StyleTheme::Dark ? 2 : 1) : 0;
     values.colorMode =
         static_cast<ColorMode>(std::clamp(document_.ReadInt("ColorMode", legacyMode, "wxnotepad"), 0, 2));
