@@ -392,6 +392,8 @@ void CompatibilityGeometry(EditorFrame& frame, std::string_view sample) {
         NativePaint::Complete(editor);
         history();
     };
+    wxString compatibilityFocusFile;
+    NativeKeys::FocusEditor(&frame, "wxnotepad", compatibilityFocusFile);
     NativeTreeInput::Request("key:ctrl+End");
     NativeTreeInput::Wait([&] { return editor->Send(GetCurrentPos) == static_cast<intptr_t>(sample.size()); },
                           "native End establishes the fixed compatibility history insertion point");

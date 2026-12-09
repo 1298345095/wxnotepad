@@ -10,7 +10,7 @@
 #include "app/dialogs/modify_lines_dialog.h"
 #include "app/dialogs/print_page_setup_dialog.h"
 #include "app/dialogs/recent_files_dialog.h"
-#include "app/dialogs/search_feedback_dialog.h"
+#include "app/dialogs/feedback_dialog.h"
 #include "app/dialogs/sort_lines_dialog.h"
 #include "app/dialogs/tab_settings_dialog.h"
 #include "app/dialogs/word_wrap_settings_dialog.h"
@@ -274,7 +274,7 @@ void Validate(EditorFrame& frame, OriginalSettings& preferences) {
     });
     Require(historyChanges == 0, "Cancel does not clear or remove recent files");
     hook.Check(Policy::Fixed, [&frame] {
-        SearchFeedbackDialog dialog(&frame, "layout", _("Search finished."), true, true);
+        FeedbackDialog dialog(&frame, Feedback::WrapForward, _("Search finished."), true);
         dialog.Choose();
     });
     hook.Check(Policy::Fixed, [&frame] {

@@ -341,23 +341,7 @@ const std::array<std::string, 256>& ByteMappings(FileEncoding encoding) {
 } // namespace
 
 bool IsSingleByteEncoding(FileEncoding encoding) {
-    using enum FileEncoding;
-    return encoding == Windows1250 || encoding == Windows1251 || encoding == Windows1252 || encoding == Dos437 ||
-           encoding == Iso8859_1 || encoding == Iso8859_15 || encoding == Windows1253 || encoding == Windows1254 ||
-           encoding == Windows1255 || encoding == Windows1256 || encoding == Windows1257 || encoding == Windows1258 ||
-           encoding == Windows874 || encoding == Dos850 || encoding == Dos858 || encoding == Dos852 ||
-           encoding == Dos720 || encoding == Dos864 || encoding == Dos775 || encoding == Dos855 || encoding == Dos866 ||
-           encoding == Dos863 || encoding == Dos737 || encoding == Dos869 || encoding == Dos862 || encoding == Dos861 ||
-           encoding == Dos865 || encoding == Dos860 || encoding == Dos857 || encoding == Iso8859_2 ||
-           encoding == Iso8859_3 || encoding == Iso8859_4 || encoding == Iso8859_5 || encoding == Iso8859_6 ||
-           encoding == Iso8859_7 || encoding == Iso8859_8 || encoding == Iso8859_9 || encoding == Iso8859_10 ||
-           encoding == Iso8859_13 || encoding == Iso8859_14 || encoding == Iso8859_16 || encoding == Iso8859_6I ||
-           encoding == Iso8859_8I || encoding == Koi8R || encoding == Koi8U || encoding == MacRoman ||
-           encoding == MacLatin2 || encoding == MacArabic || encoding == MacCroatian || encoding == MacCyrillic ||
-           encoding == MacGreek || encoding == MacHebrew || encoding == MacIcelandic || encoding == MacThai ||
-           encoding == MacTurkish || encoding == MacRomanian || encoding == MacUkrainian || encoding == Ebcdic37 ||
-           encoding == Ebcdic1140 || encoding == Ebcdic500 || encoding == Ebcdic870 || encoding == Ebcdic875 ||
-           encoding == Ebcdic1026;
+    return FindFileEncodingInfo(encoding).family == CodecFamily::SingleByte;
 }
 
 std::string DecodeSingleByte(std::string_view bytes, FileEncoding encoding) {

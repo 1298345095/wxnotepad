@@ -82,7 +82,7 @@ void WatchTarget(wxFrame& owner, const fs::path& root) {
     int decisions = 0;
     FileChangeMonitor monitor(owner, [&decisions] {
         ++decisions;
-        return true;
+        return FileChangeMonitor::Decision::Reloaded;
     });
     constexpr int PollMilliseconds = 20;
     monitor.Refresh(TestFiles::Filename(link), {FileWatchingMode::AutoReload, PollMilliseconds, PollMilliseconds});

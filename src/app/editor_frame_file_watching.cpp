@@ -18,9 +18,8 @@ void EditorFrame::ShowFileChangeNotificationOptions() {
     if (const auto options = ChooseFileWatchingOptions(this, fileWatchingOptions_)) SetFileWatchingOptions(*options);
 }
 
-bool EditorFrame::HandleFileChange() {
-    bool terminate = false;
-    bool reloaded = false;
+FileChangeMonitor::Decision EditorFrame::HandleFileChange() {
+    using enum FileChangeMonitor::Decision;
     if (wxFileName::FileExists(document_.Path())) {
         const bool automatic = fileWatchingOptions_.mode == FileWatchingMode::AutoReload;
         if ((automatic && !document_.IsModified()) ||
@@ -32,20 +31,19 @@ bool EditorFrame::HandleFileChange() {
                                                          1 ==
                                                      editor_->Send(Scintilla::Message::GetLineCount));
             const auto result = ReloadCurrentFile(followEnd);
-            reloaded = result.status == OpenStatus::Opened;
+            if (result.status == OpenStatus::Opened) return Reloaded;
             if (result.status == OpenStatus::Failed)
                 wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, this);
         }
     } else {
         const int choice = wxMessageBox(_("The current file has been deleted. Save now?"),
                                         _("File Change Notification"), wxYES_NO | wxCANCEL | wxICON_WARNING, this);
-        terminate = choice == wxCANCEL;
+        if (choice == wxCANCEL) return Stop;
         if (choice == wxYES) {
             const auto result = Save();
             if (result.status == SaveStatus::Failed)
                 wxMessageBox(result.error, _("Could not save file"), wxOK | wxICON_ERROR, this);
         }
     }
-    if (!terminate) RefreshFileWatching();
-    return reloaded;
+    return Continue;
 }

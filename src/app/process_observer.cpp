@@ -60,8 +60,12 @@ void DispatchObservedCommand(EditorFrame& frame, const wxString& operation, cons
     result = "failed";
     if (operation == "open" && !source.empty())
         result = frame.Open(source).status == OpenStatus::Opened ? "ok" : "failed";
-    if (operation == "save")
-        result = (source.empty() ? frame.Save() : frame.SaveAs(source)).status == SaveStatus::Saved ? "ok" : "failed";
+    if (operation == "save") {
+        const auto saved = source.empty() ? frame.Save() : frame.SaveAs(source);
+        result = saved.status == SaveStatus::Saved ? "ok" : "failed";
+        if (saved.status == SaveStatus::Failed)
+            DiagnosticPrint::Print(stderr, "Observed save failed: {}\n", saved.error.utf8_string());
+    }
     if (operation == "close") result = "ok";
     if (operation == "snapshot") result = "ok";
     if (operation == "menu") {

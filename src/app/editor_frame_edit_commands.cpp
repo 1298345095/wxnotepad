@@ -1,4 +1,5 @@
 #include "app/dialogs/selection_warning.h"
+#include "app/dialogs/feedback_dialog.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
@@ -890,11 +891,11 @@ void EditorFrame::UpdateTimestamps() {
     if (result.status == ReplaceAllStatus::RectangularSelection) {
         ShowReplaceSelectionWarning(this);
     } else if (result.count) {
-        ShowSearchMessage(
-            "MsgReplaceCount",
-            wxString::Format(_("%zu occurrences of the specified text have been replaced."), result.count), false);
+        ShowFeedbackMessage(
+            Feedback::ReplaceCount,
+            wxString::Format(_("%zu occurrences of the specified text have been replaced."), result.count));
     } else {
-        ShowSearchMessage("MsgNotFound", _("The specified text was not found."), false);
+        ShowFeedbackMessage(Feedback::NotFound, _("The specified text was not found."));
     }
 }
 

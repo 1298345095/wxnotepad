@@ -20,7 +20,7 @@ search algorithm or own the document's language choice.
 | `src/app/dialogs/*` | Native file choices, settings prompts, search feedback and modeless search UI | Dialogs collect choices; the frame commits document/settings decisions at the existing points. |
 | `src/app/editor_printing.h`, `editor_printing.cpp`, `editor_print_job.cpp`, `app/dialogs/print_page_setup_dialog.*` | Printing entry points, printer configuration, print jobs and Page Setup | Print and Page Setup share one public printing header. The Page Setup dialog owns its preview and margin-display interpretation; preview drawing retains its existing test interface. |
 | `src/document/document_session.*` | Path, encoding/BOM, save/load decisions, save point and language choice | The session controls operation ordering and commits document identity after successful operations. |
-| `src/document/document_file.*`, `backup_file.*` | Safe-write transactions, file permissions/timestamps and backup file publication | A save transaction owns the temporary sibling and its cleanup. Backup creation owns naming, exclusive writes and fallback. |
+| `src/document/document_file.*`, `backup_file.*`, `backup_schedule.*` | Safe-write transactions, file permissions/timestamps and backups | A save transaction owns its temporary sibling. The backup schedule owns the timer, revision tracking and rotation. The backup writer owns naming, exclusive writes and fallback. |
 | `src/app/word_wrap_state.*` | Window wrapping preference, live file overrides, wrap symbols and accepted dialog choices | The frame delegates transitions and persistence capture; the dialog edits a focused `WordWrapOptions` value. |
 | `src/document/encoding/*` | Whole-document conversion and individual codecs | `document_codec.*` decodes input and reports output bytes and conversion loss. The session owns loss confirmation and file writes. |
 | `src/settings/original_settings.h`, `settings_store.*`, `ini_document.*`, `indentation_io.*`, `word_completion_io.*`, `search_settings.*`, `style_profile_io.*` | Original defaults, settings lifecycle, per-file INI persistence and settings format modules | `SettingsStore` owns file identity and saved snapshots. Indentation and word completion each own their INI read/write rules. `StyleProfileIO` owns style parsing, delta serialization and import/export; `IniDocument` owns the line-preserving representation. |
@@ -128,7 +128,7 @@ src/
     windows.rc
     dialogs/
       document_dialogs.{h,cpp}
-      search_feedback_dialog.{h,cpp}
+      feedback_dialog.{h,cpp}
       find_replace_dialog.{h,cpp}
       go_to_line_dialog.{h,cpp}
       tab_settings_dialog.{h,cpp}

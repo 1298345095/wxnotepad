@@ -93,10 +93,25 @@ enum class FileEncoding {
     Hz,
     Iso2022Jp,
     CsIso2022Jp,
-    Iso2022JpSosi
+    Iso2022JpSosi,
+    Count
+};
+enum class CodecFamily : std::uint8_t {
+    Unicode,
+    Gbk,
+    Chinese,
+    JapaneseKorean,
+    EucJp,
+    Utf7,
+    Hz,
+    MacCjk,
+    Iso2022Jp,
+    Iso2022KrCn,
+    SingleByte
 };
 struct FileEncodingInfo {
     FileEncoding encoding;
+    CodecFamily family;
     unsigned codePage;
     const char* displayName;
     const char* observationName;

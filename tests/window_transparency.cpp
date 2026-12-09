@@ -131,6 +131,18 @@ bool WindowManagerActive([[maybe_unused]] wxTopLevelWindow* frame) {
     return true;
 }
 
+bool MinimizedWithFocusReleased(wxTopLevelWindow* frame, [[maybe_unused]] wxTopLevelWindow* fallback) {
+    if (!frame->IsIconized()) return false;
+#ifdef __WXGTK__
+    if (GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle())))) {
+        // Openbox can publish IconicState before processing the resulting focus
+        // fallback. Observe that real transition before requesting restoration.
+        return NativeActive(fallback) == true && WindowManagerActive(fallback);
+    }
+#endif
+    return true;
+}
+
 void ReportActivationFailure(wxTopLevelWindow* frame, const std::source_location& caller) noexcept {
     // Read only after the original activation assertion has failed. These are
     // post-failure observations, not the last predicate sample or a retry.
@@ -509,7 +521,7 @@ void CheckNative(EditorFrame* frame, bool unavailable) {
         Activate(frame);
         ObserveOpacity(frame, {});
         frame->Iconize();
-        Await([frame] { return frame->IsIconized(); }, "real native minimize completes");
+        Await([frame, peer] { return MinimizedWithFocusReleased(frame, peer); }, "real native minimize completes");
         ObserveOpacity(frame, {true, 191});
         frame->Iconize(false);
         Activate(frame);
@@ -517,7 +529,8 @@ void CheckNative(EditorFrame* frame, bool unavailable) {
         NativeSearch::Command(frame, always);
         ObserveOpacity(frame, {true, 191});
         frame->Iconize();
-        Await([frame] { return frame->IsIconized(); }, "always-transparent native frame minimizes");
+        Await([frame, peer] { return MinimizedWithFocusReleased(frame, peer); },
+              "always-transparent native frame minimizes");
         ObserveOpacity(frame, {true, 191});
         frame->Iconize(false);
         Activate(frame);

@@ -1,6 +1,7 @@
 #include "app/dialogs/auto_save_settings_dialog.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
+#include "document/backup_file.h"
 #include "settings/auto_save_options.h"
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -13,9 +14,6 @@
 #include <cmath>
 #include <cwchar>
 #include <limits>
-
-// Shared with the manual and periodic backup writer.
-#include "document/document_session.h"
 
 bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     // TRANSLATORS: IDD_AUTOSAVE title; this dialog configures periodic backup copies.
@@ -49,7 +47,7 @@ bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     auto* folder = new wxButton(&dialog, wxID_ANY, _("Open &Folder"));
     folder->SetName("Open backup folder");
     folder->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-        const auto path = DocumentSession::BackupDirectory();
+        const auto path = DocumentBackups::Directory();
         if (wxDirExists(path) || wxFileName::Mkdir(path, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
             wxLaunchDefaultApplication(path);
     });

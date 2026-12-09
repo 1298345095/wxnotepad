@@ -118,6 +118,42 @@ void NativeOem(EditorFrame* frame) {
     Require(document.SelectEncoding(choice) && !document.IsModified(), "return to saved OEM clears format-only change");
     std::puts("PASS: host-native OEM identity remains distinct through default, reload and Save");
 }
+void ChangedDuringLossDecision(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("western-edited-during-save.txt");
+    TestFiles::WriteBytes(path, "seed");
+    Require(frame->Open(TestFiles::Filename(path), FileEncoding::Windows1252).status == OpenStatus::Opened,
+            "loss decision fixture opens");
+    TestEditor::Append(frame, "中");
+    const auto edited = frame->Save([frame] {
+        TestEditor::Append(frame, "!");
+        return EncodingLossChoice::Replace;
+    });
+    Require(edited.status == SaveStatus::Failed && !edited.error.empty() && TestFiles::Bytes(path) == "seed" &&
+                frame->DocumentIsModified() && TestEditor::Text(frame) == "seed中!",
+            "accepting a stale loss warning preserves the disk and the later edit");
+    const auto reformatted = frame->Save([frame] {
+        frame->SelectEncoding(EncodingChoice(FileEncoding::Utf8));
+        return EncodingLossChoice::Replace;
+    });
+    Require(reformatted.status == SaveStatus::Failed && TestFiles::Bytes(path) == "seed" && frame->DocumentIsModified(),
+            "a format-only change also invalidates the approved conversion");
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "seed中!" &&
+                !frame->DocumentIsModified(),
+            "retry writes the live text and encoding before marking it saved");
+
+    const auto renamed = TestFiles::TemporaryDirectory("western-renamed-during-save.txt");
+    Require(frame->SelectEncoding(EncodingChoice(FileEncoding::Windows1252)), "legacy encoding selected again");
+    const auto redirected = frame->Save([&] {
+        const auto inner = frame->SaveAs(TestFiles::Filename(renamed), [] { return EncodingLossChoice::Replace; });
+        Require(inner.status == SaveStatus::Saved, "Save As inside the loss decision completes");
+        return EncodingLossChoice::Replace;
+    });
+    Require(redirected.status == SaveStatus::Failed && TestFiles::Bytes(path) == "seed中!" &&
+                TestFiles::Bytes(renamed) == "seed?!" && frame->DocumentPath() == TestFiles::Filename(renamed) &&
+                !frame->DocumentIsModified(),
+            "the outer save preserves the completed Save As and its save point");
+}
+
 void LossAndSaveVariants(EditorFrame* frame) {
     const std::filesystem::path fixtures(WESTERN_ENCODING_FIXTURES);
     const auto source = TestFiles::TemporaryDirectory("western-loss.txt");
@@ -399,6 +435,7 @@ public:
                     Pickers(frame, native);
                     ExplicitOpen(frame);
                     LossAndSaveVariants(frame);
+                    ChangedDuringLossDecision(frame);
                     NativeOem(frame);
                 }
                 Suppression(frame);

@@ -168,6 +168,7 @@ add_library(editor_features STATIC
     src/document/document_session.cpp
     src/document/document_file.cpp
     src/document/backup_file.cpp
+    src/document/backup_schedule.cpp
     src/document/file_variables.cpp
     src/document/encoding/gbk_codec.cpp
     src/document/encoding/single_byte_codec.cpp
@@ -232,7 +233,7 @@ add_library(app_shell STATIC
     src/app/dialogs/zoom_level_dialog.cpp
     src/app/dialogs/print_page_setup_dialog.cpp
     src/app/dialogs/go_to_line_dialog.cpp
-    src/app/dialogs/search_feedback_dialog.cpp
+    src/app/dialogs/feedback_dialog.cpp
     src/app/dialogs/tab_settings_dialog.cpp
     src/app/editor_frame_status.cpp
     src/app/editor_frame_toolbar.cpp

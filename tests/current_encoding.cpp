@@ -2,7 +2,7 @@
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include "app/editor_frame.h"
-#include "app/dialogs/search_feedback_dialog.h"
+#include "app/dialogs/feedback_dialog.h"
 #include "editor_test_helpers.h"
 #include "encoding_dialog_helpers.h"
 #include "file_helpers.h"
@@ -222,8 +222,7 @@ private:
 };
 #ifdef __WXMSW__
 void HiddenModalObservation(EditorFrame* frame) {
-    SearchFeedbackDialog dialog(frame, "Hidden modal observation", "Observe an answered encoding prompt.", true, false,
-                                "Encoding Conversion", true);
+    FeedbackDialog dialog(frame, Feedback::ConvertAnsi, "Observe an answered encoding prompt.", false);
     ConversionPrompt driver;
     driver.accept = true;
     bool observed = false;

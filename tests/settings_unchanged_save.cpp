@@ -111,6 +111,15 @@ void UnchangedHistory(const std::filesystem::path& directory) {
                     std::vector<wxString>({added, recent}) &&
                 stored.FindValue("02", "Recent Files") == "\"" + recent + "\"",
             "a real history change retains both paths and the established quoted save format");
+    settings.RemoveRecentFile(0);
+    {
+        const DenyRead denied(path);
+        Require(settings.Save(false), "an immediately removed recent file does not trigger another INI read");
+    }
+    settings.AddRecentFile(added);
+    settings.RemoveRecentFile(1);
+    Require(settings.Save(false) && SettingsStore(path).values.recentFiles == std::vector<wxString>{added},
+            "an immediate removal leaves an unrelated new recent file pending");
 }
 
 void NoReadAndRetry(const wxString& path, const std::filesystem::path& file) {
@@ -263,6 +272,24 @@ void PreferenceGroups(const std::filesystem::path& directory) {
     check(globalTabs, &OriginalTabs::tabsAsSpaces, true, "global tabs-as-spaces preference survives restart");
 }
 
+void ClearedWindowHistory(const std::filesystem::path& directory) {
+    const auto file = directory / "clear-window-history.ini";
+    const auto path = TestFiles::Filename(file);
+    TestFiles::WriteBytes(file, "[wxnotepad]\nRunDlgSizeX=450\n[Window Position 800x600]\nWindowSizeX=640\n");
+    SettingsStore settings(path);
+    Require(settings.values.runCommandWidthDIP == 450 && settings.ClearWindowPositionHistory() &&
+                SettingsStore(path).values.runCommandWidthDIP == 0,
+            "clearing window history persists the width reset");
+    std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::hours(24));
+    const auto clearedTime = std::filesystem::last_write_time(file);
+    Require(settings.Save(false) && std::filesystem::last_write_time(file) == clearedTime,
+            "automatic save after clearing window history does not rewrite the INI");
+    settings.values.showToolbar = !settings.values.showToolbar;
+    Require(settings.ClearWindowPositionHistory() && settings.Save(false) &&
+                SettingsStore(path).values.showToolbar == settings.values.showToolbar,
+            "clearing window history leaves unrelated preference changes pending");
+}
+
 void LoadOnlyPreference(const std::filesystem::path& directory) {
     const auto file = directory / "load-only.ini";
     const auto path = TestFiles::Filename(file);
@@ -294,6 +321,7 @@ public:
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
             PreferenceGroups(file.parent_path());
+            ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());
             std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
             return 0;

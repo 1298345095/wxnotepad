@@ -10,6 +10,7 @@
 #include <cstdio>
 #ifdef __WXMSW__
 #include <windows.h>
+#include <chrono>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -22,6 +23,24 @@ namespace {
 // successful. Preserve every settable time around the existing safe-write path.
 #ifdef __WXMSW__
 using FileTimes = FILE_BASIC_INFO;
+bool ReplaceDestination(const wxString& temporary, const wxString& destination) {
+    constexpr auto SharingRetryBudget = std::chrono::seconds(1);
+    constexpr DWORD SharingRetryIntervalMilliseconds = 10;
+    const auto deadline = std::chrono::steady_clock::now() + SharingRetryBudget;
+    while (!MoveFileExW(temporary.wc_str(), destination.wc_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const auto error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) ||
+            std::chrono::steady_clock::now() >= deadline) {
+            SetLastError(error);
+            return false;
+        }
+        // A reader can allow writes while briefly denying atomic replacement.
+        // Keep the prepared bytes intact and do not enter a nested UI loop.
+        Sleep(SharingRetryIntervalMilliseconds);
+    }
+    return true;
+}
+
 std::optional<FILETIME> ReadAccessTime(const wxString& path) {
     WIN32_FILE_ATTRIBUTE_DATA attributes{};
     if (!GetFileAttributesExW(path.wc_str(), GetFileExInfoStandard, &attributes)) return std::nullopt;
@@ -130,8 +149,7 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
 #endif
     if (!temporary.file.Close()) return _("Could not close the completed temporary file.");
 #ifdef __WXMSW__
-    const bool replaced = MoveFileExW(temporary.path.wc_str(), destination.wc_str(),
-                                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    const bool replaced = ReplaceDestination(temporary.path, destination);
 #else
     const bool replaced = ::rename(temporary.path.utf8_str(), destination.utf8_str()) == 0;
 #endif
