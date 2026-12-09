@@ -1,7 +1,7 @@
 #include "settings/ini_document.h"
+#include "settings/ini_update.h"
 #include <wx/convauto.h>
 #include <wx/ffile.h>
-#include <wx/file.h>
 #include <wx/filefn.h>
 #include <wx/tokenzr.h>
 #include <algorithm>
@@ -185,12 +185,11 @@ wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, 
     return value->empty() ? fallback : *value;
 }
 
-bool IniDocument::Save() const {
-    wxString text(wxUniChar(0xFEFF));
-    for (const auto& line : lines_)
-        text += line + "\r\n";
-    wxTempFile output(path_);
-    return output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Commit();
+bool IniDocument::Update(const std::function<void()>& edit) {
+    const IniDirectoryUpdate update(path_);
+    if (!update.Load(*this)) return false;
+    edit();
+    return update.Commit(*this);
 }
 
 std::vector<wxString> IniDocument::SectionNames() const {

@@ -1,4 +1,5 @@
 #include "settings/settings_store.h"
+#include "settings/ini_update.h"
 #include "settings/recent_files.h"
 #include "search/search_limits.h"
 #include <algorithm>
@@ -61,7 +62,8 @@ void SettingsStore::RemoveRecentFile(size_t index) {
 
 void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString* singleFile) {
     IniDocument latest(Path());
-    const bool loaded = latest.Load();
+    const IniDirectoryUpdate update(Path());
+    const bool loaded = update.Load(latest);
     if (loaded) document_ = std::move(latest);
     auto stored = ReadHistory(section);
     if (singleFile) {
@@ -69,12 +71,12 @@ void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString*
         if (!loaded) return;
         section.EraseRemoved(stored);
         WriteHistory(section, stored);
-        if (document_.Save()) ConfirmHistoryRemovals(section);
+        if (update.Commit(document_)) ConfirmHistoryRemovals(section);
         return;
     }
     if (loaded) {
         document_.ReplaceHistorySection(section.name, {});
-        if (document_.Save()) {
+        if (update.Commit(document_)) {
             if (savedValues_) ((*savedValues_).*section.entries).clear();
             section.removed.clear();
             return;

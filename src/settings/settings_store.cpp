@@ -2,6 +2,7 @@
 #include "editor/date_time.h"
 #include "settings/environment_expansion.h"
 #include "settings/indentation_io.h"
+#include "settings/ini_update.h"
 #include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
@@ -63,6 +64,8 @@ wxString ConfigurationPath() {
 #endif
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
+    const IniDirectoryUpdate update(path);
+    if (!update) return path;
     if (!wxFileExists(path)) {
         const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
         if (wxFileExists(source)) wxCopyFile(source, path, false);
@@ -272,16 +275,16 @@ bool SettingsStore::ExportStyles(const wxString& path) {
     return StyleProfileIO::Export(path, values.fonts, values.schemeExtensions);
 }
 
-bool SettingsStore::SaveStyleProfile() {
+bool SettingsStore::SaveStyleProfile(const IniDirectoryUpdate& update) {
     if (values.fonts == loadedFonts_) return true;
     if (values.fonts.theme == StyleTheme::Default) {
         StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
         return true;
     }
     IniDocument profile(DarkProfilePath());
-    if (!profile.Load(wxString::FromUTF8(OriginalDarkProfile()))) return false;
+    if (!update.Load(profile, wxString::FromUTF8(OriginalDarkProfile()))) return false;
     StyleProfileIO::WriteChanges(profile, values.fonts, loadedFonts_);
-    return profile.Save();
+    return update.Commit(profile);
 }
 
 bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
@@ -293,14 +296,15 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         // SaveSettingsNow(true, true) calls Style_Save only. Ordinary view/tool
         // preferences remain unsaved when Save Settings On Exit is disabled.
         const wxLogNull noGuiLog;
-        saved = (!wxFileExists(document_.Path()) || wxIsWritable(document_.Path())) && document_.Load();
+        const IniDirectoryUpdate update(Path());
+        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
         if (saved) {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
             document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
             document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
             document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
             WriteExtensions();
-            saved = SaveStyleProfile() && document_.Save();
+            saved = SaveStyleProfile(update) && update.Commit(document_);
         }
     }
     // The original still changes theme after reporting a style-save failure.
@@ -349,7 +353,8 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 #endif
 }
 
-bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writeAll) {
+bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults,
+                                     bool writeAll) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
         WriteFindReplacePositions();
@@ -359,7 +364,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
         document_.WriteString("WindowPosX", {}, {});
         document_.WriteString("WindowPosY", {}, {});
     }
-    if (!SaveStyleProfile()) return false;
+    if (!SaveStyleProfile(update)) return false;
     WriteExtensions();
     const auto* previous = !writeAll && persistedPreferences_ ? &*persistedPreferences_ : nullptr;
     ViewPreferencesIO::Write(document_, values, previous ? &previous->view : nullptr);
@@ -497,14 +502,15 @@ bool SettingsStore::Save(bool explicitSave) {
     if (!explicitSave && !HasPendingChanges()) return true;
     savePending_ = true;
     const OriginalSettings defaults;
+    const IniDirectoryUpdate update(Path());
     const bool existing = wxFileExists(document_.Path());
     if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
-    if (!document_.Load()) return false;
+    if (!update.Load(document_)) return false;
     document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
     if (values.saveSettings || explicitSave) {
-        if (!WritePreferences(defaults, explicitSave || !existing)) return false;
+        if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.
@@ -514,7 +520,7 @@ bool SettingsStore::Save(bool explicitSave) {
         MergeHistory(recentReplace_, values.saveFindReplace);
         mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
     }
-    const bool saved = document_.Save();
+    const bool saved = update.Commit(document_);
     if (saved && (values.saveSettings || explicitSave)) {
         if (!values.stickyWindowPosition) findReplaceEdits_.clear();
         persistedPreferences_.emplace(values, values.printing, values.indentation);
@@ -539,10 +545,8 @@ bool SettingsStore::SaveUILanguage(int language) {
     // errors from file operations so they cannot add a second modal dialog.
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
     const auto normalized = UILanguage::Normalize(language);
-    document_.WriteInt("UILanguage", normalized, -1, "Settings2");
-    if (!document_.Save()) return false;
+    if (!document_.Update([&] { document_.WriteInt("UILanguage", normalized, -1, "Settings2"); })) return false;
     RememberWrittenPreference(&OriginalSettings::uiLanguage, normalized);
     return true;
 }
@@ -550,15 +554,16 @@ bool SettingsStore::SaveUILanguage(int language) {
 bool SettingsStore::SaveWindowRouting(bool reuseWindow, bool singleFileInstance) {
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    const OriginalSettings defaults;
     // Original commands write their own key immediately. An independent window
     // can have changed the other preference since this process loaded its INI.
-    if (reuseWindow != values.reuseWindow)
-        document_.WriteBool("ReuseWindow", reuseWindow, defaults.reuseWindow, "Settings2");
-    if (singleFileInstance != values.singleFileInstance)
-        document_.WriteBool("SingleFileInstance", singleFileInstance, defaults.singleFileInstance, "Settings2");
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        const OriginalSettings defaults;
+        if (reuseWindow != values.reuseWindow)
+            document_.WriteBool("ReuseWindow", reuseWindow, defaults.reuseWindow, "Settings2");
+        if (singleFileInstance != values.singleFileInstance)
+            document_.WriteBool("SingleFileInstance", singleFileInstance, defaults.singleFileInstance, "Settings2");
+    });
+    if (!saved) return false;
     if (reuseWindow != values.reuseWindow) RememberWrittenPreference(&OriginalSettings::reuseWindow, reuseWindow);
     if (singleFileInstance != values.singleFileInstance)
         RememberWrittenPreference(&OriginalSettings::singleFileInstance, singleFileInstance);
@@ -606,9 +611,8 @@ void SettingsStore::WriteWindowPosition() {
 bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2");
-    if (!document_.Save()) return false;
+    if (!document_.Update([&] { document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2"); }))
+        return false;
     RememberWrittenPreference(&OriginalSettings::stickyWindowPosition, sticky);
     return true;
 }
@@ -655,13 +659,14 @@ void SettingsStore::WriteFindReplacePositions() {
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return false;
-    for (const auto& section : document_.SectionNames())
-        if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
-            document_.ReplaceHistorySection(section, {});
-    // Run's port-specific DIP width is outside the shared original resolution records.
-    document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        for (const auto& section : document_.SectionNames())
+            if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
+                document_.ReplaceHistorySection(section, {});
+        // Run's port-specific DIP width is outside the shared original resolution records.
+        document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
+    });
+    if (!saved) return false;
     RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
     windowPosition_.reset();
     findReplaceEdits_.clear();
@@ -674,17 +679,16 @@ int SettingsStore::MessageSuppression(const wxString& key) {
 }
 
 bool SettingsStore::SuppressMessage(const wxString& key) {
-    if (!document_.Load()) return false;
-    document_.WriteInt(key, 1, 0, "Suppressed Messages");
-    return document_.Save();
+    return document_.Update([&] { document_.WriteInt(key, 1, 0, "Suppressed Messages"); });
 }
 
 bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    IndentationIO::WriteScheme(document_, values.indentation, language,
-                               persistedPreferences_ ? &persistedPreferences_->indentation : nullptr);
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        IndentationIO::WriteScheme(document_, values.indentation, language,
+                                   persistedPreferences_ ? &persistedPreferences_->indentation : nullptr);
+    });
+    if (!saved) return false;
     if (persistedPreferences_)
         persistedPreferences_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     if (savedValues_) savedValues_->indentation.TabsFor(language) = values.indentation.TabsFor(language);

@@ -2,6 +2,7 @@
 
 #include <wx/string.h>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <vector>
@@ -16,7 +17,7 @@ public:
     bool Load(const wxString& defaultText = {});
     // Bulk readers can index the current snapshot. Mutations discard the index.
     void IndexValues();
-    bool Save() const;
+    bool Update(const std::function<void()>& edit);
     std::vector<wxString> SectionNames() const;
     enum class KeyCase { Exact, Insensitive };
     std::optional<wxString> FindValue(const wxString& key, const wxString& sectionName,
@@ -36,6 +37,7 @@ public:
     void ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history);
 
 private:
+    friend class IniDirectoryUpdate;
     struct SectionLess {
         bool operator()(const wxString& left, const wxString& right) const { return left.CmpNoCase(right) < 0; }
     };

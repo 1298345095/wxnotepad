@@ -219,6 +219,7 @@ add_library(app_shell STATIC
     src/settings/word_completion_io.cpp
     src/settings/style_profile_io.cpp
     src/settings/ini_document.cpp
+    src/settings/ini_update.cpp
     src/settings/recent_files.cpp
     src/settings/environment_expansion.cpp
     src/settings/search_settings.cpp

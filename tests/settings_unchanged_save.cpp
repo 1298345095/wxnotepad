@@ -24,6 +24,27 @@ void Require(bool condition, const char* message) {
     if (!condition) throw Failure(message);
 }
 
+void ConcurrentWriter(bool holdUpdate) {
+    const wxString path = "shared.ini";
+    if (holdUpdate) {
+        IniDocument document(path);
+        Require(document.Update([&] {
+            document.WriteInt("First", 1, 0, "Suppressed Messages");
+            TestFiles::WriteBytes("first-loaded", "");
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (!std::filesystem::exists("release-first")) {
+                Require(std::chrono::steady_clock::now() < deadline, "first writer was not released");
+                wxMilliSleep(10);
+            }
+        }),
+                "first writer commits its change");
+    } else {
+        SettingsStore settings(path);
+        TestFiles::WriteBytes("second-ready", "");
+        Require(settings.SuppressMessage("Second"), "second writer commits its change");
+    }
+}
+
 void UnchangedSave(const wxString& path, const std::filesystem::path& file) {
     // Deliberately retain the user's UTF-8/LF spelling and unknown section.
     const std::string original = "; user comment\n[Settings]\nWordWrap=1\n[Unrelated]\nKeep=value\n";
@@ -496,6 +517,10 @@ public:
     int OnRun() override {
         try {
             const wxLogNull quiet;
+            if (argc == 2 && (argv[1] == "hold-update" || argv[1] == "suppress-message")) {
+                ConcurrentWriter(argv[1] == "hold-update");
+                return 0;
+            }
             const auto file = TestFiles::TemporaryDirectory("unchanged-settings.ini");
             const auto path = TestFiles::Filename(file);
             if (argc == 2 && argv[1] == "--read-only")
