@@ -1,0 +1,87 @@
+#include "native_fixture.h"
+#include "native_key_helpers.h"
+#include "native_search_helpers.h"
+#include "settings/settings_store.h"
+#include <array>
+#include <cstdio>
+#include <memory>
+
+namespace {
+void Require(bool condition, const char* message) {
+    if (!condition) throw TestEditor::Failure(message);
+}
+
+struct Sample {
+    const char* text;
+    const char* command;
+    const char* edited;
+    intptr_t caret;
+};
+// The two CRLF boundary results are frozen in delete_menu_reference.h from
+// Notepad4 89b8b36. Navigation after a command must not replace its redo range.
+constexpr std::array samples = {Sample{"first\r\nnext", "Delete Word Left", "firstnext", 5},
+                                Sample{"first\r\n\r\nlast", "Delete Word Right", "first\r\nlast", 7}};
+constexpr intptr_t InitialCaret = 7;
+
+void CheckCommand(EditorFrame* frame, const Sample& sample, bool grouped) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, sample.text, InitialCaret, InitialCaret);
+    const int command = frame->GetMenuBar()->FindMenuItem("Edit", sample.command);
+    Require(command != wxNOT_FOUND, "the actual deletion menu command exists");
+    if (grouped) editor->Send(BeginUndoAction);
+    // Deliberately stay in this native callback: a paint/status update must not
+    // be required to finish recording the command's undo/redo selection.
+    NativeSearch::ActivateCommand(frame, command);
+    if (grouped) editor->Send(EndUndoAction);
+    Require(TestEditor::Text(editor) == sample.edited && editor->Send(GetModify) && editor->Send(CanUndo),
+            "the actual deletion changes the expected bytes and records one undoable edit");
+    TestEditor::RequireSelection(editor, sample.caret, sample.caret, "deletion leaves the captured original caret");
+    editor->Send(SetSel, 0, 0);
+    NativeSearch::ActivateCommand(frame, wxID_UNDO);
+    Require(TestEditor::Text(editor) == sample.text && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                editor->Send(CanRedo),
+            "immediate native Undo restores original bytes and the save point");
+    TestEditor::RequireSelection(editor, InitialCaret, InitialCaret, "Undo restores the original selection");
+    editor->Send(SetSel, 1, 1);
+    NativeSearch::ActivateCommand(frame, wxID_REDO);
+    Require(TestEditor::Text(editor) == sample.edited && editor->Send(GetModify) && editor->Send(CanUndo) &&
+                !editor->Send(CanRedo),
+            "immediate native Redo restores edited bytes and the original history state");
+    TestEditor::RequireSelection(editor, sample.caret, sample.caret,
+                                 "Redo restores the completed command's selection despite intervening navigation");
+}
+
+class UndoSelectionFixture {
+public:
+    bool Start() {
+        auto* frame = std::make_unique<EditorFrame>(&settings_).release();
+        frame->Show();
+        NativeKeys::AfterPresentation(frame, [this, frame](bool ready) {
+            try {
+                Require(ready, "the owned editor is natively presented");
+                for (const auto& sample : samples)
+                    for (const bool grouped : {false, true})
+                        CheckCommand(frame, sample, grouped);
+                std::puts("PASS: command-boundary redo selections survive navigation without a UI update");
+                result_ = 0;
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "FAIL: %s\n", error.what());
+            }
+            frame->Editor()->Send(Scintilla::Message::SetSavePoint);
+            frame->Destroy();
+            wxTheApp->ExitMainLoop();
+        });
+        return true;
+    }
+    int Run() const {
+        wxTheApp->OnRun();
+        return result_;
+    }
+
+private:
+    SettingsStore settings_;
+    int result_ = 1;
+};
+} // namespace
+WXNOTEPAD_NATIVE_FIXTURE(UndoSelectionFixture)

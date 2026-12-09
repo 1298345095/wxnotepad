@@ -199,3 +199,6 @@ add_subdirectory(tests/syntax_dialog_buttons)
 add_executable(window_request_test tests/window_request.cpp)
 target_link_libraries(window_request_test PRIVATE app_shell)
 add_subdirectory(tests/window_request)
+
+add_gui_program(undo_selection_boundary tests/undo_selection_boundary.cpp app_shell)
+add_subdirectory(tests/undo_selection_boundary)

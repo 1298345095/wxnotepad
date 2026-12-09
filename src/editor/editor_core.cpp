@@ -600,6 +600,14 @@ void EditorControl::Core::Character(std::string_view text) {
     RememberCurrentSelectionForRedoOntoStack();
 }
 
+int EditorControl::Core::KeyCommand(Message message) {
+    const auto result = ScintillaBase::KeyCommand(message);
+    // Editor::WndProc returns directly for key commands, bypassing its final
+    // selection snapshot. Record it before navigation or a UI update can intervene.
+    RememberCurrentSelectionForRedoOntoStack();
+    return result;
+}
+
 bool EditorControl::Core::EditingKey(const wxKeyEvent& event) {
     if (event.MetaDown()) return false;
     if (HandleApplicationKey(event)) return true;
