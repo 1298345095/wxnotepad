@@ -38,7 +38,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
     int decisions = 0;
     FileChangeMonitor monitor(owner, [&decisions] {
         ++decisions;
-        return true;
+        return FileChangeMonitor::Decision::Reloaded;
     });
     std::jthread writer([&](std::stop_token stop) {
         int notification = 0;
@@ -55,7 +55,8 @@ void CheckMonitorLifetime(wxFrame& owner) {
     Wait([&decisions] { return decisions == 1; });
     Require(TestFiles::Bytes(path) == "after repeated refresh", "native notification preserves the written file");
 
-    monitor.Refresh(TestFiles::Filename(path), options);
+    TestFiles::WriteBytes(path, "second change after decision");
+    Wait([&decisions] { return decisions == 2; });
     TestFiles::WriteBytes(path, "stopped");
     monitor.Stop();
     TestClock::StopWatch elapsed;
@@ -63,11 +64,11 @@ void CheckMonitorLifetime(wxFrame& owner) {
         wxYield();
         wxMilliSleep(TimerIntervalMs);
     }
-    Require(decisions == 1, "Stop cancels a pending decision while native writes are completing");
+    Require(decisions == 2, "Stop cancels a pending decision while native writes are completing");
 
     monitor.Refresh(TestFiles::Filename(path), options);
     TestFiles::WriteBytes(path, "after restart");
-    Wait([&decisions] { return decisions == 2; });
+    Wait([&decisions] { return decisions == 3; });
     monitor.Refresh(TestFiles::Filename(path), options);
     TestFiles::WriteBytes(signal, "destroy while directory completion is pending");
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");

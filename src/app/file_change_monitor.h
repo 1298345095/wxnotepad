@@ -15,8 +15,8 @@ class wxWindow;
 // as in the pinned InstallFileWatching/WatchTimerProc.
 class FileChangeMonitor final : public wxEvtHandler {
 public:
-    // The decision reports whether it loaded the current document's bytes.
-    FileChangeMonitor(wxWindow& owner, std::function<bool()> decide);
+    enum class Decision { Reloaded, Continue, Stop };
+    FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide);
     ~FileChangeMonitor() override;
     void Refresh(const wxString& path, const FileWatchingOptions& options);
     void Stop();
@@ -29,11 +29,13 @@ private:
         bool operator==(const Identity&) const = default;
     };
     Identity ReadIdentity() const;
+    void Pause();
+    void Resume(Identity baseline);
     void InstallWatch();
     void Check();
     void Decide();
     wxWindow& owner_;
-    std::function<bool()> decide_;
+    std::function<Decision()> decide_;
     std::unique_ptr<wxFileSystemWatcher> watcher_;
     wxTimer checkTimer_;
     wxTimer reloadTimer_;
@@ -43,4 +45,5 @@ private:
     Identity baseline_;
     std::chrono::steady_clock::time_point lastIdentityCheck_;
     bool notified_ = false;
+    bool deciding_ = false;
 };

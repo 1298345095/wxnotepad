@@ -128,7 +128,7 @@ src/
     windows.rc
     dialogs/
       document_dialogs.{h,cpp}
-      search_feedback_dialog.{h,cpp}
+      feedback_dialog.{h,cpp}
       find_replace_dialog.{h,cpp}
       go_to_line_dialog.{h,cpp}
       tab_settings_dialog.{h,cpp}

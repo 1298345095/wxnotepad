@@ -395,7 +395,7 @@ msgid "&Do you want to normalize the line endings?"
 msgstr "是否統一換行字元(&D)？"
 
 # Original Notepad4 zh-Hant: IDD_INFOBOX/IDC_INFOBOXCHECK; adapted where needed.
-#: src/app/dialogs/search_feedback_dialog.cpp
+#: src/app/dialogs/feedback_dialog.cpp
 msgid "&Don't show this message again."
 msgstr "不再顯示此訊息(&D)。"
 
@@ -2827,11 +2827,11 @@ msgstr "圍住選取的文字"
 msgid "Encode as HTML Embedded &Image"
 msgstr "編碼為 HTML 嵌入圖片(&I)"
 
-#: src/app/editor_frame.cpp
+#: src/app/dialogs/feedback_dialog.cpp
 msgid "Encoding Conversion"
 msgstr "編碼轉換"
 
-#: src/app/editor_frame.cpp
+#: src/app/dialogs/feedback_dialog.cpp
 msgid "Encoding character loss"
 msgstr "編碼造成字元遺失"
 

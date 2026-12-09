@@ -41,12 +41,6 @@ std::optional<uint16_t> Find(std::span<const MacCjkEntry> mapping, unsigned sour
 }
 } // namespace
 
-bool IsMacCjkEncoding(FileEncoding encoding) {
-    using enum FileEncoding;
-    return encoding == MacChineseSimplified || encoding == MacChineseTraditional || encoding == MacJapanese ||
-           encoding == MacKorean;
-}
-
 std::optional<std::string> DecodeMacCjk(std::string_view bytes, FileEncoding encoding, bool strict) {
     const auto mapping = Mapping(encoding);
     std::wstring text;

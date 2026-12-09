@@ -54,11 +54,6 @@ public:
 #endif
 } // namespace
 
-bool IsIso2022KrCnEncoding(FileEncoding encoding) {
-    return encoding == FileEncoding::Iso2022Kr || encoding == FileEncoding::Iso2022CnSimplified ||
-           encoding == FileEncoding::Iso2022CnTraditional;
-}
-
 LegacyEncoded EncodeIso2022KrCn(std::string_view utf8, FileEncoding encoding, const NativeByteRanges& raw) {
     if (utf8.empty()) return {{}, false};
 #ifdef __WXMSW__

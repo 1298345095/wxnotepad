@@ -232,7 +232,7 @@ add_library(app_shell STATIC
     src/app/dialogs/zoom_level_dialog.cpp
     src/app/dialogs/print_page_setup_dialog.cpp
     src/app/dialogs/go_to_line_dialog.cpp
-    src/app/dialogs/search_feedback_dialog.cpp
+    src/app/dialogs/feedback_dialog.cpp
     src/app/dialogs/tab_settings_dialog.cpp
     src/app/editor_frame_status.cpp
     src/app/editor_frame_toolbar.cpp

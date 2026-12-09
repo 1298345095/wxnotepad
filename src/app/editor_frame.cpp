@@ -19,7 +19,7 @@
 #include "app/dialogs/csv_options_dialog.h"
 #include "app/dialogs/style_customization.h"
 #include "app/dialogs/find_replace_dialog.h"
-#include "app/dialogs/search_feedback_dialog.h"
+#include "app/dialogs/feedback_dialog.h"
 #include "app/dialogs/recent_files_dialog.h"
 #include "settings/settings_store.h"
 #include "settings/search_settings.h"
@@ -728,13 +728,13 @@ void EditorFrame::ReportFind(const FindResult& result) {
         break;
     case NotFound:
         SetStatusText(_("No match found"), StatusField::Feedback);
-        ShowSearchMessage("MsgNotFound", _("The specified text was not found."), false);
+        ShowFeedbackMessage(Feedback::NotFound, _("The specified text was not found."));
         break;
     case InvalidPattern:
         SetStatusText(_("Invalid regular expression"), StatusField::Feedback);
         break;
     case EmptyQuery:
-        ShowSearchMessage("MsgNotFound", _("The specified text was not found."), false);
+        ShowFeedbackMessage(Feedback::NotFound, _("The specified text was not found."));
         break;
     case Cancelled:
         break;
@@ -744,26 +744,30 @@ void EditorFrame::ReportFind(const FindResult& result) {
 
 bool EditorFrame::SearchMessage(SearchDirection direction) {
     return direction == SearchDirection::Forward
-               ? ShowSearchMessage("MsgFindWrap1",
-                                   _("Reached the end of the document, restarting search at the beginning."), true)
-               : ShowSearchMessage("MsgFindWrap2",
-                                   _("Reached the beginning of the document, restarting search at the end."), true);
+               ? ShowFeedbackMessage(Feedback::WrapForward,
+                                     _("Reached the end of the document, restarting search at the beginning."))
+               : ShowFeedbackMessage(Feedback::WrapBackward,
+                                     _("Reached the beginning of the document, restarting search at the end."));
 }
 
-bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message, bool confirm) {
-    // Pinned Dialogs.cpp::InfoBox: 0 shows the choice, 1 returns OK without
-    // showing it, and 2 shows it with message suppression disabled.
-    const size_t index = key == "MsgFindWrap1" ? 0 : key == "MsgFindWrap2" ? 1 : key == "MsgReplaceCount" ? 3 : 2;
-    int& mode = suppressedSearchMessages_[index];
-    if (settings_) mode = settings_->MessageSuppression(key);
-    if (mode == 1) return true;
-    auto* focused = wxWindow::FindFocus();
-    wxWindow* owner = findDialog_ && findDialog_->IsShown() ? static_cast<wxWindow*>(findDialog_) : this;
-    SearchFeedbackDialog dialog(owner, key, message, confirm, mode != 2);
+bool EditorFrame::ShowFeedbackMessage(Feedback::Message type, const wxString& message) {
+    // Original InfoBox modes in the INI. A checked box persists even on Cancel.
+    constexpr int Suppressed = 1;
+    constexpr int AlwaysShow = 2;
+    const wxString key = type.key;
+    const int mode = settings_ ? settings_->MessageSuppression(key) : 0;
+    if (mode == Suppressed || (!settings_ && suppressedMessages_.contains(key))) return true;
+
+    auto* focused = type.IsSearch() ? wxWindow::FindFocus() : nullptr;
+    wxWindow* owner =
+        type.IsSearch() && findDialog_ && findDialog_->IsShown() ? static_cast<wxWindow*>(findDialog_) : this;
+    FeedbackDialog dialog(owner, type, message, mode != AlwaysShow);
     const auto choice = dialog.Choose();
     if (choice.suppress) {
-        mode = 1;
-        if (settings_) settings_->SuppressMessage(key);
+        if (settings_)
+            settings_->SuppressMessage(key);
+        else
+            suppressedMessages_.insert(key);
     }
     if (focused && focused->IsShownOnScreen()) focused->SetFocus();
     return choice.accepted;
@@ -1205,7 +1209,7 @@ bool EditorFrame::SelectEncoding(EncodingChoice choice) {
                     "clear the undo history, as it can't be synchronized with the new encoding. Continue?")
                 : _("Switching the file encoding from ANSI to non-ANSI (and vice versa) may replace unsupported text "
                     "with default characters, and the undo history will be cleared. Continue?");
-        accepted = ShowEncodingWarning(empty ? EncodingWarning::EmptyAnsi : EncodingWarning::Ansi, message, true);
+        accepted = ShowFeedbackMessage(empty ? Feedback::ConvertEmptyAnsi : Feedback::ConvertAnsi, message);
         return accepted;
     });
     if (changed || accepted) {
@@ -1232,32 +1236,13 @@ bool EditorFrame::CanDiscardUntitledWhitespace() const {
 }
 
 EncodingLossChoice EditorFrame::ConfirmEncodingLoss() {
-    return ShowEncodingWarning(
-               EncodingWarning::DestinationLoss,
+    return ShowFeedbackMessage(
+               Feedback::DestinationLoss,
                _("Certain characters in the current text are not supported by the selected encoding, and may be "
                  "replaced "
-                 "by default placeholders when saving. It's recommended to choose another file encoding. Continue?"),
-               false)
+                 "by default placeholders when saving. It's recommended to choose another file encoding. Continue?"))
                ? EncodingLossChoice::Replace
                : EncodingLossChoice::Cancel;
-}
-
-bool EditorFrame::ShowEncodingWarning(EncodingWarning warning, const wxString& message, bool yesNo) {
-    // Original InfoBox keys and modes: suppress=1 returns Yes/OK immediately;
-    // never-suppress=2 leaves the checkbox disabled. Cancel may also persist it.
-    const auto index = static_cast<size_t>(std::to_underlying(warning));
-    const wxString key = wxString::Format("MsgConv%zu", index + 1);
-    int& mode = suppressedEncodingMessages_[index];
-    if (settings_) mode = settings_->MessageSuppression(key);
-    if (mode == 1) return true;
-    SearchFeedbackDialog dialog(this, key, message, true, mode != 2,
-                                yesNo ? _("Encoding Conversion") : _("Encoding character loss"), yesNo);
-    const auto choice = dialog.Choose();
-    if (choice.suppress) {
-        mode = 1;
-        if (settings_) settings_->SuppressMessage(key);
-    }
-    return choice.accepted;
 }
 
 void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo) {

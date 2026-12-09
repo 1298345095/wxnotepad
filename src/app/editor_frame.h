@@ -6,6 +6,7 @@
 #include <wx/frame.h>
 #include <array>
 #include <memory>
+#include <set>
 #include <vector>
 #include "document/document_session.h"
 #include "search/search_session.h"
@@ -20,6 +21,9 @@
 
 class EditorControl;
 class FindReplaceDialog;
+namespace Feedback {
+struct Message;
+}
 class SettingsStore;
 class MessageLayout;
 class PasteBoard;
@@ -322,14 +326,11 @@ private:
     void ShowLineEndingOptions();
     void ShowFileChangeNotificationOptions();
     void RefreshFileWatching();
-    bool HandleFileChange();
+    FileChangeMonitor::Decision HandleFileChange();
     void ReportFind(const FindResult& result);
     bool SearchMessage(SearchDirection direction);
-    bool ShowSearchMessage(const wxString& key, const wxString& message, bool confirm);
-    std::array<int, 4> suppressedSearchMessages_{};
-    std::array<int, 3> suppressedEncodingMessages_{};
-    enum class EncodingWarning { Ansi, EmptyAnsi, DestinationLoss };
-    bool ShowEncodingWarning(EncodingWarning warning, const wxString& message, bool yesNo);
+    bool ShowFeedbackMessage(Feedback::Message type, const wxString& message);
+    std::set<wxString> suppressedMessages_;
     void ShowFind(bool replace = false);
     void FindNext();
     void FindPrevious();
