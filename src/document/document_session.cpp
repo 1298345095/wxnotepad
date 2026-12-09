@@ -372,8 +372,8 @@ wxString DocumentSession::WriteBackup(bool automatic) {
     bytes.resize(length);
     // In Notepad4 an ANSI document is held in its native code page. Recover
     // that buffer using the editor's preserved native bytes and current text.
-    if (systemDefaultEncoding_) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
-    return DocumentBackups::Write(path_, bytes, automatic, systemDefaultEncoding_,
+    if (currentEncoding_.systemDefault) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
+    return DocumentBackups::Write(path_, bytes, automatic, currentEncoding_.systemDefault,
                                   static_cast<Scintilla::EndOfLine>(editor_.Send(GetEOLMode)));
 }
 
@@ -580,10 +580,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     path_ = path;
     fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
-    encoding_ = encoding.encoding;
-    hasBom_ = encoding.bom;
-    systemDefaultEncoding_ = encoding.systemDefault;
-    systemOemEncoding_ = encoding.systemOem;
+    currentEncoding_ = encoding;
     bool unknownLanguage = false;
     if (!keepLanguage) {
         languageOverride_.reset();
@@ -670,7 +667,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
     if (choice == CurrentEncoding()) return false;
-    if (decide && choice.systemDefault != systemDefaultEncoding_) {
+    if (decide && choice.systemDefault != currentEncoding_.systemDefault) {
         const auto length = editor_.Send(GetLength);
         if ((length || editor_.Send(GetUndoActions)) &&
             !decide(length ? EncodingChangeWarning::AnsiConversion : EncodingChangeWarning::EmptyAnsiHistory))
@@ -679,7 +676,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     // Confirmation can run a modal event loop. Apply the choice to the live
     // document, including changes to its encoding, text or history while waiting.
     if (choice == CurrentEncoding()) return false;
-    const bool crossesAnsi = choice.systemDefault != systemDefaultEncoding_;
+    const bool crossesAnsi = choice.systemDefault != currentEncoding_.systemDefault;
     const auto length = editor_.Send(GetLength);
     // Pinned EditConvertText changes the native buffer, discarding its history.
     // This adapter keeps the original core in UTF-8 and round-trips native text
@@ -717,10 +714,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     if (editor_.Send(GetLength) == 0 && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
-    encoding_ = choice.encoding;
-    hasBom_ = choice.bom;
-    systemDefaultEncoding_ = choice.systemDefault;
-    systemOemEncoding_ = choice.systemOem;
+    currentEncoding_ = choice;
     return true;
 }
 
@@ -765,7 +759,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
                  static_cast<uintptr_t>(std::to_underlying(shell ? Scintilla::EndOfLine::Lf : defaultEolMode_)));
     // Style_SetLexer's LexerChanged_Override bit is set by a user switch to a
     // different scheme, but not by FileLoad/New or automatic save detection.
-    if (hasBom_) return;
+    if (currentEncoding_.bom) return;
     std::optional<EncodingChoice> encoding = CurrentEncoding();
     if (shell || overrideEncoding)
         encoding = shell || encodingOptions_.loadASCIIasUTF8 ? std::optional(EncodingChoice(FileEncoding::Utf8))
@@ -778,10 +772,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
          encodingOptions_.loadASCIIasUTF8))
         encoding = EncodingChoice(encoding->encoding);
     if (encoding && *encoding != CurrentEncoding()) {
-        encoding_ = encoding->encoding;
-        hasBom_ = encoding->bom;
-        systemDefaultEncoding_ = encoding->systemDefault;
-        systemOemEncoding_ = encoding->systemOem;
+        currentEncoding_ = *encoding;
         originalEncoding_ = CurrentEncoding();
     }
 }
@@ -796,7 +787,7 @@ bool DocumentSession::DetectAutomaticLanguage() {
     const auto mode = fileVariables_.mode ? std::string_view(*fileVariables_.mode) : std::string_view{};
     // Pinned EditEncoding::Encoding_Init sets g_DOSEncoding to DOS-437, using
     // the native OEM identity only when its code page is also 437.
-    const bool dosEncoding = encoding_ == FileEncoding::Dos437 && !systemDefaultEncoding_;
+    const bool dosEncoding = currentEncoding_.encoding == FileEncoding::Dos437 && !currentEncoding_.systemDefault;
     const auto detected = DetectLanguage(path_, prefix.data(), detection_, mode, dosEncoding);
     automaticLanguage_ = detected ? detected->schemeLanguage : detection_.defaultLanguage;
     markupDialect_ = detected ? detected->markupDialect : std::nullopt;
