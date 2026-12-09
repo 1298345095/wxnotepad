@@ -7,12 +7,11 @@
 #include <array>
 #include <wx/strconv.h>
 #include <wx/string.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
-#ifndef __WXMSW__
+#ifdef __WXMSW__
+constexpr unsigned EucJpCodePage = 20932;
+#else
 #include "euc_jp_mappings.h"
 constexpr unsigned JisRowLength = 94;
 constexpr unsigned PrivateUseRowCount = 10;
@@ -68,14 +67,8 @@ std::optional<wchar_t> DecodeEucJpSequence(const wxMBConv& converter, std::strin
 
 std::optional<std::string> DecodeEucJp(std::string_view bytes, bool strict) {
     using namespace EncodingConversion;
-    if (bytes.empty()) return std::string{};
 #ifdef __WXMSW__
-    const int count = static_cast<int>(bytes.size());
-    const DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
-    const int size = MultiByteToWideChar(20932, flags, bytes.data(), count, nullptr, 0);
-    if (!size) return std::nullopt;
-    std::wstring text(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(20932, flags, bytes.data(), count, text.data(), size);
+    return DecodeWindowsCodePage(bytes, EucJpCodePage, strict);
 #else
     const wxCSConv converter("EUC-JP");
     std::wstring text;
@@ -91,26 +84,17 @@ std::optional<std::string> DecodeEucJp(std::string_view bytes, bool strict) {
             text += L'\u30fb';
         offset += width;
     }
-#endif
     return FromWide(wxMBConvUTF8(), text);
+#endif
 }
 
 LegacyEncoded EncodeEucJp(std::string_view utf8) {
     using namespace EncodingConversion;
-    const auto text = ToWide(wxMBConvUTF8(), utf8).value();
-    if (text.empty()) return {{}, false};
 #ifdef __WXMSW__
-    BOOL loss = FALSE;
-    constexpr size_t MaximumEncodedBytesPerUtf8Byte = 2;
-    std::string bytes(utf8.size() * MaximumEncodedBytesPerUtf8Byte, '\0');
-    const int capacity = static_cast<int>(bytes.size());
-    const int count = static_cast<int>(text.size());
-    int written =
-        WideCharToMultiByte(20932, WC_NO_BEST_FIT_CHARS, text.data(), count, bytes.data(), capacity, nullptr, &loss);
-    if (!loss) written = WideCharToMultiByte(20932, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
-    bytes.resize(static_cast<size_t>(written));
-    return {bytes, loss != FALSE};
+    return EncodeWindowsNoBestFit(utf8, EucJpCodePage);
 #else
+    // DocumentSession validates UTF-8 before reaching legacy encoders.
+    if (ToWide(wxMBConvUTF8(), utf8).value().empty()) return {{}, false};
     const wxCSConv converter("EUC-JP");
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {
