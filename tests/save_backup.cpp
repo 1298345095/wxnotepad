@@ -518,6 +518,44 @@ void EncodingBackups(EditorFrame& frame) {
 #ifdef __WXMSW__
 constexpr unsigned CapturedAnsiCodePage = 936;
 
+void DocumentAnsiCodePageBackups(EditorFrame& frame) {
+    const auto directory = BackupFixtureDirectory("document-ansi");
+    fs::create_directory(directory);
+    auto prefix = BackupFixtureDirectory().filename();
+    prefix += "-document-ansi-";
+    auto name = prefix;
+    name += TestFiles::Utf8Path("中.txt");
+    const auto source = directory / name;
+    const auto filename = TestFiles::Filename(source);
+    // Use a document page different from the process ACP on every Windows host.
+    const bool japanese = GetACP() == CapturedAnsiCodePage;
+    const EncodingChoice encoding(japanese ? FileEncoding::Windows932 : FileEncoding::Gbk, false, true);
+    const std::string encodedCharacter = japanese ? "\x92\x86" : "\xd6\xd0";
+    const auto bytes = encodedCharacter + "\r\n\x81";
+    EditorControl editor(&frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(source, "seed");
+    Require(document.Load(DocumentLoad::Open{filename, encoding}).status == OpenStatus::Opened &&
+                document.CurrentEncoding() == encoding,
+            "opens the named document with its native encoding identity");
+    TestFiles::WriteBytes(source, bytes);
+    Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened &&
+                document.CurrentEncoding() == encoding && *editor.RawNativeBytes() == NativeByteRanges{{5, 6}},
+            "current-format reload decodes the native character and preserves the trailing lead byte");
+    document.SaveBackup();
+    const auto siblings = MatchingNames(directory, name.native() + L" ");
+    Require(siblings.size() == 1 && TestFiles::Bytes(siblings.front()) == bytes,
+            "manual backup restores both text and raw bytes using the document code page");
+
+    fs::rename(directory, BackupFixtureDirectory("document-ansi-moved"));
+    editor.Send(Scintilla::Message::AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    document.SaveBackup(true);
+    const OwnedBackups fallback{MatchingNames(FallbackDirectory(), prefix)};
+    Require(fallback.paths.size() == 1 &&
+                TestFiles::Bytes(fallback.paths.front()).ends_with(encodedCharacter + ".txt\r\n" + bytes + "!"),
+            "automatic fallback uses the document page for both the path and the edited payload");
+}
+
 void NativeAnsiFallback(EditorFrame& frame, EncodingChoice native) {
     const auto directory = BackupFixtureDirectory("ansi-fallback");
     fs::create_directory(directory);
@@ -605,6 +643,7 @@ public:
                 BackupKeepsWatcher(*frame);
 #ifdef __WXMSW__
                 NativeEncodingBackups(*frame);
+                DocumentAnsiCodePageBackups(*frame);
 #else
                 BackupWriteFailure(*frame);
 #endif

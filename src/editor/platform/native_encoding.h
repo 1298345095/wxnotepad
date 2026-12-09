@@ -14,7 +14,8 @@
 // The migrated core stores UTF-8, retaining undecodable native bytes as raw
 // invalid UTF-8 bytes. These two boundaries preserve the original ANSI buffer.
 std::string NativeDefaultEncodingBytes(std::string_view text);
-std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const NativeByteRanges& ranges);
+std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const NativeByteRanges& ranges,
+                                  std::optional<unsigned> codePage = std::nullopt);
 std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges& raw,
                                         std::optional<unsigned> codePage = std::nullopt);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes);

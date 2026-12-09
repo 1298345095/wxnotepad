@@ -79,11 +79,12 @@ std::string NativeDefaultEncodingBytes(std::string_view text) {
 }
 
 std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr_t start,
-                                  [[maybe_unused]] const NativeByteRanges& ranges) {
+                                  [[maybe_unused]] const NativeByteRanges& ranges,
+                                  [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
-    if (GetACP() != CP_UTF8)
+    if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8)
         return NativeByteRuns::Encode(text, start, ranges,
-                                      [](auto part) { return *Convert(part, CP_UTF8, CP_ACP, 0); });
+                                      [native](auto part) { return *Convert(part, CP_UTF8, native, 0); });
 #endif
     return std::string(text);
 }
