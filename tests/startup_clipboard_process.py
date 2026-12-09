@@ -12,10 +12,11 @@ from pathlib import Path
 
 from localization_native import Dialogs
 from resource_process import native_edit, wait_state
-from startup_multifile_process import launch_list, package_pids
+from startup_multifile_process import launch_list
 from startup_options_process import finish_start, pending_start, summary, unreadable
 from support.app_package import bundle_application, environment, menu_id, menus, settings
 from support.observed_app import Child, Process, wait_child
+from support.package_processes import package_pids
 
 PEER_TIMEOUT_SECONDS = 5
 MAXIMUM_STARTUP_FILES = 32

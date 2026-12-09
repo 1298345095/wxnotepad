@@ -16,9 +16,7 @@ from localization_native import Dialogs
 from startup_options_process import start, unreadable
 from support.app_package import bundle_application, environment, menu_id, settings
 from support.observed_app import Child, Process, retain_startup_failure
-
-# Pinned Notepad4/Scintilla and native platform protocol values.
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+from support.package_processes import package_pids, stop_scene
 
 
 def children(root, count):
@@ -78,15 +76,7 @@ def launch_list(executable, folder, working, arguments, expected, language="en",
             assert parent.wait(timeout=5) == 0
             assert len(list(observed.iterdir())) == expected, "No extra blank editor"
         finally:
-            for app in apps:
-                app.stop()
-            for pid in package_pids(executable) - previous_pids - {parent.pid}:
-                peer = Child(pid)
-                peer.terminate()
-                peer.wait(timeout=5)
-            if parent.poll() is None:
-                parent.terminate()
-                parent.wait(timeout=5)
+            stop_scene(executable, previous_pids, apps, sys.exception(), "Multi-file cleanup", processes=(parent,))
 
 
 def counts(executable, root):
@@ -327,87 +317,6 @@ def two_files(executable, root, default=False):
     print("PASS: + dispatch, caller-relative Unicode paths, independent text and parent exit", flush=True)
 
 
-def package_pids(executable):
-    """Find only native processes running this exact disposable package."""
-    pids = set()
-    if sys.platform != "win32":
-        for entry in Path("/proc").iterdir():
-            if not entry.name.isdigit():
-                continue
-            try:
-                if (entry / "exe").resolve(strict=True) == executable:
-                    pids.add(int(entry.name))
-            except FileNotFoundError, PermissionError:
-                pass
-    else:
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel.QueryFullProcessImageNameW.argtypes = [
-            wintypes.HANDLE,
-            wintypes.DWORD,
-            wintypes.LPWSTR,
-            ctypes.POINTER(wintypes.DWORD),
-        ]
-
-        user = ctypes.WinDLL("user32", use_last_error=True)
-        callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        user.EnumWindows.argtypes = [callback, wintypes.LPARAM]
-        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-
-        @callback
-        def visit(window, unused):
-            pid = wintypes.DWORD()
-            user.GetWindowThreadProcessId(window, ctypes.byref(pid))
-            handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-            if handle:
-                try:
-                    path = ctypes.create_unicode_buffer(32768)
-                    size = wintypes.DWORD(len(path))
-                    if (
-                        kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
-                        and Path(path.value) == executable
-                    ):
-                        pids.add(pid.value)
-                finally:
-                    kernel.CloseHandle(handle)
-            return True
-
-        user.EnumWindows(visit, 0)
-    return pids
-
-
-def stop_scene(executable, previous_pids, peers, failure, cleanup_note):
-    cleanup_errors = []
-    for peer in peers:
-        if peer:
-            try:
-                peer.stop()
-            except Exception as error:
-                cleanup_errors.append(error)
-    # A child can be alive before wait_child returns its attached observer.
-    try:
-        pending_pids = package_pids(executable) - previous_pids
-    except Exception as error:
-        cleanup_errors.append(error)
-        pending_pids = set()
-    for pid in pending_pids:
-        try:
-            peer = Child(pid)
-            peer.terminate()
-            peer.wait(timeout=5)
-        except Exception as error:
-            cleanup_errors.append(error)
-    if cleanup_errors:
-        if failure is None:
-            raise cleanup_errors[0]
-        for error in cleanup_errors:
-            failure.add_note(f"{cleanup_note}: {error!r}")
-
-
 def pending_peer(dialogs, executable, exclude):
     """Identify only a visible peer belonging to this disposable package."""
     deadline = time.monotonic() + 15
@@ -508,39 +417,9 @@ def partial_failures(executable, root, directory_only=False):
                         error.add_note(f"Startup failure capture: {capture_error!r}")
                 raise
             finally:
-                cleanup_errors = []
-                known_processes = {parent.pid: parent}
-                if peer:
-                    known_processes[peer.pid] = peer
-                for app in (bad_app, good_app):
-                    if app:
-                        known_processes[app.process.pid] = app.process
-                        try:
-                            app.stop()
-                        except Exception as cleanup_error:
-                            cleanup_errors.append(cleanup_error)
-                # Discovery can fail before either child is assigned above.
-                try:
-                    owned_pids = package_pids(executable) - previous_pids
-                except Exception as cleanup_error:
-                    cleanup_errors.append(cleanup_error)
-                    owned_pids = set()
-                for pid in owned_pids | known_processes.keys():
-                    try:
-                        child = known_processes.get(pid) or Child(pid)
-                        if child.poll() is None:
-                            child.terminate()
-                            child.wait(timeout=5)
-                    except Exception as cleanup_error:
-                        cleanup_errors.append(cleanup_error)
-                if cleanup_errors:
-                    if failure is None:
-                        failure = cleanup_errors.pop(0)
-                        for cleanup_error in cleanup_errors:
-                            failure.add_note(f"Startup failure cleanup: {cleanup_error!r}")
-                        raise failure
-                    for cleanup_error in cleanup_errors:
-                        failure.add_note(f"Startup failure cleanup: {cleanup_error!r}")
+                apps = (bad_app, good_app)
+                processes = (parent, peer, *(app.process for app in apps if app))
+                stop_scene(executable, previous_pids, apps, failure, "Startup failure cleanup", processes=processes)
         print(
             f"PASS: independent {choice} startup path preserves the other actual document and process lifecycle",
             flush=True,

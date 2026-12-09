@@ -3,9 +3,9 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-from startup_multifile_process import package_pids, stop_scene
 from support.app_package import environment, menus, settings
 from support.observed_app import Child, Process, retain_startup_failure, wait_child
+from support.package_processes import package_pids, stop_scene
 
 
 def language_settings(config, preference, section, identity, favorites, *, extra="", gdi=False, save=False):

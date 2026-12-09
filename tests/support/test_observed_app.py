@@ -15,12 +15,35 @@ from types import SimpleNamespace
 from unittest import mock
 
 import startup_multifile_process
-from support import observed_app
+from support import observed_app, package_processes
 
 OWNED_PID = 1001
 OWNED_HANDLE = 123
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
+
+
+class PackageCleanup(unittest.TestCase):
+    def test_cleanup_skips_preexisting_processes_and_attaches_errors_to_initial_failure(self):
+        failure = RuntimeError("startup failed")
+        dispatcher = mock.Mock(pid=30)
+        dispatcher.poll.return_value = None
+        attached = mock.Mock()
+        attached.stop.side_effect = OSError("could not stop attached peer")
+        with (
+            mock.patch.object(package_processes, "package_pids", return_value={10, 20}),
+            mock.patch.object(package_processes, "Child") as child,
+        ):
+            child.return_value.poll.return_value = None
+            package_processes.stop_scene(
+                Path("editor"), {10}, (attached, None), failure, "cleanup", processes=(dispatcher,)
+            )
+        dispatcher.terminate.assert_called_once_with()
+        dispatcher.wait.assert_called_once_with(timeout=5)
+        child.assert_called_once_with(20)
+        child.return_value.terminate.assert_called_once_with()
+        child.return_value.wait.assert_called_once_with(timeout=5)
+        self.assertIn("could not stop attached peer", failure.__notes__[0])
 
 
 class WindowsChildLifecycle(unittest.TestCase):
@@ -246,6 +269,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
             mock.patch.object(startup_multifile_process.subprocess, "Popen", side_effect=dispatch),
             mock.patch.object(startup_multifile_process, "children", side_effect=expected),
             mock.patch.object(startup_multifile_process, "package_pids", side_effect=owned_pids),
+            mock.patch.object(package_processes, "package_pids", side_effect=owned_pids),
             mock.patch.object(startup_multifile_process, "Dialogs", return_value=object()),
             mock.patch.dict(os.environ, {"WXNOTEPAD_DISPLAY_LOG_DIR": str(self.directory / "reports")}),
         ):

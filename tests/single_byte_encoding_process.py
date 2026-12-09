@@ -7,9 +7,9 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from startup_multifile_process import package_pids, stop_scene
 from support.app_package import bundle_application, environment, menu_id, settings
 from support.observed_app import Child, Process, retain_startup_failure, wait_child
+from support.package_processes import package_pids, stop_scene
 
 # Last column: original New Window text when the parent uses -e, selects
 # UTF-8 current encoding, and default remains CP1252. Original relaunch
