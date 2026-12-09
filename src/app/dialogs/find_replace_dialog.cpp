@@ -182,7 +182,7 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     query_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     replacement_->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { Find(SearchDirection::Forward); });
     const auto close = [this, &editor] {
-        CaptureAppearancePosition();
+        CaptureAppearanceWidth();
         Hide();
         editor.SetFocus();
     };
@@ -520,7 +520,7 @@ void FindReplaceDialog::CloseAfterAction(bool forwardFind) {
     if (!(replace_ ? request.closeAfterReplace : request.closeAfterFind) || (replace_ && forwardFind)) return;
     // Pinned EditFindReplaceDlgProc destroys the window before the operation,
     // including its not-found, invalid-pattern and replacement feedback.
-    CaptureAppearancePosition();
+    CaptureAppearanceWidth();
     Hide();
     editor_.SetFocus();
 }

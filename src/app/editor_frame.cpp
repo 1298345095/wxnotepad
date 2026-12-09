@@ -632,7 +632,7 @@ void EditorFrame::ApplyBarVisibility() {
 
 bool EditorFrame::SaveSettings(bool explicitSave) {
     if (!settings_) return true;
-    if (!explicitSave && findDialog_) findDialog_->CaptureAppearancePosition();
+    if (!explicitSave && findDialog_) findDialog_->CaptureAppearanceWidth();
     settings_->CaptureWindowPosition(CaptureNormalWindowPosition(PositionCapture::Native));
 #ifdef __WXMSW__
     settings_->values.renderingTechnology = static_cast<int>(editor_->Send(Scintilla::Message::GetTechnology));

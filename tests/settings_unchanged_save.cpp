@@ -200,12 +200,13 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
     const wxSize screen(1920, 1080);
     WindowPosition window{{23, 41, 640, 480}, false, true, screen};
     settings.CaptureWindowPosition(window);
-    settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+    settings.SetFindReplaceOffset(screen, {31, 53});
+    settings.CaptureFindReplaceWidth(screen, 320);
     Require(settings.Save(false), "window and dialog geometry is persisted");
     {
         const DenyIniAccess denied(path);
         settings.CaptureWindowPosition(window);
-        settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+        settings.CaptureFindReplaceWidth(screen, 320);
         Require(settings.Save(false), "identical captured positions do not reopen the INI");
         window.normal.SetWidth(641);
         settings.CaptureWindowPosition(window);
@@ -226,6 +227,41 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
             "search, replacement and file history retain their independent persistence");
     const DenyIniAccess denied(path);
     Require(settings.Save(false), "saved histories do not cause another INI read");
+}
+
+void ConcurrentFindReplaceGeometry(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-dialog.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nSaveSettings=1\n");
+    const auto path = TestFiles::Filename(file);
+    const wxSize screen(1920, 1080);
+    SettingsStore resized(path);
+    SettingsStore moved(path);
+    resized.CaptureFindReplaceWidth(screen, 325);
+    moved.SetFindReplaceOffset(screen, {31, 53});
+    Require(moved.Save(true), "save the second window's explicit dialog position");
+    {
+        const DenyIniAccess denied(path, DenyIniAccess::Operation::Replace);
+        Require(!resized.Save(false), "a failed width save leaves the peer's position intact");
+        resized.CaptureFindReplaceWidth(screen, 325);
+    }
+    Require(resized.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{31, 53}, 325},
+            "retrying a width-only save preserves coordinates saved by another window");
+    moved.SetFindReplaceOffset(screen, {0, 0});
+    moved.CaptureFindReplaceWidth(screen, 0);
+    Require(moved.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{0, 0}, 325},
+            "resetting offsets and closing at the original width preserves the peer's width");
+    resized.CaptureFindReplaceWidth(screen, 360);
+    resized.CaptureFindReplaceWidth(screen, 325);
+    {
+        const DenyIniAccess denied(path);
+        Require(resized.Save(false), "reverting a width change skips the write");
+    }
+    moved.CaptureFindReplaceWidth(screen, 410);
+    Require(moved.Save(false) && resized.Save(true) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{0, 0}, 410},
+            "a later explicit save does not replay a committed geometry edit");
 }
 
 void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file) {
@@ -435,6 +471,7 @@ public:
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
             PositionsAndHistories(path, file);
+            ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());

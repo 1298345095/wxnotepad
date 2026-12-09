@@ -31,7 +31,7 @@ public:
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void UpdateEditorFont(bool useCodeStyle);
     void UpdateFindAllResult();
-    void CaptureAppearancePosition();
+    void CaptureAppearanceWidth();
 
 private:
     EditorControl& editor_;
@@ -78,7 +78,7 @@ private:
     void ApplyAppearanceFont(bool force = false);
     void ApplyAppearanceTransparency(bool active);
     FindReplacePosition AppearancePosition() const;
-    void RecordAppearancePosition(std::optional<wxPoint> offset = std::nullopt);
+    void SetAppearanceOffset(wxPoint offset);
     void RestoreAppearancePosition();
     void ConstrainAppearancePosition(wxPoint position);
     bool replace_ = false;

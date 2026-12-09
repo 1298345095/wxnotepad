@@ -26,7 +26,8 @@ public:
     bool SaveStickyWindowPosition(bool sticky);
     bool ClearWindowPositionHistory();
     FindReplacePosition LoadFindReplacePosition(wxSize screen) const;
-    void CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates);
+    void SetFindReplaceOffset(wxSize screen, wxPoint offset);
+    void CaptureFindReplaceWidth(wxSize screen, int widthDialogUnits);
     int OriginalRunCommandWidth(int screenWidth, int screenHeight) const;
     wxString SelectionActionTemplate(SelectionAction action);
     wxString TimestampTemplate();
@@ -56,7 +57,15 @@ private:
     }
     std::optional<WindowPosition> windowPosition_;
     void WriteWindowPosition();
-    std::map<wxString, FindReplacePosition> findReplacePositions_;
+    struct FindReplacePositionEdit {
+        struct WidthChange {
+            int original;
+            int current;
+        };
+        std::optional<wxPoint> offset;
+        std::optional<WidthChange> width;
+    };
+    std::map<wxString, FindReplacePositionEdit> findReplaceEdits_;
     void WriteFindReplacePositions();
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;

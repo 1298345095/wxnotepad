@@ -48,11 +48,11 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
     positionButtons->Add(resetDialogPosition_);
     fields.Add(positionButtons, 0, wxTOP, FromDIP(DialogLayout::GapDip));
     saveDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        if (HasGlobalWindowCoordinates()) RecordAppearancePosition(GetPosition() - GetParent()->GetScreenPosition());
+        if (HasGlobalWindowCoordinates()) SetAppearanceOffset(GetPosition() - GetParent()->GetScreenPosition());
     });
     resetDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (!HasGlobalWindowCoordinates()) return;
-        RecordAppearancePosition(wxPoint(0, 0));
+        SetAppearanceOffset({0, 0});
         CentreOnParent();
         ConstrainAppearancePosition(GetPosition());
     });
@@ -191,25 +191,22 @@ FindReplacePosition FindReplaceDialog::AppearancePosition() const {
                             : localAppearancePosition_;
 }
 
-void FindReplaceDialog::RecordAppearancePosition(std::optional<wxPoint> offset) {
-    auto position = AppearancePosition();
-    if (offset) position.offset = *offset;
-    // Original Save/Reset Position change offsets only. ResizeDlg captures the
-    // width when closing, independently of those explicit position actions.
-    if (!offset) {
-        const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
-        const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
-        position.clientWidthDialogUnits = width > minimum ? width : 0;
-    }
+void FindReplaceDialog::SetAppearanceOffset(wxPoint offset) {
     if (appearanceStore_)
-        appearanceStore_->CaptureFindReplacePosition(wxDisplay(GetParent()).GetGeometry().GetSize(), position,
-                                                     HasGlobalWindowCoordinates());
+        appearanceStore_->SetFindReplaceOffset(wxDisplay(GetParent()).GetGeometry().GetSize(), offset);
     else
-        localAppearancePosition_ = position;
+        localAppearancePosition_.offset = offset;
 }
 
-void FindReplaceDialog::CaptureAppearancePosition() {
-    if (IsShown()) RecordAppearancePosition();
+void FindReplaceDialog::CaptureAppearanceWidth() {
+    if (!IsShown()) return;
+    const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
+    const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
+    const int savedWidth = width > minimum ? width : 0;
+    if (appearanceStore_)
+        appearanceStore_->CaptureFindReplaceWidth(wxDisplay(GetParent()).GetGeometry().GetSize(), savedWidth);
+    else
+        localAppearancePosition_.clientWidthDialogUnits = savedWidth;
 }
 
 void FindReplaceDialog::ConstrainAppearancePosition(wxPoint position) {

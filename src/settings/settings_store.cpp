@@ -22,6 +22,14 @@
 #endif
 
 namespace {
+wxString WindowPositionSection(wxSize screen) {
+    return wxString::Format("Window Position %dx%d", screen.x, screen.y);
+}
+
+int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
+    return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
+}
+
 wxString ConfigurationPath() {
     wxFileName executable(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
@@ -91,7 +99,7 @@ SettingsStore::SettingsStore() : SettingsStore(ConfigurationPath()) {
 }
 
 int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) const {
-    const auto section = wxString::Format("Window Position %dx%d", screenWidth, screenHeight);
+    const auto section = WindowPositionSection({screenWidth, screenHeight});
     const int matching = document_.ReadInt("RunDlgSizeX", 0, section);
     if (matching > 0) return matching;
     // Imported Windows monitor dimensions may not exist on the current desktop.
@@ -440,13 +448,6 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
     return true;
 }
 
-namespace {
-FindReplacePosition ReadFindReplacePosition(const IniDocument& document, const wxString& section) {
-    return {{document.ReadInt("FindReplaceDlgPosX", 0, section), document.ReadInt("FindReplaceDlgPosY", 0, section)},
-            std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section))};
-}
-} // namespace
-
 bool SettingsStore::HasPendingChanges() const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
     if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
@@ -474,9 +475,7 @@ bool SettingsStore::HasPendingChanges() const {
                                      LastWindowPosition() != current.normal.GetPosition())))
             return true;
     }
-    return std::ranges::any_of(findReplacePositions_, [this](const auto& entry) {
-        return entry.second != ReadFindReplacePosition(document_, entry.first);
-    });
+    return !findReplaceEdits_.empty();
 }
 
 void SettingsStore::RememberSavedValues(bool explicitSave) {
@@ -516,6 +515,7 @@ bool SettingsStore::Save(bool explicitSave) {
     }
     const bool saved = document_.Save();
     if (saved && (values.saveSettings || explicitSave)) {
+        if (!values.stickyWindowPosition) findReplaceEdits_.clear();
         persistedPreferences_.emplace(values, values.printing);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
@@ -569,8 +569,7 @@ wxPoint SettingsStore::LastWindowPosition() const {
 }
 
 std::optional<WindowPosition> SettingsStore::LoadWindowPosition(wxSize screen, bool coordinates) const {
-    const auto section = coordinates ? wxString::Format("Window Position %dx%d", screen.x, screen.y)
-                                     : wxString("wxnotepad Wayland Window");
+    const auto section = coordinates ? WindowPositionSection(screen) : wxString("wxnotepad Wayland Window");
     const int width = document_.ReadInt("WindowSizeX", 0, section);
     const int height = document_.ReadInt("WindowSizeY", 0, section);
     if (width <= 0 || height <= 0) return std::nullopt;
@@ -590,9 +589,8 @@ void SettingsStore::CaptureWindowPosition(const WindowPosition& position) {
 void SettingsStore::WriteWindowPosition() {
     if (!windowPosition_) return;
     const auto& position = *windowPosition_;
-    const auto section = position.coordinates
-                             ? wxString::Format("Window Position %dx%d", position.screen.x, position.screen.y)
-                             : wxString("wxnotepad Wayland Window");
+    const auto section =
+        position.coordinates ? WindowPositionSection(position.screen) : wxString("wxnotepad Wayland Window");
     if (position.coordinates) {
         document_.WriteString("WindowPosX", wxString::Format("%d", position.normal.x), {}, section, true);
         document_.WriteString("WindowPosY", wxString::Format("%d", position.normal.y), {}, section, true);
@@ -615,25 +613,41 @@ bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
 }
 
 FindReplacePosition SettingsStore::LoadFindReplacePosition(wxSize screen) const {
-    const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
-    if (const auto found = findReplacePositions_.find(section); found != findReplacePositions_.end())
-        return found->second;
-    return ReadFindReplacePosition(document_, section);
+    const auto section = WindowPositionSection(screen);
+    FindReplacePosition position{
+        {document_.ReadInt("FindReplaceDlgPosX", 0, section), document_.ReadInt("FindReplaceDlgPosY", 0, section)},
+        ReadFindReplaceWidth(document_, section)};
+    if (const auto found = findReplaceEdits_.find(section); found != findReplaceEdits_.end()) {
+        const auto& edit = found->second;
+        if (edit.offset) position.offset = *edit.offset;
+        if (edit.width) position.clientWidthDialogUnits = edit.width->current;
+    }
+    return position;
 }
 
-void SettingsStore::CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates) {
-    auto saved = position;
-    // Wayland can remember size, but must not overwrite portable absolute
-    // offsets with compositor-chosen coordinates.
-    if (!coordinates) saved.offset = LoadFindReplacePosition(screen).offset;
-    findReplacePositions_[wxString::Format("Window Position %dx%d", screen.x, screen.y)] = saved;
+void SettingsStore::SetFindReplaceOffset(wxSize screen, wxPoint offset) {
+    findReplaceEdits_[WindowPositionSection(screen)].offset = offset;
+}
+
+void SettingsStore::CaptureFindReplaceWidth(wxSize screen, int widthDialogUnits) {
+    const auto section = WindowPositionSection(screen);
+    auto& edit = findReplaceEdits_[section];
+    const int original = edit.width ? edit.width->original : ReadFindReplaceWidth(document_, section);
+    if (widthDialogUnits != original) {
+        edit.width.emplace(original, widthDialogUnits);
+    } else {
+        edit.width.reset();
+        if (!edit.offset) findReplaceEdits_.erase(section);
+    }
 }
 
 void SettingsStore::WriteFindReplacePositions() {
-    for (const auto& [section, position] : findReplacePositions_) {
-        document_.WriteInt("FindReplaceDlgPosX", position.offset.x, 0, section);
-        document_.WriteInt("FindReplaceDlgPosY", position.offset.y, 0, section);
-        document_.WriteInt("FindReplaceDlgSizeX", position.clientWidthDialogUnits, 0, section);
+    for (const auto& [section, edit] : findReplaceEdits_) {
+        if (edit.offset) {
+            document_.WriteInt("FindReplaceDlgPosX", edit.offset->x, 0, section);
+            document_.WriteInt("FindReplaceDlgPosY", edit.offset->y, 0, section);
+        }
+        if (edit.width) document_.WriteInt("FindReplaceDlgSizeX", edit.width->current, 0, section);
     }
 }
 
@@ -649,7 +663,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     if (!document_.Save()) return false;
     RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
     windowPosition_.reset();
-    findReplacePositions_.clear();
+    findReplaceEdits_.clear();
     return true;
 }
 
