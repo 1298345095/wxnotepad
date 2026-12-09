@@ -151,6 +151,8 @@ void IniDocument::WriteInt(const wxString& key, int value, int defaultValue, con
 
 void IniDocument::WriteString(const wxString& key, const wxString& value, const wxString& defaultValue,
                               const wxString& sectionName, bool includeDefault) {
+    const bool remove = value == defaultValue && !includeDefault;
+    if (remove && index_ && !FindValue(key, sectionName)) return;
     index_.reset();
     bool settings = false;
     bool foundSection = false;
@@ -170,7 +172,7 @@ void IniDocument::WriteString(const wxString& key, const wxString& value, const 
         }
         ++index;
     }
-    if (value == defaultValue && !includeDefault) return;
+    if (remove) return;
     if (!foundSection) {
         lines_.push_back("[" + sectionName + "]");
         insertion = lines_.size();

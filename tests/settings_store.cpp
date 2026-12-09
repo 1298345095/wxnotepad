@@ -85,6 +85,13 @@ void CheckIndexedValues(const wxString& path) {
     Require(document.FindValue("Token", "STYLES") == " first" && document.FindValue("token", "styles") == "lower" &&
                 document.FindValue("Empty", "styles") == "" && !document.FindValue("Other", "styles"),
             "indexed style lookups preserve first values, exact keys, empty fields and section boundaries");
+    document.WriteString("Absent", {}, {}, "Styles");
+    document.WriteString("Explicit", {}, {}, "styles", true);
+    Require(document.FindValue("Explicit", "STYLES") == "", "explicit empty fields are inserted in indexed sections");
+    document.IndexValues();
+    document.WriteString("Empty", {}, {}, "STYLES");
+    Require(!document.FindValue("Empty", "Styles"), "an indexed, explicitly empty default is removed");
+    document.IndexValues();
     document.WriteString("Token", "updated", {}, "styles");
     Require(document.FindValue("Token", "styles") == "updated", "a field edit invalidates indexed values");
     document.IndexValues();
