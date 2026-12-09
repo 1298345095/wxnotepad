@@ -1,5 +1,5 @@
 #include "settings/indentation_io.h"
-#include "settings/ini_document.h"
+#include "settings/ini_preference_writer.h"
 #include "settings/original_settings_constants.h"
 #include <algorithm>
 
@@ -18,26 +18,11 @@ void ReadTabs(const IniDocument& document, const wxString& section, OriginalTabs
     }
 }
 
-template <typename Group> struct Fields {
-    IniDocument& document;
-    wxString section;
-    const Group& values;
-    const Group& defaults;
-    const Group* previous;
-    const Group& stored;
-
-    void Write(const char* key, auto member) const {
-        // Preserve peer edits. Other fields retain their usual normalization and default removal.
-        if (previous && values.*member == previous->*member && values.*member != stored.*member) return;
-        document.WriteInt(key, values.*member, defaults.*member, section);
-    }
-};
-
-void WriteTabs(const Fields<OriginalTabs>& fields, bool scheme) {
-    fields.Write("TabWidth", &OriginalTabs::tabWidth);
-    fields.Write("IndentWidth", &OriginalTabs::indentWidth);
-    fields.Write("TabsAsSpaces", &OriginalTabs::tabsAsSpaces);
-    if (scheme) fields.Write("UseGlobalTabSettings", &OriginalTabs::useGlobal);
+void WriteTabs(const IniPreferenceWriter<OriginalTabs>& write, const wxString& section, bool scheme) {
+    write("TabWidth", &OriginalTabs::tabWidth, section);
+    write("IndentWidth", &OriginalTabs::indentWidth, section);
+    write("TabsAsSpaces", &OriginalTabs::tabsAsSpaces, section);
+    if (scheme) write("UseGlobalTabSettings", &OriginalTabs::useGlobal, section);
 }
 } // namespace
 
@@ -63,21 +48,20 @@ void Write(IniDocument& document, const IndentationPreferences& preferences, con
         document.IndexValues();
         Read(document, stored);
     }
-    const Fields global{document, "Settings", preferences, defaults, previous, stored};
-    global.Write("TabIndents", &IndentationPreferences::tabIndents);
-    global.Write("AutoIndent", &IndentationPreferences::autoIndent);
-    global.Write("DetectIndentation", &IndentationPreferences::detectIndentation);
-    global.Write("BackspaceUnindents", &IndentationPreferences::backspaceUnindents);
-    WriteTabs({document, "Settings", preferences.globalTabs, defaults.globalTabs,
-               previous ? &previous->globalTabs : nullptr, stored.globalTabs},
-              false);
+    const IniPreferenceWriter write{document, preferences, defaults, previous, stored};
+    write("TabIndents", &IndentationPreferences::tabIndents);
+    write("AutoIndent", &IndentationPreferences::autoIndent);
+    write("DetectIndentation", &IndentationPreferences::detectIndentation);
+    write("BackspaceUnindents", &IndentationPreferences::backspaceUnindents);
+    WriteTabs({document, preferences.globalTabs, defaults.globalTabs, previous ? &previous->globalTabs : nullptr,
+               stored.globalTabs},
+              "Settings", false);
     for (size_t index = 0; index < preferences.schemeTabs.size(); ++index) {
         const auto language = static_cast<SyntaxLanguage>(index);
         if (HasOwnSyntaxSettingsSection(language))
-            WriteTabs({document, SyntaxSettingsSection(language), preferences.schemeTabs[index],
-                       defaults.schemeTabs[index], previous ? &previous->schemeTabs[index] : nullptr,
-                       stored.schemeTabs[index]},
-                      true);
+            WriteTabs({document, preferences.schemeTabs[index], defaults.schemeTabs[index],
+                       previous ? &previous->schemeTabs[index] : nullptr, stored.schemeTabs[index]},
+                      SyntaxSettingsSection(language), true);
     }
 }
 
@@ -88,8 +72,8 @@ void WriteScheme(IniDocument& document, const IndentationPreferences& preference
     const auto defaults = OriginalTabs::FromScheme(SyntaxFor(canonical));
     auto stored = defaults;
     if (previous) ReadTabs(document, section, stored, true);
-    WriteTabs({document, section, preferences.TabsFor(language), defaults,
-               previous ? &previous->TabsFor(language) : nullptr, stored},
-              true);
+    WriteTabs(
+        {document, preferences.TabsFor(language), defaults, previous ? &previous->TabsFor(language) : nullptr, stored},
+        section, true);
 }
 } // namespace IndentationIO

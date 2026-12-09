@@ -214,6 +214,7 @@ add_library(app_shell STATIC
     src/settings/settings_store.cpp
     src/settings/settings_history.cpp
     src/settings/view_preferences.cpp
+    src/settings/auto_save_options.cpp
     src/settings/print_options.cpp
     src/settings/indentation_io.cpp
     src/settings/word_completion_io.cpp
