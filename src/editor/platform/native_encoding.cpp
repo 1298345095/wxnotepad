@@ -5,6 +5,7 @@
 #include "CharClassify.h"
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace {
 #ifdef __WXMSW__
@@ -19,6 +20,56 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
     std::string output(static_cast<size_t>(size), '\0');
     WideCharToMultiByte(target, 0, wide.data(), units, output.data(), size, nullptr, nullptr);
     return output;
+}
+
+// GB18030 is the widest supported legacy encoding.
+constexpr size_t maxLegacyCharacterBytes = 4;
+
+std::optional<std::string> DecodeRoundTrip(std::string_view bytes, UINT page) {
+    auto text = Convert(bytes, page, CP_UTF8, MB_ERR_INVALID_CHARS);
+    if (text && Convert(*text, CP_UTF8, page, 0) == bytes) return text;
+    return std::nullopt;
+}
+
+size_t AppendNativeCharacter(std::string_view bytes, UINT page, std::string& result, NativeByteRanges& raw) {
+    size_t rawWidth = 1;
+    const auto maximum = std::min(maxLegacyCharacterBytes, bytes.size());
+    for (size_t width = 1; width <= maximum; ++width) {
+        const auto part = bytes.substr(0, width);
+        if (const auto text = Convert(part, page, CP_UTF8, MB_ERR_INVALID_CHARS)) {
+            if (Convert(*text, CP_UTF8, page, 0) == part) {
+                result += *text;
+                return width;
+            }
+            rawWidth = width; // A valid alias must keep its original encoding.
+            break;
+        }
+    }
+    const auto start = static_cast<intptr_t>(result.size());
+    result += bytes.substr(0, rawWidth);
+    const auto end = static_cast<intptr_t>(result.size());
+    if (!raw.empty() && raw.back().end == start)
+        raw.back().end = end;
+    else
+        raw.push_back({start, end});
+    return rawWidth;
+}
+
+size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result, NativeByteRanges& raw) {
+    constexpr size_t blockBytes = 4096;
+    const auto length = std::min(blockBytes, bytes.size());
+    // The next character may straddle the boundary by up to three bytes.
+    for (size_t trim = 0; trim < std::min(length, maxLegacyCharacterBytes); ++trim) {
+        const auto prefix = bytes.substr(0, length - trim);
+        if (const auto text = DecodeRoundTrip(prefix, page)) {
+            result += *text;
+            return prefix.size();
+        }
+    }
+    size_t offset = 0;
+    while (offset < length)
+        offset += AppendNativeCharacter(bytes.substr(offset), page, result, raw);
+    return offset;
 }
 #endif
 } // namespace
@@ -42,42 +93,10 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     raw.clear();
 #ifdef __WXMSW__
     if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8) {
-        // Most buffers take the bulk conversion. Check round-trip identity too:
-        // distinct native byte sequences can name the same Unicode character.
-        if (const auto text = Convert(bytes, native, CP_UTF8, MB_ERR_INVALID_CHARS);
-            text && Convert(*text, CP_UTF8, native, 0) == bytes)
-            return *text;
-        constexpr size_t maxLegacyCharacterBytes = 4; // GB18030 is the widest supported legacy encoding.
+        if (auto text = DecodeRoundTrip(bytes, native)) return std::move(*text);
         std::string result;
-        const auto appendRaw = [&](std::string_view part) {
-            const auto start = static_cast<intptr_t>(result.size());
-            const auto end = start + static_cast<intptr_t>(part.size());
-            if (!raw.empty() && raw.back().end == start)
-                raw.back().end = end;
-            else
-                raw.push_back({start, end});
-            result += part;
-        };
-        for (size_t offset = 0; offset < bytes.size();) {
-            size_t consumed = 0;
-            const auto maximum = std::min(maxLegacyCharacterBytes, bytes.size() - offset);
-            for (size_t width = 1; width <= maximum; ++width) {
-                const auto part = bytes.substr(offset, width);
-                if (const auto text = Convert(part, native, CP_UTF8, MB_ERR_INVALID_CHARS)) {
-                    if (Convert(*text, CP_UTF8, native, 0) == part)
-                        result += *text;
-                    else
-                        appendRaw(part);
-                    consumed = width;
-                    break;
-                }
-            }
-            if (!consumed) {
-                appendRaw(bytes.substr(offset, 1));
-                consumed = 1;
-            }
-            offset += consumed;
-        }
+        while (!bytes.empty())
+            bytes.remove_prefix(AppendNativeBlock(bytes, native, result, raw));
         return result;
     }
 #endif
