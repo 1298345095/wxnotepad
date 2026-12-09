@@ -19,7 +19,9 @@ struct WindowRequest {
     std::optional<Scintilla::EndOfLine> eol;
     std::optional<SyntaxLanguage> scheme;
     std::optional<wxString> titleExcerpt;
-    DocumentLoad::SourceDecoding source;
+    using SourceEncoding = std::variant<std::monostate, DocumentLoad::NativeAnsiSource, EncodingChoice>;
+    SourceEncoding source;
+    DocumentLoad::SourceDecoding LoadSource() const;
     std::optional<InitialLocation> initialLocation;
     bool readOnly = false;
     bool ordinaryFile = false;

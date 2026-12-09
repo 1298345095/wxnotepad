@@ -113,7 +113,7 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
 }
 
 OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
-    auto source = request.source;
+    auto source = request.LoadSource();
     if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
         const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
         if (creation != MissingFileResult::Created)

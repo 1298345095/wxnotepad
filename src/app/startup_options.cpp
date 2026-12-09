@@ -89,10 +89,12 @@ struct StartupParser {
         const auto detected = MatchSourceEncoding(argument.utf8_string());
         options.unsupportedSourceCodePage = detected.unsupportedCodePage;
         if (options.unsupportedSourceCodePage.has_value()) return false;
-        options.request.source = detected.systemDefault ? DocumentLoad::SourceDecoding(DocumentLoad::NativeAnsiSource{})
-                                 : detected.encoding ? DocumentLoad::SourceDecoding(EncodingChoice(
-                                                           *detected.encoding, detected.bom, false, detected.systemOem))
-                                                     : DocumentLoad::SourceDecoding{};
+        if (detected.systemDefault)
+            options.request.source = DocumentLoad::NativeAnsiSource{};
+        else if (detected.encoding)
+            options.request.source = EncodingChoice(*detected.encoding, detected.bom, false, detected.systemOem);
+        else
+            options.request.source = std::monostate{};
         return true;
     }
 

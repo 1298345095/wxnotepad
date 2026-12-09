@@ -48,6 +48,12 @@ wxString DecodeText(const wxString& field) {
     return wxString::FromUTF8(static_cast<const char*>(bytes.GetData()), bytes.GetDataLen());
 }
 
+struct EncodeSource {
+    wxString operator()(std::monostate) const { return {}; }
+    wxString operator()(DocumentLoad::NativeAnsiSource) const { return "ANSI"; }
+    wxString operator()(EncodingChoice encoding) const { return wxString::Format("%d", EncodingSetting(encoding)); }
+};
+
 bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
     if ((parts[RequestField::ReadOnly] != "0" && parts[RequestField::ReadOnly] != "1") ||
         (parts[RequestField::OrdinaryFile] != "0" && parts[RequestField::OrdinaryFile] != "1"))
@@ -113,6 +119,10 @@ bool DecodeRequestEncoding(const wxArrayString& parts, WindowRequest& request) {
 
 } // namespace
 
+DocumentLoad::SourceDecoding WindowRequest::LoadSource() const {
+    return std::visit([](auto value) -> DocumentLoad::SourceDecoding { return value; }, source);
+}
+
 wxString WindowRequestProtocol::Encode(const WindowRequest& request) {
     wxArrayString fields;
     fields.Add(wxString{}, RequestField::Count);
@@ -120,10 +130,7 @@ wxString WindowRequestProtocol::Encode(const WindowRequest& request) {
     fields[RequestField::Path] = EncodeText(request.startup);
     if (request.encoding) fields[RequestField::Encoding] = wxString::Format("%d", EncodingSetting(*request.encoding));
     if (request.scheme) fields[RequestField::Scheme] = wxString::Format("%d", std::to_underlying(*request.scheme));
-    if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(request.source))
-        fields[RequestField::Source] = "ANSI";
-    else if (const auto* encoding = std::get_if<EncodingChoice>(&request.source))
-        fields[RequestField::Source] = wxString::Format("%d", EncodingSetting(*encoding));
+    fields[RequestField::Source] = std::visit(EncodeSource{}, request.source);
     fields[RequestField::ReadOnly] = request.readOnly ? "1" : "0";
     fields[RequestField::Line] = wxString::Format("%lld", static_cast<long long>(request.line));
     fields[RequestField::Column] = wxString::Format("%lld", static_cast<long long>(request.column));

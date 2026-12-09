@@ -1,7 +1,21 @@
 #include "app/window_request.h"
 #include <cstdio>
+#include <type_traits>
 
 namespace {
+static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, FileEncoding>);
+static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, QuickReloadEncoding>);
+
+bool ExplicitSource() {
+    WindowRequest request;
+    request.source = EncodingChoice(FileEncoding::Windows949);
+    request.search = StartupSearch{};
+    const wxString packet = "open\n\n\n\n949\n0\n0\n0\n0\n\n\n\n\n\n\n\n8\n0\n\n";
+    const auto decoded = WindowRequestProtocol::Decode(packet);
+    return WindowRequestProtocol::Encode(request) == packet && decoded &&
+           std::get<EncodingChoice>(decoded->LoadSource()) == EncodingChoice(FileEncoding::Windows949);
+}
+
 bool FileRequest() {
     WindowRequest request;
 #ifdef __WXMSW__
@@ -52,6 +66,10 @@ bool FilelessSearch() {
 } // namespace
 
 int main() {
+    if (!ExplicitSource()) {
+        std::fputs("Explicit source encoding differs from the existing window protocol\n", stderr);
+        return 1;
+    }
     if (!FileRequest()) {
         std::fputs("File request differs from the existing window protocol\n", stderr);
         return 1;
