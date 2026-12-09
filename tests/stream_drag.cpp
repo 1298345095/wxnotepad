@@ -681,8 +681,10 @@ public:
         Require(!wxFileExists(directory + "/seed"), "peer must accept next Unicode source value");
     }
     void OfferFiles(const wxArrayString& paths) {
-        wxFFile file(directory + "/files", "wb");
-        Require(file.Write(wxJoin(paths, '\n'), wxConvUTF8) && file.Close(), "publish peer's native file offer");
+        const auto offer = directory + "/files";
+        wxFFile file(offer + ".tmp", "wb");
+        Require(file.Write(wxJoin(paths, '\n'), wxConvUTF8) && file.Close() && wxRenameFile(offer + ".tmp", offer),
+                "publish peer's native file offer");
         TestClock::StopWatch wait;
         while (wxFileExists(directory + "/files") && wait.Time() < 3000)
             Wait(20);
