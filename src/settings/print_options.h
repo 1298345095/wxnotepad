@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <ScintillaTypes.h>
 
+class IniDocument;
+
 enum class PrintHeader { FilenameAndDateTime, FilenameAndDate, Filename, Blank };
 enum class PrintFooter { PageNumber, Blank };
 
@@ -16,5 +18,7 @@ struct PrintOptions {
     bool operator==(const PrintOptions&) const = default;
 };
 
-inline constexpr std::array PrintMarginKeys = {"PrintMarginLeft", "PrintMarginTop", "PrintMarginRight",
-                                               "PrintMarginBottom"};
+namespace PrintOptionsIO {
+PrintOptions Read(const IniDocument& document);
+void Write(IniDocument& document, const PrintOptions& values, const PrintOptions* previous);
+} // namespace PrintOptionsIO

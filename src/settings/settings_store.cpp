@@ -117,20 +117,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const auto favorites = document_.ReadString("Favorites", {});
     if (!favorites.empty()) values.favoritesDirectory = RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites));
     values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
-    auto& print = values.printing;
-    print.header = static_cast<PrintHeader>(
-        std::clamp(document_.ReadInt("PrintHeader", std::to_underlying(print.header)),
-                   std::to_underlying(PrintHeader::FilenameAndDateTime), std::to_underlying(PrintHeader::Blank)));
-    print.footer = static_cast<PrintFooter>(
-        std::clamp(document_.ReadInt("PrintFooter", std::to_underlying(print.footer)),
-                   std::to_underlying(PrintFooter::PageNumber), std::to_underlying(PrintFooter::Blank)));
-    print.colour = static_cast<Scintilla::PrintOption>(std::clamp(
-        document_.ReadInt("PrintColorMode", std::to_underlying(print.colour)),
-        std::to_underlying(Scintilla::PrintOption::Normal), std::to_underlying(Scintilla::PrintOption::ScreenColours)));
-    print.zoom =
-        std::clamp(document_.ReadInt("PrintZoom", print.zoom), Scintilla::MinZoomLevel, Scintilla::MaxZoomLevel);
-    for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
-        print.margins[index] = std::max(document_.ReadInt(PrintMarginKeys[index], print.margins[index]), -1);
+    values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
     values.reuseWindow = document_.ReadBool("ReuseWindow", defaults.reuseWindow, "Settings2");
     values.singleFileInstance = document_.ReadBool("SingleFileInstance", defaults.singleFileInstance, "Settings2");
@@ -243,7 +230,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedExtensions_ = values.schemeExtensions;
     if (loaded) {
         savedValues_ = values;
-        savedView_ = values;
+        persistedPreferences_.emplace(values, values.printing);
     }
 }
 
@@ -366,7 +353,9 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
     }
     if (!SaveStyleProfile()) return false;
     WriteExtensions();
-    ViewPreferencesIO::Write(document_, values, !writeAll && savedView_ ? &*savedView_ : nullptr);
+    const auto* previous = !writeAll && persistedPreferences_ ? &*persistedPreferences_ : nullptr;
+    ViewPreferencesIO::Write(document_, values, previous ? &previous->view : nullptr);
+    PrintOptionsIO::Write(document_, values.printing, previous ? &previous->printing : nullptr);
     document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
     document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
                           true);
@@ -387,14 +376,6 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
                               : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
                                                           RecentFiles::PathKind::Directory),
                           {});
-    const auto& print = values.printing;
-    const auto& defaultPrint = defaults.printing;
-    document_.WriteInt("PrintHeader", std::to_underlying(print.header), std::to_underlying(defaultPrint.header));
-    document_.WriteInt("PrintFooter", std::to_underlying(print.footer), std::to_underlying(defaultPrint.footer));
-    document_.WriteInt("PrintColorMode", std::to_underlying(print.colour), std::to_underlying(defaultPrint.colour));
-    document_.WriteInt("PrintZoom", print.zoom, defaultPrint.zoom);
-    for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
-        document_.WriteInt(PrintMarginKeys[index], print.margins[index], defaultPrint.margins[index]);
     document_.WriteInt("SaveRecentFiles",
                        static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
                                         static_cast<unsigned>(values.saveRecentFiles)),
@@ -535,7 +516,7 @@ bool SettingsStore::Save(bool explicitSave) {
     }
     const bool saved = document_.Save();
     if (saved && (values.saveSettings || explicitSave)) {
-        savedView_ = values;
+        persistedPreferences_.emplace(values, values.printing);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }

@@ -41,8 +41,12 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
-    // A save with SaveSettings off can acknowledge runtime changes without writing view preferences.
-    std::optional<ViewPreferences> savedView_;
+    // SaveSettings off can acknowledge runtime changes without writing these INI keys.
+    struct PersistedPreferences {
+        ViewPreferences view;
+        PrintOptions printing;
+    };
+    std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;
     bool HasPendingChanges() const;
     void RememberSavedValues(bool explicitSave);

@@ -274,6 +274,39 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-print.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nPrintZoom=90\nPrintMarginLeft=10\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    auto expected = first.values.printing;
+    expected.zoom = 120;
+    expected.margins[0] = 30;
+    first.values.printing = expected;
+    Require(first.Save(false), "first window saves print zoom and left margin");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "changing word wrap preserves another window's print preferences");
+
+    second.values.saveSettings = false;
+    second.values.printing.margins[1] = 40;
+    second.values.printing.footer = PrintFooter::Blank;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "disabled automatic saving defers print changes");
+    second.values.saveSettings = true;
+    {
+        const DenyIniAccess denied(path);
+        Require(!second.Save(false), "an inaccessible INI leaves print changes pending");
+    }
+    expected.margins[1] = 40;
+    expected.footer = PrintFooter::Blank;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "retry merges the changed footer and top margin independently of the zoom and left margin");
+    Require(second.Save(true) && SettingsStore(path).values.printing == second.values.printing,
+            "explicit save writes the current window's complete print preferences");
+}
+
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
     const auto check = [&](auto group, auto field, const auto& value, const char* message) {
@@ -404,6 +437,7 @@ public:
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentPrintPreferences(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());
