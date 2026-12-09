@@ -298,11 +298,7 @@ private:
         // A successful registration can outlive a failed configuration save.
         if (application && state_.application.enabled && !systemMru) {
             IniDocument document(configuration_);
-            bool saved = false;
-            if (document.Load()) {
-                document.WriteBool("ShellUseSystemMRU", true, false, "Flags");
-                saved = document.Save();
-            }
+            const bool saved = document.Update([&] { document.WriteBool("ShellUseSystemMRU", true, false, "Flags"); });
             if (saved)
                 systemMru = true;
             else

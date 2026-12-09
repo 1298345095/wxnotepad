@@ -136,6 +136,12 @@ void CheckFonts(EditorFrame* frame, SettingsStore& settings, wxTextCtrl* query, 
                 query->GetFont().GetStyle() == wxFONTSTYLE_NORMAL,
             "original mono uses global text base size with the code face and normal attributes, "
             "independent of zoom");
+    const int useCode = frame->GetMenuBar()->FindMenuItem(_("Sche&me"), _("Use Default &Code Style\tShift+F12"));
+    NativeSearch::Command(frame, useCode);
+    Require(query->GetFont().GetFractionalPointSize() == 17 && findHistory->GetFont() == query->GetFont(),
+            "an open Find dialog follows the scheme's code base size");
+    NativeSearch::Command(frame, useCode);
+    Require(query->GetFont().GetFractionalPointSize() == 13, "switching back restores the text base size");
     NativeSearch::Command(frame, wxID_REPLACE);
     auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
     Require(query->GetValue() == "draft 中文 \\1" && replacement->GetFont() == query->GetFont(),

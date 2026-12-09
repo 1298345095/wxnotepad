@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/editor_control.h"
+#include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
 #include <span>
 #include <utility>
@@ -101,6 +102,7 @@ private:
     std::unique_ptr<GtkTextDragDrop> gtkDragDrop_;
 #endif
     bool HandleApplicationKey(const wxKeyEvent& event);
+    int KeyCommand(Scintilla::Message message) override;
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;

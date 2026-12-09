@@ -24,6 +24,7 @@ void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
 FontSettings StyleProfileIO::Load(const wxString& path, StyleTheme theme, const FontSettings& current) {
     IniDocument profile(path);
     profile.Load(theme == StyleTheme::Dark ? wxString::FromUTF8(OriginalDarkProfile()) : wxString{});
+    profile.IndexValues();
     FontSettings result;
     result.theme = theme;
     ReadCustomColours(profile, result);
@@ -86,6 +87,7 @@ bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExt
     const wxLogNull noGuiLog;
     IniDocument profile(path);
     if (!wxFileExists(path) || !profile.Load()) return false;
+    profile.IndexValues();
     ReadCustomColours(profile, fonts);
     for (const auto& definition : GlobalStyleDefinitions()) {
         const auto key = wxString::FromUTF8(definition.key);
@@ -121,8 +123,8 @@ bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExt
 bool StyleProfileIO::Export(const wxString& path, const FontSettings& fonts, const SyntaxExtensions& extensions) {
     const wxLogNull noGuiLog;
     IniDocument profile(path);
-    bool success = (!wxFileExists(path) || wxIsWritable(path)) && profile.Load();
-    if (success) {
+    if (wxFileExists(path) && !wxIsWritable(path)) return false;
+    return profile.Update([&] {
         for (const auto& definition : GlobalStyleDefinitions()) {
             const auto key = wxString::FromUTF8(definition.key);
             profile.WriteString(key, fonts.GlobalStyle(key), {}, "Global Styles", true);
@@ -140,7 +142,5 @@ bool StyleProfileIO::Export(const wxString& path, const FontSettings& fonts, con
         for (size_t index = 0; index < fonts.customColours.size(); ++index)
             profile.WriteString(wxString::Format("%02zu", index + 1),
                                 wxString::Format("#%06X", fonts.customColours[index]), {}, "Custom Colors", true);
-        success = profile.Save();
-    }
-    return success;
+    });
 }

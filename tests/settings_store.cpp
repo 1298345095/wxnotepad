@@ -75,6 +75,24 @@ void CheckSchemeIndentation(const wxString& path) {
             "restoring scheme defaults removes only its overrides and preserves unrelated sections");
 }
 
+void CheckIndexedValues(const wxString& path) {
+    WriteSettings(path,
+                  "[Styles]\nToken= first \n[styles]\nToken=duplicate\ntoken=lower\nEmpty=\n[broken\nOther=ignored\n");
+    IniDocument document(path);
+    Require(document.Load(), "load duplicate style sections");
+    document.IndexValues();
+    Require(document.FindValue("Token", "STYLES") == " first" && document.FindValue("token", "styles") == "lower" &&
+                document.FindValue("Empty", "styles") == "" && !document.FindValue("Other", "styles"),
+            "indexed style lookups preserve first values, exact keys, empty fields and section boundaries");
+    document.WriteString("Token", "updated", {}, "styles");
+    Require(document.FindValue("Token", "styles") == "updated", "a field edit invalidates indexed values");
+    document.IndexValues();
+    document.ReplaceHistorySection("styles", {});
+    Require(!document.FindValue("Token", "styles"), "removing duplicate sections invalidates indexed values");
+    document.IndexValues();
+    Require(document.Load() && document.FindValue("Token", "styles") == " first", "reload replaces indexed values");
+}
+
 void CheckHistorySections(const wxString& path) {
     const auto first = TestFiles::Filename(TestFiles::TemporaryDirectory("first.txt"));
     const auto second = TestFiles::Filename(TestFiles::TemporaryDirectory("second.txt"));
@@ -196,6 +214,7 @@ public:
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
             CheckScalarSettings(path);
+            CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistorySections(path);
             CheckStyleFileIsolation(path);

@@ -2,7 +2,7 @@
 #include "document/encoding/encoding_detection.h"
 #include "document/encoding/legacy_encoded.h"
 #include "document/file_variables.h"
-#include "editor/native_byte_history.h"
+#include "editor/native_byte_ranges.h"
 #include <expected>
 
 struct LoadedDocument {

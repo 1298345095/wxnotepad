@@ -1,0 +1,2 @@
+add_test(NAME native_undo_selection_command_boundary COMMAND undo_selection_boundary)
+set_tests_properties(native_undo_selection_command_boundary PROPERTIES TIMEOUT 30)

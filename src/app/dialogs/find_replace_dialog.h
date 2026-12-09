@@ -27,10 +27,11 @@ public:
                       std::function<void(const FindResult&)> reportFind, std::function<void(wxKeyEvent&)> onKey,
                       int selectionOptions = SelectOption_Default, std::function<void(bool)> clearHistory = {});
     void Present(bool replace, int selectionOptions = SelectOption_Default, bool toggle = false);
-    ~FindReplaceDialog() override;
     void Find(SearchDirection direction, bool extendSelection = false, FindOrigin origin = FindOrigin::Standard);
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
-    void CaptureAppearancePosition();
+    void UpdateEditorFont(bool useCodeStyle);
+    void UpdateFindAllResult();
+    void CaptureAppearanceWidth();
 
 private:
     EditorControl& editor_;
@@ -73,10 +74,11 @@ private:
     bool appearanceUseCodeStyle_ = true;
     bool appearanceTransparencyFailed_ = false;
     void InitializeAppearance(wxSizer& fields);
+    void UpdateAppearanceCapabilities();
     void ApplyAppearanceFont(bool force = false);
     void ApplyAppearanceTransparency(bool active);
     FindReplacePosition AppearancePosition() const;
-    void RecordAppearancePosition(std::optional<wxPoint> offset = std::nullopt);
+    void SetAppearanceOffset(wxPoint offset);
     void RestoreAppearancePosition();
     void ConstrainAppearancePosition(wxPoint position);
     bool replace_ = false;
@@ -94,7 +96,6 @@ private:
     void FindSelection(SearchDirection direction);
     void FindAll(bool selectAll = false);
     void UpdateFindAllCount(size_t count);
-    void OnEditorState(wxCommandEvent& event);
     void ReplaceOne();
     void ReplaceAll(bool inSelection = false);
 };

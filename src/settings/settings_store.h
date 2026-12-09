@@ -5,6 +5,8 @@
 #include "syntax/syntax_catalog.h"
 #include "settings/window_position.h"
 
+class IniDirectoryUpdate;
+
 class SettingsStore final {
 public:
     SettingsStore();
@@ -26,7 +28,8 @@ public:
     bool SaveStickyWindowPosition(bool sticky);
     bool ClearWindowPositionHistory();
     FindReplacePosition LoadFindReplacePosition(wxSize screen) const;
-    void CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates);
+    void SetFindReplaceOffset(wxSize screen, wxPoint offset);
+    void CaptureFindReplaceWidth(wxSize screen, int widthDialogUnits);
     int OriginalRunCommandWidth(int screenWidth, int screenHeight) const;
     wxString SelectionActionTemplate(SelectionAction action);
     wxString TimestampTemplate();
@@ -41,8 +44,13 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
-    // A save with SaveSettings off can acknowledge runtime changes without writing view preferences.
-    std::optional<ViewPreferences> savedView_;
+    // SaveSettings off can acknowledge runtime changes without writing these INI keys.
+    struct PersistedPreferences {
+        ViewPreferences view;
+        PrintOptions printing;
+        IndentationPreferences indentation;
+    };
+    std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;
     bool HasPendingChanges() const;
     void RememberSavedValues(bool explicitSave);
@@ -52,13 +60,21 @@ private:
     }
     std::optional<WindowPosition> windowPosition_;
     void WriteWindowPosition();
-    std::map<wxString, FindReplacePosition> findReplacePositions_;
+    struct FindReplacePositionEdit {
+        struct WidthChange {
+            int original;
+            int current;
+        };
+        std::optional<wxPoint> offset;
+        std::optional<WidthChange> width;
+    };
+    std::map<wxString, FindReplacePositionEdit> findReplaceEdits_;
     void WriteFindReplacePositions();
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
-    bool SaveStyleProfile();
-    bool WritePreferences(const OriginalSettings& defaults, bool writeAll);
+    bool SaveStyleProfile(const IniDirectoryUpdate& update);
+    bool WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
     using HistoryEntries = std::vector<wxString>;

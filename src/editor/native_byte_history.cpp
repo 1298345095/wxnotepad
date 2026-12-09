@@ -1,5 +1,4 @@
 #include "editor/native_byte_history.h"
-#include "editor/platform/native_encoding.h"
 #include <algorithm>
 
 namespace {
@@ -123,22 +122,4 @@ void NativeByteHistory::Reset() {
     current_ = empty_;
     expected_.reset();
     ClearHistory();
-}
-
-std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const NativeByteRanges& ranges) {
-    std::string result;
-    intptr_t position = start;
-    const auto end = start + static_cast<intptr_t>(text.size());
-    for (const auto& range : ranges) {
-        const auto first = std::max(start, range.start);
-        const auto last = std::min(end, range.end);
-        if (first >= last) continue;
-        if (position < first)
-            result += NativeDefaultEncodingBytes(
-                text.substr(static_cast<size_t>(position - start), static_cast<size_t>(first - position)));
-        result += text.substr(static_cast<size_t>(first - start), static_cast<size_t>(last - first));
-        position = last;
-    }
-    if (position < end) result += NativeDefaultEncodingBytes(text.substr(static_cast<size_t>(position - start)));
-    return result;
 }

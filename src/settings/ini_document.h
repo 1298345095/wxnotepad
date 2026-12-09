@@ -2,6 +2,8 @@
 
 #include <wx/string.h>
 #include <cstddef>
+#include <functional>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -13,7 +15,9 @@ public:
     const wxString& Path() const { return path_; }
     // A missing file starts with defaultText; a read failure leaves no lines.
     bool Load(const wxString& defaultText = {});
-    bool Save() const;
+    // Bulk readers can index the current snapshot. Mutations discard the index.
+    void IndexValues();
+    bool Update(const std::function<void()>& edit);
     std::vector<wxString> SectionNames() const;
     enum class KeyCase { Exact, Insensitive };
     std::optional<wxString> FindValue(const wxString& key, const wxString& sectionName,
@@ -33,6 +37,12 @@ public:
     void ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history);
 
 private:
+    friend class IniDirectoryUpdate;
+    struct SectionLess {
+        bool operator()(const wxString& left, const wxString& right) const { return left.CmpNoCase(right) < 0; }
+    };
+    using Fields = std::map<wxString, wxString>;
+    std::optional<std::map<wxString, Fields, SectionLess>> index_;
     wxString path_;
     std::vector<wxString> lines_;
 };

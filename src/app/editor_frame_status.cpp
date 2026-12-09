@@ -133,7 +133,7 @@ int StatusFieldAtPoint(const wxStatusBar& status, const wxPoint& position) {
     }
     return wxNOT_FOUND;
 }
-void ApplyNarrowNativeLayout(wxStatusBar* status) {
+void ApplyNarrowNativeLayout(wxStatusBar* status, [[maybe_unused]] int documentSizeTextWidth) {
 #ifdef __WXMSW__
     // Notepad4's native SB_SETPARTS path permits coincident pane edges. wxMSW
     // otherwise adds a margin even to each width-zero pane, showing fragments
@@ -142,8 +142,7 @@ void ApplyNarrowNativeLayout(wxStatusBar* status) {
     std::array<int, StatusField::Count> edges{};
     ::SendMessageW(window, SB_GETPARTS, edges.size(), reinterpret_cast<LPARAM>(edges.data()));
     const int grip = wxSystemSettings::GetMetric(wxSYS_HSCROLL_ARROW_X, status);
-    const int sizeWidth =
-        status->GetTextExtent(status->GetStatusText(StatusField::DocumentSize)).x + status->GetCharHeight() / 2 + grip;
+    const int sizeWidth = documentSizeTextWidth + status->GetCharHeight() / 2 + grip;
     const int sizeLeft = std::max(edges[StatusField::Matches], status->GetClientSize().x - sizeWidth);
     for (int field = StatusField::Feedback; field <= StatusField::Zoom; ++field)
         edges[field] = sizeLeft;
@@ -206,14 +205,14 @@ AppCommand NextEolCommand(Scintilla::EndOfLine mode) {
     if (mode == Scintilla::EndOfLine::Lf) return EolCr;
     return EolCrLf;
 }
+void SetField(wxStatusBar& status, int field, const wxString& text) {
+    if (status.GetStatusText(field) != text) status.SetStatusText(text, field);
+}
 } // namespace
 
-void EditorFrame::UpdatePositionStatus() {
+void EditorFrame::UpdateCaretStatus() {
     using enum Scintilla::Message;
-    auto* status = GetStatusBar();
-    const auto set = [status](int field, const wxString& text) {
-        if (status->GetStatusText(field) != text) status->SetStatusText(text, field);
-    };
+    auto& status = *GetStatusBar();
     const auto caret = editor_->Send(GetCurrentPos);
     const auto line = editor_->Send(LineFromPosition, caret);
     const auto start = editor_->Send(PositionFromLine, line);
@@ -234,11 +233,14 @@ void EditorFrame::UpdatePositionStatus() {
         statusTabWidth_ = tabWidth;
     }
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based line / total document lines, both formatted numbers.
-    set(StatusField::Line, wxString::Format(_("Ln %s / %s"), Number(line + 1), Number(editor_->Send(GetLineCount))));
+    const auto lineText = wxString::Format(_("Ln %s / %s"), Number(line + 1), Number(editor_->Send(GetLineCount)));
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based visual column / line columns, including tab expansion.
-    set(StatusField::Column, wxString::Format(_("Col %s / %s"), Number(column), Number(statusLineColumns_)));
+    const auto columnText = wxString::Format(_("Col %s / %s"), Number(column), Number(statusLineColumns_));
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; current one-based character position / line Unicode character count.
-    set(StatusField::Character, wxString::Format(_("Ch %s / %s"), Number(character), Number(statusLineCharacters_)));
+    const auto characterText = wxString::Format(_("Ch %s / %s"), Number(character), Number(statusLineCharacters_));
+    SetField(status, StatusField::Line, lineText);
+    SetField(status, StatusField::Column, columnText);
+    SetField(status, StatusField::Character, characterText);
     const auto selectionStart = editor_->Send(GetSelectionStart);
     const auto selectionEnd = editor_->Send(GetSelectionEnd);
     const bool selected = selectionStart != selectionEnd;
@@ -250,31 +252,64 @@ void EditorFrame::UpdatePositionStatus() {
     else
         bytes = Number(selected ? SelectionBytes(*editor_) : 0);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; selected Unicode characters / bytes; rectangular counts use "--".
-    set(StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
+    SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
     const auto lines =
         selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
-    set(StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
-    const auto& marking = editor_->Occurrences();
-    // TRANSLATORS: IDS_STATUSITEM_FORMAT; match count followed by " ..." while occurrence marking is pending.
-    set(StatusField::Matches, wxString::Format(_("Fnd %s%s"), Number(static_cast<intptr_t>(marking.MatchCount())),
-                                               marking.Pending() ? " ..." : ""));
-    set(StatusField::Scheme,
+    SetField(status, StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
+    // Scintilla reports an overtype toggle as a selection update.
+    SetField(status, StatusField::Overtype, editor_->Send(GetOvertype) ? "OVR" : "INS");
+}
+
+void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) {
+    using enum Scintilla::Message;
+    auto& status = *GetStatusBar();
+    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text) UpdateCaretStatus();
+    if (!change || change == EditorStateChange::Matches) {
+        const auto& marking = editor_->Occurrences();
+        const auto count = Number(static_cast<intptr_t>(marking.MatchCount()));
+        // TRANSLATORS: IDS_STATUSITEM_FORMAT; match count followed by " ..." while occurrence marking is pending.
+        SetField(status, StatusField::Matches, wxString::Format(_("Fnd %s%s"), count, marking.Pending() ? " ..." : ""));
+    }
+    if (!change) {
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
-        LanguageName(document_.EffectiveLanguage()) + (document_.LanguageOverride() ? _(" (override)") : wxString{}));
-    const auto eol = static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode));
-    set(StatusField::Eol, EolLabel(eol));
-    set(StatusField::Overtype, editor_->Send(GetOvertype) ? "OVR" : "INS");
-    set(StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
-    set(StatusField::DocumentSize, DocumentSize(editor_->Send(GetLength)));
+        const auto suffix = document_.LanguageOverride() ? _(" (override)") : wxString{};
+        SetField(status, StatusField::Scheme, LanguageName(document_.EffectiveLanguage()) + suffix);
+        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
+    }
+    if (!change || change == EditorStateChange::Zoom)
+        SetField(status, StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
+    if (!change || change == EditorStateChange::Text)
+        SetField(status, StatusField::DocumentSize, DocumentSize(editor_->Send(GetLength)));
     UpdateStatusWidths();
+}
+
+void EditorFrame::StatusTextWidths::Measure(const wxStatusBar& status) {
+    const auto currentFont = status.GetFont();
+    const auto currentDpi = status.GetDPI();
+    const bool metricsChanged = font != currentFont || dpi != currentDpi;
+    if (metricsChanged) {
+        font = currentFont;
+        dpi = currentDpi;
+        // Reserve both captions so the same pane can always toggle overtype back.
+        pixels[StatusField::Overtype] = std::max(status.GetTextExtent("INS").x, status.GetTextExtent("OVR").x);
+    }
+    for (int field = 0; field < StatusField::Count; ++field) {
+        if (field == StatusField::Overtype) continue;
+        const auto text = status.GetStatusText(field);
+        if (metricsChanged || labels[field] != text) {
+            labels[field] = text;
+            pixels[field] = status.GetTextExtent(text).x;
+        }
+    }
 }
 
 void EditorFrame::UpdateStatusWidths() {
     auto* status = GetStatusBar();
-    std::array<int, StatusField::Count> widths{};
+    statusTextWidths_.Measure(*status);
+    auto widths = statusTextWidths_.pixels;
 #ifdef __WXMSW__
     // wxMSW adds the native pane border and its own text margins.
     constexpr int padding = 0;
@@ -286,13 +321,8 @@ void EditorFrame::UpdateStatusWidths() {
 #else
     const int padding = status->GetCharHeight() / 2;
 #endif
-    for (int field = 0; field < StatusField::Count; ++field) {
-        if (field == StatusField::Feedback) continue;
-        widths[field] = status->GetTextExtent(status->GetStatusText(field)).x + padding;
-    }
-    // Keep the toggle visible after INS becomes the wider OVR caption at the
-    // metadata-fit boundary, so the same status action can switch it back.
-    widths[StatusField::Overtype] = std::max(status->GetTextExtent("INS").x, status->GetTextExtent("OVR").x) + padding;
+    for (auto& width : widths)
+        width += padding;
     // The original keeps the left counters and document size when space is
     // exhausted. Native controls clip anything beyond the window's right edge.
     widths[StatusField::Feedback] = -1;
@@ -306,10 +336,11 @@ void EditorFrame::UpdateStatusWidths() {
     // field text, after allocating its field rectangle.
     widths[StatusField::DocumentSize] += status->GetClientSize().y;
 #endif
-    const int feedbackWidth = status->GetTextExtent(status->GetStatusText(StatusField::Feedback)).x;
+    const int feedbackWidth = statusTextWidths_.pixels[StatusField::Feedback];
+    const int documentSizeWidth = statusTextWidths_.pixels[StatusField::DocumentSize];
     if (statusPreferredWidths_ == widths && statusMeasuredSize_ == status->GetClientSize() &&
         statusFeedbackWidth_ == feedbackWidth) {
-        if (status->GetStatusWidth(StatusField::Scheme) == 0) ApplyNarrowNativeLayout(status);
+        if (status->GetStatusWidth(StatusField::Scheme) == 0) ApplyNarrowNativeLayout(status, documentSizeWidth);
         return;
     }
     statusPreferredWidths_ = widths;
@@ -319,8 +350,7 @@ void EditorFrame::UpdateStatusWidths() {
     wxRect last;
     wxRect feedback;
     const bool fits = status->GetFieldRect(StatusField::DocumentSize, last) &&
-                      last.GetRight() <= status->GetClientSize().x &&
-                      last.width >= status->GetTextExtent(status->GetStatusText(StatusField::DocumentSize)).x &&
+                      last.GetRight() <= status->GetClientSize().x && last.width >= documentSizeWidth &&
                       (feedbackWidth == 0 ||
                        (status->GetFieldRect(StatusField::Feedback, feedback) && feedback.width >= feedbackWidth));
     if (!fits) {
@@ -332,7 +362,7 @@ void EditorFrame::UpdateStatusWidths() {
     for (int field = 0; field < StatusField::Count; ++field)
         changed |= status->GetStatusWidth(field) != widths[field];
     if (changed) status->SetStatusWidths(StatusField::Count, widths.data());
-    if (!fits) ApplyNarrowNativeLayout(status);
+    if (!fits) ApplyNarrowNativeLayout(status, documentSizeWidth);
 }
 
 void EditorFrame::HandleStatusDoubleClick(const wxStatusBar& status, const wxPoint& position) {

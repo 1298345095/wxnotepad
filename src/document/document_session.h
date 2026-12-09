@@ -8,7 +8,7 @@
 #include "syntax/csv_options.h"
 #include "document/encoding/encoding_detection.h"
 #include "document/file_variables.h"
-#include "editor/native_byte_history.h"
+#include "editor/native_byte_ranges.h"
 #include <optional>
 #include <functional>
 #include <string>

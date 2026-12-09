@@ -1,5 +1,5 @@
 #include "editor/platform/native_encoding.h"
-#include "UniConversion.h"
+#include "editor/native_byte_runs.h"
 #include "ScintillaTypes.h"
 #include "ILexer.h"
 #include "CharClassify.h"
@@ -24,23 +24,15 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
 } // namespace
 
 std::string NativeDefaultEncodingBytes(std::string_view text) {
+    return NativeBytesFromRanges(text, 0, {});
+}
+
+std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr_t start,
+                                  [[maybe_unused]] const NativeByteRanges& ranges) {
 #ifdef __WXMSW__
-    if (GetACP() != CP_UTF8) {
-        std::string result;
-        size_t run = 0;
-        for (size_t offset = 0; offset < text.size();) {
-            const auto status = Scintilla::Internal::UTF8Classify(text.substr(offset));
-            if (status & Scintilla::Internal::UTF8MaskInvalid) {
-                if (offset != run) result += *Convert(text.substr(run, offset - run), CP_UTF8, CP_ACP, 0);
-                result += text[offset++];
-                run = offset;
-            } else {
-                offset += static_cast<size_t>(status & Scintilla::Internal::UTF8MaskWidth);
-            }
-        }
-        if (run != text.size()) result += *Convert(text.substr(run), CP_UTF8, CP_ACP, 0);
-        return result;
-    }
+    if (GetACP() != CP_UTF8)
+        return NativeByteRuns::Encode(text, start, ranges,
+                                      [](auto part) { return *Convert(part, CP_UTF8, CP_ACP, 0); });
 #endif
     return std::string(text);
 }

@@ -260,7 +260,10 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
 }
 
 void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> language) {
-    if (language) styleLanguage_ = language;
+    if (language && styleLanguage_ != language) {
+        styleLanguage_ = language;
+        QueueStateChange(EditorStateChange::Font);
+    }
     constexpr int StrokeWidthHundredthsPerPixel = 100;
     const double scale = static_cast<double>(GetDPI().y * Send(Message::GetZoom)) /
                          (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale);
@@ -523,6 +526,13 @@ bool EditorControl::CanPasteText(bool clipboardHasText) const noexcept {
     return core_->CanPasteText(clipboardHasText);
 }
 
+void EditorControl::QueueStateChange(EditorStateChange change) {
+    auto event = std::make_unique<wxCommandEvent>(wxEVT_EDITOR_STATE_CHANGED, GetId());
+    event->SetEventObject(this);
+    event->SetInt(std::to_underlying(change));
+    wxQueueEvent(this, event.release());
+}
+
 intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam) {
     if (message == Message::SetBidirectional && wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
         bidirectional_ = static_cast<Scintilla::Bidirectional>(wParam);
@@ -543,9 +553,7 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
         // A document replacement also invalidates search state when both the
         // old and new document are empty, so no text notification was emitted.
         ++documentRevision_;
-        auto* event = new wxCommandEvent(wxEVT_EDITOR_STATE_CHANGED, GetId());
-        event->SetEventObject(this);
-        wxQueueEvent(this, event);
+        QueueStateChange(EditorStateChange::Text);
     }
     if (message == Message::StyleClearAll || message == Message::StyleSetFont || message == Message::StyleSetSize ||
         message == Message::StyleSetSizeFractional || message == Message::StyleSetBold ||

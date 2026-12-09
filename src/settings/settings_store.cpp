@@ -2,6 +2,7 @@
 #include "editor/date_time.h"
 #include "settings/environment_expansion.h"
 #include "settings/indentation_io.h"
+#include "settings/ini_update.h"
 #include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
@@ -22,6 +23,14 @@
 #endif
 
 namespace {
+wxString WindowPositionSection(wxSize screen) {
+    return wxString::Format("Window Position %dx%d", screen.x, screen.y);
+}
+
+int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
+    return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
+}
+
 wxString ConfigurationPath() {
     wxFileName executable(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
@@ -55,6 +64,8 @@ wxString ConfigurationPath() {
 #endif
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
+    const IniDirectoryUpdate update(path);
+    if (!update) return path;
     if (!wxFileExists(path)) {
         const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
         if (wxFileExists(source)) wxCopyFile(source, path, false);
@@ -91,7 +102,7 @@ SettingsStore::SettingsStore() : SettingsStore(ConfigurationPath()) {
 }
 
 int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) const {
-    const auto section = wxString::Format("Window Position %dx%d", screenWidth, screenHeight);
+    const auto section = WindowPositionSection({screenWidth, screenHeight});
     const int matching = document_.ReadInt("RunDlgSizeX", 0, section);
     if (matching > 0) return matching;
     // Imported Windows monitor dimensions may not exist on the current desktop.
@@ -117,20 +128,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const auto favorites = document_.ReadString("Favorites", {});
     if (!favorites.empty()) values.favoritesDirectory = RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites));
     values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
-    auto& print = values.printing;
-    print.header = static_cast<PrintHeader>(
-        std::clamp(document_.ReadInt("PrintHeader", std::to_underlying(print.header)),
-                   std::to_underlying(PrintHeader::FilenameAndDateTime), std::to_underlying(PrintHeader::Blank)));
-    print.footer = static_cast<PrintFooter>(
-        std::clamp(document_.ReadInt("PrintFooter", std::to_underlying(print.footer)),
-                   std::to_underlying(PrintFooter::PageNumber), std::to_underlying(PrintFooter::Blank)));
-    print.colour = static_cast<Scintilla::PrintOption>(std::clamp(
-        document_.ReadInt("PrintColorMode", std::to_underlying(print.colour)),
-        std::to_underlying(Scintilla::PrintOption::Normal), std::to_underlying(Scintilla::PrintOption::ScreenColours)));
-    print.zoom =
-        std::clamp(document_.ReadInt("PrintZoom", print.zoom), Scintilla::MinZoomLevel, Scintilla::MaxZoomLevel);
-    for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
-        print.margins[index] = std::max(document_.ReadInt(PrintMarginKeys[index], print.margins[index]), -1);
+    values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
     values.reuseWindow = document_.ReadBool("ReuseWindow", defaults.reuseWindow, "Settings2");
     values.singleFileInstance = document_.ReadBool("SingleFileInstance", defaults.singleFileInstance, "Settings2");
@@ -243,7 +241,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedExtensions_ = values.schemeExtensions;
     if (loaded) {
         savedValues_ = values;
-        savedView_ = values;
+        persistedPreferences_.emplace(values, values.printing, values.indentation);
     }
 }
 
@@ -277,16 +275,16 @@ bool SettingsStore::ExportStyles(const wxString& path) {
     return StyleProfileIO::Export(path, values.fonts, values.schemeExtensions);
 }
 
-bool SettingsStore::SaveStyleProfile() {
+bool SettingsStore::SaveStyleProfile(const IniDirectoryUpdate& update) {
     if (values.fonts == loadedFonts_) return true;
     if (values.fonts.theme == StyleTheme::Default) {
         StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
         return true;
     }
     IniDocument profile(DarkProfilePath());
-    if (!profile.Load(wxString::FromUTF8(OriginalDarkProfile()))) return false;
+    if (!update.Load(profile, wxString::FromUTF8(OriginalDarkProfile()))) return false;
     StyleProfileIO::WriteChanges(profile, values.fonts, loadedFonts_);
-    return profile.Save();
+    return update.Commit(profile);
 }
 
 bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
@@ -298,14 +296,15 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         // SaveSettingsNow(true, true) calls Style_Save only. Ordinary view/tool
         // preferences remain unsaved when Save Settings On Exit is disabled.
         const wxLogNull noGuiLog;
-        saved = (!wxFileExists(document_.Path()) || wxIsWritable(document_.Path())) && document_.Load();
+        const IniDirectoryUpdate update(Path());
+        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
         if (saved) {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
             document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
             document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
             document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
             WriteExtensions();
-            saved = SaveStyleProfile() && document_.Save();
+            saved = SaveStyleProfile(update) && update.Commit(document_);
         }
     }
     // The original still changes theme after reporting a style-save failure.
@@ -354,7 +353,8 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 #endif
 }
 
-bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writeAll) {
+bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults,
+                                     bool writeAll) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
         WriteFindReplacePositions();
@@ -364,9 +364,11 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
         document_.WriteString("WindowPosX", {}, {});
         document_.WriteString("WindowPosY", {}, {});
     }
-    if (!SaveStyleProfile()) return false;
+    if (!SaveStyleProfile(update)) return false;
     WriteExtensions();
-    ViewPreferencesIO::Write(document_, values, !writeAll && savedView_ ? &*savedView_ : nullptr);
+    const auto* previous = !writeAll && persistedPreferences_ ? &*persistedPreferences_ : nullptr;
+    ViewPreferencesIO::Write(document_, values, previous ? &previous->view : nullptr);
+    PrintOptionsIO::Write(document_, values.printing, previous ? &previous->printing : nullptr);
     document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
     document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
                           true);
@@ -387,14 +389,6 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
                               : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
                                                           RecentFiles::PathKind::Directory),
                           {});
-    const auto& print = values.printing;
-    const auto& defaultPrint = defaults.printing;
-    document_.WriteInt("PrintHeader", std::to_underlying(print.header), std::to_underlying(defaultPrint.header));
-    document_.WriteInt("PrintFooter", std::to_underlying(print.footer), std::to_underlying(defaultPrint.footer));
-    document_.WriteInt("PrintColorMode", std::to_underlying(print.colour), std::to_underlying(defaultPrint.colour));
-    document_.WriteInt("PrintZoom", print.zoom, defaultPrint.zoom);
-    for (size_t index = 0; index < PrintMarginKeys.size(); ++index)
-        document_.WriteInt(PrintMarginKeys[index], print.margins[index], defaultPrint.margins[index]);
     document_.WriteInt("SaveRecentFiles",
                        static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
                                         static_cast<unsigned>(values.saveRecentFiles)),
@@ -455,16 +449,10 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
     document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
     document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
-    IndentationIO::Write(document_, values.indentation, defaults.indentation);
+    IndentationIO::Write(document_, values.indentation, defaults.indentation,
+                         previous ? &previous->indentation : nullptr);
     return true;
 }
-
-namespace {
-FindReplacePosition ReadFindReplacePosition(const IniDocument& document, const wxString& section) {
-    return {{document.ReadInt("FindReplaceDlgPosX", 0, section), document.ReadInt("FindReplaceDlgPosY", 0, section)},
-            std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section))};
-}
-} // namespace
 
 bool SettingsStore::HasPendingChanges() const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
@@ -493,9 +481,7 @@ bool SettingsStore::HasPendingChanges() const {
                                      LastWindowPosition() != current.normal.GetPosition())))
             return true;
     }
-    return std::ranges::any_of(findReplacePositions_, [this](const auto& entry) {
-        return entry.second != ReadFindReplacePosition(document_, entry.first);
-    });
+    return !findReplaceEdits_.empty();
 }
 
 void SettingsStore::RememberSavedValues(bool explicitSave) {
@@ -516,14 +502,15 @@ bool SettingsStore::Save(bool explicitSave) {
     if (!explicitSave && !HasPendingChanges()) return true;
     savePending_ = true;
     const OriginalSettings defaults;
+    const IniDirectoryUpdate update(Path());
     const bool existing = wxFileExists(document_.Path());
     if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
-    if (!document_.Load()) return false;
+    if (!update.Load(document_)) return false;
     document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
     if (values.saveSettings || explicitSave) {
-        if (!WritePreferences(defaults, explicitSave || !existing)) return false;
+        if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.
@@ -533,9 +520,10 @@ bool SettingsStore::Save(bool explicitSave) {
         MergeHistory(recentReplace_, values.saveFindReplace);
         mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
     }
-    const bool saved = document_.Save();
+    const bool saved = update.Commit(document_);
     if (saved && (values.saveSettings || explicitSave)) {
-        savedView_ = values;
+        if (!values.stickyWindowPosition) findReplaceEdits_.clear();
+        persistedPreferences_.emplace(values, values.printing, values.indentation);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }
@@ -557,10 +545,8 @@ bool SettingsStore::SaveUILanguage(int language) {
     // errors from file operations so they cannot add a second modal dialog.
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
     const auto normalized = UILanguage::Normalize(language);
-    document_.WriteInt("UILanguage", normalized, -1, "Settings2");
-    if (!document_.Save()) return false;
+    if (!document_.Update([&] { document_.WriteInt("UILanguage", normalized, -1, "Settings2"); })) return false;
     RememberWrittenPreference(&OriginalSettings::uiLanguage, normalized);
     return true;
 }
@@ -568,15 +554,16 @@ bool SettingsStore::SaveUILanguage(int language) {
 bool SettingsStore::SaveWindowRouting(bool reuseWindow, bool singleFileInstance) {
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    const OriginalSettings defaults;
     // Original commands write their own key immediately. An independent window
     // can have changed the other preference since this process loaded its INI.
-    if (reuseWindow != values.reuseWindow)
-        document_.WriteBool("ReuseWindow", reuseWindow, defaults.reuseWindow, "Settings2");
-    if (singleFileInstance != values.singleFileInstance)
-        document_.WriteBool("SingleFileInstance", singleFileInstance, defaults.singleFileInstance, "Settings2");
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        const OriginalSettings defaults;
+        if (reuseWindow != values.reuseWindow)
+            document_.WriteBool("ReuseWindow", reuseWindow, defaults.reuseWindow, "Settings2");
+        if (singleFileInstance != values.singleFileInstance)
+            document_.WriteBool("SingleFileInstance", singleFileInstance, defaults.singleFileInstance, "Settings2");
+    });
+    if (!saved) return false;
     if (reuseWindow != values.reuseWindow) RememberWrittenPreference(&OriginalSettings::reuseWindow, reuseWindow);
     if (singleFileInstance != values.singleFileInstance)
         RememberWrittenPreference(&OriginalSettings::singleFileInstance, singleFileInstance);
@@ -588,8 +575,7 @@ wxPoint SettingsStore::LastWindowPosition() const {
 }
 
 std::optional<WindowPosition> SettingsStore::LoadWindowPosition(wxSize screen, bool coordinates) const {
-    const auto section = coordinates ? wxString::Format("Window Position %dx%d", screen.x, screen.y)
-                                     : wxString("wxnotepad Wayland Window");
+    const auto section = coordinates ? WindowPositionSection(screen) : wxString("wxnotepad Wayland Window");
     const int width = document_.ReadInt("WindowSizeX", 0, section);
     const int height = document_.ReadInt("WindowSizeY", 0, section);
     if (width <= 0 || height <= 0) return std::nullopt;
@@ -609,9 +595,8 @@ void SettingsStore::CaptureWindowPosition(const WindowPosition& position) {
 void SettingsStore::WriteWindowPosition() {
     if (!windowPosition_) return;
     const auto& position = *windowPosition_;
-    const auto section = position.coordinates
-                             ? wxString::Format("Window Position %dx%d", position.screen.x, position.screen.y)
-                             : wxString("wxnotepad Wayland Window");
+    const auto section =
+        position.coordinates ? WindowPositionSection(position.screen) : wxString("wxnotepad Wayland Window");
     if (position.coordinates) {
         document_.WriteString("WindowPosX", wxString::Format("%d", position.normal.x), {}, section, true);
         document_.WriteString("WindowPosY", wxString::Format("%d", position.normal.y), {}, section, true);
@@ -626,49 +611,65 @@ void SettingsStore::WriteWindowPosition() {
 bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     const wxLogNull noGuiLog;
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2");
-    if (!document_.Save()) return false;
+    if (!document_.Update([&] { document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2"); }))
+        return false;
     RememberWrittenPreference(&OriginalSettings::stickyWindowPosition, sticky);
     return true;
 }
 
 FindReplacePosition SettingsStore::LoadFindReplacePosition(wxSize screen) const {
-    const auto section = wxString::Format("Window Position %dx%d", screen.x, screen.y);
-    if (const auto found = findReplacePositions_.find(section); found != findReplacePositions_.end())
-        return found->second;
-    return ReadFindReplacePosition(document_, section);
+    const auto section = WindowPositionSection(screen);
+    FindReplacePosition position{
+        {document_.ReadInt("FindReplaceDlgPosX", 0, section), document_.ReadInt("FindReplaceDlgPosY", 0, section)},
+        ReadFindReplaceWidth(document_, section)};
+    if (const auto found = findReplaceEdits_.find(section); found != findReplaceEdits_.end()) {
+        const auto& edit = found->second;
+        if (edit.offset) position.offset = *edit.offset;
+        if (edit.width) position.clientWidthDialogUnits = edit.width->current;
+    }
+    return position;
 }
 
-void SettingsStore::CaptureFindReplacePosition(wxSize screen, const FindReplacePosition& position, bool coordinates) {
-    auto saved = position;
-    // Wayland can remember size, but must not overwrite portable absolute
-    // offsets with compositor-chosen coordinates.
-    if (!coordinates) saved.offset = LoadFindReplacePosition(screen).offset;
-    findReplacePositions_[wxString::Format("Window Position %dx%d", screen.x, screen.y)] = saved;
+void SettingsStore::SetFindReplaceOffset(wxSize screen, wxPoint offset) {
+    findReplaceEdits_[WindowPositionSection(screen)].offset = offset;
+}
+
+void SettingsStore::CaptureFindReplaceWidth(wxSize screen, int widthDialogUnits) {
+    const auto section = WindowPositionSection(screen);
+    auto& edit = findReplaceEdits_[section];
+    const int original = edit.width ? edit.width->original : ReadFindReplaceWidth(document_, section);
+    if (widthDialogUnits != original) {
+        edit.width.emplace(original, widthDialogUnits);
+    } else {
+        edit.width.reset();
+        if (!edit.offset) findReplaceEdits_.erase(section);
+    }
 }
 
 void SettingsStore::WriteFindReplacePositions() {
-    for (const auto& [section, position] : findReplacePositions_) {
-        document_.WriteInt("FindReplaceDlgPosX", position.offset.x, 0, section);
-        document_.WriteInt("FindReplaceDlgPosY", position.offset.y, 0, section);
-        document_.WriteInt("FindReplaceDlgSizeX", position.clientWidthDialogUnits, 0, section);
+    for (const auto& [section, edit] : findReplaceEdits_) {
+        if (edit.offset) {
+            document_.WriteInt("FindReplaceDlgPosX", edit.offset->x, 0, section);
+            document_.WriteInt("FindReplaceDlgPosY", edit.offset->y, 0, section);
+        }
+        if (edit.width) document_.WriteInt("FindReplaceDlgSizeX", edit.width->current, 0, section);
     }
 }
 
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return false;
-    for (const auto& section : document_.SectionNames())
-        if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
-            document_.ReplaceHistorySection(section, {});
-    // Run's port-specific DIP width is outside the shared original resolution records.
-    document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        for (const auto& section : document_.SectionNames())
+            if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
+                document_.ReplaceHistorySection(section, {});
+        // Run's port-specific DIP width is outside the shared original resolution records.
+        document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
+    });
+    if (!saved) return false;
     RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
     windowPosition_.reset();
-    findReplacePositions_.clear();
+    findReplaceEdits_.clear();
     return true;
 }
 
@@ -678,16 +679,18 @@ int SettingsStore::MessageSuppression(const wxString& key) {
 }
 
 bool SettingsStore::SuppressMessage(const wxString& key) {
-    if (!document_.Load()) return false;
-    document_.WriteInt(key, 1, 0, "Suppressed Messages");
-    return document_.Save();
+    return document_.Update([&] { document_.WriteInt(key, 1, 0, "Suppressed Messages"); });
 }
 
 bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
-    if (!document_.Load()) return false;
-    IndentationIO::WriteScheme(document_, values.indentation, language);
-    if (!document_.Save()) return false;
+    const bool saved = document_.Update([&] {
+        IndentationIO::WriteScheme(document_, values.indentation, language,
+                                   persistedPreferences_ ? &persistedPreferences_->indentation : nullptr);
+    });
+    if (!saved) return false;
+    if (persistedPreferences_)
+        persistedPreferences_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     if (savedValues_) savedValues_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     return true;
 }

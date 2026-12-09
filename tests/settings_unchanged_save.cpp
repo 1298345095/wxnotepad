@@ -24,6 +24,27 @@ void Require(bool condition, const char* message) {
     if (!condition) throw Failure(message);
 }
 
+void ConcurrentWriter(bool holdUpdate) {
+    const wxString path = "shared.ini";
+    if (holdUpdate) {
+        IniDocument document(path);
+        Require(document.Update([&] {
+            document.WriteInt("First", 1, 0, "Suppressed Messages");
+            TestFiles::WriteBytes("first-loaded", "");
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (!std::filesystem::exists("release-first")) {
+                Require(std::chrono::steady_clock::now() < deadline, "first writer was not released");
+                wxMilliSleep(10);
+            }
+        }),
+                "first writer commits its change");
+    } else {
+        SettingsStore settings(path);
+        TestFiles::WriteBytes("second-ready", "");
+        Require(settings.SuppressMessage("Second"), "second writer commits its change");
+    }
+}
+
 void UnchangedSave(const wxString& path, const std::filesystem::path& file) {
     // Deliberately retain the user's UTF-8/LF spelling and unknown section.
     const std::string original = "; user comment\n[Settings]\nWordWrap=1\n[Unrelated]\nKeep=value\n";
@@ -200,12 +221,13 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
     const wxSize screen(1920, 1080);
     WindowPosition window{{23, 41, 640, 480}, false, true, screen};
     settings.CaptureWindowPosition(window);
-    settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+    settings.SetFindReplaceOffset(screen, {31, 53});
+    settings.CaptureFindReplaceWidth(screen, 320);
     Require(settings.Save(false), "window and dialog geometry is persisted");
     {
         const DenyIniAccess denied(path);
         settings.CaptureWindowPosition(window);
-        settings.CaptureFindReplacePosition(screen, {{31, 53}, 320}, true);
+        settings.CaptureFindReplaceWidth(screen, 320);
         Require(settings.Save(false), "identical captured positions do not reopen the INI");
         window.normal.SetWidth(641);
         settings.CaptureWindowPosition(window);
@@ -226,6 +248,41 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
             "search, replacement and file history retain their independent persistence");
     const DenyIniAccess denied(path);
     Require(settings.Save(false), "saved histories do not cause another INI read");
+}
+
+void ConcurrentFindReplaceGeometry(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-dialog.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nSaveSettings=1\n");
+    const auto path = TestFiles::Filename(file);
+    const wxSize screen(1920, 1080);
+    SettingsStore resized(path);
+    SettingsStore moved(path);
+    resized.CaptureFindReplaceWidth(screen, 325);
+    moved.SetFindReplaceOffset(screen, {31, 53});
+    Require(moved.Save(true), "save the second window's explicit dialog position");
+    {
+        const DenyIniAccess denied(path, DenyIniAccess::Operation::Replace);
+        Require(!resized.Save(false), "a failed width save leaves the peer's position intact");
+        resized.CaptureFindReplaceWidth(screen, 325);
+    }
+    Require(resized.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{31, 53}, 325},
+            "retrying a width-only save preserves coordinates saved by another window");
+    moved.SetFindReplaceOffset(screen, {0, 0});
+    moved.CaptureFindReplaceWidth(screen, 0);
+    Require(moved.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{0, 0}, 325},
+            "resetting offsets and closing at the original width preserves the peer's width");
+    resized.CaptureFindReplaceWidth(screen, 360);
+    resized.CaptureFindReplaceWidth(screen, 325);
+    {
+        const DenyIniAccess denied(path);
+        Require(resized.Save(false), "reverting a width change skips the write");
+    }
+    moved.CaptureFindReplaceWidth(screen, 410);
+    Require(moved.Save(false) && resized.Save(true) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{0, 0}, 410},
+            "a later explicit save does not replay a committed geometry edit");
 }
 
 void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file) {
@@ -272,6 +329,74 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "deferred wrap changes merge independently of other windows' changes");
     Require(second.Save(true) && SettingsStore(path).values.wordWrap,
             "explicit Save Settings Now writes the current window's complete preferences");
+}
+
+void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-print.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nPrintZoom=90\nPrintMarginLeft=10\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    auto expected = first.values.printing;
+    expected.zoom = 120;
+    expected.margins[0] = 30;
+    first.values.printing = expected;
+    Require(first.Save(false), "first window saves print zoom and left margin");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "changing word wrap preserves another window's print preferences");
+
+    second.values.saveSettings = false;
+    second.values.printing.margins[1] = 40;
+    second.values.printing.footer = PrintFooter::Blank;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "disabled automatic saving defers print changes");
+    second.values.saveSettings = true;
+    {
+        const DenyIniAccess denied(path);
+        Require(!second.Save(false), "an inaccessible INI leaves print changes pending");
+    }
+    expected.margins[1] = 40;
+    expected.footer = PrintFooter::Blank;
+    Require(second.Save(false) && SettingsStore(path).values.printing == expected,
+            "retry merges the changed footer and top margin independently of the zoom and left margin");
+    Require(second.Save(true) && SettingsStore(path).values.printing == second.values.printing,
+            "explicit save writes the current window's complete print preferences");
+}
+
+void ConcurrentIndentation(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-indentation.ini";
+    TestFiles::WriteBytes(file, "[Settings]\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    constexpr auto language = SyntaxLanguage::Python;
+    first.values.indentation.TabsFor(language).tabWidth = 8;
+    Require(first.SaveSchemeTabs(language), "first window saves Python tab width immediately");
+    second.values.showToolbar = !second.values.showToolbar;
+    Require(second.Save(false), "second window saves toolbar visibility");
+    SettingsStore reopened(path);
+    Require(reopened.values.indentation.TabsFor(language).tabWidth == 8, "toolbar save preserves Python tab width");
+    second.values.indentation.TabsFor(language).indentWidth = 3;
+    {
+        const DenyIniAccess denied(path);
+        Require(!second.SaveSchemeTabs(language), "failed scheme save retains pending indentation");
+    }
+    Require(second.SaveSchemeTabs(language), "retry the immediate scheme save");
+    first.values.indentation.globalTabs.tabWidth = 7;
+    Require(first.Save(false), "first window saves global width");
+    second.values.saveSettings = false;
+    second.values.indentation.globalTabs.indentWidth = 2;
+    Require(second.Save(false), "defer the global indent change while saving is disabled");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "save deferred indentation");
+    const SettingsStore merged(path);
+    const auto& indentation = merged.values.indentation;
+    Require(indentation.TabsFor(language).tabWidth == 8 && indentation.TabsFor(language).indentWidth == 3 &&
+                indentation.globalTabs.tabWidth == 7 && indentation.globalTabs.indentWidth == 2,
+            "global and scheme fields merge independently across immediate and automatic saves");
+    Require(second.Save(true) && SettingsStore(path).values.indentation == second.values.indentation,
+            "explicit save writes the full local indentation configuration");
 }
 
 void ViewNormalization(const std::filesystem::path& directory) {
@@ -421,6 +546,10 @@ public:
     int OnRun() override {
         try {
             const wxLogNull quiet;
+            if (argc == 2 && (argv[1] == "hold-update" || argv[1] == "suppress-message")) {
+                ConcurrentWriter(argv[1] == "hold-update");
+                return 0;
+            }
             const auto file = TestFiles::TemporaryDirectory("unchanged-settings.ini");
             const auto path = TestFiles::Filename(file);
             if (argc == 2 && argv[1] == "--read-only")
@@ -431,8 +560,11 @@ public:
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
             PositionsAndHistories(path, file);
+            ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentPrintPreferences(file.parent_path());
+            ConcurrentIndentation(file.parent_path());
             ViewNormalization(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());

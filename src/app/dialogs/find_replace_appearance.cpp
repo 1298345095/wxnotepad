@@ -15,6 +15,9 @@
 #include <wx/choice.h>
 #include <algorithm>
 #include <limits>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 
 namespace {
 // Notepad4 89b8b36 Edit.h, low FindReplaceOption bits.
@@ -45,11 +48,11 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
     positionButtons->Add(resetDialogPosition_);
     fields.Add(positionButtons, 0, wxTOP, FromDIP(DialogLayout::GapDip));
     saveDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        if (HasGlobalWindowCoordinates()) RecordAppearancePosition(GetPosition() - GetParent()->GetScreenPosition());
+        if (HasGlobalWindowCoordinates()) SetAppearanceOffset(GetPosition() - GetParent()->GetScreenPosition());
     });
     resetDialogPosition_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (!HasGlobalWindowCoordinates()) return;
-        RecordAppearancePosition(wxPoint(0, 0));
+        SetAppearanceOffset({0, 0});
         CentreOnParent();
         ConstrainAppearancePosition(GetPosition());
     });
@@ -85,14 +88,29 @@ void FindReplaceDialog::InitializeAppearance(wxSizer& fields) {
         if (event.IsShown()) ApplyAppearanceTransparency(true);
         event.Skip();
     });
+#ifdef __WXGTK__
+    auto* screen = gtk_widget_get_screen(GTK_WIDGET(GetHandle()));
+    const auto handler = g_signal_connect(screen, "composited-changed", G_CALLBACK(+[](GdkScreen*, gpointer data) {
+                                              static_cast<FindReplaceDialog*>(data)->UpdateAppearanceCapabilities();
+                                          }),
+                                          this);
+    Bind(wxEVT_DESTROY, [this, screen, handler](wxWindowDestroyEvent& event) {
+        if (event.GetEventObject() == this) g_signal_handler_disconnect(screen, handler);
+        event.Skip();
+    });
+#endif
 }
 
 void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle) {
     appearanceStore_ = store;
     appearanceSettings_ = &settings;
-    appearanceUseCodeStyle_ = useCodeStyle;
     transparentOnBlur_->SetValue((settings.findReplaceOption & TransparentOnBlurOption) != 0);
     monospacedFont_->SetValue((settings.findReplaceOption & MonospacedFontOption) != 0);
+    UpdateAppearanceCapabilities();
+    UpdateEditorFont(useCodeStyle);
+}
+
+void FindReplaceDialog::UpdateAppearanceCapabilities() {
     const bool available = !appearanceTransparencyFailed_ && SupportsNativeWindowTransparency(*this);
     transparentOnBlur_->Enable(available);
     // TRANSLATORS: Find/Replace capability notice and tooltip for disabled IDC_TRANSPARENT; no original message.
@@ -111,8 +129,12 @@ void FindReplaceDialog::ConfigureAppearance(SettingsStore* store, OriginalSettin
     const bool capabilityChanged = appearanceCapability_->GetLabel() != unavailable;
     appearanceCapability_->SetLabel(unavailable);
     appearanceCapability_->Show(!unavailable.empty());
-    ApplyAppearanceFont();
     if (capabilityChanged) DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+}
+
+void FindReplaceDialog::UpdateEditorFont(bool useCodeStyle) {
+    appearanceUseCodeStyle_ = useCodeStyle;
+    ApplyAppearanceFont();
 }
 
 void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
@@ -120,8 +142,7 @@ void FindReplaceDialog::ApplyAppearanceTransparency(bool active) {
     const bool transparent = !active && (appearanceSettings_->findReplaceOption & TransparentOnBlurOption) != 0;
     if (!ApplyNativeWindowTransparency(*this, transparent, appearanceSettings_->findReplaceOpacityLevel)) {
         appearanceTransparencyFailed_ = true;
-        ConfigureAppearance(appearanceStore_, *appearanceSettings_, appearanceUseCodeStyle_);
-        DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+        UpdateAppearanceCapabilities();
     }
 }
 
@@ -170,25 +191,22 @@ FindReplacePosition FindReplaceDialog::AppearancePosition() const {
                             : localAppearancePosition_;
 }
 
-void FindReplaceDialog::RecordAppearancePosition(std::optional<wxPoint> offset) {
-    auto position = AppearancePosition();
-    if (offset) position.offset = *offset;
-    // Original Save/Reset Position change offsets only. ResizeDlg captures the
-    // width when closing, independently of those explicit position actions.
-    if (!offset) {
-        const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
-        const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
-        position.clientWidthDialogUnits = width > minimum ? width : 0;
-    }
+void FindReplaceDialog::SetAppearanceOffset(wxPoint offset) {
     if (appearanceStore_)
-        appearanceStore_->CaptureFindReplacePosition(wxDisplay(GetParent()).GetGeometry().GetSize(), position,
-                                                     HasGlobalWindowCoordinates());
+        appearanceStore_->SetFindReplaceOffset(wxDisplay(GetParent()).GetGeometry().GetSize(), offset);
     else
-        localAppearancePosition_ = position;
+        localAppearancePosition_.offset = offset;
 }
 
-void FindReplaceDialog::CaptureAppearancePosition() {
-    if (IsShown()) RecordAppearancePosition();
+void FindReplaceDialog::CaptureAppearanceWidth() {
+    if (!IsShown()) return;
+    const int width = ConvertPixelsToDialog(wxSize(GetClientSize().x, 0)).x;
+    const int minimum = ConvertPixelsToDialog(wxSize(GetMinSize().x - (GetSize().x - GetClientSize().x), 0)).x;
+    const int savedWidth = width > minimum ? width : 0;
+    if (appearanceStore_)
+        appearanceStore_->CaptureFindReplaceWidth(wxDisplay(GetParent()).GetGeometry().GetSize(), savedWidth);
+    else
+        localAppearancePosition_.clientWidthDialogUnits = savedWidth;
 }
 
 void FindReplaceDialog::ConstrainAppearancePosition(wxPoint position) {

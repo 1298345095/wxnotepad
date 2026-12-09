@@ -600,6 +600,14 @@ void EditorControl::Core::Character(std::string_view text) {
     RememberCurrentSelectionForRedoOntoStack();
 }
 
+int EditorControl::Core::KeyCommand(Message message) {
+    const auto result = ScintillaBase::KeyCommand(message);
+    // Editor::WndProc returns directly for key commands, bypassing its final
+    // selection snapshot. Record it before navigation or a UI update can intervene.
+    RememberCurrentSelectionForRedoOntoStack();
+    return result;
+}
+
 bool EditorControl::Core::EditingKey(const wxKeyEvent& event) {
     if (event.MetaDown()) return false;
     if (HandleApplicationKey(event)) return true;
@@ -1069,23 +1077,30 @@ void EditorControl::Core::UpdateNotificationState(const Scintilla::NotificationD
                                                                                            : Message::MarkerAdd,
                      line, EditorMarker::Bookmark);
     }
-    if (notification.nmhdr.code == Scintilla::Notification::UpdateUI &&
-        (static_cast<unsigned>(std::to_underlying(notification.updated)) &
-         ~static_cast<unsigned>(std::to_underlying(Scintilla::Update::VScroll | Scintilla::Update::HScroll)))) {
+    using enum Scintilla::Notification;
+    switch (notification.nmhdr.code) {
+    case UpdateUI: {
+        using Scintilla::Update;
+        const auto flags = std::to_underlying(notification.updated);
+        if ((flags & ~std::to_underlying(Update::VScroll | Update::HScroll)) == 0) break;
         // The pinned NotifyParent virtual is const. EditorControl owns this
         // mutable Core, and brace decoration updates use its normal WndProc path.
         const_cast<Core*>(this)->UpdateVisualBraceMatching();
+        window_.QueueStateChange(Scintilla::FlagSet(notification.updated, Update::Text | Update::LineCount)
+                                     ? EditorStateChange::Text
+                                     : EditorStateChange::Selection);
+        break;
     }
-    if (notification.nmhdr.code == Scintilla::Notification::Zoom) {
+    case Zoom:
         window_.SetCurrentLineHighlightMode(window_.GetCurrentLineHighlightMode());
-    }
-    if (notification.nmhdr.code == Scintilla::Notification::UpdateUI ||
-        notification.nmhdr.code == Scintilla::Notification::SavePointReached ||
-        notification.nmhdr.code == Scintilla::Notification::SavePointLeft ||
-        notification.nmhdr.code == Scintilla::Notification::Zoom) {
-        auto event = std::make_unique<wxCommandEvent>(wxEVT_EDITOR_STATE_CHANGED, window_.GetId());
-        event->SetEventObject(&window_);
-        wxQueueEvent(&window_, event.release());
+        window_.QueueStateChange(EditorStateChange::Zoom);
+        break;
+    case SavePointReached:
+    case SavePointLeft:
+        window_.QueueStateChange(EditorStateChange::SavePoint);
+        break;
+    default:
+        break;
     }
 }
 

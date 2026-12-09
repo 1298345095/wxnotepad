@@ -20,6 +20,7 @@
 #include "settings/window_position.h"
 
 class EditorControl;
+enum class EditorStateChange : uint8_t;
 class FindReplaceDialog;
 namespace Feedback {
 struct Message;
@@ -341,13 +342,22 @@ private:
     void Search(bool forward, bool extendSelection = false);
     void OnSearchKey(wxKeyEvent& event);
     void UpdateDocumentState();
-    void UpdatePositionStatus();
+    void UpdateDocumentTitle();
+    void UpdatePositionStatus(std::optional<EditorStateChange> change = std::nullopt);
+    void UpdateCaretStatus();
     void UpdateStatusWidths();
     intptr_t statusLine_ = -1;
     uint64_t statusRevision_ = 0;
     intptr_t statusTabWidth_ = 0;
     intptr_t statusLineCharacters_ = 0;
     intptr_t statusLineColumns_ = 0;
+    struct StatusTextWidths {
+        wxFont font;
+        wxSize dpi;
+        std::array<wxString, StatusField::Count> labels;
+        std::array<int, StatusField::Count> pixels{};
+        void Measure(const wxStatusBar& status);
+    } statusTextWidths_;
     std::array<int, StatusField::Count> statusPreferredWidths_{};
     wxSize statusMeasuredSize_;
     int statusFeedbackWidth_ = 0;

@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-search-position-") as name:
         run("reset", width)
         saved = config.read_text(encoding="utf-16")
         assert "FindReplaceDlgPosX=" not in saved and "FindReplaceDlgPosY=" not in saved, saved
+        run("width-only")
         if "COORDINATES=1" in output:
             config.write_text(
                 saved + f"\n[{section}]\nWindowPosX=100000\nWindowPosY=-100000\nWindowSizeX=800\nWindowSizeY=600\n"

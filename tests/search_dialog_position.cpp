@@ -96,6 +96,19 @@ void Run(EditorFrame* frame, const wxString& path, const wxString& mode, int exp
         std::printf("CLIENT_WIDTH=%d\n", dialog->GetClientSize().x);
         std::printf("POSITION_SECTION=%s\n", section.utf8_str().data());
         std::printf("COORDINATES=%d\n", coordinates);
+    } else if (mode == "width-only") {
+        const int widenedWidth = dialog->GetSize().x + dialog->FromDIP(80);
+        dialog->SetSize(wxSize(widenedWidth, dialog->GetSize().y));
+        Await([&] { return GeometrySettled(dialog, widenedWidth) && dialog->GetSize().x > dialog->GetMinSize().x; },
+              "the width-only resize settles before closing Find");
+        NativeSearch::Click(dialog, wxID_CANCEL);
+        SettingsStore peer(path);
+        peer.SetFindReplaceOffset(screen, {31, 53});
+        Require(peer.Save(true), "a peer saves new coordinates after this dialog closes");
+        NativeSearch::Command(frame, saveSettings);
+        const auto saved = SettingsStore(path).LoadFindReplacePosition(screen);
+        Require(saved.offset == wxPoint(31, 53) && saved.clientWidthDialogUnits > 0,
+                "saving the closed dialog's width retains the peer's coordinates");
     } else if (mode == "restore" || mode == "reset") {
         Await([&] { return !coordinates || dialog->GetPosition() == frame->GetPosition() + wxPoint(31, 53); },
               "a fresh native process restores explicitly saved parent-relative dialog position");

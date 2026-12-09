@@ -188,6 +188,17 @@ public:
                             "metadata and position fields must fit their native font after window resizing");
                 }
                 std::puts("PASS: resized status fields fit metadata and position at native font metrics");
+                auto* status = frame->GetStatusBar();
+                const auto originalFont = status->GetFont();
+                const int originalWidth = status->GetStatusWidth(StatusField::Line);
+                status->SetFont(originalFont.Scaled(1.5));
+                editor->Send(Message::GotoPos, 0);
+                Status(frame, "Ln 1, Col 1");
+                Require(status->GetStatusWidth(StatusField::Line) > originalWidth &&
+                            status->GetStatusWidth(StatusField::Line) >=
+                                status->GetTextExtent(status->GetStatusText(StatusField::Line)).x,
+                        "an unchanged line caption is remeasured when the native status font changes");
+                status->SetFont(originalFont);
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("abc\nsecond\nlast"));
                 editor->Send(Message::GotoPos, 0);
                 editor->SetFocus();

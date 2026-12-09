@@ -1,7 +1,7 @@
 #include "settings/ini_document.h"
+#include "settings/ini_update.h"
 #include <wx/convauto.h>
 #include <wx/ffile.h>
-#include <wx/file.h>
 #include <wx/filefn.h>
 #include <wx/tokenzr.h>
 #include <algorithm>
@@ -10,6 +10,7 @@
 #include <string>
 
 bool IniDocument::Load(const wxString& defaultText) {
+    index_.reset();
     lines_.clear();
     wxString text = defaultText;
     if (wxFileExists(path_)) {
@@ -36,8 +37,29 @@ bool IniDocument::Load(const wxString& defaultText) {
     return true;
 }
 
+void IniDocument::IndexValues() {
+    auto& sections = index_.emplace();
+    Fields* fields = nullptr;
+    for (auto line : lines_) {
+        line.Trim().Trim(false);
+        if (line.StartsWith("[")) {
+            fields = line.EndsWith("]") ? &sections[line.Mid(1, line.size() - 2)] : nullptr;
+        } else if (fields && line.Contains('=')) {
+            fields->try_emplace(line.BeforeFirst('=').Trim().Trim(false), line.AfterFirst('='));
+        }
+    }
+}
+
 std::optional<wxString> IniDocument::FindValue(const wxString& key, const wxString& sectionName,
                                                KeyCase keyCase) const {
+    if (index_ && keyCase == KeyCase::Exact) {
+        const auto section = index_->find(sectionName);
+        if (section != index_->end()) {
+            const auto field = section->second.find(key);
+            if (field != section->second.end()) return field->second;
+        }
+        return std::nullopt;
+    }
     bool section = false;
     for (auto line : lines_) {
         line.Trim().Trim(false);
@@ -102,6 +124,7 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
 }
 
 void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history) {
+    index_.reset();
     bool section = false;
     for (size_t index = 0; index < lines_.size();) {
         wxString line = lines_[index];
@@ -126,6 +149,7 @@ void IniDocument::WriteInt(const wxString& key, int value, int defaultValue, con
 
 void IniDocument::WriteString(const wxString& key, const wxString& value, const wxString& defaultValue,
                               const wxString& sectionName, bool includeDefault) {
+    index_.reset();
     bool settings = false;
     bool foundSection = false;
     size_t insertion = lines_.size();
@@ -161,12 +185,11 @@ wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, 
     return value->empty() ? fallback : *value;
 }
 
-bool IniDocument::Save() const {
-    wxString text(wxUniChar(0xFEFF));
-    for (const auto& line : lines_)
-        text += line + "\r\n";
-    wxTempFile output(path_);
-    return output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Commit();
+bool IniDocument::Update(const std::function<void()>& edit) {
+    const IniDirectoryUpdate update(path_);
+    if (!update.Load(*this)) return false;
+    edit();
+    return update.Commit(*this);
 }
 
 std::vector<wxString> IniDocument::SectionNames() const {
