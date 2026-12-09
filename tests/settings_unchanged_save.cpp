@@ -248,6 +248,32 @@ void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file
     Require(fresh.Save(true) && std::filesystem::is_regular_file(missing), "explicit F7 still creates a missing INI");
 }
 
+void ConcurrentViewPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-view.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nWordWrap=1\nShowToolbar=1\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.wordWrap = false;
+    Require(first.Save(false), "the first window saves its wrap setting");
+    second.values.showToolbar = false;
+    Require(second.Save(false), "the second window saves its toolbar setting");
+    SettingsStore reopened(path);
+    Require(!reopened.values.wordWrap && !reopened.values.showToolbar,
+            "saving the toolbar preserves the other window's wrap change");
+    second.values.saveSettings = false;
+    second.values.wordWrapMode = std::to_underlying(Scintilla::Wrap::Char);
+    Require(second.Save(false) && SettingsStore(path).values.wordWrapMode == reopened.values.wordWrapMode,
+            "disabled automatic preference saving retains the stored wrap mode");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "enabling automatic saving persists deferred changes");
+    const SettingsStore enabled(path);
+    Require(!enabled.values.wordWrap && enabled.values.wordWrapMode == second.values.wordWrapMode,
+            "deferred wrap changes merge independently of other windows' changes");
+    Require(second.Save(true) && SettingsStore(path).values.wordWrap,
+            "explicit Save Settings Now writes the current window's complete preferences");
+}
+
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
     const auto check = [&](auto group, auto field, const auto& value, const char* message) {
@@ -377,6 +403,7 @@ public:
             RetryHistoryChanges(file.parent_path());
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
+            ConcurrentViewPreferences(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());

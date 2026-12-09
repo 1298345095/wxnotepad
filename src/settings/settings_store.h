@@ -41,6 +41,8 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
+    // A save with SaveSettings off can acknowledge runtime changes without writing view preferences.
+    std::optional<ViewPreferences> savedView_;
     bool savePending_ = false;
     bool HasPendingChanges() const;
     void RememberSavedValues(bool explicitSave);
@@ -56,7 +58,7 @@ private:
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
     bool SaveStyleProfile();
-    bool WritePreferences(const OriginalSettings& defaults);
+    bool WritePreferences(const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
     using HistoryEntries = std::vector<wxString>;
