@@ -46,6 +46,7 @@ private:
     struct PersistedPreferences {
         ViewPreferences view;
         PrintOptions printing;
+        IndentationPreferences indentation;
     };
     std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;

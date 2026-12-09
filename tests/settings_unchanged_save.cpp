@@ -343,6 +343,41 @@ void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
             "explicit save writes the current window's complete print preferences");
 }
 
+void ConcurrentIndentation(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-indentation.ini";
+    TestFiles::WriteBytes(file, "[Settings]\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    constexpr auto language = SyntaxLanguage::Python;
+    first.values.indentation.TabsFor(language).tabWidth = 8;
+    Require(first.SaveSchemeTabs(language), "first window saves Python tab width immediately");
+    second.values.showToolbar = !second.values.showToolbar;
+    Require(second.Save(false), "second window saves toolbar visibility");
+    SettingsStore reopened(path);
+    Require(reopened.values.indentation.TabsFor(language).tabWidth == 8, "toolbar save preserves Python tab width");
+    second.values.indentation.TabsFor(language).indentWidth = 3;
+    {
+        const DenyIniAccess denied(path);
+        Require(!second.SaveSchemeTabs(language), "failed scheme save retains pending indentation");
+    }
+    Require(second.SaveSchemeTabs(language), "retry the immediate scheme save");
+    first.values.indentation.globalTabs.tabWidth = 7;
+    Require(first.Save(false), "first window saves global width");
+    second.values.saveSettings = false;
+    second.values.indentation.globalTabs.indentWidth = 2;
+    Require(second.Save(false), "defer the global indent change while saving is disabled");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "save deferred indentation");
+    const SettingsStore merged(path);
+    const auto& indentation = merged.values.indentation;
+    Require(indentation.TabsFor(language).tabWidth == 8 && indentation.TabsFor(language).indentWidth == 3 &&
+                indentation.globalTabs.tabWidth == 7 && indentation.globalTabs.indentWidth == 2,
+            "global and scheme fields merge independently across immediate and automatic saves");
+    Require(second.Save(true) && SettingsStore(path).values.indentation == second.values.indentation,
+            "explicit save writes the full local indentation configuration");
+}
+
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
     const auto check = [&](auto group, auto field, const auto& value, const char* message) {
@@ -475,6 +510,7 @@ public:
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
+            ConcurrentIndentation(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());

@@ -238,7 +238,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedExtensions_ = values.schemeExtensions;
     if (loaded) {
         savedValues_ = values;
-        persistedPreferences_.emplace(values, values.printing);
+        persistedPreferences_.emplace(values, values.printing, values.indentation);
     }
 }
 
@@ -444,7 +444,8 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults, bool writ
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
     document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
     document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
-    IndentationIO::Write(document_, values.indentation, defaults.indentation);
+    IndentationIO::Write(document_, values.indentation, defaults.indentation,
+                         previous ? &previous->indentation : nullptr);
     return true;
 }
 
@@ -516,7 +517,7 @@ bool SettingsStore::Save(bool explicitSave) {
     const bool saved = document_.Save();
     if (saved && (values.saveSettings || explicitSave)) {
         if (!values.stickyWindowPosition) findReplaceEdits_.clear();
-        persistedPreferences_.emplace(values, values.printing);
+        persistedPreferences_.emplace(values, values.printing, values.indentation);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }
@@ -681,8 +682,11 @@ bool SettingsStore::SuppressMessage(const wxString& key) {
 bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
     if (!document_.Load()) return false;
-    IndentationIO::WriteScheme(document_, values.indentation, language);
+    IndentationIO::WriteScheme(document_, values.indentation, language,
+                               persistedPreferences_ ? &persistedPreferences_->indentation : nullptr);
     if (!document_.Save()) return false;
+    if (persistedPreferences_)
+        persistedPreferences_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     if (savedValues_) savedValues_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     return true;
 }
