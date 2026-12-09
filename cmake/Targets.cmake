@@ -216,6 +216,7 @@ add_library(app_shell STATIC
     src/settings/search_settings.cpp
     src/app/dialogs/document_dialogs.cpp
     src/app/dialogs/scheme_chooser.cpp
+    src/app/dialogs/scheme_tree_images.cpp
     src/app/dialogs/csv_options_dialog.cpp
     src/app/dialogs/style_customization.cpp
     src/app/dialogs/enclose_selection_dialog.cpp
@@ -263,6 +264,21 @@ add_library(app_shell STATIC
     src/app/dialogs/toolbar_customization_dialog.cpp
     src/app/process_observer.cpp)
 target_link_libraries(app_shell PUBLIC editor_features)
+set(SYNTAX_DIALOG_ARTWORK_DATA "")
+foreach(artwork Styles.ico Prev16.bmp Prev24.bmp Prev32.bmp Prev40.bmp Prev48.bmp
+        Next16.bmp Next24.bmp Next32.bmp Next40.bmp Next48.bmp)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/app/artwork/syntax-dialogs/${artwork}")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/src/app/artwork/syntax-dialogs/${artwork}" artwork_hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," artwork_bytes "${artwork_hex}")
+    get_filename_component(artwork_name "${artwork}" NAME_WE)
+    if(artwork_name STREQUAL "Styles")
+        set(artwork_name StyleIcon)
+    endif()
+    string(APPEND SYNTAX_DIALOG_ARTWORK_DATA "inline constexpr unsigned char ${artwork_name}Data[] = {${artwork_bytes}};\n")
+endforeach()
+configure_file(src/app/dialogs/syntax_dialog_artwork.h.in generated/syntax_dialog_artwork.h @ONLY)
+target_include_directories(app_shell PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(NOT WIN32)
     target_link_libraries(app_shell PUBLIC wx::net)
     find_package(qjs CONFIG REQUIRED)

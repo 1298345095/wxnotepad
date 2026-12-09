@@ -1,4 +1,5 @@
 #include "app/dialogs/scheme_chooser.h"
+#include "app/dialogs/scheme_tree_images.h"
 #include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
@@ -45,18 +46,20 @@ public:
     SchemeChooserDialog(wxWindow* parent, SyntaxLanguage current, OriginalSettings& settings, bool favorite)
         : wxDialog(parent, wxID_ANY, favorite ? _("Favorite Schemes") : _("Select Scheme"), wxDefaultPosition,
                    wxDefaultSize, DialogLayout::Style(DialogLayout::Resize::Both)),
-          settings_(settings), favoriteMode_(favorite), favorites_(FavoriteSyntaxSchemes(settings.favoriteSchemes)),
-          favoriteConfiguration_(settings.favoriteSchemes),
+          settings_(settings), images_(settings), favoriteMode_(favorite),
+          favorites_(FavoriteSyntaxSchemes(settings.favoriteSchemes)), favoriteConfiguration_(settings.favoriteSchemes),
           temporaryDefault_(SyntaxFromOriginalSchemeId(settings.defaultScheme) ? settings.defaultScheme : 0) {
         // Adapted from pinned Styles.cpp::Style_AddAllLexerToTreeView and IDD_STYLESELECT.
         auto contents = std::make_unique<wxBoxSizer>(wxVERTICAL);
-        tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(300, 300)),
-                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_LINES_AT_ROOT | wxTR_SINGLE);
+        tree_ = new wxTreeCtrl(this, wxID_ANY, wxDefaultPosition, ConvertDialogToPixels(wxSize(151, 162)),
+                               wxTR_HIDE_ROOT | wxTR_HAS_BUTTONS | wxTR_TWIST_BUTTONS | wxTR_LINES_AT_ROOT |
+                                   wxTR_SINGLE | wxTR_NO_LINES);
         tree_->SetLayoutDirection(settings.windowLayoutRTL ? wxLayout_RightToLeft : wxLayout_LeftToRight);
         tree_->SetName("Syntax schemes");
         AppLocalization::SetAccessibleName(*tree_, _("Syntax schemes"));
         if (favoriteMode_) tree_->AssignStateImageList(MakeCheckStateImages(*tree_).release());
         PopulateTree(current);
+        images_.Install(*tree_);
         contents->Add(tree_, 1, wxEXPAND | wxALL, FromDIP(DialogLayout::MarginDip));
         AddOptions(*contents, current);
         contents->Add(CreateButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
@@ -77,7 +80,8 @@ public:
 
 private:
     wxTreeItemId AddScheme(wxTreeItemId group, SyntaxLanguage language) {
-        const auto item = tree_->AppendItem(group, wxGetTranslation(SyntaxFor(language).chooserCaption), -1, -1,
+        const int image = images_.Scheme(language);
+        const auto item = tree_->AppendItem(group, wxGetTranslation(SyntaxFor(language).chooserCaption), image, image,
                                             new SchemeData(language));
         if (favoriteMode_ && language != SyntaxLanguage::PlainText && language != SyntaxLanguage::SecondText)
             tree_->SetItemState(item, std::ranges::find(favorites_, language) != favorites_.end() ? 1 : 0);
@@ -94,7 +98,7 @@ private:
         };
         add(root, SyntaxLanguage::PlainText);
         add(root, SyntaxLanguage::SecondText);
-        favoriteGroup_ = tree_->AppendItem(root, _("Favorite Schemes"));
+        favoriteGroup_ = tree_->AppendItem(root, _("Favorite Schemes"), images_.Folder(), images_.Folder());
         for (const auto language : favorites_)
             add(favoriteGroup_, language);
         std::vector<SyntaxLanguage> languages;
@@ -111,7 +115,7 @@ private:
         for (const auto language : languages) {
             const auto initial = wxString(SyntaxSettingsSection(language)).Left(1).Upper();
             if (initial != previous) {
-                group = tree_->AppendItem(root, initial);
+                group = tree_->AppendItem(root, initial, images_.Folder(), images_.Folder());
                 previous = initial;
             }
             generalItems_.emplace_back(language, add(group, language));
@@ -247,6 +251,7 @@ private:
     }
 
     OriginalSettings& settings_;
+    SchemeTreeImages images_;
     const bool favoriteMode_;
     std::vector<SyntaxLanguage> favorites_;
     wxString favoriteConfiguration_;
