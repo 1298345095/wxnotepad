@@ -15,6 +15,8 @@
 namespace {
 using namespace Scintilla::Internal;
 
+constexpr unsigned wholeLineTieBreakOptions = SortOption::Column | SortOption::FileType;
+
 struct SortLine {
     std::wstring text;
     intptr_t index;
@@ -69,13 +71,13 @@ SortLine ReadSortLine(EditorControl& editor, intptr_t line, unsigned options, in
     }
     if (options & SortOption::LogicalNumber) {
         entry.entryKey.emplace(std::wstring_view(entry.sortText).substr(entry.entryOffset));
-        entry.lineKey.emplace(entry.sortText);
+        if (options & wholeLineTieBreakOptions) entry.lineKey.emplace(entry.sortText);
     }
     return entry;
 }
 
 bool CompareSortLines(const SortLine& left, const SortLine& right, unsigned options) {
-    const bool secondary = options & (SortOption::Column | SortOption::FileType);
+    const bool secondary = options & wholeLineTieBreakOptions;
     int compared = 0;
     if (options & SortOption::LogicalNumber) {
         compared = left.entryKey->Compare(*right.entryKey);

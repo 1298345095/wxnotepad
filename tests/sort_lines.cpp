@@ -383,6 +383,12 @@ void Rectangles(EditorFrame* frame) {
     editor->SortLines(SortOption::Column);
     Require(TestEditor::Text(editor) == "cA\naX\nbX\nTAIL",
             "equal column entries use the complete transformed line before original-index ties");
+    TestEditor::ResetStream(editor, "a10X\na2 X\nb20A\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetRectangularSelectionAnchor, 3);
+    editor->Send(SetRectangularSelectionCaret, 13);
+    editor->SortLines(SortOption::Column | SortOption::LogicalNumber);
+    Require(TestEditor::Text(editor) == "b20A\na2 X\na10X\nTAIL",
+            "equal column entries use numeric whole-line order in a logical sort");
     TestEditor::ResetStream(editor, "x\t2\ny\t1\nz\t0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
     editor->Send(SetRectangularSelectionAnchor, 2);
     editor->Send(SetRectangularSelectionCaret, 10);
