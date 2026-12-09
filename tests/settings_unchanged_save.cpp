@@ -331,6 +331,34 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-auto-save.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nAutoSavePeriod=60000\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.autoSave.periodMilliseconds = 120000;
+    Require(first.Save(false), "first window saves a longer backup period");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == first.values.autoSave,
+            "saving word wrap preserves the other window's backup period");
+
+    second.values.saveSettings = false;
+    second.values.autoSave.flags |= AutoSaveOption::Periodic;
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == first.values.autoSave,
+            "disabled preference saving defers the backup flags");
+    second.values.saveSettings = true;
+    const AutoSaveOptions expected{second.values.autoSave.flags, first.values.autoSave.periodMilliseconds};
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == expected,
+            "saving deferred backup flags preserves the other window's period");
+    first.values.autoSave.periodMilliseconds = AutoSaveOption::DefaultPeriodMilliseconds;
+    Require(first.Save(false) && SettingsStore(path).values.autoSave ==
+                                     AutoSaveOptions{expected.flags, AutoSaveOption::DefaultPeriodMilliseconds},
+            "resetting the backup period preserves the other window's flags");
+    Require(second.Save(true) && SettingsStore(path).values.autoSave == second.values.autoSave,
+            "explicit save writes this window's complete backup options");
+}
+
 void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-print.ini";
     TestFiles::WriteBytes(file, "[Settings]\nPrintZoom=90\nPrintMarginLeft=10\n");
@@ -563,6 +591,7 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
             ConcurrentIndentation(file.parent_path());
             ViewNormalization(file.parent_path());

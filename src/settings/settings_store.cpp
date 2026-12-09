@@ -119,9 +119,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const OriginalSettings defaults;
     const bool loaded = document_.Load();
     values.saveSettings = document_.ReadBool("SaveSettings", defaults.saveSettings);
-    values.autoSave.flags = document_.ReadInt("AutoSaveOption", defaults.autoSave.flags);
-    values.autoSave.periodMilliseconds =
-        static_cast<uint32_t>(document_.ReadInt("AutoSavePeriod", defaults.autoSave.periodMilliseconds));
+    values.autoSave = AutoSaveOptionsIO::Read(document_);
     values.saveBeforeRunningTools = document_.ReadBool("SaveBeforeRunningTools", defaults.saveBeforeRunningTools);
     const auto openWith = document_.ReadString("OpenWithDir", {});
     if (!openWith.empty()) values.openWithDirectory = RecentFiles::ExpandPath(openWith);
@@ -241,7 +239,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     loadedExtensions_ = values.schemeExtensions;
     if (loaded) {
         savedValues_ = values;
-        persistedPreferences_.emplace(values, values.printing, values.indentation);
+        persistedPreferences_.emplace(values);
     }
 }
 
@@ -372,9 +370,7 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
     document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
                           true);
-    document_.WriteInt("AutoSaveOption", values.autoSave.flags, defaults.autoSave.flags);
-    document_.WriteInt("AutoSavePeriod", static_cast<int32_t>(values.autoSave.periodMilliseconds),
-                       defaults.autoSave.periodMilliseconds);
+    AutoSaveOptionsIO::Write(document_, values.autoSave, previous ? &previous->autoSave : nullptr);
     document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
     document_.WriteString("OpenWithDir",
                           values.openWithDirectory.empty()
@@ -523,7 +519,7 @@ bool SettingsStore::Save(bool explicitSave) {
     const bool saved = update.Commit(document_);
     if (saved && (values.saveSettings || explicitSave)) {
         if (!values.stickyWindowPosition) findReplaceEdits_.clear();
-        persistedPreferences_.emplace(values, values.printing, values.indentation);
+        persistedPreferences_.emplace(values);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
     }
