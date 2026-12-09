@@ -35,12 +35,13 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     preparedAction_ = {};
     if (!active_) return;
     changed_ = empty_;
+    const bool affectsExistingRanges = !current_->empty() && position < current_->back().end;
     if (undo || redo) {
         const auto found = actions_.find(undo ? action - 1 : action);
         if (found != actions_.end()) changed_ = found->second;
     } else if (insertion) {
         if (expected_ && expected_->position == position && expected_->length == length) changed_ = expected_->ranges;
-    } else {
+    } else if (affectsExistingRanges) {
         auto removed = std::make_shared<NativeByteRanges>();
         for (const auto& range : *current_) {
             const auto start = std::max(position, range.start);
@@ -51,8 +52,10 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     }
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.
-    next_ = std::make_shared<NativeByteRanges>();
-    next_->reserve(current_->size() + changed_->size() + 1);
+    if (affectsExistingRanges || (insertion && !changed_->empty())) {
+        next_ = std::make_shared<NativeByteRanges>();
+        next_->reserve(current_->size() + changed_->size() + 1);
+    }
     if (!undo && !redo && collecting) {
         std::map<int, NativeByteSnapshot> prepared;
         prepared.emplace(action, changed_);
@@ -97,13 +100,15 @@ void NativeByteHistory::Delete(intptr_t position, intptr_t length) {
 }
 
 void NativeByteHistory::AfterChange(bool insertion, intptr_t position, intptr_t length) {
-    if (!next_) return;
-    if (insertion)
-        Insert(position, length);
-    else
-        Delete(position, length);
-    current_ = next_->empty() ? empty_ : std::move(next_);
-    next_.reset();
+    if (next_) {
+        if (insertion)
+            Insert(position, length);
+        else
+            Delete(position, length);
+        current_ = next_->empty() ? empty_ : std::move(next_);
+        next_.reset();
+    }
+    // A tail edit can fork the undo history even when it reuses the current snapshot.
     if (!preparedAction_.empty()) {
         actions_.erase(actions_.lower_bound(preparedAction_.key()), actions_.end());
         actions_.insert(std::move(preparedAction_));
