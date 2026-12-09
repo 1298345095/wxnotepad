@@ -25,14 +25,14 @@ void NativeByteHistory::FinishInsertion() {
     expected_.reset();
     next_.reset();
     changed_.reset();
-    preparedAction_ = {};
+    preparedAction_.reset();
     if (current_->empty() && actions_.empty()) active_ = false;
 }
 
 void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion,
                                      intptr_t position, intptr_t length) {
     next_.reset();
-    preparedAction_ = {};
+    preparedAction_.reset();
     if (!active_) return;
     changed_ = empty_;
     const bool affectsExistingRanges = !current_->empty() && position < current_->back().end;
@@ -57,9 +57,13 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         next_->reserve(current_->size() + changed_->size() + 1);
     }
     if (!undo && !redo && collecting) {
-        std::map<int, NativeByteSnapshot> prepared;
-        prepared.emplace(action, changed_);
-        preparedAction_ = prepared.extract(action);
+        PendingAction pending{action, {}};
+        if (!changed_->empty()) {
+            Actions prepared;
+            prepared.emplace(action, changed_);
+            pending.node = prepared.extract(prepared.begin());
+        }
+        preparedAction_ = std::move(pending);
     }
 }
 
@@ -108,10 +112,11 @@ void NativeByteHistory::AfterChange(bool insertion, intptr_t position, intptr_t 
         current_ = next_->empty() ? empty_ : std::move(next_);
         next_.reset();
     }
-    // A tail edit can fork the undo history even when it reuses the current snapshot.
-    if (!preparedAction_.empty()) {
-        actions_.erase(actions_.lower_bound(preparedAction_.key()), actions_.end());
-        actions_.insert(std::move(preparedAction_));
+    // Every successful recorded edit discards its old redo branch. Only raw bytes need a node.
+    if (preparedAction_) {
+        actions_.erase(actions_.lower_bound(preparedAction_->index), actions_.end());
+        if (!preparedAction_->node.empty()) actions_.insert(std::move(preparedAction_->node));
+        preparedAction_.reset();
     }
 }
 
@@ -119,7 +124,7 @@ void NativeByteHistory::ClearHistory() {
     actions_.clear();
     next_.reset();
     changed_.reset();
-    preparedAction_ = {};
+    preparedAction_.reset();
     active_ = !current_->empty();
 }
 

@@ -2,6 +2,7 @@
 
 #include "editor/native_byte_ranges.h"
 #include <map>
+#include <optional>
 
 // Provenance of bytes copied unchanged from a native ANSI buffer. The core
 // owns text and undo actions; this records only the raw portions of each action.
@@ -25,8 +26,13 @@ private:
     };
     NativeByteSnapshot empty_;
     NativeByteSnapshot current_;
-    std::map<int, NativeByteSnapshot> actions_;
-    std::map<int, NativeByteSnapshot>::node_type preparedAction_;
+    using Actions = std::map<int, NativeByteSnapshot>;
+    Actions actions_;
+    struct PendingAction {
+        int index;
+        Actions::node_type node;
+    };
+    std::optional<PendingAction> preparedAction_;
     std::unique_ptr<ExpectedInsertion> expected_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
