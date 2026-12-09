@@ -12,9 +12,9 @@
 
 namespace {
 void Require(bool value, const char* message) {
-    if (!value) throw std::runtime_error(message);
+    if (!value) throw TestEditor::Failure(message);
 }
-template <class Control> Control& Find(wxDialog& dialog, const wxString& name) {
+template <class Control> Control& Find(const wxDialog& dialog, const wxString& name) {
     auto* control = wxDynamicCast(wxWindow::FindWindowByName(name, &dialog), Control);
     Require(control && control->IsShown(), "original dialog content must exist and be visible");
     return *control;
@@ -39,9 +39,9 @@ void Content(wxDialog& dialog, wxTreeCtrl& tree, bool customize) {
     Require(tree.GetItemText(tree.GetFirstVisibleItem()) == wxGetTranslation("Global Styles"),
             "the original leading global styles remain visible for a new text document");
     Require(tree.HasFlag(wxTR_FULL_ROW_HIGHLIGHT), "customization retains full-row selection");
-    auto& info = Find<wxStaticBox>(dialog, "Style information");
+    const auto& info = Find<wxStaticBox>(dialog, "Style information");
     Require(info.GetLabel() == wxGetTranslation("Info"), "original Info group is restored");
-    auto& title = Find<wxStaticText>(dialog, "Style information title");
+    const auto& title = Find<wxStaticText>(dialog, "Style information title");
     Require(title.GetLabel() == wxGetTranslation("Customize Schemes") &&
                 title.GetFont().GetWeight() == wxFONTWEIGHT_BOLD,
             "original customization title is visible and emphasized");
@@ -58,11 +58,12 @@ wxTreeItemId Style(wxTreeCtrl& tree, const wxString& label) {
     Require(NativeDialogs::SelectTreeLabel(tree, wxGetTranslation(label)), "original style exists");
     return tree.GetSelection();
 }
-void Swatch(wxButton& button, const wxColour& expected) {
+void Swatch(const wxButton& button, const wxColour& expected) {
     const auto bitmap = button.GetBitmap();
     Require(bitmap.IsOk(), "raw style color is previewed on its chooser button");
     const auto pixels = bitmap.ConvertToImage();
-    const int x = pixels.GetWidth() / 2, y = pixels.GetHeight() / 2;
+    const int x = pixels.GetWidth() / 2;
+    const int y = pixels.GetHeight() / 2;
     Require(wxColour(pixels.GetRed(x, y), pixels.GetGreen(x, y), pixels.GetBlue(x, y)) == expected,
             "button swatch follows the current raw style text immediately");
 }
@@ -78,8 +79,9 @@ void Interaction(wxDialog& dialog, wxTreeCtrl& tree) {
     tree.SelectItem(source);
     NativeTreeInput::Present(dialog);
     NativeTreeInput::Drag(tree, source, target);
-    NativeTreeInput::Wait([&] { return tree.GetSelection() == target && edit.GetValue() == value; },
-                          "real style-to-style drag must copy the raw properties and select its destination");
+    NativeTreeInput::Wait(
+        [&tree, target, &edit, &value] { return tree.GetSelection() == target && edit.GetValue() == value; },
+        "real style-to-style drag must copy the raw properties and select its destination");
     Swatch(Find<wxButton>(dialog, "Style foreground"), wxColour("#1265AB"));
     Require(NativeDialogs::SelectTreeLabel(tree, wxGetTranslation("ANSI Art")), "ANSI Art scheme exists");
     wxTreeItemIdValue cookie;
@@ -93,7 +95,7 @@ void Interaction(wxDialog& dialog, wxTreeCtrl& tree) {
                 "ANSI Art spacing preserves the original style-control restrictions");
         return;
     }
-    throw std::runtime_error("original ANSI Art spacing style exists");
+    throw TestEditor::Failure("original ANSI Art spacing style exists");
 }
 class DialogDriver final : public wxTimer {
 public:
@@ -120,7 +122,8 @@ public:
 class DialogContentApp final : public wxApp {
 public:
     bool OnInit() override {
-        wxString language, scene;
+        wxString language;
+        wxString scene;
         wxGetEnv("WXNOTEPAD_DIALOG_LANGUAGE", &language);
         wxGetEnv("WXNOTEPAD_DIALOG_SCENE", &scene);
         AppLocalization::Initialize(static_cast<uint16_t>(wxAtoi(language)));
@@ -129,35 +132,7 @@ public:
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(path_));
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
-        NativeKeys::AfterPresentation(frame, [this, frame, scene](bool ready) {
-            try {
-                Require(ready, "owned editor must be presented");
-                const auto before = settings_->values.fonts;
-                const auto bytes = TestEditor::Text(frame->Editor());
-                const bool chooser = scene == "chooser";
-                DialogDriver driver;
-                driver.action = [scene, chooser](wxDialog& dialog) {
-                    auto& tree = Find<wxTreeCtrl>(dialog, chooser ? "Syntax schemes" : "Scheme styles");
-                    if (scene == "interaction")
-                        Interaction(dialog, tree);
-                    else
-                        Content(dialog, tree, !chooser);
-                };
-                NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem(
-                                                 wxGetTranslation("Sche&me"),
-                                                 wxGetTranslation(chooser ? "&Syntax Scheme...\tF12"
-                                                                          : "&Customize Schemes...\tCtrl+F12")));
-                Require(driver.shown && driver.failure.empty(),
-                        driver.failure.empty() ? "native dialog opened" : driver.failure.c_str());
-                Require(settings_->values.fonts == before && TestEditor::Text(frame->Editor()) == bytes &&
-                            !frame->Editor()->Send(Scintilla::Message::CanUndo),
-                        "Cancel rolls back copied styles without editing document or history");
-                result_ = 0;
-            } catch (const std::exception& error) {
-                std::println(stderr, "syntax dialog content: {}", error.what());
-            }
-            frame->Close();
-        });
+        NativeKeys::AfterPresentation(frame, [this, frame, scene](bool ready) { CheckScene(frame, scene, ready); });
         return true;
     }
     int OnRun() override {
@@ -166,6 +141,35 @@ public:
     }
 
 private:
+    void CheckScene(EditorFrame* frame, const wxString& scene, bool ready) {
+        try {
+            Require(ready, "owned editor must be presented");
+            const auto before = settings_->values.fonts;
+            const auto bytes = TestEditor::Text(frame->Editor());
+            const bool chooser = scene == "chooser";
+            DialogDriver driver;
+            driver.action = [scene, chooser](wxDialog& dialog) {
+                auto& tree = Find<wxTreeCtrl>(dialog, chooser ? "Syntax schemes" : "Scheme styles");
+                if (scene == "interaction")
+                    Interaction(dialog, tree);
+                else
+                    Content(dialog, tree, !chooser);
+            };
+            NativeSearch::Command(
+                frame, frame->GetMenuBar()->FindMenuItem(
+                           wxGetTranslation("Sche&me"),
+                           wxGetTranslation(chooser ? "&Syntax Scheme...\tF12" : "&Customize Schemes...\tCtrl+F12")));
+            Require(driver.shown && driver.failure.empty(),
+                    driver.failure.empty() ? "native dialog opened" : driver.failure.c_str());
+            Require(settings_->values.fonts == before && TestEditor::Text(frame->Editor()) == bytes &&
+                        !frame->Editor()->Send(Scintilla::Message::CanUndo),
+                    "Cancel rolls back copied styles without editing document or history");
+            result_ = 0;
+        } catch (const std::exception& error) {
+            std::println(stderr, "syntax dialog content: {}", error.what());
+        }
+        frame->Close();
+    }
     int result_ = 1;
     std::filesystem::path path_;
     std::unique_ptr<SettingsStore> settings_;

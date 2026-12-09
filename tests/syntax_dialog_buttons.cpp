@@ -11,9 +11,9 @@
 
 namespace {
 void Require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition) throw TestEditor::Failure(message);
 }
-wxWindow& Find(wxDialog& dialog, const wxString& name) {
+wxWindow& Find(const wxDialog& dialog, const wxString& name) {
     auto* control = wxWindow::FindWindowByName(name, &dialog);
     Require(control && control->IsShown(), "real customization control must be visible");
     return *control;

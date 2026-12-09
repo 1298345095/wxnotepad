@@ -51,7 +51,7 @@ int SchemeTreeImages::Scheme(SyntaxLanguage language) {
     if (const auto found = extensions_.find(extension); found != extensions_.end()) return found->second;
     const auto index = static_cast<int>(images_.size());
     images_.push_back(FileIcon("*." + extension, false));
-    extensions_.emplace(extension, index);
+    extensions_.try_emplace(extension, index);
     return index;
 }
 void SchemeTreeImages::Install(wxTreeCtrl& tree) const {

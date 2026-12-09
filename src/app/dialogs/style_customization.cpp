@@ -27,7 +27,7 @@
 namespace {
 constexpr int ColourSwatchWidthDip = 16;
 constexpr int ColourSwatchHeightDip = 10;
-constexpr double InformationTitleScale = 1.2;
+constexpr float InformationTitleScale = 1.2F;
 class StyleData final : public wxTreeItemData {
 public:
     StyleData(bool global, SyntaxLanguage language, const StyleDefinition* style = nullptr)
@@ -118,7 +118,7 @@ public:
         // sharing the footer's spacing instead of nesting its outer margins.
         auto standard = std::unique_ptr<wxSizer>(CreateButtonSizer(wxOK | wxCANCEL));
         std::vector<wxWindow*> acceptance;
-        for (auto* item : standard->GetChildren())
+        for (const auto* item : standard->GetChildren())
             if (auto* control = item->GetWindow()) acceptance.push_back(control);
         standard->Clear(false);
         for (auto* control : acceptance)
@@ -189,8 +189,8 @@ public:
 private:
     void AlignButtonHeights() {
         int height = ConvertDialogToPixels(wxSize(0, 14)).y;
-        for (auto* child : GetChildren())
-            if (auto* button = wxDynamicCast(child, wxButton)) height = std::max(height, button->GetBestSize().y);
+        for (const auto* child : GetChildren())
+            if (const auto* button = wxDynamicCast(child, wxButton)) height = std::max(height, button->GetBestSize().y);
         for (auto* child : GetChildren()) {
             if (auto* button = wxDynamicCast(child, wxButton))
                 button->SetMinSize(wxSize(button->GetMinSize().x, height));
@@ -255,9 +255,12 @@ private:
     void ShowSelection() {
         const auto* data = Selected();
         const bool style = data && data->style;
-        label_->SetLabel(style                   ? _("Style &settings:")
-                         : data && !data->global ? _("Associated file&name extensions:")
-                                                 : wxString{});
+        wxString label;
+        if (style)
+            label = _("Style &settings:");
+        else if (data && !data->global)
+            label = _("Associated file&name extensions:");
+        label_->SetLabel(label);
         edit_->ChangeValue(style                   ? Value(*data)
                            : data && !data->global ? SyntaxExtensionsFor(data->language, settings_.schemeExtensions)
                                                    : wxString{});
@@ -280,8 +283,11 @@ private:
                 font = false;
         }
         if (style && data->language == SyntaxLanguage::AnsiArt &&
-            wxString::FromUTF8(data->style->key) == "Extra Line Spacing")
-            font = fore = back = false;
+            wxString::FromUTF8(data->style->key) == "Extra Line Spacing") {
+            font = false;
+            fore = false;
+            back = false;
+        }
         font_->Enable(font);
         fore_->Enable(fore);
         back_->Enable(back);
@@ -292,9 +298,9 @@ private:
         for (const bool fore : {true, false}) {
             auto* button = fore ? fore_ : back_;
             constexpr unsigned UnspecifiedColour = std::numeric_limits<unsigned>::max();
-            const unsigned rgb = data && data->style
-                                     ? StyleColour(edit_->GetValue(), fore ? "fore" : "back", UnspecifiedColour)
-                                     : UnspecifiedColour;
+            const auto property = fore ? "fore" : "back";
+            const unsigned rgb =
+                data && data->style ? StyleColour(edit_->GetValue(), property, UnspecifiedColour) : UnspecifiedColour;
             if (rgb == UnspecifiedColour || !button->IsEnabled()) {
                 button->SetBitmap(wxBitmapBundle{});
                 continue;
@@ -319,8 +325,9 @@ private:
     }
     void BeginCopy(wxTreeEvent& event) {
         copiedStyle_.reset();
-        const auto* source = static_cast<StyleData*>(tree_->GetItemData(event.GetItem()));
-        if (!source || !source->style) return;
+        if (const auto* source = static_cast<StyleData*>(tree_->GetItemData(event.GetItem()));
+            !source || !source->style)
+            return;
         tree_->SelectItem(event.GetItem());
         copiedStyle_ = edit_->GetValue().Left(StyleProfileLimits::StyleCharacters);
         event.Allow();
@@ -328,8 +335,9 @@ private:
     void EndCopy(wxTreeEvent& event) {
         const auto value = std::exchange(copiedStyle_, std::nullopt);
         if (!value || !event.GetItem().IsOk()) return;
-        const auto* destination = static_cast<StyleData*>(tree_->GetItemData(event.GetItem()));
-        if (!destination || !destination->style) return;
+        if (const auto* destination = static_cast<StyleData*>(tree_->GetItemData(event.GetItem()));
+            !destination || !destination->style)
+            return;
         tree_->SelectItem(event.GetItem());
         edit_->SetValue(*value);
         CommitEdit();
