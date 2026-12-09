@@ -195,3 +195,7 @@ endif()
 add_gui_program(syntax_dialog_buttons tests/syntax_dialog_buttons.cpp app_shell)
 add_dependencies(syntax_dialog_buttons wxnotepad_catalogs)
 add_subdirectory(tests/syntax_dialog_buttons)
+
+add_executable(window_request_test tests/window_request.cpp)
+target_link_libraries(window_request_test PRIVATE app_shell)
+add_subdirectory(tests/window_request)

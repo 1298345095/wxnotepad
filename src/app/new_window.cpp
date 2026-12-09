@@ -4,7 +4,7 @@
 #include "app/dialogs/document_dialogs.h"
 #include "app/native_launch.h"
 #include "app/windows_elevation.h"
-#include "app/window_routing.h"
+#include "app/window_request.h"
 #include "editor/editor_control.h"
 #include "editor/title_excerpt.h"
 #include "settings/settings_store.h"
