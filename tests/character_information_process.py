@@ -6,8 +6,9 @@ import tempfile
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Process, bundle_application, environment, menus, settings
 from resource_process import wait_state
+from support.app_package import bundle_application, environment, menus, settings
+from support.observed_app import Process
 
 TEXT = {
     "en": (1033, "&Show Hex Code", "Show Character &Info", "Character Info"),

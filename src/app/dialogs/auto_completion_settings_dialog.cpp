@@ -85,7 +85,7 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     insertion->Add(insertGrid, 0, wxEXPAND);
     const auto* tags = check(insertion, wxTRANSLATE("Auto close HTML and XML tags"),
                              (completion.completeOption & WordCompletionOption::CloseTags) != 0);
-    const auto* indent = check(insertion, wxTRANSLATE("Auto Indent"), preferences.autoIndent);
+    const auto* indent = check(insertion, wxTRANSLATE("Auto Indent"), preferences.indentation.autoIndent);
     wordColumn->Add(words, 0, wxEXPAND | wxALL, gap);
     insertionColumn->Add(insertion, 0, wxEXPAND | wxALL, gap);
     auto* completeScope = new wxStaticBoxSizer(wxVERTICAL, &dialog, _("Complete words inside"));
@@ -146,7 +146,7 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     completion.completeOption = commitFlags(wordControls, completion.completeOption);
     completion.completeOption = tags->GetValue() ? completion.completeOption | WordCompletionOption::CloseTags
                                                  : completion.completeOption & ~WordCompletionOption::CloseTags;
-    preferences.autoIndent = indent->GetValue();
+    preferences.indentation.autoIndent = indent->GetValue();
     const auto unsignedValue = [](const wxTextCtrl* control, int minimum) {
         // Original GetDlgItemInt(FALSE) accepts a decimal prefix; invalid input
         // yields zero. Values are subsequently assigned to an int and clamped.

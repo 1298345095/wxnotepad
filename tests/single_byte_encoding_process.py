@@ -7,17 +7,9 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from localization_package import (
-    Child,
-    Process,
-    _retain_startup_failure,
-    bundle_application,
-    environment,
-    menu_id,
-    settings,
-    wait_child,
-)
 from startup_multifile_process import package_pids, stop_scene
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Child, Process, retain_startup_failure, wait_child
 
 # Last column: original New Window text when the parent uses -e, selects
 # UTF-8 current encoding, and default remains CP1252. Original relaunch
@@ -155,7 +147,7 @@ def run(args, *, source_current_child_eol=None):
                             for pid in package_pids(executable) - previous_pids - {app.process.pid}
                         ]
                         report = args.evidence / root.name / f"{code}-{page}-failure"
-                        _retain_startup_failure(error, report, processes, Path(app.log.name))
+                        retain_startup_failure(error, report, processes, Path(app.log.name))
                         if archive and archive.exists():
                             shutil.copytree(archive, report / "completed-new-window")
                     except Exception as capture_error:
@@ -224,7 +216,7 @@ def run(args, *, source_current_child_eol=None):
                         (children / str(pid), Child(pid))
                         for pid in package_pids(executable) - previous_pids - {app.process.pid}
                     ]
-                    _retain_startup_failure(
+                    retain_startup_failure(
                         error, args.evidence / root.name / f"cli-{page}-failure", processes, Path(app.log.name)
                     )
                 except Exception as capture_error:

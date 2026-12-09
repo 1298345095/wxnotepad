@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/editor_frame.h"
 #include "app/command_ids.h"
 #include "app/dialogs/insert_tag_dialog.h"
@@ -9,7 +10,6 @@
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
 #include "app/search_shortcuts.h"
-#include "editor/platform/custom_case.h"
 #include "syntax/syntax_scheme.h"
 
 void EditorFrame::OnSearchKey(wxKeyEvent& event) {
@@ -98,9 +98,7 @@ bool EditorFrame::HandleEditingCommandKey(const wxKeyEvent& event) {
 }
 
 void EditorFrame::ModifyNumber(bool increase) {
-    if (!editor_->ModifyNumber(increase))
-        wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, this);
+    if (!editor_->ModifyNumber(increase)) ShowRectangularSelectionWarning(this);
 }
 
 bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
@@ -135,45 +133,6 @@ bool EditorFrame::HandleDateTimeKey(const wxKeyEvent& event) {
         return true;
     }
     return false;
-}
-
-bool EditorFrame::HandleCaseConversionKey(const wxKeyEvent& event) {
-    const int key = event.GetKeyCode();
-    if (event.AltDown() && event.ShiftDown() && (key == 'X' || key == 'H')) {
-        if (!event.ControlDown() && !event.MetaDown())
-            editor_->Send(Scintilla::Message::CustomCaseMapping,
-                          key == 'X' ? CustomCaseCommand::EscapeHtml : CustomCaseCommand::UnescapeHtml);
-        return true;
-    }
-    if (!event.ControlDown() || !event.AltDown()) return false;
-    int mapping;
-    switch (key) {
-    case 'X':
-        mapping = CustomCaseCommand::CharacterToHex;
-        break;
-    case 'C':
-        mapping = CustomCaseCommand::HexToCharacter;
-        break;
-    case 'E':
-        mapping = CustomCaseCommand::EscapeC;
-        break;
-    case 'R':
-        mapping = CustomCaseCommand::UnescapeC;
-        break;
-    case 'U':
-        mapping = CustomCaseCommand::Invert;
-        break;
-    case 'I':
-        mapping = CustomCaseCommand::Title;
-        break;
-    case 'O':
-        mapping = CustomCaseCommand::Sentence;
-        break;
-    default:
-        return false;
-    }
-    if (!event.ShiftDown() && !event.MetaDown()) editor_->Send(Scintilla::Message::CustomCaseMapping, mapping);
-    return true;
 }
 
 bool EditorFrame::HandleTabConversionKey(const wxKeyEvent& event) {
@@ -288,7 +247,7 @@ void EditorFrame::HandleAltBlockNavigationKey(const wxKeyEvent& event, int key) 
 }
 
 void EditorFrame::HandleFullScreenKey(int modifiers) {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     switch (modifiers) {
     case wxMOD_NONE:
         SetFullScreen(!FullScreenActive());

@@ -12,8 +12,9 @@ from ctypes import wintypes
 from pathlib import Path
 
 from localization_layout import capture_and_check, owned_topmost, screenshot_windows
-from localization_package import Process, environment, menu_id, read_settings, wait_child
 from style_theme_process import DOCUMENT_FIELDS, ThemeAcceptance, checked, close, record, theme_id
+from support.app_package import environment, menu_id, read_settings
+from support.observed_app import Process, wait_child
 
 
 def capture(fixture, app, name):

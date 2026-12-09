@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings/original_settings_constants.h"
+#include "settings/indentation_preferences.h"
 #include "editor/font_settings.h"
 #include "editor/color_calltip_mode.h"
 #include "editor/comment_commands.h"
@@ -18,14 +19,6 @@
 #include <wx/string.h>
 #include <array>
 #include <vector>
-
-struct OriginalTabs {
-    int tabWidth = 4;
-    int indentWidth = 4;
-    bool tabsAsSpaces = false;
-    bool useGlobal = true;
-    bool operator==(const OriginalTabs&) const = default;
-};
 
 enum class ColorMode { System = 0, Light = 1, Dark = 2 };
 
@@ -121,22 +114,7 @@ struct OriginalSettings {
     int lineSelection = 1;
     int defaultEOLMode = 0;
     bool warnLineEndings = true;
-    OriginalTabs globalTabs;
-    std::array<OriginalTabs, static_cast<size_t>(std::to_underlying(SyntaxLanguage::Count))> schemeTabs = [] {
-        std::array<OriginalTabs, static_cast<size_t>(std::to_underlying(SyntaxLanguage::Count))> tabs{};
-        for (const auto& scheme : SyntaxCatalog()) {
-            const auto& original = scheme.original;
-            tabs[static_cast<size_t>(std::to_underlying(scheme.language))] = {
-                original.tabWidth, original.indentWidth,
-                (original.lexerAttributes & SyntaxLexerAttribute::TabsAsSpaces) != 0,
-                (original.lexerAttributes & SyntaxLexerAttribute::NoGlobalTabSettings) == 0};
-        }
-        return tabs;
-    }();
-    bool tabIndents = true;
-    bool autoIndent = true;
-    bool detectIndentation = true;
-    int backspaceUnindents = 2;
+    IndentationPreferences indentation;
     wxString dateTimeShort;
     wxString dateTimeLong;
     bool viewEOLs = false;

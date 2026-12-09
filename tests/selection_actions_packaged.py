@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, environment, menus, settings
+from support.app_package import environment, menus, settings
+from support.observed_app import Process
 
 # Independently reviewed captions follow the pinned original resource identities.
 CAPTIONS = {

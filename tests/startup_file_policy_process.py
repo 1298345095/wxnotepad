@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import bundle_application, environment, menu_id, menus, read_settings, settings
 from resource_process import native_edit, wait_state
 from startup_multifile_process import launch_list
 from startup_options_process import finish_start, pending_start, start, summary, unreadable
+from support.app_package import bundle_application, environment, menu_id, menus, read_settings, settings
 
 LANGUAGES = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}
 ERROR_TITLES = {"en": "Could not open file", "zh_CN": "无法打开文件", "zh_TW": "無法開啟檔案"}

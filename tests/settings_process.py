@@ -3,123 +3,12 @@
 import argparse
 import os
 import shutil
-import subprocess
-import sys
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
 from english_settings import english_settings
-from resource_process import command, observation_context, wait_state
-
-
-class Application:
-    def __init__(self, executable, folder, environment, startup=None):
-        self.folder = folder
-        self.sequence = 0
-        (folder / "state").unlink(missing_ok=True)
-        arguments = [str(executable), "--observe", str(folder)]
-        if startup is not None:
-            arguments += ["--startup-file", str(startup)]
-        self.process = subprocess.Popen(arguments, env=environment, stderr=sys.stderr)
-        self.state = wait_state(folder, self.process, lambda s: s["sequence"] == "0")
-
-    def menu(self, item, menu=None):
-        if menu is None:
-            menu = (
-                "Settings"
-                if item
-                in {
-                    "Auto Indent",
-                    "Auto-Shrink Horizontal Scrollbar",
-                    "Insert Tabs as Spaces",
-                    "Tab Settings...",
-                    "Long Line Settings...",
-                    "Save Settings On Exit",
-                    "Save Settings Now",
-                    "Remember Search Options",
-                }
-                else "View"
-            )
-        self.named_menu(menu, item)
-
-    def named_menu(self, menu, item):
-        self.sequence += 1
-        command(self.folder, f"{self.sequence}\nmenu\n{menu}\t{item}\n")
-        self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
-        assert self.state["result"] == "ok", item
-
-    def snapshot(self):
-        self.sequence += 1
-        command(self.folder, f"{self.sequence}\nsnapshot\n")
-        self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
-        assert self.state["result"] == "ok", self.state
-        return self.state
-
-    def scheme(self, name, dialogs=None):
-        """Select through an original quick menu or the real F12 chooser."""
-        captions = {
-            "Plain Text": "Text File",
-            "Bash": "Shell Script",
-            "m4": "M4 Macro",
-            "SVG": "SVG Document",
-            "XSLT": "XSLT Stylesheet",
-            "DTD": "XML DTD",
-            "JSP": "JSP Page",
-            "JSPX": "JSP XML",
-            "ASP VBScript": "ASP (VBScript)",
-            "ASP JavaScript": "ASP (JScript)",
-            "ASP.NET C#": "ASP.NET (C#)",
-            "ASP.NET VB": "ASP.NET (VB.NET)",
-        }
-        from localization_package import menus
-
-        caption = captions.get(name, name)
-        choices = menus(self.state)
-        paths = [item["path"] for item in choices.values()]
-        quick = [
-            identity
-            for identity, item in choices.items()
-            if item["path"].startswith("4/")
-            and item["label"].split("\t", 1)[0].replace("&", "") == caption
-            and not any(path.startswith(item["path"] + "/") for path in paths)
-        ]
-        if quick:
-            assert len(quick) == 1 and choices[quick[0]]["enabled"] == "1", quick
-            self.sequence += 1
-            command(self.folder, f"{self.sequence}\nmenu\n{quick[0]}\n")
-            self.state = wait_state(self.folder, self.process, lambda s: s["sequence"] == str(self.sequence))
-            assert self.state["result"] == "ok" and menus(self.state)[quick[0]]["checked"] == "1", self.state
-            return
-        if dialogs is None:
-            from localization_native import Dialogs
-
-            if not hasattr(self, "scheme_dialogs"):
-                self.scheme_dialogs = Dialogs(self.folder)
-            dialogs = self.scheme_dialogs
-        dialogs.select_scheme(self, name)
-        assert self.state["scheme_override"] == name, self.state
-
-    def close(self):
-        requested = f"{self.sequence + 1}\nclose\n"
-        command(self.folder, requested)
-        self.wait_for_close(requested)
-
-    def wait_for_close(self, requested):
-        try:
-            result = self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired as error:
-            error.add_note(
-                f"Close transition: pid={self.process.pid}, requested={requested!r}, "
-                f"last_ack={self.state!r}, observed={observation_context(self.folder, self.process)!r}"
-            )
-            raise
-        assert result == 0, f"Close exited with {result}: requested={requested!r}, last_ack={self.state!r}"
-
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.terminate()
-            self.process.wait(timeout=10)
+from support.observed_app import Application
 
 
 def view(state, wrap, numbers, whitespace):

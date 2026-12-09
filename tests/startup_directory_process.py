@@ -8,10 +8,10 @@ import time
 from pathlib import Path
 
 from localization_native import Dialogs, plain
-from localization_package import bundle_application, environment, menu_id, settings
 from resource_process import native_edit, wait_state
 from startup_file_policy_process import external_write, wait_loaded
 from startup_options_process import pending_start, start, summary
+from support.app_package import bundle_application, environment, menu_id, settings
 
 
 def choose_file(dialogs, app, window, target):

@@ -14,10 +14,10 @@ from ctypes import wintypes as w
 from pathlib import Path
 
 from localization_layout import screenshot_windows
-from localization_package import menu_id, menus
 from native_windows import read_unicode_clipboard
 from resource_process import wait_state
 from style_theme_process import ThemeAcceptance
+from support.app_package import menu_id, menus
 from temporary_directory import TemporaryDirectory
 
 # Independently specified code points and bytes; never taken from product text/layout.

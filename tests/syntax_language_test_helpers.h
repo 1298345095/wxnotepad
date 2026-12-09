@@ -495,7 +495,8 @@ inline void ScriptWorkflow(EditorFrame* frame, SettingsStore& settings, const Sc
     Require(editor->Send(GetTabWidth) == 5 && editor->Send(GetIndent) == 2,
             "native Tab Settings apply to each language scheme");
     SettingsStore reloaded(settings.Path());
-    const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
+    const auto& saved =
+        reloaded.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
     Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
             "native scheme tab overrides persist under the original identity");
     const auto variables = TestFiles::TemporaryDirectory(std::string("variables.") + fixture.extension);

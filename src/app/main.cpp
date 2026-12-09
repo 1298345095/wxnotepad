@@ -1,3 +1,4 @@
+#include "app/startup_options.h"
 #ifdef __WXMSW__
 #include "app/windows_system_integration.h"
 #endif
@@ -31,407 +32,6 @@
 #endif
 
 namespace {
-struct StartupOptions : WindowRequest {
-    wxString observation;
-#ifdef __WXMSW__
-    wxString elevationReady;
-#endif
-    std::optional<wxString> configuration;
-    std::optional<wxString> windowPosition;
-    std::optional<wxString> advancedWindowPosition;
-    bool publicWindowPosition = false;
-    wxString schemeName;
-    std::optional<SyntaxLanguage> schemeAlias;
-    std::optional<unsigned> unsupportedSourceCodePage;
-    wxString missingParameter;
-    bool help = false;
-    bool clipboardImport = false;
-    bool pasteBoard = false;
-    bool startInTray = false;
-#ifdef __WXMSW__
-    bool notepadReplacement = false;
-    bool startupPrint = false;
-    bool invalidPrintArguments = false;
-    wxString startupPrinter;
-#endif
-    std::optional<std::pair<bool, bool>> routing;
-    std::optional<bool> alwaysOnTop;
-    std::optional<ColorMode> colorMode;
-    // Pinned Notepad4::lpFileList collects at most 32 arguments.
-    static constexpr size_t MaximumFiles = 32;
-    std::vector<wxString> files;
-    int fileArgumentsBegin = 0;
-
-    bool ParseEncoding(const wxString& value) {
-        long setting = 0;
-        if (!value.ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
-            setting > std::numeric_limits<int>::max())
-            return false;
-        encoding = DefaultEncodingChoice(static_cast<int>(setting));
-        if (!encoding) return false;
-        return true;
-    }
-
-    bool ParseScheme(const wxString& value) {
-        long setting = 0;
-        if (!value.ToLong(&setting) || setting < 0 ||
-            setting >= static_cast<int>(std::to_underlying(SyntaxLanguage::Count)))
-            return false;
-        scheme = static_cast<SyntaxLanguage>(setting);
-        return true;
-    }
-
-    bool ParseCaret(const wxString& value) {
-        const auto parts = wxSplit(value, ',');
-        wxLongLong_t parsedLine = 0;
-        wxLongLong_t parsedColumn = 0;
-        if (parts.size() != 2 || !parts[0].ToLongLong(&parsedLine) || !parts[1].ToLongLong(&parsedColumn) ||
-            parsedLine <= 0 || parsedColumn <= 0 || parsedLine > std::numeric_limits<Scintilla::Position>::max() ||
-            parsedColumn > std::numeric_limits<Scintilla::Position>::max())
-            return false;
-        line = static_cast<Scintilla::Position>(parsedLine);
-        column = static_cast<Scintilla::Position>(parsedColumn);
-        return true;
-    }
-
-    bool ParseInitialLocation(const wxString& value, bool displayColumns) {
-        // Pinned Helpers.cpp::ParseCommaList64 accepts decimal prefixes and up
-        // to three numbers, saturating overflows through the CRT conversion.
-        const auto& text = value.ToStdWstring();
-        const wchar_t* current = text.c_str();
-        std::array<intptr_t, 3> values{};
-        size_t count = 0;
-        for (; count < values.size(); ++count) {
-            wchar_t* end = nullptr;
-            values[count] = static_cast<intptr_t>(std::wcstoll(current, &end, 10));
-            if (end == current) break;
-            current = *end == L',' ? end + 1 : end;
-        }
-        if (!count) return false;
-        constexpr unsigned MaximumJumpTabWidth = 256; // Pinned EditLexer.h::TAB_WIDTH_MAX.
-        constexpr unsigned JumpTabWidthShift = 4;
-        const auto type = displayColumns
-                              ? std::min(static_cast<unsigned>(values[2]), MaximumJumpTabWidth) << JumpTabWidthShift
-                              : static_cast<unsigned>(std::to_underlying(Scintilla::ColumnType::Character)) +
-                                    static_cast<unsigned>(values[2] & 1);
-        initialLocation = InitialLocation{values[0], values[1], type};
-        return true;
-    }
-
-    void CollectFiles(int argc, const wxCmdLineArgsArray& argv, int& index) {
-        while (index < argc && files.size() < MaximumFiles)
-            files.emplace_back(argv[index++]);
-        if (!files.empty()) {
-            startup = files.front();
-            ordinaryFile = true;
-        }
-    }
-
-    void AppendPathArguments(int argc, const wxCmdLineArgsArray& argv, int& index) {
-        while (index < argc)
-            startup += " " + wxString(argv[index++]);
-    }
-
-    bool ParseSourceEncoding(const wxString& argument) {
-        const auto detected = MatchSourceEncoding(argument.utf8_string());
-        unsupportedSourceCodePage = detected.unsupportedCodePage;
-        if (unsupportedSourceCodePage.has_value()) return false;
-        source = detected.systemDefault ? DocumentLoad::SourceDecoding(DocumentLoad::NativeAnsiSource{})
-                 : detected.encoding    ? DocumentLoad::SourceDecoding(
-                                              EncodingChoice(*detected.encoding, detected.bom, false, detected.systemOem))
-                                        : DocumentLoad::SourceDecoding{};
-        return true;
-    }
-
-    std::optional<bool> ParseInternalOption(const wxString& argument, int argc, const wxCmdLineArgsArray& argv,
-                                            int& index) {
-        if (argument == "--config") {
-            if (index == argc || wxString(argv[index]).empty()) {
-                missingParameter = argument;
-                return false;
-            }
-            configuration = argv[index++];
-            return true;
-        }
-        if (argument == "--read-only") {
-            readOnly = true;
-            return true;
-        }
-        if (index == argc) return std::nullopt;
-#ifdef __WXMSW__
-        if (argument == "--elevation-ready") {
-            elevationReady = argv[index++];
-            return true;
-        }
-#endif
-        if (argument == "--observe")
-            observation = argv[index++];
-        else if (argument == "--startup-file")
-            startup = argv[index++];
-        else if (argument == "--window-position") {
-            windowPosition = argv[index++];
-            advancedWindowPosition.reset();
-            publicWindowPosition = false;
-        } else if (argument == "--startup-color-mode") {
-            long value = 0;
-            if (!wxString(argv[index++]).ToLong(&value) || value < std::to_underlying(ColorMode::System) ||
-                value > std::to_underlying(ColorMode::Dark))
-                return false;
-            colorMode = static_cast<ColorMode>(value);
-        } else if (argument == "--startup-encoding")
-            return ParseEncoding(argv[index++]);
-        else if (argument == "--startup-source-encoding") {
-            long setting = 0;
-            if (!wxString(argv[index++]).ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
-                setting > std::numeric_limits<int>::max())
-                return false;
-            const auto choice = DefaultEncodingChoice(static_cast<int>(setting));
-            if (!choice) return false;
-            source = *choice;
-        } else if (argument == "--startup-scheme")
-            return ParseScheme(argv[index++]);
-        else if (argument == "--startup-caret")
-            return ParseCaret(argv[index++]);
-        else
-            return std::nullopt;
-        return true;
-    }
-
-    bool ParseCurrentEncoding(const wxString& option) {
-        // Pinned ParseCommandLineEncoding/ParseCommandLineOption grammar.
-        auto suffix = option.Lower();
-        if (suffix == "a" || suffix == "ansi" || suffix == "mbcs") {
-            currentEncoding = NativeEncodingChoice();
-            return currentEncoding.has_value();
-        }
-        FileEncoding format = FileEncoding::Utf16Le;
-        if (suffix == "w") {
-            currentEncoding = EncodingChoice(format, true);
-            return true;
-        }
-        if (suffix.StartsWith("utf")) {
-            suffix = suffix.Mid(3);
-            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
-            if (suffix.StartsWith("8")) {
-                format = FileEncoding::Utf8;
-                suffix = suffix.Mid(1);
-            } else if (suffix.StartsWith("16"))
-                suffix = suffix.Mid(2);
-            else
-                return false;
-        } else if (suffix.StartsWith("unicode"))
-            suffix = suffix.Mid(7);
-        else
-            return false;
-        if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
-        if (format != FileEncoding::Utf8 && (suffix.StartsWith("le") || suffix.StartsWith("be"))) {
-            if (suffix.StartsWith("be")) format = FileEncoding::Utf16Be;
-            suffix = suffix.Mid(2);
-            if (suffix.StartsWith("-")) suffix = suffix.Mid(1);
-        }
-        if (!suffix.empty() && suffix != "bom" && suffix != "sig" && suffix != "signature") return false;
-        currentEncoding = EncodingChoice(format, format != FileEncoding::Utf8 || !suffix.empty());
-        return true;
-    }
-
-    bool ParseSchemeAlias(const wxString& option) {
-        if (option.CmpNoCase("d") != 0 && option.CmpNoCase("h") != 0 && option.CmpNoCase("x") != 0) return false;
-        scheme = option.CmpNoCase("d") == 0   ? SyntaxLanguage::PlainText
-                 : option.CmpNoCase("h") == 0 ? SyntaxLanguage::Html
-                                              : SyntaxLanguage::Xml;
-        schemeAlias = scheme;
-        schemeName.clear();
-        return true;
-    }
-
-    bool ParseOriginalFlag(const wxString& option) {
-        if (ParseCurrentEncoding(option)) return true;
-        if (ParseSchemeAlias(option)) return true;
-        if (option.CmpNoCase("cr") == 0)
-            eol = Scintilla::EndOfLine::Cr;
-        else if (option.CmpNoCase("lf") == 0)
-            eol = Scintilla::EndOfLine::Lf;
-        else if (option.CmpNoCase("crlf") == 0 || option.CmpNoCase("cr-lf") == 0)
-            eol = Scintilla::EndOfLine::CrLf;
-        else if (option.CmpNoCase("n") == 0 || option.CmpNoCase("ns") == 0 || option.CmpNoCase("r") == 0 ||
-                 option.CmpNoCase("rs") == 0)
-            routing = std::pair{option.Lower().StartsWith("r"), option.length() == 2};
-        else if (option.CmpNoCase("b") == 0)
-            pasteBoard = true;
-        else if (option.CmpNoCase("c") == 0)
-            clipboardImport = true;
-        else if (option.CmpNoCase("i") == 0)
-            startInTray = true;
-        else if (option.CmpNoCase("ro") == 0)
-            readOnly = true;
-        else if (option.CmpNoCase("o") == 0)
-            alwaysOnTop = true;
-        else if (option.CmpNoCase("o0") == 0 || option.CmpNoCase("o-") == 0 || option.CmpNoCase("oo") == 0)
-            alwaysOnTop = false;
-        else if (option.CmpNoCase("q") == 0)
-            quietCreate = true;
-        else if (option.CmpNoCase("l") == 0)
-            changeNotify = true;
-        else if (option.CmpNoCase("l0") == 0 || option.CmpNoCase("l-") == 0 || option.CmpNoCase("lo") == 0)
-            changeNotify = false;
-        else if (option == "?")
-            help = true;
-        else
-            return false;
-        return true;
-    }
-
-    static bool IsSearchOption(const wxString& option) {
-        const auto name = option.Lower();
-        return name == "m" || name == "mr" || name == "mb" || name == "m-" || name == "mr-" || name == "mb-";
-    }
-
-    std::optional<bool> ParseOriginalParameter(const wxString& argument, const wxString& option, int argc,
-                                               const wxCmdLineArgsArray& argv, int& index) {
-#ifdef __WXMSW__
-        if (option.CmpNoCase("z") == 0) {
-            // Original IFEO /z consumes the debugged Notepad executable and forces one pathname.
-            if (index < argc) ++index;
-            notepadReplacement = true;
-            return true;
-        }
-        if (notepadReplacement && (option.CmpNoCase("p") == 0 || option.CmpNoCase("pt") == 0)) {
-            if (option.CmpNoCase("p") == 0)
-                startupPrint = true;
-            else {
-                constexpr int NamedPrintArguments = 2;
-                constexpr int NamedPrintArgumentsWithMetadata = 4;
-                const int count = argc - index;
-                if ((count != NamedPrintArguments && count != NamedPrintArgumentsWithMetadata) ||
-                    wxString(argv[index]).empty() || wxString(argv[index + 1]).empty()) {
-                    invalidPrintArguments = true;
-                    return false;
-                }
-                startup = argv[index++];
-                startupPrinter = argv[index++];
-                // Approved compatibility metadata is opaque, including empty strings.
-                index = argc;
-                ordinaryFile = true;
-                startupPrint = true;
-            }
-            return true;
-        }
-#endif
-        auto placement = option.Lower();
-        if (placement.StartsWith("pos"))
-            placement = placement.Mid(3);
-        else if (placement.StartsWith("p"))
-            placement = placement.Mid(1);
-        else
-            placement.clear();
-        if (placement.StartsWith(":")) placement = placement.Mid(1);
-        if (IsAdvancedWindowPosition(placement)) {
-            advancedWindowPosition = placement;
-            windowPosition.reset();
-        } else if (option.CmpNoCase("pos") == 0 || option.CmpNoCase("pos:") == 0 || option.CmpNoCase("p:") == 0) {
-            if (index == argc || !ParseWindowPosition(argv[index])) return false;
-            windowPosition = argv[index++];
-            advancedWindowPosition.reset();
-            publicWindowPosition = true;
-        } else if (option.CmpNoCase("e") == 0 && index < argc)
-            return ParseSourceEncoding(argv[index++]);
-        else if (option.CmpNoCase("t") == 0 && index < argc) {
-            const wxString text(argv[index++]);
-            // Original ExtractFirstArgument trims ASCII spaces only.
-            const auto first = text.find_first_not_of(' ');
-            titleExcerpt = BoundStartupTitleExcerpt(
-                first == wxString::npos ? wxString{} : text.Mid(first, text.find_last_not_of(' ') - first + 1));
-        } else if (option.CmpNoCase("s") == 0 && index < argc)
-            schemeName = argv[index++];
-        else if (IsSearchOption(option) && index < argc) {
-            const auto name = option.Lower();
-            search = StartupSearch{argv[index++], name.StartsWith("mr"), name.StartsWith("mb"), name.EndsWith("-")};
-        } else if ((option == "g" || option == "G") && index < argc) {
-            if (ParseInitialLocation(argv[index], option == "G")) {
-                ++index;
-            } else {
-                // Original nonnumeric g/G operands fall back to the whole
-                // remaining pathname, including the option's prefix.
-                startup = argument;
-                ordinaryFile = true;
-                AppendPathArguments(argc, argv, index);
-            }
-        } else
-            return std::nullopt;
-        return true;
-    }
-
-    static wxString OptionName(const wxString& argument) {
-        if (argument.StartsWith("--")) return argument.Mid(2);
-        if (argument.StartsWith("-")) return argument.Mid(1);
-#ifdef __WXMSW__
-        if (argument.StartsWith("/")) return argument.Mid(1);
-#endif
-        return {};
-    }
-
-    bool ParseFileArgument(const wxString& argument, int argc, const wxCmdLineArgsArray& argv, int& index,
-                           bool multipleFiles) {
-        if (!startup.empty() || argument.StartsWith("-")) return false;
-        startup = argument;
-        ordinaryFile = true;
-#ifdef __WXMSW__
-        if (notepadReplacement) multipleFiles = false;
-#endif
-        if (multipleFiles) {
-            fileArgumentsBegin = index - 1;
-            files.push_back(argument);
-            CollectFiles(argc, argv, index);
-        } else {
-            // The original single-file mode treats the remaining command
-            // line as one pathname, including unquoted spaces.
-            AppendPathArguments(argc, argv, index);
-        }
-        return true;
-    }
-
-    std::optional<bool> ParseOption(const wxString& argument, const wxString& option, int argc,
-                                    const wxCmdLineArgsArray& argv, int& index) {
-        if (const auto parsed = ParseInternalOption(argument, argc, argv, index); parsed.has_value()) return parsed;
-        if (const auto parsed = ParseOriginalParameter(argument, option, argc, argv, index); parsed.has_value())
-            return parsed;
-        if (ParseOriginalFlag(option)) return true;
-        return std::nullopt;
-    }
-
-    bool Parse(int argc, const wxCmdLineArgsArray& argv, bool multipleFiles) {
-        int index = 1;
-        while (index < argc) {
-            const wxString argument(argv[index++]);
-            const auto option = OptionName(argument);
-            if ((option.CmpNoCase("e") == 0 || option.CmpNoCase("s") == 0 || option.CmpNoCase("t") == 0 ||
-                 IsSearchOption(option) || option == "g" || option == "G") &&
-                index == argc) {
-                missingParameter = argument;
-                return false;
-            }
-            if (argument == "+") {
-                fileArgumentsBegin = index - 1;
-                CollectFiles(argc, argv, index);
-                return true;
-            }
-            if (argument == "-" || argument == "--") {
-                if (index == argc || !startup.empty()) return false;
-                startup = argv[index++];
-                ordinaryFile = true;
-                AppendPathArguments(argc, argv, index);
-                continue;
-            }
-            if (const auto parsed = ParseOption(argument, option, argc, argv, index); parsed.has_value()) {
-                if (!*parsed) return false;
-                continue;
-            }
-            return ParseFileArgument(argument, argc, argv, index, multipleFiles);
-        }
-        return true;
-    }
-};
-
 std::optional<SyntaxLanguage> StartupScheme(const wxString& name, const SyntaxExtensions& extensions) {
     // Original Style_SetLexerFromName: extension first, then a scheme-name
     // prefix of at least three characters. An unmatched name keeps detection.
@@ -633,7 +233,7 @@ class NotepadApp final : public wxApp {
 
     enum class StartupLoad { Load, Skip, Cancelled, Failed };
     StartupLoad PrepareMissingStartupFile(EditorFrame& frame, StartupOptions& options, const wxString& path) {
-        const auto result = ConfirmCreateMissingFile(&frame, path, options.quietCreate);
+        const auto result = ConfirmCreateMissingFile(&frame, path, options.request.quietCreate);
         if (result == MissingFileResult::Cancelled) {
             frame.Destroy();
             startupExitCode_ = 0;
@@ -643,10 +243,11 @@ class NotepadApp final : public wxApp {
         const bool skipLoad = result != MissingFileResult::Created;
         // Original FileLoad's Create branch initializes ANSI
         // directly; an existing empty file goes through recoding.
-        if (const auto native = !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.source)
-                                    ? NativeEncodingChoice()
-                                    : std::nullopt)
-            options.source = *native;
+        if (const auto native =
+                !skipLoad && std::holds_alternative<DocumentLoad::NativeAnsiSource>(options.request.source)
+                    ? NativeEncodingChoice()
+                    : std::nullopt)
+            options.request.source = *native;
         return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
     }
 
@@ -655,8 +256,9 @@ class NotepadApp final : public wxApp {
         // Printing reads its exact existing target; it never offers file creation or a chooser.
         if (options.startupPrint) return StartupLoad::Load;
 #endif
-        bool skipLoad = options.startup.empty();
-        if (!options.ordinaryFile || options.startup.empty()) return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
+        bool skipLoad = options.request.startup.empty();
+        if (!options.request.ordinaryFile || options.request.startup.empty())
+            return skipLoad ? StartupLoad::Skip : StartupLoad::Load;
         const bool groupedClipboard = startupClipboardCapture_.Descriptor() >= 0;
         // As in the original, present the owned editor before a startup
         // file confirmation. Internal relaunch failures keep their contract.
@@ -666,7 +268,7 @@ class NotepadApp final : public wxApp {
             else
                 frame.Show();
         }
-        const wxFileName path(options.startup);
+        const wxFileName path(options.request.startup);
         const bool directory = wxFileName::DirExists(path.GetFullPath());
         const bool missing = !directory && !path.FileExists();
         // Only grouped Wayland clipboard children defer ordinary file
@@ -680,11 +282,11 @@ class NotepadApp final : public wxApp {
         }
         if (directory) {
             // Original startup opens its file chooser in a directory target.
-            OpenFileDialog dialog(&frame, options.scheme.value_or(SyntaxLanguage::PlainText), {},
+            OpenFileDialog dialog(&frame, options.request.scheme.value_or(SyntaxLanguage::PlainText), {},
                                   settings_->values.favoriteSchemes, settings_->values.schemeExtensions);
             dialog.SetDirectory(path.GetFullPath());
             if (const auto chosen = dialog.Choose())
-                options.startup = *chosen;
+                options.request.startup = *chosen;
             else
                 skipLoad = true;
         } else if (missing)
@@ -709,13 +311,14 @@ class NotepadApp final : public wxApp {
         if (load == StartupLoad::Cancelled) return true;
         bool opened = false;
         if (load == StartupLoad::Load) {
-            const auto result = frame->OpenRestartDocument(options.startup, options.encoding, options.scheme,
-                                                           options.readOnly, options.line, options.column,
-                                                           {options.source, options.changeNotify, options.schemeAlias});
+            const auto result =
+                frame->OpenRestartDocument(options.request.startup, options.request.encoding, options.request.scheme,
+                                           options.request.readOnly, options.request.line, options.request.column,
+                                           {options.request.source, options.request.changeNotify, options.schemeAlias});
             if (!CheckStartupClipboardCapture(frame)) return false;
             opened = result.status == OpenStatus::Opened;
             if (!opened) {
-                if (!options.ordinaryFile) return false;
+                if (!options.request.ordinaryFile) return false;
                 if (result.status == OpenStatus::Failed)
                     // TRANSLATORS: wxnotepad title for failure to load the requested file.
                     wxMessageBox(result.error, _("Could not open file"), wxOK | wxICON_ERROR, frame);
@@ -728,8 +331,9 @@ class NotepadApp final : public wxApp {
 #endif
             }
         }
-        if (!opened && options.scheme) frame->OpenRestartDocument({}, std::nullopt, options.scheme, false, 0, 0);
-        if (options.titleExcerpt) frame->SetStartupTitleExcerpt(*options.titleExcerpt);
+        if (!opened && options.request.scheme)
+            frame->OpenRestartDocument({}, std::nullopt, options.request.scheme, false, 0, 0);
+        if (options.request.titleExcerpt) frame->SetStartupTitleExcerpt(*options.request.titleExcerpt);
         // Explicit No/fileless startup imports into the blank document. A
         // failed target load keeps the existing clean fallback instead.
         bool importClipboard = options.clipboardImport && (opened || load == StartupLoad::Skip);
@@ -793,9 +397,9 @@ class NotepadApp final : public wxApp {
             return false;
         }
         const bool imported = clipboard == StartupClipboardResult::Imported;
-        if (options.initialLocation && (opened || imported))
-            GoToInitialLocation(*frame->Editor(), *options.initialLocation);
-        frame->ApplyStartupFormat(options);
+        if (options.request.initialLocation && (opened || imported))
+            GoToInitialLocation(*frame->Editor(), *options.request.initialLocation);
+        frame->ApplyStartupFormat(options.request);
         if (options.startInTray)
             frame->ShowWithoutActivating();
         else {
@@ -817,7 +421,8 @@ class NotepadApp final : public wxApp {
             routing_ = std::make_unique<WindowRouting>(*frame);
             if (!routing_->IsOk()) return false;
         }
-        if (options.search) frame->ApplyStartupSearch(*options.search, options.initialLocation.has_value());
+        if (options.request.search)
+            frame->ApplyStartupSearch(*options.request.search, options.request.initialLocation.has_value());
         // An external acceptance fixture can observe independently relaunched
         // processes through the same opt-in shown-application seam.
         if (wxString observationRoot; options.observation.empty() &&
@@ -857,18 +462,16 @@ public:
         // Select this instance's configuration before reading MultiFileArg.
         // The first parse only locates options preceding the file arguments.
         // Reparse with the selected store's actual path-collection policy.
-        StartupOptions options;
-        options.Parse(argc, argv, false);
+        auto options = ParseStartupOptions(argc, argv, false);
         if (options.configuration) {
             wxFileName configuration(*options.configuration);
             configuration.MakeAbsolute();
             settings_ = std::make_unique<SettingsStore>(configuration.GetFullPath());
         } else
             settings_ = std::make_unique<SettingsStore>();
-        options = StartupOptions{};
-        const bool parsed = options.Parse(argc, argv, settings_->values.multiFileArg);
+        options = ParseStartupOptions(argc, argv, settings_->values.multiFileArg);
 #ifdef __WXMSW__
-        if (options.startupPrint && options.startup.empty() && options.missingParameter.empty() &&
+        if (options.startupPrint && options.request.startup.empty() && options.missingParameter.empty() &&
             !options.unsupportedSourceCodePage.has_value())
             options.missingParameter = "/p";
 #endif
@@ -876,7 +479,7 @@ public:
 #ifdef __WXMSW__
         parseFeedback = parseFeedback || options.invalidPrintArguments;
 #endif
-        if (!parsed && !parseFeedback) return false;
+        if (!options.valid && !parseFeedback) return false;
 #ifdef __WXMSW__
         WindowsSystemIntegration::Initialize(settings_->Path());
 #endif
@@ -888,18 +491,18 @@ public:
         }
         if (options.colorMode) settings_->values.colorMode = *options.colorMode;
         SetAppearance(Appearance::System);
-        options.startupId = WindowRouting::StartupId(desktopStartupId_, waylandActivationToken_);
-        WindowRouting::SetStartupId(options.startupId);
+        options.request.startupId = WindowRouting::StartupId(desktopStartupId_, waylandActivationToken_);
+        WindowRouting::SetStartupId(options.request.startupId);
         desktopStartupId_.clear();
         waylandActivationToken_.clear();
-        if (!options.startup.empty()) {
-            wxFileName path(options.startup);
+        if (!options.request.startup.empty()) {
+            wxFileName path(options.request.startup);
             path.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
                            wxPATH_NORM_SHORTCUT);
-            options.startup = path.GetFullPath();
+            options.request.startup = path.GetFullPath();
         }
         if (!options.schemeName.empty())
-            options.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
+            options.request.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);
         const auto [reuse, single] =
             options.routing.value_or(std::pair{settings_->values.reuseWindow, settings_->values.singleFileInstance});
         // Pinned ActivatePrevInst gives /c and /i independent editor processes.
@@ -909,7 +512,7 @@ public:
 #endif
                     options.clipboardImport || options.pasteBoard || options.startInTray
                 ? WindowRouting::Result::NewWindow
-                : WindowRouting::Route(options, reuse, single);
+                : WindowRouting::Route(options.request, reuse, single);
         if (routed != WindowRouting::Result::NewWindow) {
             startupExitCode_ = routed == WindowRouting::Result::Handled ? 0 : 2;
             return true;

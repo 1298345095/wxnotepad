@@ -257,7 +257,7 @@ converting through the selected file codec. Default settings and Restart use the
 same encoding identities and file conversion paths.
 
 The independent original application fixtures in
-`tests/fixtures/encoding_279` cover every single-byte and two-byte input, its
+`tests/cjk_codecs/fixtures/cp932_cp949` cover every single-byte and two-byte input, its
 complete decoded Unicode and actual Save output. They were cross-checked with
 independent Windows API observations of the pinned conversion sequence; those
 observations also compared all BMP scalar encodes against glibc. Smaller real

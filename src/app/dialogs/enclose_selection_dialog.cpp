@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/dialogs/enclose_selection_dialog.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/dialogs/win_edit_input.h"
@@ -25,9 +26,7 @@ void ShowEncloseSelectionDialog(wxWindow* parent, EditorControl& editor, wxStrin
         [prefix, suffix, &before, &after, &editor, &dialog](wxCommandEvent&) {
             before = ReadWinEditInput(*prefix);
             after = ReadWinEditInput(*suffix);
-            if (!editor.EncloseSelection(before, after))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, &dialog);
+            if (!editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
             dialog.EndModal(wxID_OK);
         },
         wxID_OK);

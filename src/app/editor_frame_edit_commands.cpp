@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
@@ -23,6 +24,8 @@
 #include "editor/platform/native_encoding.h"
 #include "syntax/syntax_scheme.h"
 #include <array>
+#include <span>
+#include <string_view>
 #include <wx/accel.h>
 #include <wx/msgdlg.h>
 #include <wx/dialog.h>
@@ -107,9 +110,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->CopyAdd())
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!editor_->CopyAdd()) ShowRectangularSelectionWarning(this);
         },
         copyAdd);
     Bind(
@@ -150,23 +151,77 @@ void EditorFrame::AppendEditingCommands(wxMenu* edit) {
     special.release();
 }
 
+namespace {
+struct CaseMappingCommand {
+    const char* label;
+    int mapping;
+    int hookModifiers = wxMOD_NONE;
+    char key;
+
+    consteval CaseMappingCommand(const char* caption, int action) : label(caption), mapping(action) {
+        const std::string_view text(caption);
+        const auto accelerator = text.substr(text.rfind('\t') + 1);
+        key = accelerator.back();
+        // Only the Alt combinations need interception before native menu lookup.
+        if (accelerator.starts_with("Ctrl+Alt+")) hookModifiers = wxMOD_CONTROL | wxMOD_ALT;
+        if (accelerator.starts_with("Alt+Shift+")) hookModifiers = wxMOD_ALT | wxMOD_SHIFT;
+    }
+};
+
+constexpr CaseMappingCommand LetterCaseCommands[] = {
+    {wxTRANSLATE("&Upper Case\tCtrl+Shift+U"), CustomCaseCommand::Upper},
+    {wxTRANSLATE("&Lower Case\tCtrl+U"), CustomCaseCommand::Lower},
+    {wxTRANSLATE("In&vert Case\tCtrl+Alt+U"), CustomCaseCommand::Invert},
+    {wxTRANSLATE("Title &Case\tCtrl+Alt+I"), CustomCaseCommand::Title},
+    {wxTRANSLATE("&Sentence Case\tCtrl+Alt+O"), CustomCaseCommand::Sentence}};
+constexpr CaseMappingCommand HtmlEscapeCommands[] = {
+    {wxTRANSLATE("Escape HT&ML/XML Chars\tAlt+Shift+X"), CustomCaseCommand::EscapeHtml},
+    {wxTRANSLATE("Unescape HTML/&XML Chars\tAlt+Shift+H"), CustomCaseCommand::UnescapeHtml}};
+constexpr CaseMappingCommand CharacterEscapeCommands[] = {
+    {wxTRANSLATE("C&haracter to Hex\tCtrl+Alt+X"), CustomCaseCommand::CharacterToHex},
+    {wxTRANSLATE("Hex to Cha&racter\tCtrl+Alt+C"), CustomCaseCommand::HexToCharacter},
+    {wxTRANSLATE("Esca&pe C Chars\tCtrl+Alt+E"), CustomCaseCommand::EscapeC},
+    {wxTRANSLATE("&Unescape C Chars\tCtrl+Alt+R"), CustomCaseCommand::UnescapeC}};
+void AppendCaseMappingCommand(EditorFrame& frame, wxMenu& menu, const CaseMappingCommand& command) {
+    const int id = wxWindow::NewControlId();
+    menu.Append(id, wxGetTranslation(command.label));
+    frame.Bind(
+        wxEVT_MENU,
+        [&frame, mapping = command.mapping](wxCommandEvent&) {
+            frame.Editor()->Send(Scintilla::Message::CustomCaseMapping, mapping);
+        },
+        id);
+    frame.Bind(
+        wxEVT_UPDATE_UI,
+        [&frame](wxUpdateUIEvent& event) {
+            event.Enable(!frame.Editor()->Send(Scintilla::Message::GetSelectionEmpty));
+        },
+        id);
+}
+} // namespace
+
+bool EditorFrame::HandleCaseConversionKey(const wxKeyEvent& event) {
+    if (!event.AltDown() || !(event.ControlDown() || event.ShiftDown())) return false;
+    const int modifiers = event.GetModifiers();
+    using Commands = std::span<const CaseMappingCommand>;
+    for (const auto commands :
+         {Commands(HtmlEscapeCommands), Commands(CharacterEscapeCommands), Commands(LetterCaseCommands)}) {
+        for (const auto& command : commands) {
+            if (command.key != event.GetKeyCode() || !command.hookModifiers ||
+                (modifiers & command.hookModifiers) != command.hookModifiers)
+                continue;
+            if (modifiers == command.hookModifiers)
+                editor_->Send(Scintilla::Message::CustomCaseMapping, command.mapping);
+            return true;
+        }
+    }
+    return false;
+}
+
 void EditorFrame::AppendConversionCommands(wxMenu* edit) {
     auto conversion = std::make_unique<wxMenu>();
-    for (const auto& [label, mapping] :
-         {std::pair{wxTRANSLATE("&Upper Case\tCtrl+Shift+U"), CustomCaseCommand::Upper},
-          std::pair{wxTRANSLATE("&Lower Case\tCtrl+U"), CustomCaseCommand::Lower},
-          std::pair{wxTRANSLATE("In&vert Case\tCtrl+Alt+U"), CustomCaseCommand::Invert},
-          std::pair{wxTRANSLATE("Title &Case\tCtrl+Alt+I"), CustomCaseCommand::Title},
-          std::pair{wxTRANSLATE("&Sentence Case\tCtrl+Alt+O"), CustomCaseCommand::Sentence}}) {
-        const int id = wxWindow::NewControlId();
-        conversion->Append(id, wxGetTranslation(label));
-        Bind(
-            wxEVT_MENU,
-            [this, mapping](wxCommandEvent&) { editor_->Send(Scintilla::Message::CustomCaseMapping, mapping); }, id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
-            id);
+    for (const auto& command : LetterCaseCommands) {
+        AppendCaseMappingCommand(*this, *conversion, command);
     }
     conversion->AppendSeparator();
     struct Conversion {
@@ -196,9 +251,7 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
         Bind(
             wxEVT_MENU,
             [this, radix](wxCommandEvent&) {
-                if (!editor_->ConvertNumberRadix(radix))
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                if (!editor_->ConvertNumberRadix(radix)) ShowRectangularSelectionWarning(this);
             },
             id);
         Bind(
@@ -212,18 +265,8 @@ void EditorFrame::AppendConversionCommands(wxMenu* edit) {
 
 void EditorFrame::AppendWebConversionCommands(wxMenu* web) {
     // Notepad4.rc places HTML escaping after evaluation and before URL conversion.
-    for (const auto& [label, mapping] :
-         {std::pair{wxTRANSLATE("Escape HT&ML/XML Chars\tAlt+Shift+X"), CustomCaseCommand::EscapeHtml},
-          std::pair{wxTRANSLATE("Unescape HTML/&XML Chars\tAlt+Shift+H"), CustomCaseCommand::UnescapeHtml}}) {
-        const int id = wxWindow::NewControlId();
-        web->Append(id, wxGetTranslation(label));
-        Bind(
-            wxEVT_MENU,
-            [this, mapping](wxCommandEvent&) { editor_->Send(Scintilla::Message::CustomCaseMapping, mapping); }, id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
-            id);
+    for (const auto& command : HtmlEscapeCommands) {
+        AppendCaseMappingCommand(*this, *web, command);
     }
     web->AppendSeparator();
     for (const auto& [label, command] : {std::pair{wxTRANSLATE("URL &Encode\tCtrl+Shift+E"), UrlConversion::Encode},
@@ -234,9 +277,7 @@ void EditorFrame::AppendWebConversionCommands(wxMenu* web) {
         Bind(
             wxEVT_MENU,
             [this, command](wxCommandEvent&) {
-                if (!editor_->ConvertUrl(command))
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                if (!editor_->ConvertUrl(command)) ShowRectangularSelectionWarning(this);
             },
             id);
         Bind(
@@ -266,9 +307,7 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
         Bind(
             wxEVT_MENU,
             [this, delimiter](wxCommandEvent&) {
-                if (!editor_->EncloseSelection(delimiter, delimiter))
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                if (!editor_->EncloseSelection(delimiter, delimiter)) ShowRectangularSelectionWarning(this);
             },
             id);
         Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, id);
@@ -282,12 +321,10 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
 
 void EditorFrame::AppendCommentCommands(wxMenu* edit) {
     const auto toggle = [this](CommentCommand command) {
-        const auto& preferences = settings_ ? settings_->values : defaults_;
+        const auto& preferences = Preferences();
         const CommentOptions options{(preferences.autoInsertMask & AutoInsertMask_SpaceAfterComment) != 0,
                                      preferences.asmLineCommentChar};
-        if (!ToggleComments(*editor_, document_.Language(), command, options))
-            wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                         wxOK | wxICON_WARNING, this);
+        if (!ToggleComments(*editor_, document_.Language(), command, options)) ShowRectangularSelectionWarning(this);
     };
     const int lineComment = wxWindow::NewControlId();
     auto lineCommentItem = std::make_unique<wxMenuItem>(edit, lineComment, _("T&oggle Line Comment\tCtrl+/"));
@@ -342,9 +379,7 @@ void EditorFrame::AppendSelectionCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->StripFirstCharacter())
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!editor_->StripFirstCharacter()) ShowRectangularSelectionWarning(this);
         },
         stripFirst);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, stripFirst);
@@ -353,9 +388,7 @@ void EditorFrame::AppendSelectionCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->StripLastCharacter())
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!editor_->StripLastCharacter()) ShowRectangularSelectionWarning(this);
         },
         stripLast);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, stripLast);
@@ -381,9 +414,7 @@ void EditorFrame::AppendSelectionCommands(wxMenu* edit) {
         Bind(
             wxEVT_MENU,
             [this, id, mergeBlankLines](wxCommandEvent&) {
-                if (!editor_->RemoveBlankLines(id == mergeBlankLines))
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                if (!editor_->RemoveBlankLines(id == mergeBlankLines)) ShowRectangularSelectionWarning(this);
             },
             id);
         Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, id);
@@ -412,9 +443,7 @@ void EditorFrame::AppendSelectionCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->CompressWhitespace())
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!editor_->CompressWhitespace()) ShowRectangularSelectionWarning(this);
         },
         compressWhitespace);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, compressWhitespace);
@@ -471,8 +500,7 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
             if (ShowAlignLinesDialog(this, alignmentMode_)) {
                 const auto result = editor_->AlignLines(alignmentMode_);
                 if (result == AlignmentResult::RectangularSelection)
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                    ShowRectangularSelectionWarning(this);
                 else if (result == AlignmentResult::LinesTooLong)
                     wxMessageBox(_("This operation can't be performed (lines too long)."), "wxnotepad",
                                  wxOK | wxICON_INFORMATION, this);
@@ -522,8 +550,7 @@ void EditorFrame::AppendLineWrappingCommands(wxMenu* edit) {
         [this](wxCommandEvent&) {
             const int boundary = static_cast<int>(editor_->Send(Scintilla::Message::GetEdgeColumn));
             if (ShowColumnWrapDialog(this, wrapColumn_, boundary) && !editor_->WrapToColumn(wrapColumn_))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+                ShowRectangularSelectionWarning(this);
             editor_->SetFocus();
         },
         columnWrap);
@@ -534,9 +561,7 @@ void EditorFrame::AppendLineWrappingCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!editor_->JoinParagraphs())
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!editor_->JoinParagraphs()) ShowRectangularSelectionWarning(this);
         },
         joinParagraphs);
     for (const int id : {splitLines, columnWrap, joinLines, joinParagraphs})
@@ -700,7 +725,7 @@ void EditorFrame::AppendLineSelectionCommands(wxMenu* edit) {
 }
 
 void EditorFrame::InsertDateTime(bool shortDate) {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     editor_->InsertDateTime(shortDate ? DateTimeInsertion::Short : DateTimeInsertion::Long,
                             shortDate ? preferences.dateTimeShort : preferences.dateTimeLong);
 }
@@ -741,7 +766,7 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            const auto& preferences = settings_ ? settings_->values : defaults_;
+            const auto& preferences = Preferences();
             CompleteWord(*editor_, SyntaxFor(document_.EffectiveLanguage()), preferences.completion);
         },
         completeWord);
@@ -829,8 +854,7 @@ void EditorFrame::InsertEncodingIdentifier() {
 
 void EditorFrame::ConvertTabs(bool toTabs, bool onlyIndent) {
     if (!(toTabs ? editor_->SpacesToTabs(onlyIndent) : editor_->TabsToSpaces(onlyIndent)))
-        wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, this);
+        ShowRectangularSelectionWarning(this);
 }
 
 void EditorFrame::UpdateTimestamps() {
@@ -864,8 +888,7 @@ void EditorFrame::UpdateTimestamps() {
     const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty) ? timestamps.ReplaceAll()
                                                                              : timestamps.ReplaceInSelection();
     if (result.status == ReplaceAllStatus::RectangularSelection) {
-        wxMessageBox(_("This operation can't be perfomed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, this);
+        ShowReplaceSelectionWarning(this);
     } else if (result.count) {
         ShowSearchMessage(
             "MsgReplaceCount",
@@ -880,9 +903,7 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!ShowHexCode(*editor_, document_.IsDefaultEncoding()))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, this);
+            if (!ShowHexCode(*editor_, document_.IsDefaultEncoding())) ShowRectangularSelectionWarning(this);
         },
         showHex);
     Bind(
@@ -908,25 +929,13 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
             dialog.ShowModal();
         },
         showCharacter);
-    for (const auto& [label, mapping] :
-         {std::pair{wxTRANSLATE("C&haracter to Hex\tCtrl+Alt+X"), CustomCaseCommand::CharacterToHex},
-          std::pair{wxTRANSLATE("Hex to Cha&racter\tCtrl+Alt+C"), CustomCaseCommand::HexToCharacter},
-          std::pair{wxTRANSLATE("Esca&pe C Chars\tCtrl+Alt+E"), CustomCaseCommand::EscapeC},
-          std::pair{wxTRANSLATE("&Unescape C Chars\tCtrl+Alt+R"), CustomCaseCommand::UnescapeC}}) {
-        if (mapping == CustomCaseCommand::EscapeC) {
+    for (const auto& command : CharacterEscapeCommands) {
+        if (command.mapping == CustomCaseCommand::EscapeC) {
             edit->Append(showHex, _("&Show Hex Code"));
             edit->Append(showCharacter, _("Show Character &Info"));
             edit->AppendSeparator();
         }
-        const int id = wxWindow::NewControlId();
-        edit->Append(id, wxGetTranslation(label));
-        Bind(
-            wxEVT_MENU,
-            [this, mapping](wxCommandEvent&) { editor_->Send(Scintilla::Message::CustomCaseMapping, mapping); }, id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
-            id);
+        AppendCaseMappingCommand(*this, *edit, command);
     }
     edit->AppendSeparator();
     // Notepad4.rc 89b8b36: these commands follow Unescape C Chars.

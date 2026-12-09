@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus
+from support.app_package import menu_id, menus
+from support.observed_app import Process
 
 TEXT = {
     "en": (1033, "Un&icode Control Character"),

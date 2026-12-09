@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import localization_package
 import window_position_process as position
+from support import observed_app
 
 
 class WindowPositionFailure(unittest.TestCase):
@@ -86,7 +86,7 @@ class WindowPositionFailure(unittest.TestCase):
 
     def test_log_copy_failure_keeps_geometry_and_native_evidence(self):
         with (
-            mock.patch.object(localization_package.shutil, "copy2", side_effect=OSError("log copy")),
+            mock.patch.object(observed_app.shutil, "copy2", side_effect=OSError("log copy")),
             mock.patch.object(position.subprocess, "run", side_effect=self.query),
         ):
             error = self.assert_original_failure()

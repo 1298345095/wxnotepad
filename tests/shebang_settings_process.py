@@ -10,7 +10,7 @@ from pathlib import Path
 
 from english_settings import english_settings
 from resource_process import command, observation_context, wait_state
-from settings_process import Application
+from support.observed_app import Application
 
 
 def retain_failure(error, app):
@@ -19,11 +19,11 @@ def retain_failure(error, app):
     if not destination:
         return
     try:
-        from localization_package import _linux_startup_resources
+        from support.observed_app import linux_startup_resources
 
         report = Path(destination) / f"shebang-settings-{app.process.pid}"
         contexts = [observation_context(app.folder, app.process)]
-        host = _linux_startup_resources(contexts) if sys.platform == "linux" else None
+        host = linux_startup_resources(contexts) if sys.platform == "linux" else None
         shutil.copytree(
             app.folder,
             report,

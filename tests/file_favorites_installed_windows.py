@@ -15,7 +15,8 @@ from pathlib import Path
 
 from file_favorites_packaged import accept_dialog, select_favorite, shortcut
 from localization_native import Dialogs
-from localization_package import Process, environment, menu_id, settings
+from support.app_package import environment, menu_id, settings
+from support.observed_app import Process
 
 
 def main():

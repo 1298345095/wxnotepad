@@ -133,12 +133,12 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
                     "all Markdown dialects share the original Markdown tab settings");
         }
         SettingsStore reloaded(settings.Path());
-        const auto saved =
-            reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::MarkdownGitHub))];
+        const auto saved = reloaded.values.indentation
+                               .schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::MarkdownGitHub))];
         Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
                 "native Tab Settings persists to the shared original Markdown section");
-        settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::MarkdownGitHub))] =
-            OriginalTabs{};
+        settings.values.indentation
+            .schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::MarkdownGitHub))] = OriginalTabs{};
         Require(settings.SaveSchemeTabs(dialect.language), "Markdown tab defaults must restore through every dialect");
         const std::string bytes = std::string("\x{EF}\x{BB}\x{BF}") + "# UTF-8 \x{E7}\x{95}\x{8C}\r\n" + text;
         TestFiles::WriteBytes(path, bytes);
@@ -291,8 +291,8 @@ public:
         settings_->values = OriginalSettings{};
         settings_->values.wordWrap = false;
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
-        settings_->values.globalTabs = {7, 3, true};
+        settings_->values.indentation.detectIndentation = false;
+        settings_->values.indentation.globalTabs = {7, 3, true};
         auto* frame = new EditorFrame(settings_.get());
         TestEditor::UseFixedWidthFont(frame->Editor());
         frame->Show();

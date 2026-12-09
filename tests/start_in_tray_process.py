@@ -11,12 +11,13 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_package import Child, Process, environment, menu_id, menus, read_settings, settings
 from localization_process import PREFERENCE, Acceptance
 from minimize_to_tray_process import exit_app, native_publication
 from resource_process import wait_state
 from startup_multifile_process import package_pids
 from startup_options_process import pending_start
+from support.app_package import environment, menu_id, menus, read_settings, settings
+from support.observed_app import Child, Process
 from window_routing_process import incoming
 
 CAPTIONS = {

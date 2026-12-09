@@ -405,7 +405,7 @@ public:
         settings_->values.encoding.loadASCIIasUTF8 = false;
         settings_->values.encoding.noFileVariables = flags[0] == '1';
         settings_->values.encoding.noEncodingTags = flags[1] == '1';
-        settings_->values.detectIndentation = false;
+        settings_->values.indentation.detectIndentation = false;
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
         NativeKeys::AfterPresentation(frame, [this, frame, language, ini, configuration](bool ready) {

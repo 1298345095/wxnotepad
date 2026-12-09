@@ -8,6 +8,8 @@ src/syntax/generated/style_profiles.h text eol=lf
 src/syntax/generated/*_scheme_data.h text eol=lf
 "resources/Notepad4 DarkTheme.NOTICE.txt" text eol=lf
 "resources/Notepad4 DarkTheme.ini-default" binary
+tests/cjk_codecs/fixtures/cp932_cp949/*.bin binary
+tests/cjk_codecs/fixtures/cp932_cp949/*.utf8 binary
 tests/fixtures/encoding_175/*.bin binary
 tests/fixtures/encoding_175/*.utf8 binary
 tests/fixtures/encoding_303/*.bin binary

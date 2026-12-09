@@ -12,8 +12,8 @@ from pathlib import Path
 from editor_rtl_gdi import DOCUMENT_FIELDS, GWL_EXSTYLE, WS_EX_LAYOUTRTL, caption
 from editor_rtl_startup import FILE_BYTES, UTF8, Native, record
 from localization_layout import screenshot_windows
-from localization_package import menu_id, menus
 from style_theme_process import ThemeAcceptance
+from support.app_package import menu_id, menus
 from temporary_directory import TemporaryDirectory
 
 LEGACY_GDI = 0

@@ -57,8 +57,8 @@ void EditorFrame::AppendIndentationOptions(wxMenu* view) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
-            if (ShowTabSettingsDialog(this, preferences, document_.Language(), indentation_)) {
+            auto& preferences = Preferences();
+            if (ShowTabSettingsDialog(this, preferences.indentation, document_.Language(), indentation_)) {
                 if (settings_) settings_->SaveSchemeTabs(document_.Language());
                 indentation_.Apply(*editor_, document_.Language());
                 UpdatePositionStatus();
@@ -99,11 +99,11 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             if (ShowAutoCompletionSettingsDialog(this, preferences)) {
                 editor_->SetAutoInsertMask(preferences.autoInsertMask);
                 editor_->SetCompletionSettings(preferences.completion);
-                editor_->SetAutoIndent(preferences.autoIndent);
+                editor_->SetAutoIndent(preferences.indentation.autoIndent);
             }
         },
         autoCompletion);
@@ -112,7 +112,7 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             preferences.completion.ignoreCase = !preferences.completion.ignoreCase;
             editor_->SetCompletionSettings(preferences.completion);
             editor_->Send(Scintilla::Message::AutoCCancel);
@@ -121,7 +121,7 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) {
-            const auto& preferences = settings_ ? settings_->values : defaults_;
+            const auto& preferences = Preferences();
             event.Check(preferences.completion.ignoreCase);
         },
         ignoreCase);
@@ -131,7 +131,7 @@ void EditorFrame::AppendCompletionOptions(wxMenu* view) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             preferences.completion.latexInputMethod = !preferences.completion.latexInputMethod;
             editor_->SetCompletionSettings(preferences.completion);
             editor_->Send(Scintilla::Message::AutoCCancel);
@@ -158,7 +158,7 @@ void EditorFrame::AppendSelectionOptions(wxMenu* view) {
         Bind(
             wxEVT_MENU,
             [this, bit](wxCommandEvent&) {
-                auto& preferences = settings_ ? settings_->values : defaults_;
+                auto& preferences = Preferences();
                 const auto options = static_cast<unsigned>(preferences.selectOption) ^ static_cast<unsigned>(bit);
                 preferences.selectOption = static_cast<int>(options);
                 const bool enabled = (options & static_cast<unsigned>(bit)) != 0;
@@ -179,7 +179,7 @@ void EditorFrame::AppendSelectionOptions(wxMenu* view) {
         Bind(
             wxEVT_UPDATE_UI,
             [this, bit](wxUpdateUIEvent& event) {
-                const auto options = static_cast<unsigned>((settings_ ? settings_->values : defaults_).selectOption);
+                const auto options = static_cast<unsigned>(Preferences().selectOption);
                 event.Check((options & static_cast<unsigned>(bit)) != 0);
             },
             id);
@@ -195,7 +195,7 @@ void EditorFrame::AppendRoutingOption(wxMenu* menu, const wxString& label, bool 
     Bind(
         wxEVT_MENU,
         [this, reuse](wxCommandEvent&) {
-            auto& values = settings_ ? settings_->values : defaults_;
+            auto& values = Preferences();
             const bool nextReuse = reuse ? !values.reuseWindow : values.reuseWindow;
             const bool nextSingle = reuse ? values.singleFileInstance : !values.singleFileInstance;
             if (settings_) {
@@ -213,7 +213,7 @@ void EditorFrame::AppendRoutingOption(wxMenu* menu, const wxString& label, bool 
     Bind(
         wxEVT_UPDATE_UI,
         [this, reuse](wxUpdateUIEvent& event) {
-            const auto& values = settings_ ? settings_->values : defaults_;
+            const auto& values = Preferences();
             event.Check(reuse ? values.reuseWindow : values.singleFileInstance);
         },
         id);
@@ -245,15 +245,13 @@ void EditorFrame::AppendWindowOptions(wxMenu* view) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             preferences.minimizeToTray = !preferences.minimizeToTray;
             if (!preferences.minimizeToTray && trayIcon_) RestoreFromTray();
         },
         minimizeToTray);
     Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Check((settings_ ? settings_->values : defaults_).minimizeToTray); },
-        minimizeToTray);
+        wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(Preferences().minimizeToTray); }, minimizeToTray);
     windowOptions->AppendSeparator();
     // TRANSLATORS: Original IDM_VIEW_REUSEWINDOW menu caption under Window Options.
     AppendRoutingOption(windowOptions.get(), _("&Reuse Window"), true);
@@ -274,16 +272,13 @@ void EditorFrame::AppendEscapeFunctionOptions(wxMenu* view) {
         Bind(
             wxEVT_MENU,
             [this, action](wxCommandEvent&) {
-                (settings_ ? settings_->values : defaults_).escapeFunction = action;
+                Preferences().escapeFunction = action;
                 UpdateWindowUI(wxUPDATE_UI_RECURSE);
             },
             id);
         Bind(
             wxEVT_UPDATE_UI,
-            [this, action](wxUpdateUIEvent& event) {
-                event.Check((settings_ ? settings_->values : defaults_).escapeFunction == action);
-            },
-            id);
+            [this, action](wxUpdateUIEvent& event) { event.Check(Preferences().escapeFunction == action); }, id);
     }
     const wxString escapeLabel = _("Extra Esc &Key Function");
     // Hand submenu ownership to wx only after all caller-side setup is complete.
@@ -302,7 +297,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
         wxEVT_MENU,
         [this](wxCommandEvent&) {
             using enum Scintilla::Message;
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             auto limit = static_cast<int>(editor_->Send(GetEdgeColumn));
             int mode = preferences.longLineMode;
             if (ShowLongLineSettingsDialog(this, limit, mode)) {
@@ -320,9 +315,9 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
-            preferences.autoIndent = !preferences.autoIndent;
-            editor_->SetAutoIndent(preferences.autoIndent);
+            auto& preferences = Preferences();
+            preferences.indentation.autoIndent = !preferences.indentation.autoIndent;
+            editor_->SetAutoIndent(preferences.indentation.autoIndent);
         },
         autoIndent);
     Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(editor_->AutoIndentEnabled()); }, autoIndent);
@@ -347,7 +342,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             if (ShowAutoSaveSettingsDialog(this, preferences.autoSave))
                 document_.ConfigureAutoSave(preferences.autoSave);
         },
@@ -453,14 +448,11 @@ std::unique_ptr<wxMenu> EditorFrame::CreateSettingsMenu() {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             preferences.windowLayoutRTL = !preferences.windowLayoutRTL;
         },
         otherWindow);
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Check((settings_ ? settings_->values : defaults_).windowLayoutRTL); },
-        otherWindow);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(Preferences().windowLayoutRTL); }, otherWindow);
 #ifdef __WXMSW__
     // TRANSLATORS: Original RTL Layout group, between Font Quality and bidirectional/IME choices.
     advanced->AppendSubMenu(rtl.get(), _("&RTL Layout (GDI)"));
@@ -596,7 +588,7 @@ void EditorFrame::AppendWindowTitleOptions(wxMenu* settings) {
         Bind(
             wxEVT_MENU,
             [this, mode](wxCommandEvent&) {
-                (settings_ ? settings_->values : defaults_).pathNameFormat = mode;
+                Preferences().pathNameFormat = mode;
                 titleExcerpt_.clear();
                 UpdateDocumentState();
             },
@@ -604,8 +596,7 @@ void EditorFrame::AppendWindowTitleOptions(wxMenu* settings) {
         Bind(
             wxEVT_UPDATE_UI,
             [this, mode](wxUpdateUIEvent& event) {
-                event.Check(titleExcerpt_.empty() &&
-                            (settings_ ? settings_->values : defaults_).pathNameFormat == mode);
+                event.Check(titleExcerpt_.empty() && Preferences().pathNameFormat == mode);
             },
             id);
     }
@@ -634,17 +625,12 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
         Bind(
             wxEVT_MENU,
             [this, member](wxCommandEvent&) {
-                auto& preferences = settings_ ? settings_->values : defaults_;
+                auto& preferences = Preferences();
                 preferences.*member = !(preferences.*member);
                 ApplyBarVisibility();
             },
             id);
-        Bind(
-            wxEVT_UPDATE_UI,
-            [this, member](wxUpdateUIEvent& event) {
-                event.Check((settings_ ? settings_->values : defaults_).*member);
-            },
-            id);
+        Bind(wxEVT_UPDATE_UI, [this, member](wxUpdateUIEvent& event) { event.Check(Preferences().*member); }, id);
         if (member == &OriginalSettings::showToolbar) AppendToolbarCommands(appearance.get());
     }
     appearance->AppendSeparator();
@@ -665,7 +651,7 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
             [this, mode](wxUpdateUIEvent& event) {
                 const bool supported = SupportsWindowTransparency();
                 event.Enable(supported);
-                event.Check(supported && (settings_ ? settings_->values : defaults_).transparentMode == mode);
+                event.Check(supported && Preferences().transparentMode == mode);
             },
             id);
     }
@@ -683,7 +669,7 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
         Bind(
             wxEVT_MENU,
             [this, bit](wxCommandEvent&) {
-                auto& preferences = settings_ ? settings_->values : defaults_;
+                auto& preferences = Preferences();
                 preferences.fullScreenMode ^= bit;
 #ifdef __WXMSW__
                 if (bit == FullScreenMode_HideTitle) RefreshFullScreen();
@@ -692,10 +678,7 @@ void EditorFrame::AppendAppearanceOptions(wxMenu* view) {
             id);
         Bind(
             wxEVT_UPDATE_UI,
-            [this, bit](wxUpdateUIEvent& event) {
-                event.Check(((settings_ ? settings_->values : defaults_).fullScreenMode & bit) != 0);
-            },
-            id);
+            [this, bit](wxUpdateUIEvent& event) { event.Check((Preferences().fullScreenMode & bit) != 0); }, id);
     }
     // TRANSLATORS: Appearance submenu for full screen preferences (IDM_VIEW_FULLSCREEN_*).
     appearance->AppendSubMenu(fullScreen.get(), _("Full Scree&n Mode"));
@@ -740,7 +723,7 @@ wxApp::Appearance EditorFrame::NativeAppearance(ColorMode mode) {
 }
 
 void EditorFrame::ChooseColorMode(ColorMode mode) {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     if (preferences.colorMode == mode && !colorModeUnavailable_) return;
     const auto effectiveNativeMode = SystemHighContrast() ? ColorMode::System : mode;
     if (wxTheApp->SetAppearance(NativeAppearance(effectiveNativeMode)) == wxApp::AppearanceResult::Failure) {
@@ -773,10 +756,7 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
         modes->AppendRadioItem(id, label);
         Bind(wxEVT_MENU, [this, mode](wxCommandEvent&) { ChooseColorMode(mode); }, id);
         Bind(
-            wxEVT_UPDATE_UI,
-            [this, mode](wxUpdateUIEvent& event) {
-                event.Check((settings_ ? settings_->values : defaults_).colorMode == mode);
-            },
+            wxEVT_UPDATE_UI, [this, mode](wxUpdateUIEvent& event) { event.Check(Preferences().colorMode == mode); },
             id);
     }
     appearance->AppendSubMenu(modes.get(), _("&Color Mode"));
@@ -784,7 +764,7 @@ void EditorFrame::AppendColorModeCommands(wxMenu* appearance) {
 }
 
 void EditorFrame::RefreshColorMode() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     const bool contrast = SystemHighContrast();
     if (const auto desiredNativeMode = contrast ? ColorMode::System : preferences.colorMode;
         !colorModeUnavailable_ && desiredNativeMode != appliedNativeColorMode_) {

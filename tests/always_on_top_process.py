@@ -9,16 +9,8 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from localization_package import (
-    Process,
-    bundle_application,
-    environment,
-    menu_id,
-    menus,
-    read_settings,
-    settings,
-    wait_child,
-)
+from support.app_package import bundle_application, environment, menu_id, menus, read_settings, settings
+from support.observed_app import Process, wait_child
 
 
 def checked(app, identity, expected):

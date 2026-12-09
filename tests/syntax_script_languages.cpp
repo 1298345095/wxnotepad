@@ -105,7 +105,7 @@ public:
         wxInitAllImageHandlers();
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("Notepad4.ini")));
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
+        settings_->values.indentation.detectIndentation = false;
         settings_->values.wordWrap = false;
         auto* frame = new EditorFrame(settings_.get());
         TestRenderer::Select(frame->Editor());
@@ -118,7 +118,7 @@ public:
                 Choose(frame, "Automatic");
                 OriginalOracle(frame);
                 Operations(frame);
-                settings_->values.globalTabs = {7, 3, true};
+                settings_->values.indentation.globalTabs = {7, 3, true};
                 Workflows(frame);
                 std::puts("PASS: original script styles/folds/edits/completion and document workflows");
                 result_ = 0;

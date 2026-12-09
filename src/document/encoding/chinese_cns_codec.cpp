@@ -1,3 +1,4 @@
+#include "document/encoding/mapped_encoding.h"
 // Original CP20000 NLS conversion and framing from Notepad4 89b8b36.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/chinese_cns_codec.h"
@@ -77,20 +78,8 @@ LegacyEncoded EncodeChineseCns(std::string_view utf8) {
                                       nullptr, nullptr);
     result.bytes.resize(static_cast<size_t>(written));
     result.loss = loss != FALSE;
-#else
-    for (size_t offset = 0; offset < utf8.size();) {
-        const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);
-        const auto width = Scintilla::Internal::UTF8BytesOfLead(*lead);
-        const auto scalar = static_cast<unsigned>(Scintilla::Internal::UnicodeFromUTF8(lead));
-        if (const auto encoded = Find(cnsEncode, scalar); encoded.has_value()) {
-            if (*encoded > 0xff) result.bytes += static_cast<char>(*encoded >> 8);
-            result.bytes += static_cast<char>(*encoded);
-        } else {
-            result.loss = true;
-            result.bytes.append(Scintilla::Internal::UTF16LengthFromUTF8ByteCount(width), '?');
-        }
-        offset += width;
-    }
-#endif
     return result;
+#else
+    return EncodeMappedCharacters(utf8, [&](unsigned scalar) { return Find(cnsEncode, scalar); });
+#endif
 }

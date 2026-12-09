@@ -172,8 +172,10 @@ void DialectWorkflows(EditorFrame* frame, SettingsStore& settings) {
     Require(editor->Send(Message::GetTabWidth) == 5 && editor->Send(Message::GetIndent) == 3,
             "CSS dialects share the original settings identity");
     SettingsStore restored(settings.Path());
-    Require(restored.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::Css))].tabWidth == 5,
-            "CSS settings survive configuration reload");
+    Require(
+        restored.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::Css))].tabWidth ==
+            5,
+        "CSS settings survive configuration reload");
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: original dialect switching, comments/history, indentation identity, naming and exact disk bytes");
 }
@@ -351,8 +353,8 @@ public:
         settings_->values = OriginalSettings{};
         settings_->values.wordWrap = false;
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
-        settings_->values.globalTabs = {7, 3, true};
+        settings_->values.indentation.detectIndentation = false;
+        settings_->values.indentation.globalTabs = {7, 3, true};
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {

@@ -164,6 +164,7 @@ add_library(editor_features STATIC
     src/editor/completion_styles.cpp
     src/editor/go_to_location.cpp
     src/editor/indentation_settings.cpp
+    src/document/encoding/document_codec.cpp
     src/document/document_session.cpp
     src/document/document_file.cpp
     src/document/backup_file.cpp
@@ -215,6 +216,7 @@ add_library(app_shell STATIC
     src/settings/environment_expansion.cpp
     src/settings/search_settings.cpp
     src/app/dialogs/document_dialogs.cpp
+    src/app/dialogs/scheme_groups.cpp
     src/app/dialogs/scheme_chooser.cpp
     src/app/dialogs/scheme_tree_images.cpp
     src/app/dialogs/csv_options_dialog.cpp
@@ -249,6 +251,7 @@ add_library(app_shell STATIC
     src/app/file_properties_links.cpp
     src/app/desktop_launch.cpp
     src/app/document_tools.cpp
+    src/app/startup_options.cpp
     src/app/new_window.cpp
     src/app/window_position.cpp
     src/app/window_transparency.cpp

@@ -5,10 +5,11 @@ import json
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
 from remaining_windows_encoding_process import CODECS
 from single_byte_encoding_process import unchanged
 from startup_multifile_process import package_pids, stop_scene
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Process, wait_child
 
 
 def run(args, *, codecs=CODECS, fixtures=None, child_eol_mode=None):

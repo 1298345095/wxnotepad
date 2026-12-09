@@ -1,5 +1,6 @@
 #include "app/dialogs/tab_settings_dialog.h"
 #include "app/dialogs/dialog_layout.h"
+#include "settings/original_settings_constants.h"
 #include <utility>
 #include "app/localization.h"
 #include <wx/translation.h>
@@ -59,7 +60,7 @@ TabControls AddTabSettingsGroup(wxDialog& dialog, wxBoxSizer& groups, const char
 }
 } // namespace
 
-bool ShowTabSettingsDialog(wxWindow* parent, OriginalSettings& preferences, SyntaxLanguage language,
+bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences, SyntaxLanguage language,
                            IndentationSettings& indentation) {
     wxDialog dialog(parent, wxID_ANY, _("Tab Settings"));
     auto* layout = new wxBoxSizer(wxVERTICAL);

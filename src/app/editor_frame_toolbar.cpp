@@ -289,32 +289,26 @@ void EditorFrame::AppendToolbarCommands(wxMenu* appearance) {
     const int customize = wxWindow::NewControlId();
     appearance->Append(customize, _("Customi&ze Toolbar..."));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { CustomizeToolbar(); }, customize);
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Enable((settings_ ? settings_->values : defaults_).showToolbar); },
-        customize);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(Preferences().showToolbar); }, customize);
     const int automatic = wxWindow::NewControlId();
     appearance->AppendCheckItem(automatic, _("&Auto Scale Toolbar"));
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& scale = (settings_ ? settings_->values : defaults_).autoScaleToolbar;
+            auto& scale = Preferences().autoScaleToolbar;
             scale = scale ? 0 : DisplayUnits::DefaultDpi;
             RebuildToolbar();
         },
         automatic);
     Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Check((settings_ ? settings_->values : defaults_).autoScaleToolbar != 0);
-        },
+        wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(Preferences().autoScaleToolbar != 0); },
         automatic);
     const int large = wxWindow::NewControlId();
     appearance->AppendCheckItem(large, _("Use Lar&ge Toolbar"));
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& scale = (settings_ ? settings_->values : defaults_).autoScaleToolbar;
+            auto& scale = Preferences().autoScaleToolbar;
             scale = scale >= DisplayUnits::DefaultDpi && scale < DisplayUnits::DefaultDpi * 2
                         ? scale + DisplayUnits::DefaultDpi / 2
                         : DisplayUnits::DefaultDpi;
@@ -323,9 +317,7 @@ void EditorFrame::AppendToolbarCommands(wxMenu* appearance) {
         large);
     Bind(
         wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Check((settings_ ? settings_->values : defaults_).autoScaleToolbar > DisplayUnits::DefaultDpi);
-        },
+        [this](wxUpdateUIEvent& event) { event.Check(Preferences().autoScaleToolbar > DisplayUnits::DefaultDpi); },
         large);
 }
 
@@ -335,7 +327,7 @@ void EditorFrame::CreateDefaultToolbar() {
     auto* toolbar = CreateToolBar(wxTB_HORIZONTAL | wxTB_FLAT | wxTB_NODIVIDER);
     toolbar->SetName("Main toolbar");
     const auto commands = ToolbarCommands(GetMenuBar());
-    const auto& configured = (settings_ ? settings_->values : defaults_).toolbarButtons;
+    const auto& configured = Preferences().toolbarButtons;
     toolbarButtons_ = ParseToolbarButtons(configured, commands);
     if (toolbarButtons_.empty() || configured == OriginalSettings::DefaultToolbarButtons)
         toolbarButtons_ = DefaultToolbarLayout(commands);
@@ -411,7 +403,7 @@ void EditorFrame::RebuildToolbar() {
     auto* toolbar = GetToolBar();
     toolbar->ClearTools();
     const auto commands = ToolbarCommands(GetMenuBar());
-    const auto& preferences = (settings_ ? settings_->values : defaults_);
+    const auto& preferences = Preferences();
     auto external =
         ExternalToolbarImage(preferences.toolbarImage, wxFileName(settings_ ? settings_->Path() : wxString{}));
     // A strip must supply every cell used by this layout. Shorter custom strips
@@ -452,14 +444,14 @@ void EditorFrame::RebuildToolbar() {
             if (menu->IsCheckable()) toolbar->ToggleTool(menu->GetId(), menu->IsChecked());
         }
     }
-    (settings_ ? settings_->values : defaults_).toolbarButtons = EncodeToolbarButtons(toolbarButtons_);
+    Preferences().toolbarButtons = EncodeToolbarButtons(toolbarButtons_);
     toolbar->Realize();
     if (GetStatusBar()) ApplyBarVisibility();
     toolbar->UpdateWindowUI();
 }
 
 void EditorFrame::CustomizeToolbar() {
-    if (!(settings_ ? settings_->values : defaults_).showToolbar) return;
+    if (!Preferences().showToolbar) return;
     const auto commands = ToolbarCommands(GetMenuBar());
     std::vector<ToolbarButtonChoice> choices{{ToolbarSeparator, _("Separator")}};
     for (const auto& command : commands)

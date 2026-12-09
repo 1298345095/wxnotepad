@@ -9,9 +9,9 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_package import menus
 from localization_process import Acceptance
 from resource_process import command, wait_state
+from support.app_package import menus
 
 KEYS = {"equal": 0xBB, "minus": 0xBD, "KP_Add": 0x6B, "KP_Subtract": 0x6D}
 EFFECT_TIMEOUT_SECONDS = 15

@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/dialogs/modify_lines_dialog.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/dialogs/win_edit_input.h"
@@ -78,9 +79,7 @@ void ShowModifyLinesDialog(wxWindow* parent, EditorControl& editor, wxString& be
             before = ReadWinEditInput(*prefix);
             after = ReadWinEditInput(*suffix);
             skipEmpty = skip->GetValue();
-            if (!editor.ModifyLines(before, after, skipEmpty))
-                wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                             wxOK | wxICON_WARNING, &dialog);
+            if (!editor.ModifyLines(before, after, skipEmpty)) ShowRectangularSelectionWarning(&dialog);
             dialog.EndModal(wxID_OK);
         },
         wxID_OK);

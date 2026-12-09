@@ -27,7 +27,7 @@ void EditorFrame::AppendFileFavorites(wxMenu* file) {
 }
 
 void EditorFrame::ManageFileFavorites() {
-    const auto directory = FileFavorites::Directory((settings_ ? settings_->values : defaults_).favoritesDirectory);
+    const auto directory = FileFavorites::Directory(Preferences().favoritesDirectory);
     wxString error;
     if (!LaunchDesktopTarget(*this, directory, directory, error))
         wxMessageBox(_("Could not open the favorites directory."), _("Favorites"), wxOK | wxICON_ERROR, this);
@@ -37,7 +37,7 @@ void EditorFrame::AddFileFavorite() {
     if (document_.Path().empty()) return;
     const auto name = NameFileFavorite(this, FileFavorites::DefaultName(document_.Path()));
     if (!name) return;
-    const auto directory = FileFavorites::Directory((settings_ ? settings_->values : defaults_).favoritesDirectory);
+    const auto directory = FileFavorites::Directory(Preferences().favoritesDirectory);
     const auto error = FileFavorites::Add(directory, *name, document_.Path());
     if (!error.empty())
         wxMessageBox(error, _("Add to Favorites"), wxOK | wxICON_ERROR, this);
@@ -47,7 +47,7 @@ void EditorFrame::AddFileFavorite() {
 
 void EditorFrame::OpenFileFavorites() {
     if (!ConfirmDiscardChanges(_("Save changes to %s before opening favorites?"))) return;
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     auto selected = ChooseFileFavorite(this, preferences.favoritesDirectory, preferences.windowLayoutRTL);
     if (!selected) return;
     // Approved defect fix: original Cancel exits; keep this window/document.

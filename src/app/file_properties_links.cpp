@@ -11,6 +11,7 @@
 #include "app/shell_link.h"
 #else
 #include <gio/gio.h>
+#include "app/desktop_launch.h"
 #endif
 
 namespace {
@@ -37,32 +38,11 @@ bool EditorFrame::ShowFileProperties(wxString& error) {
     error = wxSysErrorMsg();
     return false;
 #else
-    GError* failure = nullptr;
-    auto* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &failure);
-    GVariant* result = nullptr;
-    if (connection) {
-        auto* file = g_file_new_for_path(document_.Path().utf8_str());
-        auto* uri = g_file_get_uri(file);
-        const char* items[] = {uri, nullptr};
-        constexpr int FileManagerRequestTimeoutMilliseconds = 5000;
-        result = g_dbus_connection_call_sync(
-            connection, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
-            "ShowItemProperties", g_variant_new("(^ass)", items, ""), nullptr, G_DBUS_CALL_FLAGS_NONE,
-            FileManagerRequestTimeoutMilliseconds, nullptr, &failure);
-        g_free(uri);
-        g_object_unref(file);
-        g_object_unref(connection);
-    }
-    if (result) {
-        g_variant_unref(result);
-        return true;
-    }
+    wxString detail;
+    if (RequestFileManager(FileManagerAction::ShowItemProperties, document_.Path(), detail)) return true;
     // TRANSLATORS: Linux desktop file manager lacks/refuses the FileManager1 Properties interface; no parameters.
     error = _("The desktop file manager could not show file properties.");
-    if (failure) {
-        error += "\n" + wxString::FromUTF8(failure->message);
-        g_error_free(failure);
-    }
+    if (!detail.empty()) error += "\n" + detail;
     return false;
 #endif
 }

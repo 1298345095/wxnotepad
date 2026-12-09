@@ -8,7 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menus, settings
+from support.app_package import bundle_application, environment, menus, settings
+from support.observed_app import Process
 
 CAPTIONS = {1033: "&Calculate Expression", 2052: "计算表达式(&C)", 1028: "計算運算式(&C)"}
 EVALUATE_CAPTIONS = {1033: "&Evaluate JS Expression", 2052: "计算 JS 表达式(&E)", 1028: "計算 JS 運算式(&E)"}

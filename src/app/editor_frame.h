@@ -10,6 +10,7 @@
 #include "document/document_session.h"
 #include "search/search_session.h"
 #include "editor/indentation_settings.h"
+#include "settings/original_settings.h"
 #include "editor/align_lines.h"
 #include "app/file_change_monitor.h"
 #include "app/word_wrap_state.h"
@@ -105,7 +106,11 @@ public:
     void SetStartupTitleExcerpt(const wxString& excerpt);
 
 private:
-    EditorControl* CreateInitialEditor(SettingsStore* settings);
+    enum class SaveAction { Current, First, As, Copy };
+    SaveResult FinishSave(SaveResult result, SaveAction action);
+    OriginalSettings& Preferences() { return preferences_; }
+    const OriginalSettings& Preferences() const { return preferences_; }
+    EditorControl* CreateInitialEditor();
 #ifdef __WXMSW__
     void MSWGetCreateWindowCoords(const wxPoint& position, const wxSize& size, int& x, int& y, int& width,
                                   int& height) const override;
@@ -129,8 +134,10 @@ private:
 #ifdef __WXGTK__
     bool creatingNativeFrame_ = true;
 #endif
-    EditorControl* editor_;
     SettingsStore* settings_;
+    std::unique_ptr<OriginalSettings> memoryPreferences_;
+    OriginalSettings& preferences_;
+    EditorControl* editor_;
     const wxString launchWorkingDirectory_ = wxGetCwd();
     WindowPosition normalWindowPosition_{GetRect()};
     bool pendingMaximize_ = false;
@@ -184,7 +191,6 @@ private:
     std::unique_ptr<FullScreenPlacement> fullScreenPlacement_;
     void RefreshFullScreen();
 #endif
-    OriginalSettings defaults_;
     std::unique_ptr<MessageLayout> messageLayout_;
     wxPrintData printerData_;
     IndentationSettings indentation_;

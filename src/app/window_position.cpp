@@ -520,7 +520,7 @@ void EditorFrame::AppendWindowPositionCommands(wxMenu* menu) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& values = settings_ ? settings_->values : defaults_;
+            auto& values = Preferences();
             if (settings_) {
                 if ((!values.stickyWindowPosition && !SaveSettings(true)) ||
                     !settings_->SaveStickyWindowPosition(!values.stickyWindowPosition))
@@ -530,12 +530,7 @@ void EditorFrame::AppendWindowPositionCommands(wxMenu* menu) {
             UpdateWindowUI(wxUPDATE_UI_RECURSE);
         },
         sticky);
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Check((settings_ ? settings_->values : defaults_).stickyWindowPosition);
-        },
-        sticky);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(Preferences().stickyWindowPosition); }, sticky);
     const int clear = wxWindow::NewControlId();
     // TRANSLATORS: Original IDM_VIEW_CLEARWINPOS under Settings > Window Options.
     menu->Append(clear, _("Clear Position &History"));
@@ -546,12 +541,7 @@ void EditorFrame::AppendWindowPositionCommands(wxMenu* menu) {
                 PositionError(this, settings_);
         },
         clear);
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Enable(!(settings_ ? settings_->values : defaults_).stickyWindowPosition);
-        },
-        clear);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!Preferences().stickyWindowPosition); }, clear);
 }
 
 void EditorFrame::AppendCopyWindowPosition(wxMenu* menu) {

@@ -9,8 +9,9 @@ from pathlib import Path
 
 from localization_layout import capture_and_check, owned_topmost
 from localization_native import Dialogs, plain
-from localization_package import Process, bundle_application, menu_id, menus
 from resource_process import native_edit, wait_state
+from support.app_package import bundle_application, menu_id, menus
+from support.observed_app import Process
 
 LANGUAGES = [
     ("en", 1033, "CSV File", "CSV Options", "Comma (,)", "Tab", "Double quote", "Other:", "Custom delimiter"),

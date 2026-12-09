@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/editor_frame.h"
 #include "app/expression_evaluator.h"
 #include "app/command_ids.h"
@@ -148,8 +149,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateToolsMenu() {
             wxEVT_MENU,
             [this, command](wxCommandEvent&) {
                 if (!editor_->ConvertBase64(command, document_.Path(), document_.IsDefaultEncoding()))
-                    wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                                 wxOK | wxICON_WARNING, this);
+                    ShowRectangularSelectionWarning(this);
             },
             id);
         Bind(
@@ -263,7 +263,7 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            const auto& preferences = settings_ ? settings_->values : defaults_;
+            const auto& preferences = Preferences();
             if (const auto choice =
                     ChooseCurrentEncoding(this, document_.CurrentEncoding(), false, preferences.windowLayoutRTL))
                 SelectEncoding(*choice);
@@ -275,7 +275,7 @@ void EditorFrame::AppendEncodingCommands(wxMenu* file) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             ChooseDefaultEncoding(this, preferences.encoding, preferences.windowLayoutRTL);
             document_.SetEncodingOptions(preferences.encoding);
         },
@@ -473,10 +473,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
     // TRANSLATORS: Opens paper, margin and print style settings (IDM_FILE_PAGESETUP).
     file->Append(wxID_PAGE_SETUP, _("Page Se&tup..."));
     Bind(
-        wxEVT_MENU,
-        [this](wxCommandEvent&) {
-            EditorPrinting::PageSetup(*this, (settings_ ? settings_->values : defaults_).printing, printerData_);
-        },
+        wxEVT_MENU, [this](wxCommandEvent&) { EditorPrinting::PageSetup(*this, Preferences().printing, printerData_); },
         wxID_PAGE_SETUP);
     // TRANSLATORS: Opens the native print dialog for the current buffer (IDM_FILE_PRINT).
     file->Append(wxID_PRINT, _("&Print...\tCtrl+P"));
@@ -484,7 +481,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateFileMenu() {
         wxEVT_MENU,
         [this](wxCommandEvent&) {
             EditorPrinting::Print(*this, *editor_, document_.FileNameText(FileNamePart::FileName),
-                                  (settings_ ? settings_->values : defaults_).printing, printerData_);
+                                  Preferences().printing, printerData_);
         },
         wxID_PRINT);
     file->AppendSeparator();
@@ -544,10 +541,7 @@ void EditorFrame::AppendRecentFilesCommand(wxMenu* file) {
     file->Append(recentFilesId_, _("Recent (&History)...\tAlt+H"));
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowRecentFiles(); }, recentFilesId_);
     Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Enable(!(settings_ ? settings_->values : defaults_).recentFiles.empty());
-        },
+        wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!Preferences().recentFiles.empty()); },
         recentFilesId_);
 }
 
@@ -620,7 +614,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& fonts = (settings_ ? settings_->values : defaults_).fonts;
+            auto& fonts = Preferences().fonts;
             auto& scheme = fonts.Scheme(document_.Language());
             scheme.useCode = !scheme.useCode;
             editor_->SetFontSettings(fonts);
@@ -631,9 +625,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
         useCode);
     Bind(
         wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Check((settings_ ? settings_->values : defaults_).fonts.Scheme(document_.Language()).useCode);
-        },
+        [this](wxUpdateUIEvent& event) { event.Check(Preferences().fonts.Scheme(document_.Language()).useCode); },
         useCode);
     languages->AppendSeparator();
     const auto addLanguage = [this](wxMenu* menu, const wxString& label, std::optional<SyntaxLanguage> language) {

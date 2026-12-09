@@ -10,10 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from localization_native import Dialogs, plain
-from localization_package import bundle_application, environment, menu_id, settings
 from resource_process import native_edit, wait_state
 from startup_multifile_process import launch_list
 from startup_options_process import pending_start, start, summary, unreadable
+from support.app_package import bundle_application, environment, menu_id, settings
 from window_routing_process import SAVE_FRAGMENTS, SAVE_TITLES, answer_save
 
 PREFERENCE = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}

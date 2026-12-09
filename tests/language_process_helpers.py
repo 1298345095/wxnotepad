@@ -3,16 +3,9 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-from localization_package import (
-    Child,
-    Process,
-    _retain_startup_failure,
-    environment,
-    menus,
-    settings,
-    wait_child,
-)
 from startup_multifile_process import package_pids, stop_scene
+from support.app_package import environment, menus, settings
+from support.observed_app import Child, Process, retain_startup_failure, wait_child
 
 
 def language_settings(config, preference, section, identity, favorites, *, extra="", gdi=False, save=False):
@@ -60,7 +53,7 @@ class LanguageScene:
                     (self.children / str(pid), Child(pid))
                     for pid in package_pids(self.executable) - self.previous_pids - {self.app.process.pid}
                 ]
-                _retain_startup_failure(
+                retain_startup_failure(
                     error, self.evidence / f"{self.name}-failure", processes, Path(self.app.log.name)
                 )
             except Exception as capture_error:

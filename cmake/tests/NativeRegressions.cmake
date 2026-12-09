@@ -517,9 +517,10 @@ if(WIN32 OR (UNIX AND NOT APPLE))
     set_tests_properties(original_style_native_font_locale PROPERTIES TIMEOUT 60)
 endif()
 
-add_editor_test(japanese_korean_encoding original_japanese_korean_encoding 90)
+add_editor_test(japanese_korean_encoding original_japanese_korean_encoding 90 tests/cjk_codecs/japanese_korean_encoding.cpp)
+target_include_directories(japanese_korean_encoding PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 target_compile_definitions(japanese_korean_encoding PRIVATE
-    "JAPANESE_KOREAN_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/encoding_279\"")
+    "JAPANESE_KOREAN_FIXTURES=u8\"${CMAKE_CURRENT_SOURCE_DIR}/tests/cjk_codecs/fixtures/cp932_cp949\"")
 add_test(NAME original_japanese_korean_encoding_native_keys COMMAND japanese_korean_encoding)
 set_tests_properties(original_japanese_korean_encoding_native_keys PROPERTIES TIMEOUT 90
     ENVIRONMENT "WXNOTEPAD_JAPANESE_KOREAN_NATIVE_KEYS=1")

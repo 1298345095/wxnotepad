@@ -9,7 +9,8 @@ import winreg
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Process, menu_id, read_settings
+from support.app_package import menu_id, read_settings
+from support.observed_app import Process
 
 BM_GETCHECK = 0x00F0
 WM_GETTEXTLENGTH = 0x000E

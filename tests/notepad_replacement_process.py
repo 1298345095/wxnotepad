@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Process
+from support.observed_app import Process
 
 assert sys.platform == "win32"
 with tempfile.TemporaryDirectory(prefix="wxnotepad-notepad-replacement-") as directory:

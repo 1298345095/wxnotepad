@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from language_process_helpers import LanguageScene, language_settings
-from localization_package import bundle_application, menu_id
+from support.app_package import bundle_application, menu_id
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)

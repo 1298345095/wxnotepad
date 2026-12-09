@@ -164,7 +164,8 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
             TabDialog::Width(dialog, "Scheme Indentation Width")->SetValue(2);
         });
         SettingsStore reloaded(settings.Path());
-        const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
+        const auto& saved =
+            reloaded.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
         Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
                 "reloaded original language settings retain native dialog changes");
         const auto bytes = TestFiles::Bytes(TestFiles::Utf8Path(settings.Path().ToStdString(wxConvUTF8)));
@@ -173,7 +174,8 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
             ini += bytes[byte];
         Require(ini.contains(std::string("[") + fixture.settingsSection + "]"),
                 "settings persist in the literal original language section");
-        settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))] = OriginalTabs{};
+        settings.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))] =
+            OriginalTabs{};
         Require(settings.SaveSchemeTabs(fixture.language), "restore original tab defaults");
         TestLanguages::SaveNaming(frame, fixture, path);
         Require(frame->NewDocument(), "new document after save remains available");
@@ -267,9 +269,9 @@ public:
         wxInitAllImageHandlers();
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(TestFiles::TemporaryDirectory("Notepad4.ini")));
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
+        settings_->values.indentation.detectIndentation = false;
         settings_->values.wordWrap = false;
-        settings_->values.globalTabs = {7, 3, true};
+        settings_->values.indentation.globalTabs = {7, 3, true};
         auto* frame = new EditorFrame(settings_.get());
         TestRenderer::Select(frame->Editor());
         frame->Show();

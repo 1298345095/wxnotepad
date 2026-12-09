@@ -205,16 +205,11 @@ void EditorFrame::AppendDocumentTools(wxMenu* tools) {
     const int save = wxWindow::NewControlId();
     // TRANSLATORS: SaveBeforeRunningTools preference; ask about unsaved changes before external tool commands.
     tools->AppendCheckItem(save, _("&Save Before Running Tools"));
-    Bind(
-        wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) {
-            event.Check((settings_ ? settings_->values : defaults_).saveBeforeRunningTools);
-        },
-        save);
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Check(Preferences().saveBeforeRunningTools); }, save);
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            auto& preference = (settings_ ? settings_->values : defaults_).saveBeforeRunningTools;
+            auto& preference = Preferences().saveBeforeRunningTools;
             preference = !preference;
         },
         save);
@@ -247,7 +242,7 @@ void EditorFrame::AppendDocumentTools(wxMenu* tools) {
 
 bool EditorFrame::ExecuteDocument() {
     if (document_.Path().empty()) return false;
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     // TRANSLATORS: IDM_FILE_LAUNCH save confirmation; %s is the document name.
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;
@@ -259,7 +254,7 @@ bool EditorFrame::ExecuteDocument() {
 }
 
 bool EditorFrame::OpenDocumentWith() {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     // TRANSLATORS: IDM_FILE_OPENWITH save confirmation; %s is the document name.
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;

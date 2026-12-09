@@ -13,16 +13,9 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import (
-    Child,
-    Process,
-    _retain_startup_failure,
-    bundle_application,
-    environment,
-    menu_id,
-    settings,
-)
 from startup_options_process import start, unreadable
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Child, Process, retain_startup_failure
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -508,7 +501,7 @@ def partial_failures(executable, root, directory_only=False):
                             (observed / str(pid), Child(pid))
                             for pid in package_pids(executable) - previous_pids - {parent.pid}
                         ]
-                        _retain_startup_failure(
+                        retain_startup_failure(
                             error, Path(report) / f"startup-directory-{parent.pid}", processes, folder / "parent.log"
                         )
                     except Exception as capture_error:

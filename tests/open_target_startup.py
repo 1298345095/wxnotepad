@@ -4,7 +4,8 @@ import argparse
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menus, settings, wait_child
+from support.app_package import bundle_application, environment, menus, settings
+from support.observed_app import Process, wait_child
 
 CAPTIONS = {
     1033: ("en", "Action on &Selection", "&Open File, Folder, Link, etc.", "Open Containing &Folder"),

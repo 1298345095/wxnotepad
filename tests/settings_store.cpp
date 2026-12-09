@@ -40,10 +40,10 @@ void CheckScalarSettings(const wxString& path) {
     const SettingsStore settings(path);
     const OriginalSettings defaults;
     Require(settings.values.wordWrap == defaults.wordWrap && !settings.values.showLineNumbers &&
-                settings.values.autoIndent == defaults.autoIndent,
+                settings.values.indentation.autoIndent == defaults.indentation.autoIndent,
             "boolean keys are exact-case and retain leading 0/1 parsing without removing quotes");
-    Require(settings.values.globalTabs.tabWidth == 7 &&
-                settings.values.globalTabs.indentWidth == defaults.globalTabs.indentWidth,
+    Require(settings.values.indentation.globalTabs.tabWidth == 7 &&
+                settings.values.indentation.globalTabs.indentWidth == defaults.indentation.globalTabs.indentWidth,
             "integer keys use signed decimal prefixes and the first matching field, including invalid values");
     Require(settings.values.fonts.codeStyle == " font:Fixture; size:12 " &&
                 settings.values.fonts.textStyle == defaults.fonts.textStyle,

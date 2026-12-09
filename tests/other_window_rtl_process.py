@@ -7,10 +7,12 @@ import sys
 from pathlib import Path
 
 from localization_layout import capture_and_check
-from localization_package import language_id, menu_id, menus, read_settings, settings, wait_child
+from localization_package import language_id
 from localization_process import PREFERENCE, TEXT
 from resource_process import native_edit, wait_state
 from style_theme_process import ThemeAcceptance, close
+from support.app_package import menu_id, menus, read_settings, settings
+from support.observed_app import wait_child
 from temporary_directory import TemporaryDirectory
 
 (OTHER_WINDOW, MORE_ENCODINGS, SAVE_SETTINGS_NOW, NEW_WINDOW, RESTART, UNDO, REDO) = range(7)

@@ -10,8 +10,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, wait_child
 from startup_csv_process import snapshot_styled_caret
+from support.app_package import bundle_application, environment, menu_id
+from support.observed_app import Process, wait_child
 
 LANGUAGES = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}
 JSON_BYTES = b'{\n  "key": 1\n}\n'

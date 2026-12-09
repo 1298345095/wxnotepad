@@ -12,8 +12,9 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from localization_native import plain
-from localization_package import menu_id, menus, wait_child
 from localization_process import PREFERENCE, TEXT, Acceptance
+from support.app_package import menu_id, menus
+from support.observed_app import wait_child
 
 CAPTIONS = {
     "en": "Open &in New Window\tAlt+0",

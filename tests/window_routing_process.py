@@ -10,10 +10,11 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-from localization_package import ROOT, Child, Process, menu_id, menus, read_settings, settings, wait_child
 from localization_process import PREFERENCE, TEXT, Acceptance
 from resource_process import wait_state
 from startup_options_process import finish_start, pending_start
+from support.app_package import ROOT, menu_id, menus, read_settings, settings
+from support.observed_app import Child, Process, wait_child
 
 CAPTIONS = {
     "en": ("Reuse Window", "Single File Instance", "Window O&ptions"),
@@ -62,7 +63,7 @@ def settings_menu(fixture):
             assert stored["Settings"]["SaveSettings"] == "0"
             app.close()
             app.stop()
-            app = fixture.launch(code)
+            app = fixture.launch(code, capture_startup_failure=fixture.count == 1)
             assert menus(app.state)[reuse_id]["checked"] == "1"
             assert menus(app.state)[single_id]["checked"] == "0"
             app.choose(reuse_id)
@@ -97,7 +98,7 @@ def settings_menu(fixture):
 
 
 def incoming(fixture, arguments, code="en", overrides=None):
-    from localization_package import environment
+    from support.app_package import environment
 
     fixture.count += 1
     env = environment(fixture.executable, fixture.observation, code)

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Child
+from support.observed_app import Child
 from weston_scene import mapped_toplevel
 
 

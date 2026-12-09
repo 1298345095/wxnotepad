@@ -8,7 +8,7 @@ import time
 from contextlib import redirect_stderr
 from pathlib import Path
 
-from settings_process import Application
+from support.observed_app import Application
 
 
 def records(path, mixed=False):

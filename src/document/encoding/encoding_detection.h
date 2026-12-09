@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <wx/string.h>
 
@@ -100,6 +101,7 @@ struct FileEncodingInfo {
     const char* displayName;
     const char* observationName;
 };
+std::span<const FileEncodingInfo> ReloadEncodings();
 const FileEncodingInfo& FindFileEncodingInfo(FileEncoding encoding);
 bool IsSevenBitFileEncoding(FileEncoding encoding);
 

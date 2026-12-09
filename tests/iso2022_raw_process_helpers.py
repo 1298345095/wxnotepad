@@ -5,9 +5,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
 from single_byte_encoding_process import unchanged
 from startup_multifile_process import package_pids, stop_scene
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Process, wait_child
 
 
 @dataclass(frozen=True)

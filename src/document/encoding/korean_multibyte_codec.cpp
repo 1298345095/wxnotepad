@@ -1,3 +1,4 @@
+#include "document/encoding/mapped_encoding.h"
 // Exact CP51949/1361 conversion observations from Notepad4 89b8b36.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "document/encoding/korean_multibyte_codec.h"
@@ -58,21 +59,6 @@ std::optional<std::string> DecodeKoreanMultibyte(std::string_view bytes, FileEnc
 
 LegacyEncoded EncodeKoreanMultibyte(std::string_view utf8, FileEncoding encoding) {
     const auto mappings = Mappings(encoding);
-    LegacyEncoded result{{}, false};
-    // DocumentSession validates UTF-8 before calling legacy encoders.
-    for (size_t offset = 0; offset < utf8.size();) {
-        const auto* lead = reinterpret_cast<const unsigned char*>(utf8.data() + offset);
-        const auto width = Scintilla::Internal::UTF8BytesOfLead(*lead);
-        const auto scalar = static_cast<unsigned>(Scintilla::Internal::UnicodeFromUTF8(lead));
-        const auto encoded = scalar <= ScalarMask ? Lookup(mappings.reverse, scalar) : std::nullopt;
-        if (encoded.has_value()) {
-            if (*encoded > 0xff) result.bytes += static_cast<char>(*encoded >> 8);
-            result.bytes += static_cast<char>(*encoded);
-        } else {
-            result.loss = true;
-            result.bytes.append(Scintilla::Internal::UTF16LengthFromUTF8ByteCount(width), '?');
-        }
-        offset += width;
-    }
-    return result;
+    return EncodeMappedCharacters(
+        utf8, [&](unsigned scalar) { return scalar <= ScalarMask ? Lookup(mappings.reverse, scalar) : std::nullopt; });
 }

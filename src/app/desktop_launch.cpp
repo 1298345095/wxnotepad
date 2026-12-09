@@ -12,6 +12,35 @@
 #endif
 
 #ifdef __WXGTK__
+bool RequestFileManager(FileManagerAction action, const wxString& path, wxString& error) {
+    constexpr int TimeoutMilliseconds = 5000;
+    constexpr const char* service = "org.freedesktop.FileManager1";
+    GError* failure = nullptr;
+    auto* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &failure);
+    if (connection) {
+        auto* file = g_file_new_for_path(path.utf8_str());
+        auto* uri = g_file_get_uri(file);
+        const char* items[] = {uri, nullptr};
+        auto* reply =
+            g_dbus_connection_call_sync(connection, service, "/org/freedesktop/FileManager1", service,
+                                        action == FileManagerAction::ShowItems ? "ShowItems" : "ShowItemProperties",
+                                        g_variant_new("(^ass)", items, ""), nullptr, G_DBUS_CALL_FLAGS_NONE,
+                                        TimeoutMilliseconds, nullptr, &failure);
+        g_free(uri);
+        g_object_unref(file);
+        g_object_unref(connection);
+        if (reply) {
+            g_variant_unref(reply);
+            return true;
+        }
+    }
+    if (failure) {
+        error = wxString::FromUTF8(failure->message);
+        g_error_free(failure);
+    }
+    return false;
+}
+
 bool LaunchDesktopApplication(GAppInfo* application, const wxString& target, const wxString& workingDirectory,
                               wxString& error) {
     GError* failure = nullptr;

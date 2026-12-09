@@ -10,9 +10,9 @@ import tempfile
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_package import menu_id, menus, read_settings
 from localization_process import Acceptance
 from resource_process import wait_state
+from support.app_package import menu_id, menus, read_settings
 from window_routing_process import incoming, wait_for_x11_window
 
 

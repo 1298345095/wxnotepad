@@ -7,8 +7,8 @@ import tempfile
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import bundle_application, environment, menu_id, settings
 from startup_options_process import native_ansi_page, start, summary
+from support.app_package import bundle_application, environment, menu_id, settings
 
 
 def current(executable, root):

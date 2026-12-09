@@ -6,9 +6,10 @@ import tempfile
 from pathlib import Path
 
 from cjk_current_process_helpers import CurrentEncodingCase, run_current_handoffs
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
 from single_byte_encoding_process import LANGUAGES, unchanged
 from startup_multifile_process import package_pids, stop_scene
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Process, wait_child
 
 # Independent native CP65000/52936 observations; see encoding_323/README.md.
 CODECS = (

@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import menu_id, menus, read_settings
 from localization_process import Acceptance
+from support.app_package import menu_id, menus, read_settings
 
 CAPTIONS = {
     "en": ("Light", "Dark", "System"),

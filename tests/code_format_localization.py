@@ -4,8 +4,8 @@ import argparse
 import tempfile
 from pathlib import Path
 
-from localization_package import menus
 from localization_process import PREFERENCE, Acceptance
+from support.app_package import menus
 
 CAPTIONS = {
     "en": ("&Web Tools", "CSS/JS/JSON &Compress", "CSS/JS/JSON &Pretty"),

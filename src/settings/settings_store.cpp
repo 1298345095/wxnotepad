@@ -78,11 +78,11 @@ wxString ParseOriginalIniString(wxString value, size_t maxUtf16Units) {
     return Utf16::Prefix(value, maxUtf16Units);
 }
 void ReadSchemeTabs(const IniDocument& document, OriginalSettings& values) {
-    for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
+    for (size_t index = 0; index < values.indentation.schemeTabs.size(); ++index) {
         const auto language = static_cast<SyntaxLanguage>(index);
         if (SyntaxSettingsLanguage(language) != language) continue;
         const auto* section = SyntaxSettingsSection(language);
-        auto& tabs = values.schemeTabs[index];
+        auto& tabs = values.indentation.schemeTabs[index];
         tabs.tabWidth =
             std::clamp(document.ReadInt("TabWidth", tabs.tabWidth, section), 1, OriginalSettingLimits::MaxTabWidth);
         tabs.indentWidth = std::clamp(document.ReadInt("IndentWidth", tabs.indentWidth, section), 0,
@@ -308,16 +308,19 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
     values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
     values.warnLineEndings = document_.ReadBool("WarnLineEndings", defaults.warnLineEndings);
-    values.globalTabs.tabWidth =
-        std::clamp(document_.ReadInt("TabWidth", defaults.globalTabs.tabWidth), 1, OriginalSettingLimits::MaxTabWidth);
-    values.globalTabs.indentWidth = std::clamp(document_.ReadInt("IndentWidth", defaults.globalTabs.indentWidth), 0,
-                                               OriginalSettingLimits::MaxTabWidth);
-    values.globalTabs.tabsAsSpaces = document_.ReadBool("TabsAsSpaces", defaults.globalTabs.tabsAsSpaces);
-    values.tabIndents = document_.ReadBool("TabIndents", defaults.tabIndents);
-    values.autoIndent = document_.ReadBool("AutoIndent", defaults.autoIndent);
-    values.detectIndentation = document_.ReadBool("DetectIndentation", defaults.detectIndentation);
-    values.backspaceUnindents =
-        static_cast<uint8_t>(document_.ReadInt("BackspaceUnindents", defaults.backspaceUnindents));
+    values.indentation.globalTabs.tabWidth = std::clamp(
+        document_.ReadInt("TabWidth", defaults.indentation.globalTabs.tabWidth), 1, OriginalSettingLimits::MaxTabWidth);
+    values.indentation.globalTabs.indentWidth =
+        std::clamp(document_.ReadInt("IndentWidth", defaults.indentation.globalTabs.indentWidth), 0,
+                   OriginalSettingLimits::MaxTabWidth);
+    values.indentation.globalTabs.tabsAsSpaces =
+        document_.ReadBool("TabsAsSpaces", defaults.indentation.globalTabs.tabsAsSpaces);
+    values.indentation.tabIndents = document_.ReadBool("TabIndents", defaults.indentation.tabIndents);
+    values.indentation.autoIndent = document_.ReadBool("AutoIndent", defaults.indentation.autoIndent);
+    values.indentation.detectIndentation =
+        document_.ReadBool("DetectIndentation", defaults.indentation.detectIndentation);
+    values.indentation.backspaceUnindents =
+        static_cast<uint8_t>(document_.ReadInt("BackspaceUnindents", defaults.indentation.backspaceUnindents));
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
     ReadSchemeTabs(document_, values);
@@ -649,14 +652,18 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
     document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
     document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
-    document_.WriteBool("TabsAsSpaces", values.globalTabs.tabsAsSpaces, defaults.globalTabs.tabsAsSpaces);
-    document_.WriteBool("TabIndents", values.tabIndents, defaults.tabIndents);
-    document_.WriteBool("AutoIndent", values.autoIndent, defaults.autoIndent);
-    document_.WriteBool("DetectIndentation", values.detectIndentation, defaults.detectIndentation);
-    document_.WriteInt("TabWidth", values.globalTabs.tabWidth, defaults.globalTabs.tabWidth);
-    document_.WriteInt("IndentWidth", values.globalTabs.indentWidth, defaults.globalTabs.indentWidth);
-    document_.WriteInt("BackspaceUnindents", values.backspaceUnindents, defaults.backspaceUnindents);
-    for (size_t index = 0; index < values.schemeTabs.size(); ++index) {
+    document_.WriteBool("TabsAsSpaces", values.indentation.globalTabs.tabsAsSpaces,
+                        defaults.indentation.globalTabs.tabsAsSpaces);
+    document_.WriteBool("TabIndents", values.indentation.tabIndents, defaults.indentation.tabIndents);
+    document_.WriteBool("AutoIndent", values.indentation.autoIndent, defaults.indentation.autoIndent);
+    document_.WriteBool("DetectIndentation", values.indentation.detectIndentation,
+                        defaults.indentation.detectIndentation);
+    document_.WriteInt("TabWidth", values.indentation.globalTabs.tabWidth, defaults.indentation.globalTabs.tabWidth);
+    document_.WriteInt("IndentWidth", values.indentation.globalTabs.indentWidth,
+                       defaults.indentation.globalTabs.indentWidth);
+    document_.WriteInt("BackspaceUnindents", values.indentation.backspaceUnindents,
+                       defaults.indentation.backspaceUnindents);
+    for (size_t index = 0; index < values.indentation.schemeTabs.size(); ++index) {
         WriteSchemeTabs(index);
     }
     return true;
@@ -892,8 +899,8 @@ bool SettingsStore::SuppressMessage(const wxString& key) {
 void SettingsStore::WriteSchemeTabs(size_t index) {
     const auto language = static_cast<SyntaxLanguage>(index);
     if (SyntaxSettingsLanguage(language) != language) return;
-    const auto& tabs = values.schemeTabs[index];
-    const auto fallback = OriginalSettings{}.schemeTabs[index];
+    const auto& tabs = values.indentation.schemeTabs[index];
+    const auto fallback = OriginalSettings{}.indentation.schemeTabs[index];
     const auto write = [this, index](const wxString& key, int value, int defaultValue) {
         document_.WriteInt(key, value, defaultValue, SyntaxSettingsSection(static_cast<SyntaxLanguage>(index)));
     };
@@ -909,6 +916,6 @@ bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     const auto index = static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language)));
     WriteSchemeTabs(index);
     if (!document_.Save()) return false;
-    if (savedValues_) savedValues_->schemeTabs[index] = values.schemeTabs[index];
+    if (savedValues_) savedValues_->indentation.schemeTabs[index] = values.indentation.schemeTabs[index];
     return true;
 }

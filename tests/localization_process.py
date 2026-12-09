@@ -12,20 +12,10 @@ from pathlib import Path
 
 from localization_layout import capture_and_check
 from localization_native import Dialogs
-from localization_package import (
-    ROOT,
-    Process,
-    bundle_application,
-    environment,
-    language_id,
-    menu_id,
-    menus,
-    read_cmake_cache,
-    read_settings,
-    settings,
-    wait_child,
-)
+from localization_package import bundle_localized_application, language_id
 from resource_process import native_edit, wait_state
+from support.app_package import ROOT, environment, menu_id, menus, read_cmake_cache, read_settings, settings
+from support.observed_app import Process, wait_child
 
 # Independently reviewed wording from the pinned original resources and the two
 # translation authors. These literals are not read from the delivered catalogs.
@@ -121,7 +111,7 @@ class Acceptance:
         self.args = args
         self.directory = directory
         self.logs = args.evidence / "runs" / directory.name
-        self.executable = bundle_application(
+        self.executable = bundle_localized_application(
             args.executable.resolve(), args.cmake_dir.resolve(), directory / "bundle", self.logs / "bundle"
         )
         self.config = self.executable.parent / "Notepad4.ini"
@@ -137,7 +127,7 @@ class Acceptance:
         settings(self.config, language, extra, save)
         return self.launch(preferred, startup, arguments)
 
-    def launch(self, preferred="en", startup=None, arguments=(), overrides=None):
+    def launch(self, preferred="en", startup=None, arguments=(), overrides=None, *, capture_startup_failure=False):
         self.count += 1
         child_environment = environment(self.executable, self.observation, preferred)
         child_environment.update(overrides or {})
@@ -149,6 +139,7 @@ class Acceptance:
             arguments,
             self.working,
             self.logs / f"app-{self.count:03}" / "stderr.log",
+            capture_startup_failure=capture_startup_failure,
         )
 
     def displayed(self, app, code, configured):
