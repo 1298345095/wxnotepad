@@ -247,7 +247,7 @@ void EditorFrame::AppendWindowOptions(wxMenu* view) {
         [this](wxCommandEvent&) {
             auto& preferences = Preferences();
             preferences.minimizeToTray = !preferences.minimizeToTray;
-            if (!preferences.minimizeToTray && trayIcon_) RestoreFromTray();
+            if (!preferences.minimizeToTray) tray_.RestoreIfPublished();
         },
         minimizeToTray);
     Bind(

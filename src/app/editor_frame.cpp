@@ -3,9 +3,7 @@
 #endif
 #include "app/editor_frame.h"
 #include "app/dialogs/message_layout.h"
-#include "app/tray_icon.h"
 #include "app/paste_board.h"
-#include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/settings.h>
 #include "app/new_window.h"
@@ -159,18 +157,7 @@ void EditorFrame::MSWGetCreateWindowCoords(const wxPoint& position, const wxSize
 #endif
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
-#ifdef __WXGTK__
-    if (startInTray) BindStartupTrayPaint();
-#endif
-    Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
-        if (event.IsIconized() && !trayFallback_ && Preferences().minimizeToTray)
-            MinimizeToTray();
-        else if (!event.IsIconized() && IsShown()) {
-            trayIcon_.reset();
-            trayFallback_ = false;
-        }
-        event.Skip();
-    });
+    tray_.BindEvents(startInTray);
     BindInitialShowEvent(startInTray);
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
 #ifdef __WXGTK__
@@ -185,21 +172,6 @@ void EditorFrame::BindInitialWindowEvents(bool startInTray) {
         event.Skip();
     });
 }
-
-#ifdef __WXGTK__
-void EditorFrame::BindStartupTrayPaint() {
-    startupPaintPending_ = true;
-    Bind(wxEVT_PAINT, [this](wxPaintEvent& event) {
-        event.Skip();
-        // GTK's initial map/configure is asynchronous. Let the first paint
-        // commit before hiding the frame or requesting native minimization.
-        if (std::exchange(startupPaintPending_, false) && trayMinimizePending_)
-            CallAfter([this] {
-                if (std::exchange(trayMinimizePending_, false)) MinimizeToTray();
-            });
-    });
-}
-#endif
 
 void EditorFrame::BindInitialShowEvent(bool startInTray) {
     // Pinned InitInstance skips startup fullscreen for /i without changing its saved policy.
@@ -344,7 +316,7 @@ void EditorFrame::BindDocumentEvents() {
         }
         SaveSettings(false);
         fileChangeMonitor_.Stop();
-        trayIcon_.reset();
+        tray_.Withdraw();
         WXNOTE_TRACE("close.destroy-deferred", "\ttarget=%p", static_cast<void*>(this));
         Destroy();
     });
@@ -358,7 +330,7 @@ void EditorFrame::BindDocumentEvents() {
 
 EditorFrame::~EditorFrame() {
     pasteBoard_.reset();
-    trayIcon_.reset();
+    tray_.Withdraw();
 #ifdef __WXGTK__
     FinishInitialWindowPosition();
 #endif
@@ -377,79 +349,19 @@ void EditorFrame::StartPasteBoard() {
 }
 
 void EditorFrame::Iconize(bool iconize) {
-    if (!iconize) {
-        RestoreFromTray(false);
-        return;
-    }
-    if (!trayFallback_ && Preferences().minimizeToTray)
-        MinimizeToTray();
-    else
-        wxFrame::Iconize();
+    tray_.Iconize(iconize);
 }
 
 void EditorFrame::MinimizeToTray() {
-#ifdef __WXGTK__
-    if (startupPaintPending_) {
-        trayMinimizePending_ = true;
-        return;
-    }
-#endif
-    if (trayIcon_) return;
-    const wxWeakRef<EditorFrame> frame(this);
-    trayIcon_ = std::make_shared<ApplicationTrayIcon>(
-        [frame] {
-            if (frame)
-                frame->CallAfter([frame] {
-                    if (frame) frame->RestoreFromTray();
-                });
-        },
-        [frame] {
-            if (frame)
-                frame->CallAfter([frame] {
-                    if (!frame) return;
-                    frame->ExitApplication();
-                });
-        });
-    const std::weak_ptr<ApplicationTrayIcon> requested(trayIcon_);
-    trayIcon_->Publish(GetTitle(), [frame, requested](bool published) {
-        if (frame)
-            frame->CallAfter([frame, requested, published] {
-                if (frame) frame->CompleteTrayPublication(requested, published);
-            });
-    });
-}
-
-void EditorFrame::CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published) {
-    if (!trayIcon_ || requested.lock() != trayIcon_) return;
-    if (published)
-        Hide();
-    else {
-        trayIcon_.reset();
-        trayFallback_ = true;
-        wxFrame::Iconize();
-    }
+    tray_.Minimize();
 }
 
 void EditorFrame::RestoreFromTray(bool activate) {
-#ifdef __WXGTK__
-    trayMinimizePending_ = false;
-#endif
-    const bool fromTray = static_cast<bool>(trayIcon_);
-    trayIcon_.reset();
-    trayFallback_ = false;
-    wxFrame::Iconize(false);
-    if (fromTray) {
-        Show();
-        ApplyAlwaysOnTop();
-    }
-    if (activate) {
-        Raise();
-        editor_->SetFocus();
-    }
+    tray_.Restore(activate);
 }
 
 void EditorFrame::ExitApplication() {
-    if (trayIcon_) RestoreFromTray();
+    tray_.RestoreIfPublished();
     const bool previous = std::exchange(explicitExit_, true);
     Close();
     explicitExit_ = previous;
@@ -883,7 +795,7 @@ void EditorFrame::UpdateDocumentState() {
     // and optional read-only file/mode annotation.
     SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
     if (pasteBoard_) SetTitle(GetTitle() + " [" + pasteBoard_->Label() + "]");
-    if (trayIcon_) trayIcon_->UpdateTitle(GetTitle());
+    tray_.UpdateTitle(GetTitle());
     const wxString encoding = DocumentEncodingLabel(document_);
     SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
     UpdatePositionStatus();

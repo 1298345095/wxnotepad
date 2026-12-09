@@ -13,6 +13,7 @@
 #include "settings/original_settings.h"
 #include "editor/align_lines.h"
 #include "app/file_change_monitor.h"
+#include "app/window_tray.h"
 #include "app/word_wrap_state.h"
 #include "app/status_fields.h"
 #include "settings/window_position.h"
@@ -21,7 +22,6 @@ class EditorControl;
 class FindReplaceDialog;
 class SettingsStore;
 class MessageLayout;
-class ApplicationTrayIcon;
 class PasteBoard;
 enum class ExpressionScope;
 class wxMenu;
@@ -124,9 +124,6 @@ private:
     bool HandleEditingCommandKey(const wxKeyEvent& event);
     void BindInitialWindowEvents(bool startInTray);
     void BindInitialShowEvent(bool startInTray);
-#ifdef __WXGTK__
-    void BindStartupTrayPaint();
-#endif
     void InitializeColorMode(const OriginalSettings& preferences);
     void RestoreEditorPreferences(const OriginalSettings& preferences);
     void BindDocumentEvents();
@@ -178,13 +175,8 @@ private:
     bool HandleEscapeKey(int modifiers);
     void ExitApplication();
     std::unique_ptr<PasteBoard> pasteBoard_;
-    std::shared_ptr<ApplicationTrayIcon> trayIcon_;
-    void CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published);
-    bool trayFallback_ = false;
-#ifdef __WXGTK__
-    bool startupPaintPending_ = false;
-    bool trayMinimizePending_ = false;
-#endif
+    friend class WindowTray;
+    WindowTray tray_{*this};
     bool explicitExit_ = false;
 #ifdef __WXMSW__
     struct FullScreenPlacement;
