@@ -90,6 +90,36 @@ struct Codec {
     std::string bytes;
     std::string text;
 };
+inline void CapturedByteRepertoire(EditorFrame* frame, std::span<const Codec> codecs,
+                                   const std::filesystem::path& references, const std::filesystem::path& complete) {
+    for (const auto& codec : codecs) {
+        TestFiles::WriteBytes(complete, TestFiles::Bytes(references / "all-single-pairs.bin"));
+        Require(frame->Open(TestFiles::Filename(complete), codec.encoding).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) ==
+                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".utf8")),
+                "every original single-byte and two-byte input produces the captured original application Unicode");
+        Require(frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(complete) ==
+                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".saved.bin")),
+                "complete original byte repertoire saves exactly the original application's canonical bytes");
+    }
+}
+inline void BoundaryRoundTrips(EditorFrame* frame, std::span<const Codec> codecs, const std::filesystem::path& path,
+                               const char* message) {
+    for (const auto& codec : codecs) {
+        for (const auto& suffix : {std::string{}, std::string("ASCII"),
+                                   codec.bytes + "\r\n" + codec.bytes + "\n" + codec.bytes + std::string("\r\0", 2)}) {
+            const auto expected = suffix.empty() || suffix == "ASCII"
+                                      ? suffix
+                                      : codec.text + "\r\n" + codec.text + "\n" + codec.text + std::string("\r\0", 2);
+            TestFiles::WriteBytes(path, suffix);
+            Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened &&
+                        TestEditor::Text(frame) == expected && frame->Save().status == SaveStatus::Saved &&
+                        TestFiles::Bytes(path) == suffix,
+                    message);
+        }
+    }
+}
 inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<const Codec> codecs, const char* filename,
                                  void (*selectionDiagnostic)(EditorFrame*, const EncodingPicker&) = nullptr) {
     using enum Scintilla::Message;

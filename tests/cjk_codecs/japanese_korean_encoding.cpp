@@ -27,17 +27,7 @@ void Fixtures(EditorFrame* frame) {
     using Scintilla::Message;
     const auto references = std::filesystem::path(JAPANESE_KOREAN_FIXTURES);
     const auto complete = TestFiles::TemporaryDirectory("japanese-korean-complete.bin");
-    for (const auto& codec : codecs) {
-        TestFiles::WriteBytes(complete, TestFiles::Bytes(references / "all-single-pairs.bin"));
-        Require(frame->Open(TestFiles::Filename(complete), codec.encoding).status == OpenStatus::Opened &&
-                    TestEditor::Text(frame) ==
-                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".utf8")),
-                "every original single-byte and two-byte input produces the captured original application Unicode");
-        Require(frame->Save().status == SaveStatus::Saved &&
-                    TestFiles::Bytes(complete) ==
-                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".saved.bin")),
-                "complete original byte repertoire saves exactly the original application's canonical bytes");
-    }
+    MultibyteWorkflow::CapturedByteRepertoire(frame, codecs, references, complete);
     struct Fixture {
         FileEncoding encoding;
         std::string input, text, saved;
@@ -69,19 +59,8 @@ void Fixtures(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == fixture.saved,
                 "Japanese/Korean Save writes independently observed replacement/duplicate bytes");
     }
-    for (const auto& codec : codecs) {
-        for (const auto& suffix : {std::string{}, std::string("ASCII"),
-                                   codec.bytes + "\r\n" + codec.bytes + "\n" + codec.bytes + std::string("\r\0", 2)}) {
-            const auto expected = suffix.empty() || suffix == "ASCII"
-                                      ? suffix
-                                      : codec.text + "\r\n" + codec.text + "\n" + codec.text + std::string("\r\0", 2);
-            TestFiles::WriteBytes(path, suffix);
-            Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened &&
-                        TestEditor::Text(frame) == expected && frame->Save().status == SaveStatus::Saved &&
-                        TestFiles::Bytes(path) == suffix,
-                    "explicit Japanese/Korean ASCII, empty, NUL and mixed-EOL files roundtrip exactly");
-        }
-    }
+    MultibyteWorkflow::BoundaryRoundTrips(
+        frame, codecs, path, "explicit Japanese/Korean ASCII, empty, NUL and mixed-EOL files roundtrip exactly");
 }
 void Detection(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("japanese-korean-detection.txt");
