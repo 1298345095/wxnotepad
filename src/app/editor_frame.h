@@ -351,6 +351,13 @@ private:
     intptr_t statusTabWidth_ = 0;
     intptr_t statusLineCharacters_ = 0;
     intptr_t statusLineColumns_ = 0;
+    struct StatusTextWidths {
+        wxFont font;
+        wxSize dpi;
+        std::array<wxString, StatusField::Count> labels;
+        std::array<int, StatusField::Count> pixels{};
+        void Measure(const wxStatusBar& status);
+    } statusTextWidths_;
     std::array<int, StatusField::Count> statusPreferredWidths_{};
     wxSize statusMeasuredSize_;
     int statusFeedbackWidth_ = 0;
