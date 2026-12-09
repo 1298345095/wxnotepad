@@ -13,9 +13,10 @@ from pathlib import Path
 
 from english_settings import english_settings
 from localization_native import Dialogs
-from localization_package import Process, menu_id, menus, wait_child
 from resource_process import native_edit, wait_state
 from settings_access_process import shortcut
+from support.app_package import menu_id, menus
+from support.observed_app import Process, wait_child
 
 LANGUAGES = {
     "en": (1033, "&Open Notepad4.ini", "A&dvanced Settings", "Save Settings &Now", "Save changes?", "&Read Only Mode"),

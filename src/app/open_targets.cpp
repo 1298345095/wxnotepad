@@ -276,26 +276,8 @@ bool EditorFrame::ShowContainingFolder(const wxString& path) {
     if (!explorerSelections_) explorerSelections_ = std::make_unique<ExplorerSelections>(*this);
     if (explorerSelections_->Start(path)) return true;
 #elif defined(__WXGTK__)
-    GError* failure = nullptr;
-    auto* connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &failure);
-    if (connection) {
-        auto* file = g_file_new_for_path(path.utf8_str());
-        char* uri = g_file_get_uri(file);
-        const char* items[] = {uri, nullptr};
-        constexpr int FileManagerRequestTimeoutMilliseconds = 5000;
-        auto* result = g_dbus_connection_call_sync(
-            connection, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1",
-            "ShowItems", g_variant_new("(^ass)", items, ""), nullptr, G_DBUS_CALL_FLAGS_NONE,
-            FileManagerRequestTimeoutMilliseconds, nullptr, &failure);
-        g_free(uri);
-        g_object_unref(file);
-        g_object_unref(connection);
-        if (result) {
-            g_variant_unref(result);
-            return true;
-        }
-    }
-    if (failure) g_error_free(failure);
+    wxString detail;
+    if (RequestFileManager(FileManagerAction::ShowItems, path, detail)) return true;
 #endif
     wxString error;
     return LaunchDesktopTarget(*this, directory, directory, error);
@@ -343,8 +325,8 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         const wxFileName name(*path);
         const auto extension = name.GetExt().Lower();
         SyntaxDetectionOptions detection;
-        detection.extensions = (settings_ ? settings_->values : defaults_).schemeExtensions;
-        detection.favoriteSchemes = (settings_ ? settings_->values : defaults_).favoriteSchemes;
+        detection.extensions = Preferences().schemeExtensions;
+        detection.favoriteSchemes = Preferences().favoriteSchemes;
         const bool supported = location.present || name.GetFullName().StartsWith(".") || extension.empty() ||
                                extension == "cgi" || extension == "fcgi" ||
                                DetectLanguage(*path, {}, detection).has_value();

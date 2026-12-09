@@ -175,7 +175,8 @@ void ShellOperations(EditorFrame* frame, SettingsStore& settings, const std::fil
                 "all shell dialects share the original Shell Script section");
     }
     SettingsStore reloaded(settings.Path());
-    const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::Bash))];
+    const auto& saved =
+        reloaded.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::Bash))];
     Require(saved.tabWidth == 7 && saved.indentWidth == 3 && saved.tabsAsSpaces && !saved.useGlobal,
             "accepting Tab Settings must immediately persist the canonical Shell Script section");
     wxFFile ini(settings.Path(), "rb");

@@ -7,8 +7,8 @@ import sys
 import time
 from pathlib import Path
 
-from localization_package import environment
 from startup_options_process import start
+from support.app_package import environment
 
 
 def main():

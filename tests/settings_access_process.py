@@ -10,7 +10,8 @@ from pathlib import Path
 
 from english_settings import english_settings
 from localization_native import Dialogs
-from localization_package import Process, menu_id, menus, read_settings
+from support.app_package import menu_id, menus, read_settings
+from support.observed_app import Process
 
 
 def custom_configuration(source, folder):

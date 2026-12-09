@@ -82,11 +82,11 @@ void EditorFrame::AppendCallTipCommands(wxMenu* view) {
         const auto mode = static_cast<ColorCallTipMode>(index);
         const int id = wxWindow::NewControlId();
         auto* item = modes->AppendRadioItem(id, labels[index]);
-        if ((settings_ ? settings_->values : defaults_).showCallTip == mode) item->Check(true);
+        if (Preferences().showCallTip == mode) item->Check(true);
         Bind(
             wxEVT_MENU,
             [this, modes = modes.get(), id, mode](wxCommandEvent&) {
-                (settings_ ? settings_->values : defaults_).showCallTip = mode;
+                Preferences().showCallTip = mode;
                 editor_->SetColorCallTipMode(mode);
                 modes->Check(id, true);
             },
@@ -172,7 +172,7 @@ void EditorFrame::AppendDisplayCommands(wxMenu* view) {
         wxEVT_MENU,
         [this](wxCommandEvent&) {
             if (document_.IsDefaultEncoding()) return;
-            auto& preferences = settings_ ? settings_->values : defaults_;
+            auto& preferences = Preferences();
             preferences.showUnicodeControlCharacter = !preferences.showUnicodeControlCharacter;
             ApplyUnicodeControlCharacter();
         },
@@ -181,7 +181,7 @@ void EditorFrame::AppendDisplayCommands(wxMenu* view) {
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) {
             event.Enable(!document_.IsDefaultEncoding());
-            event.Check((settings_ ? settings_->values : defaults_).showUnicodeControlCharacter);
+            event.Check(Preferences().showUnicodeControlCharacter);
         },
         controlCharacters);
     // One frame hook owns dispatch; the dialog retains its narrower callback.
@@ -194,8 +194,7 @@ void EditorFrame::ApplyUnicodeControlCharacter() {
     // EditShowUnicodeControlCharacter/EditOnCodePageChanged at Notepad4 89b8b36;
     // see licenses/Notepad4.txt. The host stores all text as UTF-8, so eligibility
     // follows the document's logical CPI_DEFAULT identity.
-    const bool visible =
-        (settings_ ? settings_->values : defaults_).showUnicodeControlCharacter && !document_.IsDefaultEncoding();
+    const bool visible = Preferences().showUnicodeControlCharacter && !document_.IsDefaultEncoding();
     if (visible == unicodeControlCharactersVisible_) return;
     unicodeControlCharactersVisible_ = visible;
     for (const auto& character : UnicodeControlInsertions) {
@@ -213,8 +212,7 @@ void EditorFrame::ApplyUnicodeControlCharacter() {
 
 void EditorFrame::ShowWordWrapSettings() {
     auto options = wordWrap_.Options();
-    if (ShowWordWrapSettingsDialog(this, options))
-        wordWrap_.ApplyOptions(options, settings_ ? settings_->values : defaults_);
+    if (ShowWordWrapSettingsDialog(this, options)) wordWrap_.ApplyOptions(options, Preferences());
 }
 
 void EditorFrame::AppendFoldCommands(wxMenu* view) {
@@ -364,13 +362,13 @@ void EditorFrame::AppendCaretCommands(wxMenu* view) {
 }
 
 void EditorFrame::ToggleIndentationGuides() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     ApplyIndentationGuides(*editor_, document_.Language(), editor_->Send(Scintilla::Message::GetIndentationGuides) == 0,
                            preferences.simpleIndentGuides);
 }
 
 void EditorFrame::ToggleLongLineMarker() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     const bool show = editor_->Send(Scintilla::Message::GetEdgeMode) == 0;
     editor_->Send(Scintilla::Message::SetEdgeMode, show ? preferences.longLineMode : 0);
     if (show) ApplyLongLineColour(*editor_);
@@ -383,7 +381,7 @@ void EditorFrame::AdjustLongLineBoundary(bool increase) {
     }
     // Original CMD_INCLINELIMIT/CMD_DECLINELIMIT adjusts the global value even
     // when a file variable supplied the current editor's effective boundary.
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     preferences.longLinesLimit =
         std::clamp(preferences.longLinesLimit + (increase ? 1 : -1), 0, OriginalSettingLimits::MaxLongLineColumn);
     editor_->Send(Scintilla::Message::SetEdgeColumn, preferences.longLinesLimit);

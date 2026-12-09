@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
-from settings_process import Application
+from support.observed_app import Application
 
 source = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="wxnotepad-unchanged-settings-") as name:

@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/editor_frame.h"
 #include "app/expression_evaluator.h"
 #include "editor/editor_control.h"
@@ -67,8 +68,7 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
     using Scintilla::Message;
     if (editor_->Send(Message::GetSelectionEmpty)) return;
     if (editor_->Send(Message::SelectionIsRectangle)) {
-        wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, this);
+        ShowRectangularSelectionWarning(this);
         return;
     }
     const auto length = editor_->Send(Message::GetSelText);

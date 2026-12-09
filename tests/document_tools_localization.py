@@ -8,8 +8,8 @@ from pathlib import Path
 
 from localization_layout import capture_and_check, owned_topmost
 from localization_native import plain
-from localization_package import menus, read_settings
 from localization_process import PREFERENCE, Acceptance
+from support.app_package import menus, read_settings
 
 CAPTIONS = {
     "en": (

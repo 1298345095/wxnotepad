@@ -247,6 +247,7 @@ std::span<const SyntaxMenuGroup> SyntaxMenuFamilies();
 std::vector<const SyntaxDefinition*> SyntaxMenuMembers(SyntaxMenuFamily family);
 const SyntaxDefinition& SyntaxFor(SyntaxLanguage language);
 SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language);
+bool HasOwnSyntaxSettingsSection(SyntaxLanguage language);
 const char* SyntaxSettingsSection(SyntaxLanguage language);
 std::optional<SyntaxLanguage> SyntaxFromOriginalSchemeId(int identity);
 wxString LanguageName(SyntaxLanguage language);

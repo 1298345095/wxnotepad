@@ -40,16 +40,39 @@ void CheckScalarSettings(const wxString& path) {
     const SettingsStore settings(path);
     const OriginalSettings defaults;
     Require(settings.values.wordWrap == defaults.wordWrap && !settings.values.showLineNumbers &&
-                settings.values.autoIndent == defaults.autoIndent,
+                settings.values.indentation.autoIndent == defaults.indentation.autoIndent,
             "boolean keys are exact-case and retain leading 0/1 parsing without removing quotes");
-    Require(settings.values.globalTabs.tabWidth == 7 &&
-                settings.values.globalTabs.indentWidth == defaults.globalTabs.indentWidth,
+    Require(settings.values.indentation.globalTabs.tabWidth == 7 &&
+                settings.values.indentation.globalTabs.indentWidth == defaults.indentation.globalTabs.indentWidth,
             "integer keys use signed decimal prefixes and the first matching field, including invalid values");
     Require(settings.values.fonts.codeStyle == " font:Fixture; size:12 " &&
                 settings.values.fonts.textStyle == defaults.fonts.textStyle,
             "string fields remove double quotes, retain enclosed spaces and use the fallback for empty values");
     Require(settings.values.dateTimeShort == " format %Y " && settings.values.dateTimeLong.empty(),
             "date formats use case-insensitive keys, either quote style and the first matching empty field");
+}
+
+void CheckSchemeIndentation(const wxString& path) {
+    const wxString section = SyntaxSettingsSection(SyntaxLanguage::Matlab);
+    const IndentationPreferences initial;
+    const auto& defaults = initial.TabsFor(SyntaxLanguage::Matlab);
+    const wxString overrideSpaces = defaults.tabsAsSpaces ? "+0suffix" : "+2suffix";
+    WriteSettings(path, "[Settings]\nTabsAsSpaces=2\n[" + section + "]\nTabsAsSpaces=" + overrideSpaces +
+                            "\nTabWidth=99\nKeep=scheme\n[Unrelated]\nTabWidth=77\n");
+    SettingsStore store(path);
+    auto& scheme = store.values.indentation.TabsFor(SyntaxLanguage::Octave);
+    Require(!store.values.indentation.globalTabs.tabsAsSpaces && scheme.tabsAsSpaces != defaults.tabsAsSpaces &&
+                scheme.tabWidth == 99,
+            "global tabs use booleans while an alias reads signed integer overrides from its shared scheme section");
+    scheme = defaults;
+    Require(store.SaveSchemeTabs(SyntaxLanguage::Octave), "save a scheme through its alias");
+    const auto text = ReadSettings(path);
+    const SettingsStore restarted(path);
+    Require(text.Contains("[Settings]\r\nTabsAsSpaces=2\r\n") && text.Contains("Keep=scheme") &&
+                text.Contains("[Unrelated]\r\nTabWidth=77\r\n") && !text.Contains("TabWidth=99") &&
+                !text.Contains(overrideSpaces) &&
+                restarted.values.indentation.TabsFor(SyntaxLanguage::Octave) == defaults,
+            "restoring scheme defaults removes only its overrides and preserves unrelated sections");
 }
 
 void CheckHistorySections(const wxString& path) {
@@ -173,6 +196,7 @@ public:
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
             CheckScalarSettings(path);
+            CheckSchemeIndentation(path);
             CheckHistorySections(path);
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");

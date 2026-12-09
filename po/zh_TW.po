@@ -5905,15 +5905,15 @@ msgstr "桌面檔案管理員無法顯示檔案內容。"
 msgid "The desktop link could not be created."
 msgstr "無法建立桌面連結。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document contains invalid UTF-8."
 msgstr "文件含有無效的 UTF-8。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document could not be encoded as UTF-16BE."
 msgstr "無法將文件編碼為 UTF-16BE。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document could not be encoded as UTF-16LE."
 msgstr "無法將文件編碼為 UTF-16LE。"
 
@@ -5921,28 +5921,28 @@ msgstr "無法將文件編碼為 UTF-16LE。"
 msgid "The favorite was added successfully."
 msgstr "已成功加入我的最愛。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file could not be decoded with the selected Chinese encoding."
 msgstr "無法使用所選中文編碼解碼檔案。"
 
 #. TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file could not be decoded with the selected Japanese or Korean encoding."
 msgstr "無法使用所選的日文或韓文編碼解碼檔案。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid GBK (CP936). The document was not changed."
 msgstr "檔案不是有效的 GBK (CP936)。文件未變更。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-16BE."
 msgstr "檔案不是有效的 UTF-16BE。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-16LE."
 msgstr "檔案不是有效的 UTF-16LE。"
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-8. No other encoding was assumed."
 msgstr "檔案不是有效的 UTF-8。未假設使用其他編碼。"
 
@@ -5984,8 +5984,7 @@ msgstr "此文件已有檔案名稱。"
 
 # Original Notepad4 zh-Hant: IDS_SELRECT; adapted where needed.
 #. TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
-#: src/app/dialogs/find_replace_dialog.cpp
-#: src/app/editor_frame_edit_commands.cpp
+#: src/app/dialogs/selection_warning.h
 msgid "This operation can't be perfomed within a rectangular selection."
 msgstr "此操作不能在矩形選取範圍內執行。"
 
@@ -5994,11 +5993,7 @@ msgid "This operation can't be performed (lines too long)."
 msgstr "無法執行此操作（行太長）。"
 
 # Original Notepad4 zh-Hant: IDS_SELRECT; adapted where needed.
-#: src/app/calculate_expression.cpp
-#: src/app/dialogs/enclose_selection_dialog.cpp
-#: src/app/dialogs/insert_tag_dialog.cpp
-#: src/app/dialogs/modify_lines_dialog.cpp src/app/editor_frame_commands.cpp
-#: src/app/editor_frame_edit_commands.cpp src/app/editor_frame_shortcuts.cpp
+#: src/app/dialogs/selection_warning.h
 msgid "This operation can't be performed within a rectangular selection."
 msgstr "此操作不能在矩形選取範圍內執行。"
 

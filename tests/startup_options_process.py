@@ -12,9 +12,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import Process, bundle_application, environment, menu_id, settings
 from observed_shutdown_process import obstruct_publication
 from resource_process import wait_state
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Process
 
 
 def summary(state):

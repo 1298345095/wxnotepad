@@ -134,14 +134,12 @@ public:
     SaveCleanupOptions SaveCleanup() const { return saveCleanup_; }
     void SetSaveCleanup(SaveCleanupOptions options) { saveCleanup_ = options; }
     void SetDefaultEolMode(Scintilla::EndOfLine mode) { defaultEolMode_ = mode; }
-    bool HasUtf8Bom() const { return encoding_ == FileEncoding::Utf8 && hasBom_; }
-    FileEncoding Encoding() const { return encoding_; }
-    bool HasBom() const { return hasBom_; }
-    bool IsDefaultEncoding() const { return systemDefaultEncoding_; }
-    bool IsOemEncoding() const { return systemOemEncoding_; }
-    EncodingChoice CurrentEncoding() const {
-        return EncodingChoice(encoding_, hasBom_, systemDefaultEncoding_, systemOemEncoding_);
-    }
+    bool HasUtf8Bom() const { return currentEncoding_.encoding == FileEncoding::Utf8 && currentEncoding_.bom; }
+    FileEncoding Encoding() const { return currentEncoding_.encoding; }
+    bool HasBom() const { return currentEncoding_.bom; }
+    bool IsDefaultEncoding() const { return currentEncoding_.systemDefault; }
+    bool IsOemEncoding() const { return currentEncoding_.systemOem; }
+    EncodingChoice CurrentEncoding() const { return currentEncoding_; }
     // Last successful disk read/write format; unlike the save point this
     // survives current-format changes and native ANSI text conversion.
     std::optional<EncodingChoice> DiskSourceEncoding() const { return diskSourceEncoding_; }
@@ -184,8 +182,7 @@ private:
     wxString WriteBackup(bool automatic);
     EditorControl& editor_;
     wxString path_;
-    FileEncoding encoding_ = FileEncoding::Utf8;
-    bool hasBom_ = false;
+    EncodingChoice currentEncoding_{FileEncoding::Utf8};
     bool readOnlyFile_ = false;
     bool readOnlyFileFlag_ = false;
     bool pendingReadOnly_ = false;
@@ -193,8 +190,6 @@ private:
     SaveCleanupOptions saveCleanup_;
     Scintilla::EndOfLine defaultEolMode_ = Scintilla::EndOfLine::CrLf;
     EncodingOptions encodingOptions_;
-    bool systemDefaultEncoding_ = false;
-    bool systemOemEncoding_ = false;
     std::optional<EncodingChoice> originalEncoding_ = EncodingChoice(FileEncoding::Utf8);
     std::optional<EncodingChoice> diskSourceEncoding_;
     OriginalFileVariables fileVariables_;

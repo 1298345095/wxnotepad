@@ -5,10 +5,11 @@ import json
 import shutil
 from pathlib import Path
 
-from localization_package import menu_id, menus, read_settings, settings, wait_child
 from other_window_rtl_process import DOCUMENT_FIELDS, EDITED_BYTES, ORIGINAL_BYTES
 from resource_process import native_edit, wait_state
 from style_theme_process import ThemeAcceptance, close
+from support.app_package import menu_id, menus, read_settings, settings
+from support.observed_app import wait_child
 from temporary_directory import TemporaryDirectory
 
 CAPTIONS = ("None", "Left to Right", "Right to Left")

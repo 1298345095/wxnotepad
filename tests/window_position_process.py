@@ -15,9 +15,10 @@ from contextlib import ExitStack, contextmanager
 from ctypes import wintypes as w
 from pathlib import Path
 
-from localization_package import Process, _retain_startup_failure, bundle_application, menu_id, menus, read_settings
 from native_windows import read_unicode_clipboard
 from resource_process import wait_state
+from support.app_package import bundle_application, menu_id, menus, read_settings
+from support.observed_app import Process, retain_startup_failure
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
 CSIDL_LOCAL_APPDATA = 0x1C
@@ -225,7 +226,7 @@ def retain_position_failure(error, app):
         (report / "geometry-failure.json").write_text(
             json.dumps({"assertion": error.args, "observed_state": app.state}, indent=2), encoding="utf-8"
         )
-        _retain_startup_failure(error, report, [(app.folder, app.process)], Path(app.log.name))
+        retain_startup_failure(error, report, [(app.folder, app.process)], Path(app.log.name))
         identity = app.state["frame_x11_window"]
         queries = {
             "window-properties": [

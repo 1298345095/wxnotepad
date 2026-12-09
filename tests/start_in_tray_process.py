@@ -11,12 +11,13 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-from localization_package import Child, Process, environment, menu_id, menus, read_settings, settings
 from localization_process import PREFERENCE, Acceptance
 from minimize_to_tray_process import exit_app, native_publication
 from resource_process import wait_state
-from startup_multifile_process import package_pids
 from startup_options_process import pending_start
+from support.app_package import environment, menu_id, menus, read_settings, settings
+from support.observed_app import Child, Process
+from support.package_processes import package_pids, stop_scene
 from window_routing_process import incoming
 
 CAPTIONS = {
@@ -233,15 +234,9 @@ def multiple_files(fixture):
                     requester.stop()
             assert len(list(observed.iterdir())) == 2, "Dispatcher never creates a hidden blank parent"
         finally:
-            for app in apps:
-                app.stop()
-            for pid in package_pids(fixture.executable) - before_processes - {parent.pid}:
-                child = Child(pid)
-                child.terminate()
-                child.wait(timeout=5)
-            if parent.poll() is None:
-                parent.terminate()
-                parent.wait(timeout=5)
+            stop_scene(
+                fixture.executable, before_processes, apps, sys.exception(), "Multi-file cleanup", processes=(parent,)
+            )
     assert fixture.config.read_bytes() == before_settings, "Temporary /i preserves the saved configuration"
     print("PASS: /i multi-file creates exactly two recoverable native tray processes and no blank parent", flush=True)
 

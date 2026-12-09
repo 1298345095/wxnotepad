@@ -13,8 +13,9 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-from localization_package import Process, environment, menu_id, read_settings, wait_child
 from resource_process import wait_state
+from support.app_package import environment, menu_id, read_settings
+from support.observed_app import Process, wait_child
 from window_position_process import (
     CAPTIONS,
     native_rectangle,

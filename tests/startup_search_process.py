@@ -9,19 +9,12 @@ from types import SimpleNamespace
 
 from csv_process import accept
 from localization_native import Dialogs
-from localization_package import (
-    Process,
-    bundle_application,
-    environment,
-    menu_id,
-    menus,
-    read_settings,
-    settings,
-)
 from localization_process import PREFERENCE, TEXT
 from resource_process import native_edit, wait_state
 from startup_multifile_process import launch_list
 from startup_options_process import finish_start, pending_start
+from support.app_package import bundle_application, environment, menu_id, menus, read_settings, settings
+from support.observed_app import Process
 from window_routing_process import SAVE_FRAGMENTS, SAVE_TITLES, answer_save
 
 

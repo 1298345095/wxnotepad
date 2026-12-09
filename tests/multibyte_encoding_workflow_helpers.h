@@ -6,15 +6,11 @@
 #include "editor_test_helpers.h"
 #include "encoding_dialog_helpers.h"
 #include "file_helpers.h"
-#include "native_dialog_helpers.h"
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "status_helpers.h"
 #include <wx/wx.h>
-#include <wx/listbox.h>
 #include <wx/menu.h>
-#include <wx/timer.h>
-#include <wx/treectrl.h>
 #include <filesystem>
 #include <span>
 #include <stdexcept>
@@ -25,61 +21,6 @@ namespace MultibyteWorkflow {
 inline void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
-class EncodingPicker final : public wxTimer {
-public:
-    bool found = false;
-    int shown = 0;
-    wxString initial;
-    wxString selected = "Simplified Chinese (GB18030)";
-    bool cancel = false;
-    EncodingPicker() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != wxGetTranslation("Select Encoding")) continue;
-            ++shown;
-            auto* tree = wxDynamicCast(dialog->FindWindowByName("Current encoding", dialog), wxTreeCtrl);
-            if (tree) {
-                initial = tree->GetItemText(tree->GetSelection());
-                found = NativeDialogs::SelectTreeLabel(*tree, selected);
-            }
-            wxCommandEvent response(wxEVT_BUTTON, cancel || !found ? wxID_CANCEL : wxID_OK);
-            dialog->GetEventHandler()->ProcessEvent(response);
-            return;
-        }
-    }
-};
-class ReloadPicker final : public wxTimer {
-public:
-    wxString selected;
-    wxString initial;
-    bool cancel = false;
-    bool found = false;
-    int shown = 0;
-    ReloadPicker() { Start(30); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != wxGetTranslation("Reload With Encoding"))
-                continue;
-            ++shown;
-            auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
-            if (list) {
-                if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
-                const int index = list->FindString(selected);
-                if (index != wxNOT_FOUND) {
-                    found = true;
-                    list->SetSelection(index);
-                    wxCommandEvent changed(wxEVT_LISTBOX, list->GetId());
-                    list->GetEventHandler()->ProcessEvent(changed);
-                }
-            }
-            wxCommandEvent response(wxEVT_BUTTON, cancel || !found ? wxID_CANCEL : wxID_OK);
-            dialog->GetEventHandler()->ProcessEvent(response);
-            return;
-        }
-    }
-};
 
 struct Codec {
     FileEncoding encoding;
@@ -90,8 +31,38 @@ struct Codec {
     std::string bytes;
     std::string text;
 };
+inline void CapturedByteRepertoire(EditorFrame* frame, std::span<const Codec> codecs,
+                                   const std::filesystem::path& references, const std::filesystem::path& complete) {
+    for (const auto& codec : codecs) {
+        TestFiles::WriteBytes(complete, TestFiles::Bytes(references / "all-single-pairs.bin"));
+        Require(frame->Open(TestFiles::Filename(complete), codec.encoding).status == OpenStatus::Opened &&
+                    TestEditor::Text(frame) ==
+                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".utf8")),
+                "every original single-byte and two-byte input produces the captured original application Unicode");
+        Require(frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(complete) ==
+                        TestFiles::Bytes(references / ("cp" + std::to_string(codec.page) + ".saved.bin")),
+                "complete original byte repertoire saves exactly the original application's canonical bytes");
+    }
+}
+inline void BoundaryRoundTrips(EditorFrame* frame, std::span<const Codec> codecs, const std::filesystem::path& path,
+                               const char* message) {
+    for (const auto& codec : codecs) {
+        for (const auto& suffix : {std::string{}, std::string("ASCII"),
+                                   codec.bytes + "\r\n" + codec.bytes + "\n" + codec.bytes + std::string("\r\0", 2)}) {
+            const auto expected = suffix.empty() || suffix == "ASCII"
+                                      ? suffix
+                                      : codec.text + "\r\n" + codec.text + "\n" + codec.text + std::string("\r\0", 2);
+            TestFiles::WriteBytes(path, suffix);
+            Require(frame->Open(TestFiles::Filename(path), codec.encoding).status == OpenStatus::Opened &&
+                        TestEditor::Text(frame) == expected && frame->Save().status == SaveStatus::Saved &&
+                        TestFiles::Bytes(path) == suffix,
+                    message);
+        }
+    }
+}
 inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<const Codec> codecs, const char* filename,
-                                 void (*selectionDiagnostic)(EditorFrame*, const EncodingPicker&) = nullptr) {
+                                 void (*selectionDiagnostic)(EditorFrame*, const EncodingDialogs::Picker&) = nullptr) {
     using enum Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory(filename);
     for (const auto& codec : codecs) {
@@ -102,8 +73,7 @@ inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<cons
         frame->Editor()->Send(Undo);
         frame->Editor()->Send(SetSel, 0, static_cast<intptr_t>(codec.text.size()));
         {
-            EncodingPicker driver;
-            driver.selected = codec.label;
+            auto driver = EncodingDialogs::Picker::Current(codec.label);
             if (native)
                 NativeKeys::Shortcut(frame, WXK_F9, false);
             else {
@@ -121,9 +91,7 @@ inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<cons
             Require(selected, "F9 selects exact current codec and preserves text, selection and Redo");
         }
         {
-            EncodingPicker driver;
-            driver.selected = "UTF-8";
-            driver.cancel = true;
+            auto driver = EncodingDialogs::Picker::Current("UTF-8", wxID_CANCEL);
             wxCommandEvent command(wxEVT_MENU, frame->GetMenuBar()->FindMenuItem("File", "More..."));
             frame->GetEventHandler()->ProcessEvent(command);
             driver.Stop();
@@ -145,8 +113,7 @@ inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<cons
                 "reload begins UTF-8");
         TestFiles::WriteBytes(path, codec.bytes);
         {
-            ReloadPicker driver;
-            driver.selected = codec.sourceLabel;
+            auto driver = EncodingDialogs::Picker::Reload(codec.sourceLabel);
             if (native)
                 NativeKeys::Shortcut(frame, WXK_F8, false);
             else
@@ -158,9 +125,7 @@ inline void DestinationAndReload(EditorFrame* frame, bool native, std::span<cons
                         TestFiles::Bytes(path) == codec.bytes,
                     "F8 reinterprets disk bytes and establishes new source save point without saving live text");
         }
-        ReloadPicker cancel;
-        cancel.selected = "UTF-8";
-        cancel.cancel = true;
+        auto cancel = EncodingDialogs::Picker::Reload("UTF-8", wxID_CANCEL);
         Require(frame->ReloadWithEncoding().status == OpenStatus::Cancelled,
                 "source picker cancellation returns Cancelled");
         cancel.Stop();
@@ -310,8 +275,7 @@ inline void LocalizedPickers(EditorFrame* frame, std::span<const Codec> codecs, 
         Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
                 "localized workflow opens independent Unicode source");
         {
-            EncodingPicker driver;
-            driver.selected = label;
+            auto driver = EncodingDialogs::Picker::Current(label);
             NativeKeys::Shortcut(frame, WXK_F9, false);
             driver.Stop();
             Require(driver.shown == 1 && driver.found && frame->DocumentEncoding() == codec.encoding &&
@@ -321,8 +285,7 @@ inline void LocalizedPickers(EditorFrame* frame, std::span<const Codec> codecs, 
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == codec.bytes,
                 "translated workflow Save writes exact original file bytes");
         {
-            ReloadPicker driver;
-            driver.selected = codec.sourceLabel;
+            auto driver = EncodingDialogs::Picker::Reload(codec.sourceLabel);
             NativeKeys::Shortcut(frame, WXK_F8, false);
             driver.Stop();
             Require(driver.shown == 1 && driver.found && driver.initial == codec.sourceLabel &&

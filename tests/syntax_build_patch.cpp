@@ -83,8 +83,8 @@ void OriginalLoadPolicies() {
             std::getline(row, field, '\t');
         const bool warning = fields[0] == "warning";
         settings.values = OriginalSettings{};
-        settings.values.globalTabs = {7, 3, true};
-        settings.values.detectIndentation = true;
+        settings.values.indentation.globalTabs = {7, 3, true};
+        settings.values.indentation.detectIndentation = true;
         settings.values.warnLineEndings = warning;
         auto* frame = new EditorFrame(&settings);
         frame->Show();
@@ -338,13 +338,13 @@ void Workflows(EditorFrame* frame, SettingsStore& settings) {
             TabDialog::Width(dialog, "Scheme Indentation Width")->SetValue(2);
         });
         SettingsStore reloaded(settings.Path());
-        const auto& tabs = reloaded.values.schemeTabs[static_cast<size_t>(fixture.language)];
+        const auto& tabs = reloaded.values.indentation.schemeTabs[static_cast<size_t>(fixture.language)];
         Require(!tabs.useGlobal && tabs.tabWidth == 5 && tabs.indentWidth == 2,
                 "native independent scheme tabs survive settings reload");
         Require(TestEditor::Text(editor) == fixture.text && !editor->Send(Message::CanUndo),
                 "scheme/tab selection preserves recipe tabs, indentation bytes and history");
-        settings.values.schemeTabs[static_cast<size_t>(fixture.language)] =
-            OriginalSettings{}.schemeTabs[static_cast<size_t>(fixture.language)];
+        settings.values.indentation.schemeTabs[static_cast<size_t>(fixture.language)] =
+            OriginalSettings{}.indentation.schemeTabs[static_cast<size_t>(fixture.language)];
         Require(settings.SaveSchemeTabs(fixture.language), "original defaults restore after native settings edit");
         TestLanguages::SaveNaming(frame, fixture, path);
     }
@@ -376,8 +376,8 @@ public:
         settings_->values = OriginalSettings{};
         settings_->values.wordWrap = false;
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
-        settings_->values.globalTabs = {7, 3, true};
+        settings_->values.indentation.detectIndentation = false;
+        settings_->values.indentation.globalTabs = {7, 3, true};
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {

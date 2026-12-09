@@ -115,95 +115,7 @@ std::optional<ChosenSaveFile> ChooseSaveFile(wxWindow* parent, const wxString& t
 }
 
 std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional<FileEncoding> initial) {
-    using enum FileEncoding;
-    // Keep existing picker positions while adding the newly delivered codecs.
-    constexpr std::array choices = {Utf8,
-                                    Utf16Le,
-                                    Gbk,
-                                    Utf16Be,
-                                    Gb18030,
-                                    Big5,
-                                    Windows1252,
-                                    Dos437,
-                                    Windows932,
-                                    EucJp,
-                                    Windows949,
-                                    Johab,
-                                    EucKr,
-                                    Windows1250,
-                                    Windows1251,
-                                    Iso8859_1,
-                                    Iso8859_15,
-                                    Windows1253,
-                                    Windows1254,
-                                    Windows1255,
-                                    Windows1256,
-                                    Windows1257,
-                                    Windows1258,
-                                    Windows874,
-                                    Dos850,
-                                    Dos858,
-                                    Dos852,
-                                    Dos720,
-                                    Dos864,
-                                    Dos775,
-                                    Dos855,
-                                    Dos866,
-                                    Dos863,
-                                    Dos737,
-                                    Dos869,
-                                    Dos862,
-                                    Dos861,
-                                    Dos865,
-                                    Dos860,
-                                    Dos857,
-                                    Iso8859_2,
-                                    Iso8859_3,
-                                    Iso8859_4,
-                                    Iso8859_5,
-                                    Iso8859_6,
-                                    Iso8859_7,
-                                    Iso8859_8,
-                                    Iso8859_9,
-                                    Iso8859_10,
-                                    Iso8859_13,
-                                    Iso8859_14,
-                                    Iso8859_16,
-                                    Iso8859_6I,
-                                    Iso8859_8I,
-                                    Koi8R,
-                                    Koi8U,
-                                    MacRoman,
-                                    MacLatin2,
-                                    MacArabic,
-                                    MacCroatian,
-                                    MacCyrillic,
-                                    MacGreek,
-                                    MacHebrew,
-                                    MacIcelandic,
-                                    MacThai,
-                                    MacTurkish,
-                                    MacRomanian,
-                                    MacUkrainian,
-                                    Ebcdic37,
-                                    Ebcdic1140,
-                                    Ebcdic500,
-                                    Ebcdic870,
-                                    Ebcdic875,
-                                    Ebcdic1026,
-                                    MacChineseSimplified,
-                                    MacChineseTraditional,
-                                    MacJapanese,
-                                    MacKorean,
-                                    ChineseCns,
-                                    Utf7,
-                                    Hz,
-                                    Iso2022Jp,
-                                    CsIso2022Jp,
-                                    Iso2022JpSosi,
-                                    Iso2022Kr,
-                                    Iso2022CnSimplified,
-                                    Iso2022CnTraditional};
+    const auto choices = ReloadEncodings();
     wxDialog dialog(parent, wxID_ANY, _("Reload With Encoding"), wxDefaultPosition, wxDefaultSize,
                     DialogLayout::Style(DialogLayout::Resize::Both));
     auto* contents = new wxBoxSizer(wxVERTICAL);
@@ -212,9 +124,9 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
     auto* source = new wxListBox(&dialog, wxID_ANY);
     source->SetName("Source encoding");
     AppLocalization::SetAccessibleName(*source, _("Source encoding"));
-    for (const auto encoding : choices) {
-        const auto index = source->Append(FindFileEncodingInfo(encoding).displayName);
-        if (initial == encoding) source->SetSelection(static_cast<int>(index));
+    for (const auto& info : choices) {
+        const auto index = source->Append(info.displayName);
+        if (initial == info.encoding) source->SetSelection(static_cast<int>(index));
     }
     contents->Add(source, 1, wxEXPAND | wxLEFT | wxRIGHT, dialog.FromDIP(DialogPaddingDip));
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL,
@@ -230,7 +142,7 @@ std::optional<FileEncoding> ChooseReloadEncoding(wxWindow* parent, std::optional
     dialog.CentreOnParent();
     source->SetFocus();
     if (dialog.ShowModal() != wxID_OK) return std::nullopt;
-    return choices[source->GetSelection()];
+    return choices[source->GetSelection()].encoding;
 }
 
 std::optional<EncodingChoice> ChooseCurrentEncoding(wxWindow* parent, std::optional<EncodingChoice> initial,

@@ -1,3 +1,4 @@
+#include "app/dialogs/scheme_groups.h"
 #include "app/dialogs/style_customization.h"
 #include "syntax/scheme_favorites.h"
 #include "app/dialogs/dialog_layout.h"
@@ -367,23 +368,10 @@ private:
         const auto favorites = tree_->AppendItem(root, _("Favorite Schemes"), images.Folder(), images.Folder());
         for (const auto language : FavoriteSyntaxSchemes(settings_.favoriteSchemes))
             add(favorites, language);
-        std::vector<SyntaxLanguage> languages;
-        for (const auto& definition : SyntaxCatalog())
-            if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
-                SyntaxSettingsLanguage(definition.language) == definition.language)
-                languages.push_back(definition.language);
-        std::ranges::sort(languages, [](auto first, auto second) {
-            return wxString(SyntaxSettingsSection(first)).CmpNoCase(SyntaxSettingsSection(second)) < 0;
-        });
-        wxString previous;
-        wxTreeItemId group;
-        for (auto language : languages) {
-            const auto initial = wxString(SyntaxSettingsSection(language)).Left(1).Upper();
-            if (initial != previous) {
-                group = tree_->AppendItem(root, initial, images.Folder(), images.Folder());
-                previous = initial;
-            }
-            add(group, language);
+        for (const auto& [initial, languages] : AlphabeticalSchemeGroups()) {
+            const auto group = tree_->AppendItem(root, initial, images.Folder(), images.Folder());
+            for (const auto language : languages)
+                add(group, language);
         }
         images.Install(*tree_);
         tree_->Expand(favorites);

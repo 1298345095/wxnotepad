@@ -4,11 +4,11 @@
 #include "app/editor_frame.h"
 #include "app/dialogs/search_feedback_dialog.h"
 #include "editor_test_helpers.h"
+#include "encoding_dialog_helpers.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <wx/menu.h>
-#include <wx/treectrl.h>
 #include <wx/timer.h>
 #include "native_key_helpers.h"
 #include "native_dialog_helpers.h"
@@ -59,31 +59,6 @@ void FormatOnly(EditorFrame* frame) {
             "Save writes the selected BOM and commits identity while retaining redo");
     std::puts("PASS: destination format changes preserve history and commit independent exact bytes");
 }
-class EncodingPicker final : public wxTimer {
-public:
-    int shown = 0;
-    wxString initial;
-    wxString selected = "UTF-16LE";
-    bool cancel = false;
-    EncodingPicker() { Start(40); }
-    void Notify() override {
-        for (auto* window : wxTopLevelWindows) {
-            auto* dialog = wxDynamicCast(window, wxDialog);
-            if (!dialog || !dialog->IsModal() || dialog->GetTitle() != "Select Encoding") continue;
-            ++shown;
-            auto* tree = wxDynamicCast(dialog->FindWindowByName("Current encoding", dialog), wxTreeCtrl);
-            if (!tree) {
-                dialog->EndModal(wxID_CANCEL);
-                return;
-            }
-            initial = tree->GetItemText(tree->GetSelection());
-            Require(NativeDialogs::SelectTreeLabel(*tree, selected), "requested current encoding exists in picker");
-            wxCommandEvent response(wxEVT_BUTTON, cancel ? wxID_CANCEL : wxID_OK);
-            dialog->GetEventHandler()->ProcessEvent(response);
-            return;
-        }
-    }
-};
 void Picker(EditorFrame* frame, bool native) {
     using Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory("picker.txt");
@@ -94,24 +69,23 @@ void Picker(EditorFrame* frame, bool native) {
     frame->Editor()->Send(Message::Undo);
     TestFiles::WriteBytes(path, "external");
     {
-        EncodingPicker driver;
+        auto driver = EncodingDialogs::Picker::Current("UTF-16LE");
         if (native)
             NativeKeys::Shortcut(frame, WXK_F9, false);
         else
             Command(frame, "More...");
         driver.Stop();
-        Require(driver.shown == 1 && driver.initial == "UTF-8" && frame->DocumentEncoding() == FileEncoding::Utf16Le &&
-                    !frame->DocumentHasBom() && TestEditor::Text(frame) == "live\r\n" &&
-                    frame->Editor()->Send(Message::CanRedo) && TestFiles::Bytes(path) == "external",
+        Require(driver.shown == 1 && driver.found && driver.initial == "UTF-8" &&
+                    frame->DocumentEncoding() == FileEncoding::Utf16Le && !frame->DocumentHasBom() &&
+                    TestEditor::Text(frame) == "live\r\n" && frame->Editor()->Send(Message::CanRedo) &&
+                    TestFiles::Bytes(path) == "external",
                 "More/F9 selects the live destination without reading or writing disk and keeps redo");
     }
     {
-        EncodingPicker driver;
-        driver.cancel = true;
-        driver.selected = "Simplified Chinese (GBK, GB2312)";
+        auto driver = EncodingDialogs::Picker::Current("Simplified Chinese (GBK, GB2312)", wxID_CANCEL);
         Command(frame, "More...");
         driver.Stop();
-        Require(driver.shown == 1 && driver.initial == "UTF-16LE" &&
+        Require(driver.shown == 1 && driver.found && driver.initial == "UTF-16LE" &&
                     frame->DocumentEncoding() == FileEncoding::Utf16Le && frame->GetTitle().StartsWith("*"),
                 "picker Cancel retains selected encoding and pending state");
     }
@@ -151,14 +125,13 @@ void BigEndian(EditorFrame* frame, bool native) {
                 TestFiles::Bytes(path) == "\x{fe}\x{ff}" + bytes && !frame->DocumentIsModified(),
             "Save with Original Time commits exact UTF-16BE BOM bytes");
     {
-        EncodingPicker driver;
-        driver.selected = "UTF-16BE";
+        auto driver = EncodingDialogs::Picker::Current("UTF-16BE");
         if (native)
             NativeKeys::Shortcut(frame, WXK_F9, false);
         else
             Command(frame, "More...");
         driver.Stop();
-        Require(driver.shown == 1 && driver.initial == "UTF-16BE with BOM" &&
+        Require(driver.shown == 1 && driver.found && driver.initial == "UTF-16BE with BOM" &&
                     frame->DocumentEncoding() == FileEncoding::Utf16Be && !frame->DocumentHasBom() &&
                     frame->Editor()->Send(Message::CanRedo) && TestEditor::Text(frame) == utf8,
                 "F9 selects BOM-less UTF-16BE without changing live text or redo");
@@ -167,11 +140,11 @@ void BigEndian(EditorFrame* frame, bool native) {
                 TestFiles::Bytes(renamed) == bytes && !frame->DocumentIsModified(),
             "Save As writes selected BOM-less UTF-16BE");
     {
-        EncodingPicker driver;
-        driver.selected = "UTF-16BE with BOM";
+        auto driver = EncodingDialogs::Picker::Current("UTF-16BE with BOM");
         Command(frame, "More...");
         driver.Stop();
-        Require(driver.initial == "UTF-16BE" && frame->DocumentHasBom(), "F9 offers both UTF-16BE destinations");
+        Require(driver.found && driver.initial == "UTF-16BE" && frame->DocumentHasBom(),
+                "F9 offers both UTF-16BE destinations");
     }
     Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(renamed) == "\x{fe}\x{ff}" + bytes,
             "Save adds exactly the selected UTF-16BE BOM");

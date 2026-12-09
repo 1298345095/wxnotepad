@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus, read_settings
+from support.app_package import menu_id, menus, read_settings
+from support.observed_app import Process
 
 TEXT = {
     "en": (1033, "Enable LaTe&X Input Method", "Save Settings Now", "Save Settings On Exit"),

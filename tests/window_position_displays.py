@@ -10,7 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from localization_package import Process, menu_id, read_settings
+from support.app_package import menu_id, read_settings
+from support.observed_app import Process
 from window_position_process import (
     gtk_clipboard,
     native_clipboard,

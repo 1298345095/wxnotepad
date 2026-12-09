@@ -10,9 +10,9 @@ from pathlib import Path
 from english_settings import english_settings
 from localization_layout import capture_and_check, owned_topmost
 from localization_native import Dialogs, plain
-from localization_package import Process, bundle_application, menu_id
 from resource_process import native_edit, wait_state
-from settings_process import Application
+from support.app_package import bundle_application, menu_id
+from support.observed_app import Application, Process
 
 
 def wait_for(check, message):

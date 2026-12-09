@@ -131,7 +131,7 @@ void TagSettings(EditorFrame* frame, SettingsStore& settings, bool reopen) {
         return;
     }
     const auto insertion = settings.values.autoInsertMask;
-    const auto indent = settings.values.autoIndent;
+    const auto indent = settings.values.indentation.autoIndent;
     type(true);
     Visit(frame, [](wxDialog* dialog) {
         auto* tags = Check(dialog, "Auto close HTML and XML tags");
@@ -146,7 +146,7 @@ void TagSettings(EditorFrame* frame, SettingsStore& settings, bool reopen) {
         Click(dialog->FindWindow(wxID_OK));
     });
     Require(settings.values.completion.completeOption == DisabledOptions, "OK changes only original CloseTags bit");
-    Require(settings.values.autoInsertMask == insertion && settings.values.autoIndent == indent,
+    Require(settings.values.autoInsertMask == insertion && settings.values.indentation.autoIndent == indent,
             "tag option preserves insertion and indent settings");
     type(false);
     Require(settings.Save(true), "tag option saves through shared settings store");
@@ -277,7 +277,7 @@ public:
                     });
                     Require(settings_->values.autoInsertMask == (PreservedBit | (511 ^ bit)),
                             "OK changes exactly one delivered bit");
-                    Require(!settings_->values.autoIndent && !frame->Editor()->AutoIndentEnabled(),
+                    Require(!settings_->values.indentation.autoIndent && !frame->Editor()->AutoIndentEnabled(),
                             "same Auto Indent preference changes live");
                     Typing(frame, bit, false);
                     Require(settings_->Save(true), "existing settings save succeeds");

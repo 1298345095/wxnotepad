@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "text/utf16_to_utf8.h"
 #include <string>
 #include <string_view>
 #include "UniConversion.h"
@@ -15,12 +16,6 @@ std::wstring SelectedUnits(EditorControl& editor, intptr_t start, intptr_t end) 
     UTF16FromUTF8(bytes, units.data(), units.size());
     return units;
 }
-std::string Utf8FromUnits(std::wstring_view units) {
-    std::string bytes(UTF8Length(units), '\0');
-    UTF8FromUTF16(units, bytes.data(), bytes.size());
-    return bytes;
-}
-
 bool FlushTabStop(std::wstring& output, std::wstring& spaces, wchar_t unit, wchar_t next) {
     output += spaces.size() > 1 || next == L' ' || next == L'\t' ? L'\t' : unit;
     spaces.clear();
@@ -58,7 +53,7 @@ bool EditorControl::TabsToSpaces(bool onlyIndent) {
             output += unit;
         }
     }
-    if (modified) ReplaceRangeAndSelect(start, end, Utf8FromUnits(output));
+    if (modified) ReplaceRangeAndSelect(start, end, Utf16::ToUtf8(output));
     return true;
 }
 
@@ -101,6 +96,6 @@ bool EditorControl::SpacesToTabs(bool onlyIndent) {
         }
     }
     output += spaces;
-    if (modified || output.size() != input.size()) ReplaceRangeAndSelect(start, end, Utf8FromUnits(output));
+    if (modified || output.size() != input.size()) ReplaceRangeAndSelect(start, end, Utf16::ToUtf8(output));
     return true;
 }

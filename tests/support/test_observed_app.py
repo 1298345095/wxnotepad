@@ -14,13 +14,36 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import localization_package
 import startup_multifile_process
+from support import observed_app, package_processes
 
 OWNED_PID = 1001
 OWNED_HANDLE = 123
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
+
+
+class PackageCleanup(unittest.TestCase):
+    def test_cleanup_skips_preexisting_processes_and_attaches_errors_to_initial_failure(self):
+        failure = RuntimeError("startup failed")
+        dispatcher = mock.Mock(pid=30)
+        dispatcher.poll.return_value = None
+        attached = mock.Mock()
+        attached.stop.side_effect = OSError("could not stop attached peer")
+        with (
+            mock.patch.object(package_processes, "package_pids", return_value={10, 20}),
+            mock.patch.object(package_processes, "Child") as child,
+        ):
+            child.return_value.poll.return_value = None
+            package_processes.stop_scene(
+                Path("editor"), {10}, (attached, None), failure, "cleanup", processes=(dispatcher,)
+            )
+        dispatcher.terminate.assert_called_once_with()
+        dispatcher.wait.assert_called_once_with(timeout=5)
+        child.assert_called_once_with(20)
+        child.return_value.terminate.assert_called_once_with()
+        child.return_value.wait.assert_called_once_with(timeout=5)
+        self.assertIn("could not stop attached peer", failure.__notes__[0])
 
 
 class WindowsChildLifecycle(unittest.TestCase):
@@ -40,7 +63,7 @@ class WindowsChildLifecycle(unittest.TestCase):
         self.enterContext(mock.patch.object(ctypes, "WinDLL", return_value=self.kernel, create=True))
 
     def test_available_exit_code_waits_for_signal_then_closes_once_and_caches(self):
-        child = localization_package.Child(OWNED_PID)
+        child = observed_app.Child(OWNED_PID)
         # The native capture observed exit code 0 while this handle timed out.
         self.assertIsNone(child.poll())
         self.assertIsNone(child.returncode)
@@ -67,7 +90,7 @@ class WindowsChildLifecycle(unittest.TestCase):
             mock.patch.object(ctypes, "WinError", side_effect=lambda code: OSError(code, "OpenProcess"), create=True),
         ):
             with self.assertRaises(OSError):
-                localization_package.Child(OWNED_PID)
+                observed_app.Child(OWNED_PID)
         gc.collect()
         self.kernel.CloseHandle.assert_not_called()
 
@@ -101,8 +124,8 @@ class ObservedStartupLifecycle(unittest.TestCase):
 
     def constructor(self, observation):
         return (
-            mock.patch.object(localization_package.subprocess, "Popen", side_effect=self.spawn),
-            mock.patch.object(localization_package, "wait_state", **observation),
+            mock.patch.object(observed_app.subprocess, "Popen", side_effect=self.spawn),
+            mock.patch.object(observed_app, "wait_state", **observation),
         )
 
     def test_failed_initial_observation_stops_real_child_and_closes_log(self):
@@ -110,7 +133,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
         launch, observe = self.constructor({"side_effect": expected})
         with launch, observe:
             with self.assertRaises(AssertionError) as caught:
-                localization_package.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
+                observed_app.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
         self.assertIs(caught.exception, expected)
         self.assertIsNotNone(self.owned[0].poll(), "Constructor failure must not leave the actual child running")
         self.assertTrue(self.logs[0].closed)
@@ -118,7 +141,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
     def test_success_keeps_real_child_and_log_until_explicit_stop(self):
         launch, observe = self.constructor({"return_value": {"shown": "1"}})
         with launch, observe:
-            app = localization_package.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
+            app = observed_app.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
             self.assertIsNone(app.process.poll())
             self.assertFalse(app.log.closed)
             app.stop()
@@ -130,7 +153,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
         folder = self.directory / "attached"
         folder.mkdir()
         (folder / "state").write_text("shown\t1\nbackend\tGdkWaylandDisplay\nactive\t0\n", encoding="utf-8")
-        app = localization_package.Process.attach(folder, child, lambda state: state["shown"] == "1")
+        app = observed_app.Process.attach(folder, child, lambda state: state["shown"] == "1")
         self.assertIs(app.process, child)
         self.assertIsNone(child.poll())
         self.assertEqual(app.state["active"], "0", "Attachment keeps the caller's readiness predicate")
@@ -140,11 +163,11 @@ class ObservedStartupLifecycle(unittest.TestCase):
     def test_failed_attach_keeps_live_child_for_callers_failure_capture(self):
         child = self.spawn()
         expected = AssertionError("controlled attached observation failure")
-        with mock.patch.object(localization_package, "wait_state", side_effect=expected):
+        with mock.patch.object(observed_app, "wait_state", side_effect=expected):
             with self.assertRaises(AssertionError) as caught:
-                localization_package.Process.attach(self.directory, child, lambda state: state["shown"] == "1")
+                observed_app.Process.attach(self.directory, child, lambda state: state["shown"] == "1")
         self.assertIs(caught.exception, expected)
-        context = localization_package.observation_context(self.directory, child)
+        context = observed_app.observation_context(self.directory, child)
         self.assertEqual(context["pid"], child.pid)
         self.assertIsNone(context["returncode"], "The caller retains live evidence before its existing cleanup")
 
@@ -154,10 +177,10 @@ class ObservedStartupLifecycle(unittest.TestCase):
         with (
             launch,
             observe,
-            mock.patch.object(localization_package.Application, "stop", side_effect=OSError("cleanup")),
+            mock.patch.object(observed_app.Application, "stop", side_effect=OSError("cleanup")),
         ):
             with self.assertRaises(AssertionError) as caught:
-                localization_package.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
+                observed_app.Process(Path(sys.executable), self.directory / "app", dict(os.environ))
         self.assertIs(caught.exception, expected)
         self.assertTrue(self.logs[0].closed)
         self.assertTrue(any("cleanup" in note for note in getattr(expected, "__notes__", [])))
@@ -169,10 +192,10 @@ class ObservedStartupLifecycle(unittest.TestCase):
         with (
             launch,
             observe,
-            mock.patch.object(localization_package, "observation_context", side_effect=OSError("capture"), create=True),
+            mock.patch.object(observed_app, "observation_context", side_effect=OSError("capture"), create=True),
         ):
             with self.assertRaises(AssertionError) as caught:
-                localization_package.Process(Path(sys.executable), folder, dict(os.environ))
+                observed_app.Process(Path(sys.executable), folder, dict(os.environ), capture_startup_failure=True)
         self.assertIs(caught.exception, expected)
         self.assertIsNotNone(self.owned[0].poll())
         self.assertTrue(self.logs[0].closed)
@@ -190,7 +213,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
         folder = self.directory / "window-routing-settings" / "app-002"
         with launch, observe:
             with self.assertRaises(AssertionError) as caught:
-                localization_package.Process(Path(sys.executable), folder, dict(os.environ))
+                observed_app.Process(Path(sys.executable), folder, dict(os.environ), capture_startup_failure=True)
         self.assertIs(caught.exception, expected)
         context = json.loads((folder / "startup-failure.json").read_text(encoding="utf-8"))[0]
         self.assertEqual(context["pid"], self.owned[0].pid)
@@ -222,7 +245,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
         previous = self.spawn()
         expected = AssertionError("controlled missing initial child observation")
         failed_cleanup_pids = []
-        real_terminate = localization_package.Child.terminate
+        real_terminate = observed_app.Child.terminate
 
         def fail_first_cleanup(child):
             if not failed_cleanup_pids:
@@ -246,12 +269,13 @@ class ObservedStartupLifecycle(unittest.TestCase):
             mock.patch.object(startup_multifile_process.subprocess, "Popen", side_effect=dispatch),
             mock.patch.object(startup_multifile_process, "children", side_effect=expected),
             mock.patch.object(startup_multifile_process, "package_pids", side_effect=owned_pids),
+            mock.patch.object(package_processes, "package_pids", side_effect=owned_pids),
             mock.patch.object(startup_multifile_process, "Dialogs", return_value=object()),
             mock.patch.dict(os.environ, {"WXNOTEPAD_DISPLAY_LOG_DIR": str(self.directory / "reports")}),
         ):
             if cleanup_failure:
                 stop = fail_first_cleanup if cleanup_failure == "first" else mock.Mock(side_effect=OSError("cleanup"))
-                with mock.patch.object(localization_package.Child, "terminate", autospec=True, side_effect=stop):
+                with mock.patch.object(observed_app.Child, "terminate", autospec=True, side_effect=stop):
                     with self.assertRaises(AssertionError) as caught:
                         startup_multifile_process.partial_failures(executable, working, directory_only=True)
             else:
@@ -293,7 +317,7 @@ class ObservedStartupLifecycle(unittest.TestCase):
         self.multifile(cleanup_failure="first")
 
     def test_multifile_capture_error_preserves_discovery_error_and_cleans_new_children(self):
-        with mock.patch.object(startup_multifile_process, "_retain_startup_failure", side_effect=OSError("capture")):
+        with mock.patch.object(startup_multifile_process, "retain_startup_failure", side_effect=OSError("capture")):
             self.multifile(capture_failure=True)
 
 

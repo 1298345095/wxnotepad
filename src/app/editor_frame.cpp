@@ -3,9 +3,7 @@
 #endif
 #include "app/editor_frame.h"
 #include "app/dialogs/message_layout.h"
-#include "app/tray_icon.h"
 #include "app/paste_board.h"
-#include <wx/weakref.h>
 #include <wx/app.h>
 #include <wx/settings.h>
 #include "app/new_window.h"
@@ -86,10 +84,11 @@ struct EditorFrame::FullScreenPlacement {
 
 EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTopOverride, bool startInTray,
                          InitialWindowPlacement placement)
-    : systemDefaultPosition_(placement == InitialWindowPlacement::SystemDefault),
-      editor_(CreateInitialEditor(settings)), settings_(settings), alwaysOnTopOverride_(alwaysOnTopOverride),
-      indentation_(settings ? settings->values : defaults_), wordWrap_(*editor_),
-      document_(*editor_, settings ? settings->values.encoding : EncodingOptions{},
+    : systemDefaultPosition_(placement == InitialWindowPlacement::SystemDefault), settings_(settings),
+      memoryPreferences_(settings ? nullptr : std::make_unique<OriginalSettings>()),
+      preferences_(settings ? settings->values : *memoryPreferences_), editor_(CreateInitialEditor()),
+      alwaysOnTopOverride_(alwaysOnTopOverride), indentation_(Preferences().indentation), wordWrap_(*editor_),
+      document_(*editor_, Preferences().encoding,
                 settings ? SyntaxDetectionOptions{settings->values.autoSelect, settings->values.noCgiGuess,
                                                   settings->values.noHtmlGuess,
                                                   SyntaxFromOriginalSchemeId(settings->values.defaultScheme)
@@ -97,8 +96,8 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
                                                   settings->values.schemeExtensions, settings->values.favoriteSchemes,
                                                   settings->values.noAutoDetection}
                          : SyntaxDetectionOptions{},
-                settings ? settings->values.autoSave : AutoSaveOptions{}),
-      fileWatchingOptions_(settings ? settings->values.fileWatching : FileWatchingOptions{}),
+                Preferences().autoSave),
+      fileWatchingOptions_(Preferences().fileWatching),
       fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
 #ifdef __WXGTK__
     creatingNativeFrame_ = false;
@@ -106,7 +105,7 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
 #endif
     // Establish the single editor child before preferences calculate wrapped geometry.
     Layout();
-    const auto& preferences = settings ? settings->values : defaults_;
+    const auto& preferences = Preferences();
     messageLayout_ = std::make_unique<MessageLayout>(*this, preferences.windowLayoutRTL);
 #ifdef __WXMSW__
     editor_->Send(Scintilla::Message::SetTechnology, preferences.renderingTechnology);
@@ -139,12 +138,12 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
     editor_->SetFocus();
 }
 
-EditorControl* EditorFrame::CreateInitialEditor(SettingsStore* settings) {
+EditorControl* EditorFrame::CreateInitialEditor() {
     // Two-phase creation lets the system-default override participate in the
     // native CreateWindow call, before a native window or its editor exists.
     Create(nullptr, wxID_ANY, wxString::Format(_("%s - wxnotepad"), _("Untitled")), wxDefaultPosition,
            wxSize(900, 600));
-    return new EditorControl(this, settings ? settings->values.selectOption : OriginalSettings{}.selectOption);
+    return new EditorControl(this, Preferences().selectOption);
 }
 
 #ifdef __WXMSW__
@@ -158,18 +157,7 @@ void EditorFrame::MSWGetCreateWindowCoords(const wxPoint& position, const wxSize
 #endif
 
 void EditorFrame::BindInitialWindowEvents(bool startInTray) {
-#ifdef __WXGTK__
-    if (startInTray) BindStartupTrayPaint();
-#endif
-    Bind(wxEVT_ICONIZE, [this](wxIconizeEvent& event) {
-        if (event.IsIconized() && !trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
-            MinimizeToTray();
-        else if (!event.IsIconized() && IsShown()) {
-            trayIcon_.reset();
-            trayFallback_ = false;
-        }
-        event.Skip();
-    });
+    tray_.BindEvents(startInTray);
     BindInitialShowEvent(startInTray);
     Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
 #ifdef __WXGTK__
@@ -185,33 +173,17 @@ void EditorFrame::BindInitialWindowEvents(bool startInTray) {
     });
 }
 
-#ifdef __WXGTK__
-void EditorFrame::BindStartupTrayPaint() {
-    startupPaintPending_ = true;
-    Bind(wxEVT_PAINT, [this](wxPaintEvent& event) {
-        event.Skip();
-        // GTK's initial map/configure is asynchronous. Let the first paint
-        // commit before hiding the frame or requesting native minimization.
-        if (std::exchange(startupPaintPending_, false) && trayMinimizePending_)
-            CallAfter([this] {
-                if (std::exchange(trayMinimizePending_, false)) MinimizeToTray();
-            });
-    });
-}
-#endif
-
 void EditorFrame::BindInitialShowEvent(bool startInTray) {
     // Pinned InitInstance skips startup fullscreen for /i without changing its saved policy.
     Bind(wxEVT_SHOW, [this, firstShow = !startInTray](wxShowEvent& event) mutable {
         if (event.IsShown()) {
-            if ((settings_ ? settings_->values : defaults_).transparentMode != TransparentMode::Off)
-                ApplyWindowTransparency(IsActive());
+            if (Preferences().transparentMode != TransparentMode::Off) ApplyWindowTransparency(IsActive());
 #ifdef __WXMSW__
             // Recalculate native bar metrics on the shown window before laying out
             // the editor; Layout alone retains the pre-show non-client geometry.
             CallAfter([this] { ApplyBarVisibility(); });
 #endif
-            const auto fullScreenMode = (settings_ ? settings_->values : defaults_).fullScreenMode;
+            const auto fullScreenMode = Preferences().fullScreenMode;
             if (std::exchange(firstShow, false) && (fullScreenMode & FullScreenMode_OnStartup))
                 CallAfter([this] { SetFullScreen(true); });
         }
@@ -301,8 +273,7 @@ void EditorFrame::RestoreEditorPreferences(const OriginalSettings& preferences) 
 
 void EditorFrame::BindDocumentEvents() {
     Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
-        if ((settings_ ? settings_->values : defaults_).transparentMode == TransparentMode::Inactive)
-            ApplyWindowTransparency(event.GetActive());
+        if (Preferences().transparentMode == TransparentMode::Inactive) ApplyWindowTransparency(event.GetActive());
         event.Skip();
     });
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
@@ -333,7 +304,7 @@ void EditorFrame::BindDocumentEvents() {
         WXNOTE_TRACE("close.request", "\ttarget=%p\tcan_veto=%d\tdirty=%d", static_cast<void*>(this), event.CanVeto(),
                      document_.IsModified());
         // Original WM_CLOSE minimizes; File/Tray Exit and Escape Exit bypass it.
-        if (event.CanVeto() && !explicitExit_ && (settings_ ? settings_->values : defaults_).minimizeToTray) {
+        if (event.CanVeto() && !explicitExit_ && Preferences().minimizeToTray) {
             Iconize();
             event.Veto();
             return;
@@ -345,7 +316,7 @@ void EditorFrame::BindDocumentEvents() {
         }
         SaveSettings(false);
         fileChangeMonitor_.Stop();
-        trayIcon_.reset();
+        tray_.Withdraw();
         WXNOTE_TRACE("close.destroy-deferred", "\ttarget=%p", static_cast<void*>(this));
         Destroy();
     });
@@ -359,7 +330,7 @@ void EditorFrame::BindDocumentEvents() {
 
 EditorFrame::~EditorFrame() {
     pasteBoard_.reset();
-    trayIcon_.reset();
+    tray_.Withdraw();
 #ifdef __WXGTK__
     FinishInitialWindowPosition();
 #endif
@@ -378,79 +349,19 @@ void EditorFrame::StartPasteBoard() {
 }
 
 void EditorFrame::Iconize(bool iconize) {
-    if (!iconize) {
-        RestoreFromTray(false);
-        return;
-    }
-    if (!trayFallback_ && (settings_ ? settings_->values : defaults_).minimizeToTray)
-        MinimizeToTray();
-    else
-        wxFrame::Iconize();
+    tray_.Iconize(iconize);
 }
 
 void EditorFrame::MinimizeToTray() {
-#ifdef __WXGTK__
-    if (startupPaintPending_) {
-        trayMinimizePending_ = true;
-        return;
-    }
-#endif
-    if (trayIcon_) return;
-    const wxWeakRef<EditorFrame> frame(this);
-    trayIcon_ = std::make_shared<ApplicationTrayIcon>(
-        [frame] {
-            if (frame)
-                frame->CallAfter([frame] {
-                    if (frame) frame->RestoreFromTray();
-                });
-        },
-        [frame] {
-            if (frame)
-                frame->CallAfter([frame] {
-                    if (!frame) return;
-                    frame->ExitApplication();
-                });
-        });
-    const std::weak_ptr<ApplicationTrayIcon> requested(trayIcon_);
-    trayIcon_->Publish(GetTitle(), [frame, requested](bool published) {
-        if (frame)
-            frame->CallAfter([frame, requested, published] {
-                if (frame) frame->CompleteTrayPublication(requested, published);
-            });
-    });
-}
-
-void EditorFrame::CompleteTrayPublication(const std::weak_ptr<ApplicationTrayIcon>& requested, bool published) {
-    if (!trayIcon_ || requested.lock() != trayIcon_) return;
-    if (published)
-        Hide();
-    else {
-        trayIcon_.reset();
-        trayFallback_ = true;
-        wxFrame::Iconize();
-    }
+    tray_.Minimize();
 }
 
 void EditorFrame::RestoreFromTray(bool activate) {
-#ifdef __WXGTK__
-    trayMinimizePending_ = false;
-#endif
-    const bool fromTray = static_cast<bool>(trayIcon_);
-    trayIcon_.reset();
-    trayFallback_ = false;
-    wxFrame::Iconize(false);
-    if (fromTray) {
-        Show();
-        ApplyAlwaysOnTop();
-    }
-    if (activate) {
-        Raise();
-        editor_->SetFocus();
-    }
+    tray_.Restore(activate);
 }
 
 void EditorFrame::ExitApplication() {
-    if (trayIcon_) RestoreFromTray();
+    tray_.RestoreIfPublished();
     const bool previous = std::exchange(explicitExit_, true);
     Close();
     explicitExit_ = previous;
@@ -520,7 +431,7 @@ bool EditorFrame::MSWTranslateMessage(WXMSG* message) {
     }
     // A hidden native menu receives no WM_INITMENU to refresh command state.
     // Refresh command gestures, leaving ordinary character input alone.
-    if (!(settings_ ? settings_->values : defaults_).showMenu && keyDown) {
+    if (!Preferences().showMenu && keyDown) {
         const bool functionKey = message->wParam >= VK_F1 && message->wParam <= VK_F24;
         const bool modifiedCommand = ::GetKeyState(VK_CONTROL) < 0 || ::GetKeyState(VK_MENU) < 0;
         const bool shiftedEdit =
@@ -573,7 +484,7 @@ bool EditorFrame::AlwaysOnTopActive() const {
 
 void EditorFrame::ApplyAlwaysOnTop() {
     if (!SupportsAlwaysOnTop()) return;
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     SetWindowStyleFlag(alwaysOnTopOverride_.value_or(preferences.alwaysOnTop) ? GetWindowStyleFlag() | wxSTAY_ON_TOP
                                                                               : GetWindowStyleFlag() & ~wxSTAY_ON_TOP);
 #ifdef __WXGTK__
@@ -585,7 +496,7 @@ void EditorFrame::ApplyAlwaysOnTop() {
 
 void EditorFrame::ToggleAlwaysOnTop() {
     if (!SupportsAlwaysOnTop()) return;
-    (settings_ ? settings_->values : defaults_).alwaysOnTop = !AlwaysOnTopActive();
+    Preferences().alwaysOnTop = !AlwaysOnTopActive();
     alwaysOnTopOverride_.reset();
     ApplyAlwaysOnTop();
 }
@@ -651,7 +562,7 @@ void EditorFrame::RefreshFullScreen() {
     const int padding = ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
     const int frameWidth = ::GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + padding;
     const int frameHeight = ::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + padding;
-    const auto fullScreenMode = (settings_ ? settings_->values : defaults_).fullScreenMode;
+    const auto fullScreenMode = Preferences().fullScreenMode;
     const bool hideTitle = (fullScreenMode & FullScreenMode_HideTitle) != 0;
     const int topInset = frameHeight + (hideTitle ? ::GetSystemMetricsForDpi(SM_CYCAPTION, dpi) : 0);
     const auto& bounds = monitor.rcMonitor;
@@ -679,8 +590,7 @@ bool EditorFrame::HandleEscapeKey(int modifiers) {
         editor_->Send(CallTipCancel);
     else if (FullScreenActive())
         SetFullScreen(false);
-    else if (const auto action = (settings_ ? settings_->values : defaults_).escapeFunction;
-             action == EscapeFunction::Minimize)
+    else if (const auto action = Preferences().escapeFunction; action == EscapeFunction::Minimize)
         Iconize();
     else if (action == EscapeFunction::Exit)
         ExitApplication();
@@ -688,7 +598,7 @@ bool EditorFrame::HandleEscapeKey(int modifiers) {
 }
 
 void EditorFrame::ApplyBarVisibility() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
 #ifdef __WXMSW__
     // Adapt Notepad4 89b8b36 IDM_VIEW_MENU: hide the native HMENU while
     // retaining wx's attached menu and its accelerator table.
@@ -772,7 +682,7 @@ void EditorFrame::ShowFind(bool replace) {
             [this](bool replacement) {
                 if (settings_) settings_->ClearSearchHistory(replacement);
             });
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     findDialog_->ConfigureAppearance(settings_, preferences, preferences.fonts.Scheme(document_.Language()).useCode);
     findDialog_->Present(replace, settings_ ? settings_->values.selectOption : SelectOption_Default);
 }
@@ -861,13 +771,13 @@ bool EditorFrame::ShowSearchMessage(const wxString& key, const wxString& message
 
 void EditorFrame::UpdateDocumentState() {
     if (findDialog_) {
-        auto& preferences = settings_ ? settings_->values : defaults_;
+        auto& preferences = Preferences();
         findDialog_->ConfigureAppearance(settings_, preferences,
                                          preferences.fonts.Scheme(document_.Language()).useCode);
     }
     ApplyUnicodeControlCharacter();
     const wxFileName path(document_.Path());
-    const auto format = (settings_ ? settings_->values : defaults_).pathNameFormat;
+    const auto format = Preferences().pathNameFormat;
     wxString name = _("Untitled");
     if (!titleExcerpt_.empty()) {
         // TRANSLATORS: Original IDS_TITLEEXCERPT quotation marks around a captured selection.
@@ -885,14 +795,14 @@ void EditorFrame::UpdateDocumentState() {
     // and optional read-only file/mode annotation.
     SetTitle(wxString::Format(_("%s%s%s - wxnotepad"), document_.IsModified() ? "* " : "", name, protection));
     if (pasteBoard_) SetTitle(GetTitle() + " [" + pasteBoard_->Label() + "]");
-    if (trayIcon_) trayIcon_->UpdateTitle(GetTitle());
+    tray_.UpdateTitle(GetTitle());
     const wxString encoding = DocumentEncodingLabel(document_);
     SetStatusText(encoding + (document_.HasBom() ? " (BOM)" : ""), StatusField::Encoding);
     UpdatePositionStatus();
 }
 
 void EditorFrame::ShowSyntaxScheme(bool favorite) {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     const auto language = ChooseSyntaxScheme(this, document_.Language(), preferences, favorite);
     document_.SetSyntaxDetectionOptions(
         {preferences.autoSelect, preferences.noCgiGuess, preferences.noHtmlGuess,
@@ -905,7 +815,7 @@ void EditorFrame::ShowSyntaxScheme(bool favorite) {
 }
 
 void EditorFrame::CustomizeStyles() {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     styleDialogOpen_ = true;
     CustomizeSyntaxStyles(this, document_.Language(), preferences, settings_, [this] { RefreshColorMode(); });
     styleDialogOpen_ = false;
@@ -946,15 +856,7 @@ SaveResult EditorFrame::SaveFirst(const std::optional<wxString>& destination, co
                                   SaveFileType fileType, SaveTimeMode timeMode) {
     const auto result = document_.SaveFirst(
         destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); }, fileType, timeMode);
-    if (result.status == SaveStatus::Saved) {
-        titleExcerpt_.clear();
-        RecordRecentFile();
-        indentation_.Apply(*editor_, document_.Language());
-        RefreshFileWatching();
-    }
-    UpdateWindowUI(wxUPDATE_UI_RECURSE);
-    UpdateDocumentState();
-    return result;
+    return FinishSave(result, SaveAction::First);
 }
 
 SaveResult EditorFrame::Save(const EncodingLossDecision& decideLoss, SaveTimeMode timeMode) {
@@ -965,25 +867,18 @@ SaveResult EditorFrame::Save(const EncodingLossDecision& decideLoss, SaveTimeMod
                              _("Read only file"), wxYES_NO | wxICON_WARNING, this) != wxYES)
                 return {SaveStatus::Cancelled, {}};
             const auto chosen = ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(),
-                                               {InitialFileDialogDirectory(), {}},
-                                               (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                                               (settings_ ? settings_->values : defaults_).schemeExtensions);
+                                               {InitialFileDialogDirectory(), {}}, Preferences().favoriteSchemes,
+                                               Preferences().schemeExtensions);
             if (!chosen) return SaveAs(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
             return SaveAs(chosen->path, decideLoss, chosen->type, timeMode);
         }
         const auto result =
             document_.Save(decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); }, timeMode);
-        if (result.status == SaveStatus::Saved) {
-            RecordRecentFile();
-            RefreshFileWatching();
-        }
-        UpdateDocumentState();
-        return result;
+        return FinishSave(result, SaveAction::Current);
     }
     const auto chosen =
         ChooseSaveFile(this, _("Save file"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
-                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                       (settings_ ? settings_->values : defaults_).schemeExtensions);
+                       Preferences().favoriteSchemes, Preferences().schemeExtensions);
     if (!chosen) return SaveFirst(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
     return SaveFirst(chosen->path, decideLoss, chosen->type, timeMode);
 }
@@ -992,14 +887,19 @@ SaveResult EditorFrame::SaveAs(const std::optional<wxString>& destination, const
                                SaveFileType fileType, SaveTimeMode timeMode) {
     const auto result = document_.SaveAs(
         destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); }, fileType, timeMode);
-    if (result.status == SaveStatus::Saved) {
-        titleExcerpt_.clear();
+    return FinishSave(result, SaveAction::As);
+}
+
+SaveResult EditorFrame::FinishSave(SaveResult result, SaveAction action) {
+    if (result.status == SaveStatus::Saved && action != SaveAction::Copy) {
+        if (action != SaveAction::Current) titleExcerpt_.clear();
         RecordRecentFile();
-        indentation_.Apply(*editor_, document_.Language());
-        if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;
+        if (action != SaveAction::Current) indentation_.Apply(*editor_, document_.Language());
+        if (action == SaveAction::As && fileWatchingOptions_.resetOnNewFile)
+            fileWatchingOptions_.mode = FileWatchingMode::None;
         RefreshFileWatching();
     }
-    UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    if (action != SaveAction::Current) UpdateWindowUI(wxUPDATE_UI_RECURSE);
     UpdateDocumentState();
     return result;
 }
@@ -1013,8 +913,7 @@ bool EditorFrame::UpdateFileTime() {
 SaveResult EditorFrame::SaveAs() {
     const auto chosen =
         ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
-                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                       (settings_ ? settings_->values : defaults_).schemeExtensions);
+                       Preferences().favoriteSchemes, Preferences().schemeExtensions);
     if (!chosen) return SaveAs(std::nullopt);
     return SaveAs(chosen->path, {}, chosen->type);
 }
@@ -1023,9 +922,7 @@ SaveResult EditorFrame::SaveCopy(const std::optional<wxString>& destination, con
     const auto result =
         document_.SaveCopy(destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); });
     if (result.status == SaveStatus::Saved && destination) lastSaveCopyDirectory_ = wxFileName(*destination).GetPath();
-    UpdateWindowUI(wxUPDATE_UI_RECURSE);
-    UpdateDocumentState();
-    return result;
+    return FinishSave(result, SaveAction::Copy);
 }
 
 SaveResult EditorFrame::SaveCopy() {
@@ -1039,8 +936,7 @@ SaveResult EditorFrame::SaveCopy() {
         // the filename and adds the current scheme's default extension.
         wxFileName initial(directory);
         if (!initial.GetFullName().empty() && !initial.HasExt()) {
-            const auto extensions =
-                SyntaxExtensionList(document_.Language(), (settings_ ? settings_->values : defaults_).schemeExtensions);
+            const auto extensions = SyntaxExtensionList(document_.Language(), Preferences().schemeExtensions);
             if (!extensions.empty()) initial.SetExt(extensions.front());
         }
         directory = initial.GetPath();
@@ -1048,8 +944,7 @@ SaveResult EditorFrame::SaveCopy() {
     }
     const auto chosen =
         ChooseSaveFile(this, _("Save Copy"), document_.Language(), document_.Path(), {directory, filename},
-                       (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                       (settings_ ? settings_->values : defaults_).schemeExtensions);
+                       Preferences().favoriteSchemes, Preferences().schemeExtensions);
     return SaveCopy(chosen ? std::optional<wxString>(chosen->path) : std::nullopt);
 }
 
@@ -1073,7 +968,7 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
     const auto result = document_.Load(intent, [this] {
         indentation_.Load(*editor_, document_.Language(), document_.FileVariables());
         wordWrap_.ApplyFileOverride(document_.FileVariables().wordWrap);
-        const auto& preferences = settings_ ? settings_->values : defaults_;
+        const auto& preferences = Preferences();
         editor_->Send(Scintilla::Message::SetEdgeColumn,
                       document_.FileVariables().longLinesLimit.value_or(preferences.longLinesLimit));
         // Original ReadOnlyMode_AllFile applies after successful file replacement;
@@ -1104,11 +999,11 @@ void EditorFrame::RecordRecentFile() {
     if (settings_)
         settings_->AddRecentFile(document_.Path());
     else
-        RecentFiles::Add(defaults_.recentFiles, document_.Path(), RecentFiles::MinimumCapacity);
+        RecentFiles::Add(Preferences().recentFiles, document_.Path(), RecentFiles::MinimumCapacity);
 }
 
 void EditorFrame::ShowRecentFiles() {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     if (preferences.recentFiles.empty() || !ConfirmDiscardChanges(_("Save changes to %s before opening recent files?")))
         return;
     RecentFilesDialog dialog(
@@ -1116,16 +1011,14 @@ void EditorFrame::ShowRecentFiles() {
         [this] {
             if (settings_)
                 settings_->ClearRecentFiles(document_.Path());
-            else {
-                defaults_.recentFiles.clear();
-                RecordRecentFile();
-            }
+            else
+                RecentFiles::ClearKeepingCurrent(Preferences().recentFiles, document_.Path());
         },
         [this](size_t index) {
             if (settings_)
                 settings_->RemoveRecentFile(index);
             else
-                defaults_.recentFiles.erase(defaults_.recentFiles.begin() + static_cast<std::ptrdiff_t>(index));
+                RecentFiles::RemoveAt(Preferences().recentFiles, index);
         });
     const auto selected = dialog.Choose();
     if (selected) {
@@ -1187,7 +1080,7 @@ OpenResult EditorFrame::ReloadQuickEncoding(QuickReloadEncoding encoding) {
 }
 
 wxString EditorFrame::InitialFileDialogDirectory() const {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     if (!document_.Path().empty()) return wxFileName(document_.Path()).GetPath();
     if (!preferences.defaultDirectory.empty()) {
         const auto expanded = ExpandWindowsEnvironment(preferences.defaultDirectory);
@@ -1217,9 +1110,8 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
 }
 
 OpenResult EditorFrame::Open() {
-    OpenFileDialog dialog(this, document_.Language(), document_.Path(),
-                          (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                          (settings_ ? settings_->values : defaults_).schemeExtensions);
+    OpenFileDialog dialog(this, document_.Language(), document_.Path(), Preferences().favoriteSchemes,
+                          Preferences().schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
     const auto result = Open(dialog.Choose(), std::nullopt, false);
     // Original FileLoad determines excerpt retention before the chooser supplies
@@ -1242,9 +1134,8 @@ void EditorFrame::OnDropFiles(wxDropFilesEvent& event) {
     if (IsIconized()) Iconize(false);
     std::optional<wxString> source = path;
     if (wxDirExists(path)) {
-        OpenFileDialog dialog(this, document_.Language(), document_.Path(),
-                              (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                              (settings_ ? settings_->values : defaults_).schemeExtensions);
+        OpenFileDialog dialog(this, document_.Language(), document_.Path(), Preferences().favoriteSchemes,
+                              Preferences().schemeExtensions);
         dialog.SetDirectory(path);
         source = dialog.Choose();
     }
@@ -1254,9 +1145,8 @@ void EditorFrame::OnDropFiles(wxDropFilesEvent& event) {
 }
 
 OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
-    OpenFileDialog dialog(this, document_.Language(), document_.Path(),
-                          (settings_ ? settings_->values : defaults_).favoriteSchemes,
-                          (settings_ ? settings_->values : defaults_).schemeExtensions);
+    OpenFileDialog dialog(this, document_.Language(), document_.Path(), Preferences().favoriteSchemes,
+                          Preferences().schemeExtensions);
     dialog.SetDirectory(InitialFileDialogDirectory());
     return Open(dialog.Choose(), encoding, false);
 }
@@ -1269,8 +1159,7 @@ bool EditorFrame::NewDocument() {
     wordWrap_.ApplyFileOverride(std::nullopt);
     if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;
     RefreshFileWatching();
-    editor_->Send(Scintilla::Message::SetEdgeColumn,
-                  settings_ ? settings_->values.longLinesLimit : defaults_.longLinesLimit);
+    editor_->Send(Scintilla::Message::SetEdgeColumn, Preferences().longLinesLimit);
     wrapColumn_ = 0;
     indentation_.Reset(*editor_, document_.Language());
     GetMenuBar()->Check(automaticLanguageId_, true);
@@ -1383,7 +1272,7 @@ void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bo
 }
 
 void EditorFrame::ChooseDefaultFont(bool code) {
-    auto& fonts = (settings_ ? settings_->values : defaults_).fonts;
+    auto& fonts = Preferences().fonts;
     auto& style = code ? fonts.codeStyle : fonts.textStyle;
     const auto initial = DefaultStyleFont(fonts, code);
     wxFontData data;

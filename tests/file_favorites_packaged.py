@@ -16,8 +16,9 @@ from pathlib import Path
 
 from localization_layout import capture_and_check, owned_topmost
 from localization_native import Dialogs, plain
-from localization_package import Process, bundle_application, environment, menu_id, menus, settings
 from resource_process import native_edit, process_windows, wait_state
+from support.app_package import bundle_application, environment, menu_id, menus, settings
+from support.observed_app import Process
 
 # Pinned Notepad4/Scintilla and native platform protocol values.
 BM_CLICK = 0xF5

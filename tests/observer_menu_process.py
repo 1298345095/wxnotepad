@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from resource_process import command, wait_state
-from settings_process import Application
+from support.observed_app import Application
 
 # wxWidgets' stable stock File/New command identity.
 NEW_COMMAND = 5002

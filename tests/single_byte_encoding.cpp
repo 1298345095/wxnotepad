@@ -10,7 +10,6 @@
 #include "encoding_dialog_helpers.h"
 #include <wx/wx.h>
 #include <wx/treectrl.h>
-#include <wx/listbox.h>
 #include <wx/statusbr.h>
 #include <array>
 #include <cstdio>
@@ -101,12 +100,11 @@ public:
     wxString selected;
     wxString initial;
     wxString expectedGroup;
-    bool source = false;
     bool cancel = false;
     bool found = false;
     bool defaults = false;
     int shown = 0;
-    explicit Picker(const wxString& label, bool reload = false) : selected(label), source(reload) { Start(30); }
+    explicit Picker(const wxString& label) : selected(label) { Start(30); }
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
@@ -115,12 +113,9 @@ public:
                 HandleDefaultDialog(dialog);
                 continue;
             }
-            if (dialog->GetTitle() != wxGetTranslation(source ? "Reload With Encoding" : "Select Encoding")) continue;
+            if (dialog->GetTitle() != wxGetTranslation("Select Encoding")) continue;
             ++shown;
-            if (source)
-                SelectSource(dialog);
-            else
-                SelectDestination(dialog);
+            SelectDestination(dialog);
             wxCommandEvent response(wxEVT_BUTTON, found && !cancel ? wxID_OK : wxID_CANCEL);
             dialog->GetEventHandler()->ProcessEvent(response);
             return;
@@ -140,16 +135,6 @@ private:
         } else if (shown == 2) {
             wxCommandEvent accept(wxEVT_BUTTON, wxID_OK);
             dialog->GetEventHandler()->ProcessEvent(accept);
-        }
-    }
-    void SelectSource(wxDialog* dialog) {
-        auto* list = wxDynamicCast(dialog->FindWindowByName("Source encoding", dialog), wxListBox);
-        if (!list) return;
-        if (list->GetSelection() != wxNOT_FOUND) initial = list->GetStringSelection();
-        const int index = list->FindString(selected);
-        if (index != wxNOT_FOUND) {
-            list->SetSelection(index);
-            found = true;
         }
     }
     void SelectDestination(wxDialog* dialog) {
@@ -325,8 +310,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
             const auto caret = frame->Editor()->Send(GetCurrentPos);
             const auto top = frame->Editor()->Send(GetFirstVisibleLine);
             Require(!undo && redo, "undoing the fixture's only insertion leaves Redo available before cancellation");
-            Picker driver(codec.sourceLabel, true);
-            driver.cancel = true;
+            auto driver = EncodingDialogs::Picker::Reload(codec.sourceLabel, wxID_CANCEL);
             Require(frame->ReloadWithEncoding().status == OpenStatus::Cancelled, "F8 cancellation is explicit");
             driver.Stop();
             Require(
@@ -344,7 +328,7 @@ void Pickers(EditorFrame* frame, SettingsStore& settings, bool native) {
                 "source reload begins with different source identity");
         TestFiles::WriteBytes(path, codec.bytes);
         {
-            Picker driver(codec.sourceLabel, true);
+            auto driver = EncodingDialogs::Picker::Reload(codec.sourceLabel);
             if (native)
                 NativeKeys::Shortcut(frame, WXK_F8, false);
             else

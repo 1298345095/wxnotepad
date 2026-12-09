@@ -5,7 +5,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menu_id, menus, settings, wait_child
+from support.app_package import bundle_application, environment, menu_id, menus, settings
+from support.observed_app import Process, wait_child
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("executable", type=Path)

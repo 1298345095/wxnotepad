@@ -163,14 +163,16 @@ void SchemeSettings(SettingsStore& settings) {
     SettingsStore loaded(settings.Path());
     const auto js = static_cast<size_t>(std::to_underlying(SyntaxLanguage::JavaScript));
     const auto ts = static_cast<size_t>(std::to_underlying(SyntaxLanguage::TypeScript));
-    Require(loaded.values.schemeTabs[js].tabWidth == 3 && loaded.values.schemeTabs[ts].tabWidth == 6,
+    Require(loaded.values.indentation.schemeTabs[js].tabWidth == 3 &&
+                loaded.values.indentation.schemeTabs[ts].tabWidth == 6,
             "original JS/TS sections load independently");
-    loaded.values.schemeTabs[js].tabWidth = 7;
+    loaded.values.indentation.schemeTabs[js].tabWidth = 7;
     Require(loaded.SaveSchemeTabs(SyntaxLanguage::Jsx), "JSX saves the original JavaScript section");
-    loaded.values.schemeTabs[ts].tabWidth = 8;
+    loaded.values.indentation.schemeTabs[ts].tabWidth = 8;
     Require(loaded.SaveSchemeTabs(SyntaxLanguage::Tsx), "TSX saves the original TypeScript section");
     SettingsStore reloaded(settings.Path());
-    Require(reloaded.values.schemeTabs[js].tabWidth == 7 && reloaded.values.schemeTabs[ts].tabWidth == 8,
+    Require(reloaded.values.indentation.schemeTabs[js].tabWidth == 7 &&
+                reloaded.values.indentation.schemeTabs[ts].tabWidth == 8,
             "dialect saves persist in independent canonical sections");
     std::puts("PASS: original independent JavaScript/TypeScript settings load/save through JSX/TSX aliases");
 }
@@ -178,17 +180,18 @@ void TabPrecedence(EditorFrame* frame, SettingsStore& settings, const std::files
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     TestSyntax::Command(frame, wxID_NEW);
-    settings.values.globalTabs = {9, 9, false};
-    settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::JavaScript))] = {3, 3, true,
-                                                                                                       false};
-    settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::TypeScript))] = {6, 6, false,
-                                                                                                       false};
+    settings.values.indentation.globalTabs = {9, 9, false};
+    settings.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::JavaScript))] = {
+        3, 3, true, false};
+    settings.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::TypeScript))] = {
+        6, 6, false, false};
     Choose(frame, "JSX");
     Require(editor->Send(GetTabWidth) == 3 && !editor->Send(GetUseTabs),
             "JSX inherits independent JavaScript settings");
     Choose(frame, "TSX");
     Require(editor->Send(GetTabWidth) == 6 && editor->Send(GetUseTabs), "TSX inherits independent TypeScript settings");
-    settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::JavaScript))].useGlobal = true;
+    settings.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxLanguage::JavaScript))]
+        .useGlobal = true;
     Choose(frame, "JSX");
     Require(editor->Send(GetTabWidth) == 9 && editor->Send(GetUseTabs),
             "explicit scheme inheritance uses global settings");
@@ -208,7 +211,7 @@ public:
         TestFiles::WriteBytes(ini, "[Notepad4]\n");
         settings_ = std::make_unique<SettingsStore>(TestFiles::Filename(ini));
         settings_->values = OriginalSettings{};
-        settings_->values.detectIndentation = false;
+        settings_->values.indentation.detectIndentation = false;
         settings_->values.warnLineEndings = false;
         auto* frame = new EditorFrame(settings_.get());
         frame->ShowWithoutActivating();

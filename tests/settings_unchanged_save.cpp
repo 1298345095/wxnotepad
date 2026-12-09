@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <print>
 #include <stdexcept>
 #ifdef __WXMSW__
@@ -182,24 +183,18 @@ void ExternalAndExplicit(const wxString& path, const std::filesystem::path& file
     Require(fresh.Save(true) && std::filesystem::is_regular_file(missing), "explicit F7 still creates a missing INI");
 }
 
-template <class Group, class Field, class Value>
-void PersistedPreference(const wxString& path, Group OriginalSettings::* group, Field Group::* field,
-                         const Value& value, const char* message) {
-    SettingsStore settings(path);
-    Require((settings.values.*group).*field != value, "each preference sample changes its loaded value");
-    (settings.values.*group).*field = value;
-    Require(settings.Save(false), "an isolated nested preference change is saved automatically");
-    const SettingsStore restarted(path);
-    Require((restarted.values.*group).*field == value, message);
-    const DenyRead denied(path);
-    Require(settings.Save(false), "the saved nested preference does not trigger another INI read");
-}
-
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
-    const auto check = [&]<class Group, class Field, class Value>(Group OriginalSettings::* group, Field Group::* field,
-                                                                  const Value& value, const char* message) {
-        PersistedPreference(path, group, field, value, message);
+    const auto check = [&](auto group, auto field, const auto& value, const char* message) {
+        SettingsStore settings(path);
+        auto& preference = std::invoke(group, settings.values).*field;
+        Require(preference != value, "each preference sample changes its loaded value");
+        preference = value;
+        Require(settings.Save(false), "an isolated nested preference change is saved automatically");
+        const SettingsStore restarted(path);
+        Require(std::invoke(group, restarted.values).*field == value, message);
+        const DenyRead denied(path);
+        Require(settings.Save(false), "the saved nested preference does not trigger another INI read");
     };
     check(&OriginalSettings::printing, &PrintOptions::header, PrintHeader::Blank, "print header survives restart");
     check(&OriginalSettings::printing, &PrintOptions::footer, PrintFooter::Blank, "print footer survives restart");
@@ -262,10 +257,10 @@ void PreferenceGroups(const std::filesystem::path& directory) {
           "completion acceptance keys survive restart");
     check(&OriginalSettings::completion, &WordCompletionSettings::fillUpPunctuation, wxString("@"),
           "completion punctuation survives restart");
-    check(&OriginalSettings::globalTabs, &OriginalTabs::tabWidth, 8, "global tab width survives restart");
-    check(&OriginalSettings::globalTabs, &OriginalTabs::indentWidth, 2, "global indent width survives restart");
-    check(&OriginalSettings::globalTabs, &OriginalTabs::tabsAsSpaces, true,
-          "global tabs-as-spaces preference survives restart");
+    const auto globalTabs = [](auto& values) -> auto& { return values.indentation.globalTabs; };
+    check(globalTabs, &OriginalTabs::tabWidth, 8, "global tab width survives restart");
+    check(globalTabs, &OriginalTabs::indentWidth, 2, "global indent width survives restart");
+    check(globalTabs, &OriginalTabs::tabsAsSpaces, true, "global tabs-as-spaces preference survives restart");
 }
 
 void LoadOnlyPreference(const std::filesystem::path& directory) {

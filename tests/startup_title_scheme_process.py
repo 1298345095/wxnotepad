@@ -11,11 +11,12 @@ from types import SimpleNamespace
 
 from current_file_window_process import native_alt_zero
 from localization_native import Dialogs
-from localization_package import Process, bundle_application, environment, menu_id, menus, settings, wait_child
 from resource_process import native_edit, wait_state
 from startup_csv_process import snapshot_styled_caret
 from startup_multifile_process import launch_list
 from startup_options_process import pending_start
+from support.app_package import bundle_application, environment, menu_id, menus, settings
+from support.observed_app import Process, wait_child
 
 NATIVE_OBSERVATION_TIMEOUT_SECONDS = 15  # Existing shown-application observation budget.
 

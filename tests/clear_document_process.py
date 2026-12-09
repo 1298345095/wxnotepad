@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menus
+from support.app_package import menus
+from support.observed_app import Process
 
 TEXT = {
     "en": (1033, "Clear Docu&ment", "Clear Clip&board", "Select All", "Undo", "Redo"),

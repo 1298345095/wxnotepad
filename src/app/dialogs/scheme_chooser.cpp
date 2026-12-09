@@ -1,3 +1,4 @@
+#include "app/dialogs/scheme_groups.h"
 #include "app/dialogs/scheme_chooser.h"
 #include "app/dialogs/scheme_tree_images.h"
 #include "syntax/scheme_favorites.h"
@@ -101,24 +102,10 @@ private:
         favoriteGroup_ = tree_->AppendItem(root, _("Favorite Schemes"), images_.Folder(), images_.Folder());
         for (const auto language : favorites_)
             add(favoriteGroup_, language);
-        std::vector<SyntaxLanguage> languages;
-        for (const auto& definition : SyntaxCatalog()) {
-            if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
-                SyntaxSettingsLanguage(definition.language) == definition.language)
-                languages.push_back(definition.language);
-        }
-        std::ranges::sort(languages, [](SyntaxLanguage first, SyntaxLanguage second) {
-            return wxString(SyntaxSettingsSection(first)).CmpNoCase(SyntaxSettingsSection(second)) < 0;
-        });
-        wxString previous;
-        wxTreeItemId group;
-        for (const auto language : languages) {
-            const auto initial = wxString(SyntaxSettingsSection(language)).Left(1).Upper();
-            if (initial != previous) {
-                group = tree_->AppendItem(root, initial, images_.Folder(), images_.Folder());
-                previous = initial;
-            }
-            generalItems_.emplace_back(language, add(group, language));
+        for (const auto& [initial, languages] : AlphabeticalSchemeGroups()) {
+            const auto group = tree_->AppendItem(root, initial, images_.Folder(), images_.Folder());
+            for (const auto language : languages)
+                generalItems_.emplace_back(language, add(group, language));
         }
         tree_->ExpandAll();
         tree_->SelectItem(selection);

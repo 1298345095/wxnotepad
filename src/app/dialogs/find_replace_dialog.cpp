@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/dialogs/find_replace_dialog.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/localization.h"
@@ -510,9 +511,7 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
     CloseAfterAction();
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
-        // TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
-        wxMessageBox(_("This operation can't be perfomed within a rectangular selection."), "wxnotepad",
-                     wxOK | wxICON_WARNING, IsShown() ? this : GetParent());
+        ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed) return;

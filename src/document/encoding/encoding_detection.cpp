@@ -54,7 +54,8 @@ struct OriginalEncoding {
 
 // Supported codecs share identity and names; the full original catalog above
 // also retains aliases and persisted values for unsupported codecs.
-constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
+// Retain the original positions in the Reload With Encoding list.
+constexpr auto reloadEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Utf8, 65001, "UTF-8", "UTF-8"},
     {FileEncoding::Utf16Le, 1200, "UTF-16LE", "UTF-16LE"},
     {FileEncoding::Gbk, 936, "GBK (CP936)", "CP936"},
@@ -64,7 +65,10 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::Windows1252, 1252, "Windows-1252", "CP1252"},
     {FileEncoding::Dos437, 437, "DOS-437", "CP437"},
     {FileEncoding::Windows932, 932, "Shift-JIS (CP932)", "CP932"},
+    {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
     {FileEncoding::Windows949, 949, "Windows-949 (UHC)", "CP949"},
+    {FileEncoding::Johab, 1361, "Johab", "CP1361"},
+    {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
     {FileEncoding::Windows1250, 1250, "Windows-1250", "CP1250"},
     {FileEncoding::Windows1251, 1251, "Windows-1251", "CP1251"},
     {FileEncoding::Iso8859_1, 28591, "ISO 8859-1", "CP28591"},
@@ -130,24 +134,25 @@ constexpr auto fileEncodings = std::to_array<FileEncodingInfo>({
     {FileEncoding::MacChineseTraditional, 10002, "Mac Big5", "CP10002"},
     {FileEncoding::MacJapanese, 10001, "Mac Japanese", "CP10001"},
     {FileEncoding::MacKorean, 10003, "Mac Korean", "CP10003"},
-
-    {FileEncoding::EucKr, 51949, "EUC-KR", "CP51949"},
-    {FileEncoding::Johab, 1361, "Johab", "CP1361"},
-    {FileEncoding::EucJp, 20932, "EUC-JP (CP20932)", "CP20932"},
-    {FileEncoding::Iso2022Kr, 50225, "ISO-2022-KR", "CP50225"},
-    {FileEncoding::Iso2022CnSimplified, 50227, "ISO-2022-CN(S)", "CP50227"},
-    {FileEncoding::Iso2022CnTraditional, 50229, "ISO-2022-CN(T)", "CP50229"},
-
     {FileEncoding::ChineseCns, 20000, "CNS (CP20000)", "CP20000"},
     {FileEncoding::Utf7, 65000, "UTF-7", "CP65000"},
     {FileEncoding::Hz, 52936, "HZ-GB2312", "CP52936"},
     {FileEncoding::Iso2022Jp, 50220, "ISO-2022-JP", "CP50220"},
     {FileEncoding::CsIso2022Jp, 50221, "CS ISO-2022-JP", "CP50221"},
     {FileEncoding::Iso2022JpSosi, 50222, "ISO-2022-JP SO/SI", "CP50222"},
+    {FileEncoding::Iso2022Kr, 50225, "ISO-2022-KR", "CP50225"},
+    {FileEncoding::Iso2022CnSimplified, 50227, "ISO-2022-CN(S)", "CP50227"},
+    {FileEncoding::Iso2022CnTraditional, 50229, "ISO-2022-CN(T)", "CP50229"},
 });
+constexpr auto encodingIndex = [] {
+    std::array<size_t, reloadEncodings.size()> index{};
+    for (size_t i = 0; i < reloadEncodings.size(); ++i)
+        index[static_cast<size_t>(reloadEncodings[i].encoding)] = i;
+    return index;
+}();
 static_assert([] {
-    for (size_t index = 0; index < fileEncodings.size(); ++index) {
-        if (static_cast<size_t>(std::to_underlying(fileEncodings[index].encoding)) != index) return false;
+    for (size_t id = 0; id < encodingIndex.size(); ++id) {
+        if (static_cast<size_t>(reloadEncodings[encodingIndex[id]].encoding) != id) return false;
     }
     return true;
 }());
@@ -317,7 +322,7 @@ DetectedEncoding Choice(int index, unsigned native, unsigned oem, bool systemDef
                           : index == CPI_OEM   ? oem
                           : index >= 0         ? catalog[index].codePage
                                                : 0;
-    for (const auto& info : fileEncodings) {
+    for (const auto& info : reloadEncodings) {
         // UTF-16 is selected by its catalog identity, never as a native code page.
         if (info.codePage == page && info.encoding != Utf16Le && info.encoding != Utf16Be)
             return {info.encoding, false, {}, systemDefault, index == CPI_OEM};
@@ -533,8 +538,12 @@ std::optional<DetectedEncoding> DetectSignatureEncoding(std::string_view bytes,
 }
 } // namespace
 
+std::span<const FileEncodingInfo> ReloadEncodings() {
+    return reloadEncodings;
+}
+
 const FileEncodingInfo& FindFileEncodingInfo(FileEncoding encoding) {
-    return fileEncodings[static_cast<size_t>(std::to_underlying(encoding))];
+    return reloadEncodings[encodingIndex[static_cast<size_t>(encoding)]];
 }
 
 bool IsSevenBitFileEncoding(FileEncoding encoding) {

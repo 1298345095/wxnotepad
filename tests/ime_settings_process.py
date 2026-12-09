@@ -6,7 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus, read_settings, wait_child
+from support.app_package import menu_id, menus, read_settings
+from support.observed_app import Process, wait_child
 
 TEXT = {
     "en": (1033, "Use &Inline Mode IME", "Save Settings Now", "Restart"),

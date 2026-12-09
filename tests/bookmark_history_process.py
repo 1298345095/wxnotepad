@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from english_settings import english_settings
-from settings_process import Application
+from support.observed_app import Application
 
 
 def state(app, bookmark, history):

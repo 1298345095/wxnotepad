@@ -8,7 +8,7 @@ import sys
 from ctypes import wintypes as w
 from pathlib import Path
 
-from localization_package import wait_child
+from support.observed_app import wait_child
 
 COINIT_APARTMENTTHREADED = 0x2
 COINIT_DISABLE_OLE1DDE = 0x4

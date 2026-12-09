@@ -9,8 +9,8 @@ from pathlib import Path
 
 from editor_rtl_startup import FILE_BYTES, Native, record
 from localization_layout import screenshot_windows
-from localization_package import menu_id, menus
 from style_theme_process import ThemeAcceptance
+from support.app_package import menu_id, menus
 from temporary_directory import TemporaryDirectory
 
 GWL_EXSTYLE = -20

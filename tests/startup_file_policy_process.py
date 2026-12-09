@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 
 from localization_native import Dialogs
-from localization_package import bundle_application, environment, menu_id, menus, read_settings, settings
 from resource_process import native_edit, wait_state
 from startup_multifile_process import launch_list
-from startup_options_process import finish_start, pending_start, start, summary, unreadable
+from startup_options_process import finish_start, native_ansi_page, pending_start, start, summary, unreadable
+from support.app_package import bundle_application, environment, menu_id, menus, read_settings, settings
 
 LANGUAGES = {"en": 1033, "zh_CN": 2052, "zh_TW": 1028}
 ERROR_TITLES = {"en": "Could not open file", "zh_CN": "无法打开文件", "zh_TW": "無法開啟檔案"}
@@ -43,6 +43,40 @@ def quiet_create(executable, root):
         "PASS: quiet creation, independent empty bytes, document identity/current encoding/clean undo history",
         flush=True,
     )
+
+
+def ansi_empty_files(executable, root):
+    # Keep a legacy ANSI identity observable when the empty document's scheme is applied.
+    settings(executable.parent / "Notepad4.ini", 1033, "LoadANSIasUTF8=0\nLoadASCIIasUTF8=0\n")
+    env = environment(executable, root / "children")
+    options = ("-q", "-e", "ANSI")
+    page = native_ansi_page()
+
+    def check(app, path, created):
+        assert Path(app.state["document_path"]) == path and path.read_bytes() == b"", summary(app.state)
+        assert app.state["encoding"] == ("UTF-8" if page == 65001 else f"CP{page}"), summary(app.state)
+        status = [text for key, text in app.state.items() if key.startswith("status.") and key.endswith(".text")]
+        assert status and any(text.startswith("ANSI (") for text in status) == (created and page != 65001), (
+            path,
+            status,
+        )
+
+    for created in (True, False):
+        case = "created" if created else "existing"
+        startup = root / f"startup-{case}.txt"
+        routed = root / f"routed-{case}.txt"
+        if not created:
+            startup.touch()
+            routed.touch()
+        app = start(executable, root / f"startup-{case}", env, arguments=("-n", *options, str(startup)), cwd=root)
+        try:
+            check(app, startup, created)
+            subprocess.run([executable, "-r", *options, str(routed)], cwd=root, env=env, check=True, timeout=10)
+            app.send("snapshot")
+            check(app, routed, created)
+            app.close()
+        finally:
+            app.stop()
 
 
 def external_write(target, data):
@@ -608,6 +642,7 @@ def main():
         "--scenario",
         choices=(
             "quiet",
+            "ansi-empty",
             "quiet-matrix",
             "quiet-errors",
             "watch",
@@ -636,6 +671,7 @@ def main():
         else:
             {
                 "quiet": quiet_create,
+                "ansi-empty": ansi_empty_files,
                 "watch": monitoring,
                 "watch-persistence": watch_persistence,
                 "route-error": routed_creation_failure,

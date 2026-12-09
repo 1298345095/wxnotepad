@@ -1,5 +1,6 @@
 // Native routing follows Notepad4 89b8b36 ActivatePrevInst/ActivatePrevWindow.
 #include "app/window_routing.h"
+#include "app/window_request.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include <wx/app.h>
@@ -27,40 +28,6 @@
 #endif
 
 namespace {
-constexpr size_t MaximumPacketBytes = 1024 * 1024;
-constexpr int SearchRegex = 1;
-constexpr int SearchBackslashes = 2;
-constexpr int SearchBackward = 4;
-constexpr int SearchPresent = 8;
-constexpr int SearchAllFlags = SearchPresent | SearchRegex | SearchBackslashes | SearchBackward;
-
-// Field order is the wire contract emitted by EncodeRequest.
-namespace RequestField {
-enum : size_t {
-    Command,
-    Path,
-    Encoding,
-    Scheme,
-    Source,
-    ReadOnly,
-    Line,
-    Column,
-    OrdinaryFile,
-    InitialLine,
-    InitialColumn,
-    InitialColumnType,
-    StartupId,
-    CurrentEncoding,
-    EndOfLine,
-    SearchQuery,
-    SearchFlags,
-    QuietCreate,
-    ChangeNotify,
-    TitleExcerpt,
-    Count
-};
-} // namespace RequestField
-
 enum class ReceiverState { Unavailable = 0, Available = 1, Busy = 2 };
 enum class DeliveryReply {
     Unacknowledged = 0,
@@ -95,138 +62,6 @@ DeliveryReply DecodeReply(long long value) {
     default:
         return DeliveryReply::Unacknowledged;
     }
-}
-
-wxString EncodeRequest(const WindowRequest& request) {
-    const auto path = request.startup.utf8_string();
-    const auto startup = request.startupId.utf8_string();
-    const auto query = request.search ? request.search->query.utf8_string() : std::string{};
-    const int searchFlags = request.search ? SearchPresent | (request.search->regularExpression ? SearchRegex : 0) |
-                                                 (request.search->transformBackslashes ? SearchBackslashes : 0) |
-                                                 (request.search->backward ? SearchBackward : 0)
-                                           : 0;
-
-    const auto excerpt = request.titleExcerpt.value_or(wxString{}).utf8_string();
-    wxString source;
-    if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(request.source))
-        source = "ANSI";
-    else if (const auto* encoding = std::get_if<EncodingChoice>(&request.source))
-        source = wxString::Format("%d", EncodingSetting(*encoding));
-    return "open\n" + wxBase64Encode(path.data(), path.size()) + "\n" +
-           (request.encoding ? wxString::Format("%d", EncodingSetting(*request.encoding)) : wxString{}) + "\n" +
-           (request.scheme ? wxString::Format("%d", std::to_underlying(*request.scheme)) : wxString{}) + "\n" + source +
-           wxString::Format("\n%d\n%lld\n%lld\n%d\n", request.readOnly, static_cast<long long>(request.line),
-                            static_cast<long long>(request.column), request.ordinaryFile) +
-           (request.initialLocation
-                ? wxString::Format("%lld\n%lld\n%u", static_cast<long long>(request.initialLocation->line),
-                                   static_cast<long long>(request.initialLocation->column),
-                                   request.initialLocation->columnType)
-                : wxString("\n\n")) +
-           "\n" + wxBase64Encode(startup.data(), startup.size()) + "\n" +
-           (request.currentEncoding ? wxString::Format("%d", EncodingSetting(*request.currentEncoding)) : wxString{}) +
-           "\n" + (request.eol ? wxString::Format("%d", std::to_underlying(*request.eol)) : wxString{}) + "\n" +
-           wxBase64Encode(query.data(), query.size()) + "\n" + wxString::Format("%d", searchFlags) +
-           wxString::Format("\n%d\n", request.quietCreate) +
-           (request.changeNotify ? wxString::Format("%d", *request.changeNotify) : wxString{}) + "\n" +
-           wxBase64Encode(excerpt.data(), excerpt.size());
-}
-
-bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
-    if ((parts[RequestField::ReadOnly] != "0" && parts[RequestField::ReadOnly] != "1") ||
-        (parts[RequestField::OrdinaryFile] != "0" && parts[RequestField::OrdinaryFile] != "1"))
-        return false;
-    request.readOnly = parts[RequestField::ReadOnly] == "1";
-    request.ordinaryFile = parts[RequestField::OrdinaryFile] == "1";
-    wxLongLong_t line = 0, column = 0;
-    if (!parts[RequestField::Line].ToLongLong(&line) || !parts[RequestField::Column].ToLongLong(&column)) return false;
-    request.line = static_cast<Scintilla::Position>(line);
-    request.column = static_cast<Scintilla::Position>(column);
-    if (!parts[RequestField::InitialLine].empty()) {
-        unsigned long type = 0;
-        if (!parts[RequestField::InitialLine].ToLongLong(&line) ||
-            !parts[RequestField::InitialColumn].ToLongLong(&column) ||
-            !parts[RequestField::InitialColumnType].ToULong(&type) || type > std::numeric_limits<unsigned>::max())
-            return false;
-        request.initialLocation =
-            InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};
-    } else if (!parts[RequestField::InitialColumn].empty() || !parts[RequestField::InitialColumnType].empty())
-        return false;
-    return true;
-}
-
-std::optional<EncodingChoice> DecodeEncodingSetting(const wxString& text) {
-    long setting = 0;
-    if (!text.ToLong(&setting) || setting < std::numeric_limits<int>::min() ||
-        setting > std::numeric_limits<int>::max())
-        return std::nullopt;
-    return DefaultEncodingChoice(static_cast<int>(setting));
-}
-
-bool DecodeRequestEncoding(const wxArrayString& parts, WindowRequest& request) {
-    if (!parts[RequestField::Encoding].empty()) {
-        request.encoding = DecodeEncodingSetting(parts[RequestField::Encoding]);
-        if (!request.encoding) return false;
-    }
-    if (!parts[RequestField::CurrentEncoding].empty()) {
-        request.currentEncoding = DecodeEncodingSetting(parts[RequestField::CurrentEncoding]);
-        if (!request.currentEncoding) return false;
-    }
-    if (!parts[RequestField::EndOfLine].empty()) {
-        long mode = 0;
-        if (!parts[RequestField::EndOfLine].ToLong(&mode) || mode < std::to_underlying(Scintilla::EndOfLine::CrLf) ||
-            mode > std::to_underlying(Scintilla::EndOfLine::Lf))
-            return false;
-        request.eol = static_cast<Scintilla::EndOfLine>(mode);
-    }
-    if (!parts[RequestField::Scheme].empty()) {
-        unsigned long scheme = 0;
-        if (!parts[RequestField::Scheme].ToULong(&scheme) || scheme >= std::to_underlying(SyntaxLanguage::Count))
-            return false;
-        request.scheme = static_cast<SyntaxLanguage>(scheme);
-    }
-    if (parts[RequestField::Source] == "ANSI")
-        request.source = DocumentLoad::NativeAnsiSource{};
-    else if (!parts[RequestField::Source].empty()) {
-        const auto source = DecodeEncodingSetting(parts[RequestField::Source]);
-        if (!source) return false;
-        request.source = *source;
-    }
-    return true;
-}
-
-std::optional<WindowRequest> DecodeRequest(const wxString& packet) {
-    if (packet.length() > MaximumPacketBytes) return std::nullopt;
-    const auto parts = wxSplit(packet, '\n', '\0');
-    if (parts.size() != RequestField::Count || parts[RequestField::Command] != "open") return std::nullopt;
-    const auto path = wxBase64Decode(parts[RequestField::Path]);
-    WindowRequest request;
-    request.startup = wxString::FromUTF8(static_cast<const char*>(path.GetData()), path.GetDataLen());
-    if (!DecodeRequestEncoding(parts, request)) return std::nullopt;
-    if (!DecodeRequestLocation(parts, request) ||
-        (parts[RequestField::QuietCreate] != "0" && parts[RequestField::QuietCreate] != "1"))
-        return std::nullopt;
-    request.quietCreate = parts[RequestField::QuietCreate] == "1";
-    if (!parts[RequestField::ChangeNotify].empty()) {
-        if (parts[RequestField::ChangeNotify] != "0" && parts[RequestField::ChangeNotify] != "1") return std::nullopt;
-        request.changeNotify = parts[RequestField::ChangeNotify] == "1";
-    }
-    const auto startup = wxBase64Decode(parts[RequestField::StartupId]);
-    request.startupId = wxString::FromUTF8(static_cast<const char*>(startup.GetData()), startup.GetDataLen());
-    if (parts[RequestField::SearchFlags] != "0") {
-        long flags = 0;
-        if (!parts[RequestField::SearchFlags].ToLong(&flags) || flags < SearchPresent || flags > SearchAllFlags)
-            return std::nullopt;
-        const auto query = wxBase64Decode(parts[RequestField::SearchQuery]);
-        request.search =
-            StartupSearch{wxString::FromUTF8(static_cast<const char*>(query.GetData()), query.GetDataLen()),
-                          (flags & SearchRegex) != 0, (flags & SearchBackslashes) != 0, (flags & SearchBackward) != 0};
-    }
-    if (request.startup.find('\0') != wxString::npos ||
-        (request.startup.empty() ? !request.search.has_value() : !wxFileName(request.startup).IsAbsolute()))
-        return std::nullopt;
-    const auto excerpt = wxBase64Decode(parts[RequestField::TitleExcerpt]);
-    request.titleExcerpt = wxString::FromUTF8(static_cast<const char*>(excerpt.GetData()), excerpt.GetDataLen());
-    return request;
 }
 
 bool SameFile(const wxString& first, const wxString& second) {
@@ -408,7 +243,8 @@ struct WindowRouting::Impl final : wxEvtHandler {
         }
         if (self && message == WM_COPYDATA) {
             const auto* packet = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
-            if (!packet || packet->dwData != PacketVersion || !packet->lpData || packet->cbData > MaximumPacketBytes)
+            if (!packet || packet->dwData != PacketVersion || !packet->lpData ||
+                packet->cbData > WindowRequestProtocol::MaximumPacketBytes)
                 return std::to_underlying(DeliveryReply::Unacknowledged);
             return std::to_underlying(
                 self->Handle(wxString::FromUTF8(static_cast<const char*>(packet->lpData), packet->cbData)));
@@ -496,7 +332,7 @@ struct WindowRouting::Impl final : wxEvtHandler {
         if (state != ReceiverState::Available)
             return state == ReceiverState::Busy ? DeliveryReply::Busy : DeliveryReply::Closing;
         const bool activate = command.StartsWith("activate\n");
-        const auto request = activate ? std::optional<WindowRequest>{} : DecodeRequest(command);
+        const auto request = activate ? std::optional<WindowRequest>{} : WindowRequestProtocol::Decode(command);
         if (!activate && !request) return DeliveryReply::Unacknowledged;
         wxString startupId;
         if (activate) {
@@ -578,7 +414,7 @@ WindowRouting::Result WindowRouting::Route(const WindowRequest& request, bool re
     }
     const wxString command = (sameFile || request.startup.empty()) && !request.search
                                  ? "activate\n" + wxBase64Encode(startup.data(), startup.size())
-                                 : EncodeRequest(forwarded);
+                                 : WindowRequestProtocol::Encode(forwarded);
     const wxLogNull noGuiLog;
 #ifdef __WXMSW__
     std::vector<HWND> windows;

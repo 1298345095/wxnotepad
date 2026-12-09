@@ -5,7 +5,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, bundle_application, environment, menus, settings
+from support.app_package import bundle_application, environment, menus, settings
+from support.observed_app import Process
 
 TEXT = {
     "en": (

@@ -543,7 +543,7 @@ class Dialogs:
         # Open the actual F12 menu command through the serialized observer.
         # Its acknowledgement follows the complete callback, including menu UI
         # updates after the modal dialog closes. Tree snapshots are read-only.
-        from localization_package import menus
+        from support.app_package import menus
 
         choose = next(identity for identity, item in menus(app.state).items() if item["path"] == "4/0")
         app.sequence += 1

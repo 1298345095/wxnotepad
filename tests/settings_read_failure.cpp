@@ -24,7 +24,7 @@ public:
         if (chmod(path.c_str(), S_IWUSR) != 0) return 2;
 #endif
         settings.values.wordWrap = false;
-        settings.values.schemeTabs[0].tabWidth = 7;
+        settings.values.indentation.schemeTabs[0].tabWidth = 7;
         const bool saved = settings.Save(false);
         const bool explicitSaved = settings.Save(true);
         const bool suppressed = settings.SuppressMessage("OwnedWarning");

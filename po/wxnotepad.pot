@@ -5510,15 +5510,15 @@ msgstr ""
 msgid "The desktop link could not be created."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document contains invalid UTF-8."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document could not be encoded as UTF-16BE."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The document could not be encoded as UTF-16LE."
 msgstr ""
 
@@ -5526,28 +5526,28 @@ msgstr ""
 msgid "The favorite was added successfully."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file could not be decoded with the selected Chinese encoding."
 msgstr ""
 
 #. TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file could not be decoded with the selected Japanese or Korean encoding."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid GBK (CP936). The document was not changed."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-16BE."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-16LE."
 msgstr ""
 
-#: src/document/document_session.cpp
+#: src/document/encoding/document_codec.cpp
 msgid "The file is not valid UTF-8. No other encoding was assumed."
 msgstr ""
 
@@ -5587,8 +5587,7 @@ msgid "This document already has a file name."
 msgstr ""
 
 #. TRANSLATORS: Original Notepad4 89b8b36 IDS_SELRECT; keep the original English spelling.
-#: src/app/dialogs/find_replace_dialog.cpp
-#: src/app/editor_frame_edit_commands.cpp
+#: src/app/dialogs/selection_warning.h
 msgid "This operation can't be perfomed within a rectangular selection."
 msgstr ""
 
@@ -5596,11 +5595,7 @@ msgstr ""
 msgid "This operation can't be performed (lines too long)."
 msgstr ""
 
-#: src/app/calculate_expression.cpp
-#: src/app/dialogs/enclose_selection_dialog.cpp
-#: src/app/dialogs/insert_tag_dialog.cpp
-#: src/app/dialogs/modify_lines_dialog.cpp src/app/editor_frame_commands.cpp
-#: src/app/editor_frame_edit_commands.cpp src/app/editor_frame_shortcuts.cpp
+#: src/app/dialogs/selection_warning.h
 msgid "This operation can't be performed within a rectangular selection."
 msgstr ""
 

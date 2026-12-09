@@ -2,6 +2,7 @@
 
 #include "settings/original_settings_constants.h"
 #include <wx/string.h>
+#include <optional>
 #include <vector>
 
 namespace RecentFiles {
@@ -9,6 +10,8 @@ enum class PathKind { File, Directory };
 inline constexpr int MinimumCapacity = OriginalSettingLimits::MinRecentFiles;
 bool Equal(const wxString& left, const wxString& right);
 void Add(std::vector<wxString>& history, const wxString& path, int capacity);
+void ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath);
+std::optional<wxString> RemoveAt(std::vector<wxString>& history, size_t index);
 wxString ExpandPath(wxString path);
 wxString PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind = PathKind::File);
 } // namespace RecentFiles

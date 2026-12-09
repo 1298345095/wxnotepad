@@ -1,0 +1,82 @@
+#include "app/window_request.h"
+#include <cstdio>
+#include <type_traits>
+
+namespace {
+static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, FileEncoding>);
+static_assert(!std::is_assignable_v<WindowRequest::SourceEncoding&, QuickReloadEncoding>);
+
+bool ExplicitSource() {
+    WindowRequest request;
+    request.source = EncodingChoice(FileEncoding::Windows949);
+    request.search = StartupSearch{};
+    const wxString packet = "open\n\n\n\n949\n0\n0\n0\n0\n\n\n\n\n\n\n\n8\n0\n\n";
+    const auto decoded = WindowRequestProtocol::Decode(packet);
+    return WindowRequestProtocol::Encode(request) == packet && decoded &&
+           std::get<EncodingChoice>(decoded->LoadSource()) == EncodingChoice(FileEncoding::Windows949);
+}
+
+bool FileRequest() {
+    WindowRequest request;
+#ifdef __WXMSW__
+    request.startup = L"C:\\\u8d44\u6599.txt";
+    const wxString path = "Qzpc6LWE5paZLnR4dA==";
+#else
+    request.startup = L"/\u8d44\u6599.txt";
+    const wxString path = "L+i1hOaWmS50eHQ=";
+#endif
+    request.encoding = EncodingChoice(FileEncoding::Windows932);
+    request.scheme = SyntaxLanguage::Python;
+    request.source = DocumentLoad::NativeAnsiSource{};
+    request.readOnly = true;
+    request.line = 24;
+    request.column = 7;
+    request.ordinaryFile = true;
+    request.initialLocation = InitialLocation{9, 5, 2};
+    request.startupId = "app-42";
+    request.currentEncoding = EncodingChoice(FileEncoding::Windows949);
+    request.eol = Scintilla::EndOfLine::Lf;
+    request.quietCreate = true;
+    request.changeNotify = false;
+    request.titleExcerpt = L"\u6807\u9898";
+    const wxString packet =
+        "open\n" + path + "\n932\n2\nANSI\n1\n24\n7\n1\n9\n5\n2\nYXBwLTQy\n949\n2\n\n0\n1\n0\n5qCH6aKY";
+    const auto decoded = WindowRequestProtocol::Decode(packet);
+    return WindowRequestProtocol::Encode(request) == packet && decoded && decoded->startup == request.startup &&
+           decoded->encoding == request.encoding && decoded->scheme == request.scheme &&
+           std::holds_alternative<DocumentLoad::NativeAnsiSource>(decoded->source) && decoded->readOnly &&
+           decoded->line == 24 && decoded->column == 7 && decoded->ordinaryFile && decoded->initialLocation &&
+           decoded->initialLocation->line == 9 && decoded->initialLocation->column == 5 &&
+           decoded->initialLocation->columnType == 2 && decoded->startupId == "app-42" &&
+           decoded->currentEncoding == request.currentEncoding && decoded->eol == request.eol && !decoded->search &&
+           decoded->quietCreate && decoded->changeNotify == false && decoded->titleExcerpt == request.titleExcerpt;
+}
+
+bool FilelessSearch() {
+    WindowRequest request;
+    request.search = StartupSearch{L"\u67e5\u627e\n", true, false, true};
+    const wxString packet = "open\n\n\n\n\n0\n0\n0\n0\n\n\n\n\n\n\n5p+l5om+Cg==\n13\n0\n\n";
+    const auto decoded = WindowRequestProtocol::Decode(packet);
+    return WindowRequestProtocol::Encode(request) == packet && decoded && decoded->startup.empty() &&
+           !decoded->initialLocation && !decoded->changeNotify && decoded->search &&
+           decoded->search->query == request.search->query && decoded->search->regularExpression &&
+           !decoded->search->transformBackslashes && decoded->search->backward &&
+           !WindowRequestProtocol::Decode(packet + "\n");
+}
+} // namespace
+
+int main() {
+    if (!ExplicitSource()) {
+        std::fputs("Explicit source encoding differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    if (!FileRequest()) {
+        std::fputs("File request differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    if (!FilelessSearch()) {
+        std::fputs("Fileless search differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    return 0;
+}

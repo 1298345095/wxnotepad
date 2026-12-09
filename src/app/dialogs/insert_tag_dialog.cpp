@@ -1,3 +1,4 @@
+#include "app/dialogs/selection_warning.h"
 #include "app/dialogs/insert_tag_dialog.h"
 #include "app/dialogs/dialog_layout.h"
 #include "app/dialogs/win_edit_input.h"
@@ -60,9 +61,7 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor) {
         auto after = closing->GetValue();
         before.Replace("\n", "\r\n");
         after.Replace("\n", "\r\n");
-        if (!editor.EncloseSelection(before, after))
-            wxMessageBox(_("This operation can't be performed within a rectangular selection."), "wxnotepad",
-                         wxOK | wxICON_WARNING, &dialog);
+        if (!editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
         dialog.EndModal(wxID_OK);
     };
     dialog.Bind(wxEVT_BUTTON, [accept](wxCommandEvent&) { accept(); }, wxID_OK);

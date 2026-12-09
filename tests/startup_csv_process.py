@@ -9,9 +9,10 @@ from pathlib import Path
 
 from csv_process import accept, checked, select_radio
 from localization_native import Dialogs
-from localization_package import Process, bundle_application, environment, menu_id, settings, wait_child
 from resource_process import native_edit, wait_state
 from startup_options_process import pending_start
+from support.app_package import bundle_application, environment, menu_id, settings
+from support.observed_app import Process, wait_child
 
 STYLED_SNAPSHOT_TIMEOUT_SECONDS = 15  # The existing app-observation timeout.
 

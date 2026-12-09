@@ -58,5 +58,4 @@ private:
     std::vector<wxString> ReadRecentFiles() const;
     void WriteRecentFiles(const std::vector<wxString>& history);
     void WriteHistory(const wxString& sectionName, const std::vector<wxString>& history);
-    void WriteSchemeTabs(size_t index);
 };

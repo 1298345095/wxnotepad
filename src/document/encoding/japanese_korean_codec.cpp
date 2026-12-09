@@ -5,9 +5,6 @@
 #include "document/encoding/wx_conversion.h"
 #include "UniConversion.h"
 #include <wx/strconv.h>
-#ifdef __WXMSW__
-#include <windows.h>
-#endif
 
 namespace {
 #ifndef __WXMSW__
@@ -58,16 +55,9 @@ std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEnco
     if (encoding == FileEncoding::EucKr || encoding == FileEncoding::Johab)
         return DecodeKoreanMultibyte(bytes, encoding, strict);
     using namespace EncodingConversion;
-    if (bytes.empty()) return std::string{};
     const bool japanese = encoding == FileEncoding::Windows932;
 #ifdef __WXMSW__
-    const UINT page = japanese ? 932 : 949;
-    const int count = static_cast<int>(bytes.size());
-    const DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
-    const int size = MultiByteToWideChar(page, flags, bytes.data(), count, nullptr, 0);
-    if (!size) return std::nullopt;
-    std::wstring text(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(page, flags, bytes.data(), count, text.data(), size);
+    return DecodeWindowsCodePage(bytes, japanese ? 932 : 949, strict);
 #else
     const auto& converter = JapaneseKoreanConverter(japanese);
     std::wstring text;
@@ -88,33 +78,20 @@ std::optional<std::string> DecodeJapaneseKorean(std::string_view bytes, FileEnco
             text += japanese ? L'\u30fb' : L'?';
         offset += width;
     }
-#endif
     return FromWide(wxMBConvUTF8(), text);
+#endif
 }
 
 LegacyEncoded EncodeJapaneseKorean(std::string_view utf8, FileEncoding encoding) {
     if (encoding == FileEncoding::EucKr || encoding == FileEncoding::Johab)
         return EncodeKoreanMultibyte(utf8, encoding);
     using namespace EncodingConversion;
-    // DocumentSession validates UTF-8 before reaching legacy encoders.
-    const auto text = ToWide(wxMBConvUTF8(), utf8).value();
-    if (text.empty()) return {{}, false};
     const bool japanese = encoding == FileEncoding::Windows932;
 #ifdef __WXMSW__
-    const UINT page = japanese ? 932 : 949;
-    BOOL loss = FALSE;
-    // Like the original, retain the no-best-fit output when substitution occurs;
-    // only a lossless pass is followed by the zero-flags conversion.
-    constexpr size_t MaximumEncodedBytesPerUtf8Byte = 2;
-    std::string bytes(utf8.size() * MaximumEncodedBytesPerUtf8Byte, '\0');
-    const int capacity = static_cast<int>(bytes.size());
-    const int count = static_cast<int>(text.size());
-    int written =
-        WideCharToMultiByte(page, WC_NO_BEST_FIT_CHARS, text.data(), count, bytes.data(), capacity, nullptr, &loss);
-    if (!loss) written = WideCharToMultiByte(page, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
-    bytes.resize(static_cast<size_t>(written));
-    return {bytes, loss != FALSE};
+    return EncodeWindowsNoBestFit(utf8, japanese ? 932 : 949);
 #else
+    // DocumentSession validates UTF-8 before reaching legacy encoders.
+    if (ToWide(wxMBConvUTF8(), utf8).value().empty()) return {{}, false};
     const auto& converter = JapaneseKoreanConverter(japanese);
     LegacyEncoded result{{}, false};
     for (size_t offset = 0; offset < utf8.size();) {

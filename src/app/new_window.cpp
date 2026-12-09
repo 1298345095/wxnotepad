@@ -4,7 +4,7 @@
 #include "app/dialogs/document_dialogs.h"
 #include "app/native_launch.h"
 #include "app/windows_elevation.h"
-#include "app/window_routing.h"
+#include "app/window_request.h"
 #include "editor/editor_control.h"
 #include "editor/title_excerpt.h"
 #include "settings/settings_store.h"
@@ -93,7 +93,7 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
     if (request.ordinaryFile && wxDirExists(path)) {
         // Pinned WM_COPYDATA chooses a file before FileLoad asks whether to
         // save the current document. Cancelling the chooser leaves it intact.
-        const auto& preferences = settings_ ? settings_->values : defaults_;
+        const auto& preferences = Preferences();
         OpenFileDialog dialog(this, request.scheme.value_or(document_.EffectiveLanguage()), {},
                               preferences.favoriteSchemes, preferences.schemeExtensions);
         dialog.SetDirectory(path);
@@ -113,17 +113,16 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
 }
 
 OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wxString& path) {
-    auto source = request.source;
+    bool newlyCreated = false;
     if (request.ordinaryFile && !wxFileExists(path) && !wxDirExists(path)) {
         const auto creation = ConfirmCreateMissingFile(this, path, request.quietCreate);
         if (creation != MissingFileResult::Created)
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
-        if (std::holds_alternative<DocumentLoad::NativeAnsiSource>(source)) {
-            if (const auto native = NativeEncodingChoice()) source = *native;
-        }
+        newlyCreated = true;
     }
-    const auto result = OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line,
-                                            request.column, {source, request.changeNotify, std::nullopt});
+    const auto result =
+        OpenRestartDocument(path, request.encoding, request.scheme, request.readOnly, request.line, request.column,
+                            {request.LoadSource(newlyCreated), request.changeNotify, std::nullopt});
     if (result.status == OpenStatus::Opened) {
         ApplyStartupFormat(request);
         if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);
@@ -148,7 +147,7 @@ void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
 }
 
 bool EditorFrame::OpenInNewWindow() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return false;
     if (LaunchWindow(true)) return true;
@@ -158,7 +157,7 @@ bool EditorFrame::OpenInNewWindow() {
 }
 
 bool EditorFrame::Restart() {
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before restarting?")))
         return false;
     // Finish all parent settings writes before the child reads its startup INI.
@@ -266,13 +265,12 @@ bool EditorFrame::LaunchWindow(bool currentFile, bool elevated) {
     const wxString executable = wxStandardPaths::Get().GetExecutablePath();
     const wxString position = wxString::Format("%d,%d,%d,%d,%d", normal.GetX(), normal.GetY(), normal.GetWidth(),
                                                normal.GetHeight(), IsMaximized());
-    std::vector<wxString> arguments{
-        executable,
-        "-n",
-        "--window-position",
-        position,
-        "--startup-color-mode",
-        wxString::Format("%d", std::to_underlying((settings_ ? settings_->values : defaults_).colorMode))};
+    std::vector<wxString> arguments{executable,
+                                    "-n",
+                                    "--window-position",
+                                    position,
+                                    "--startup-color-mode",
+                                    wxString::Format("%d", std::to_underlying(Preferences().colorMode))};
     if (settings_) {
         arguments.emplace_back("--config");
         arguments.push_back(settings_->Path());

@@ -25,8 +25,8 @@ def main():
         )
         working = None
         if args.cmake_dir is not None:
-            from localization_package import bundle_application
-            from localization_package import environment as package_environment
+            from support.app_package import bundle_application
+            from support.app_package import environment as package_environment
 
             executable = bundle_application(executable, args.cmake_dir.resolve(), root / "bundle")
             environment.update(package_environment(executable, root / "children"))

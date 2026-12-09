@@ -28,9 +28,9 @@ from editor_rtl_startup import (
     text_viewport,
 )
 from localization_layout import screenshot_windows
-from localization_package import menus
 from native_windows import read_unicode_clipboard
 from style_theme_process import ThemeAcceptance
+from support.app_package import menus
 from temporary_directory import TemporaryDirectory
 
 # Fixed independently from the product and identical to the optional SDK sample.

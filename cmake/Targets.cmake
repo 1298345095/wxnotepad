@@ -164,6 +164,7 @@ add_library(editor_features STATIC
     src/editor/completion_styles.cpp
     src/editor/go_to_location.cpp
     src/editor/indentation_settings.cpp
+    src/document/encoding/document_codec.cpp
     src/document/document_session.cpp
     src/document/document_file.cpp
     src/document/backup_file.cpp
@@ -200,6 +201,7 @@ add_library(app_shell STATIC
     src/app/code_format.cpp
     src/app/app_icon.cpp
     src/app/tray_icon.cpp
+    src/app/window_tray.cpp
     src/app/dialogs/auto_completion_settings_dialog.cpp
     src/app/dialogs/auto_save_settings_dialog.cpp
     src/app/dialogs/column_wrap_dialog.cpp
@@ -209,12 +211,15 @@ add_library(app_shell STATIC
     src/app/dialogs/recent_files_dialog.cpp
     src/app/dialogs/sort_lines_dialog.cpp
     src/settings/settings_store.cpp
+    src/settings/indentation_io.cpp
+    src/settings/word_completion_io.cpp
     src/settings/style_profile_io.cpp
     src/settings/ini_document.cpp
     src/settings/recent_files.cpp
     src/settings/environment_expansion.cpp
     src/settings/search_settings.cpp
     src/app/dialogs/document_dialogs.cpp
+    src/app/dialogs/scheme_groups.cpp
     src/app/dialogs/scheme_chooser.cpp
     src/app/dialogs/scheme_tree_images.cpp
     src/app/dialogs/csv_options_dialog.cpp
@@ -249,9 +254,11 @@ add_library(app_shell STATIC
     src/app/file_properties_links.cpp
     src/app/desktop_launch.cpp
     src/app/document_tools.cpp
+    src/app/startup_options.cpp
     src/app/new_window.cpp
     src/app/window_position.cpp
     src/app/window_transparency.cpp
+    src/app/window_request.cpp
     src/app/window_routing.cpp
     src/app/open_targets.cpp
     src/app/run_command.cpp

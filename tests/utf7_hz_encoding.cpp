@@ -109,7 +109,7 @@ void RequireLocalizedLabel(const wxString& label, const Codec& codec) {
     Require(codec.encoding == FileEncoding::Utf7 || label != codec.label,
             "release Chinese catalog translates the new original encoding choice");
 }
-void SelectionDiagnostic(EditorFrame* frame, const MultibyteWorkflow::EncodingPicker& driver) {
+void SelectionDiagnostic(EditorFrame* frame, const EncodingDialogs::Picker& driver) {
     using enum Scintilla::Message;
     std::println(stderr, "UTF7/HZ F9 shown={} found={} initial={} encoding={} metadata={} redo={} caret={} dirty={}",
                  driver.shown, driver.found, driver.initial.utf8_string(),

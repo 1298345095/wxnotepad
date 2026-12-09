@@ -251,7 +251,7 @@ void EditorFrame::AppendRunCommand(wxMenu* tools) {
 }
 
 void EditorFrame::ShowRunCommand() {
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     // TRANSLATORS: SaveBeforeRunningTools confirmation shared with IDM_FILE_LAUNCH/OPENWITH; %s is the document name.
     if (preferences.saveBeforeRunningTools && !ConfirmDiscardChanges(_("Save changes to %s before running tools?")))
         return;

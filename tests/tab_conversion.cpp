@@ -17,6 +17,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 namespace {
 using Scintilla::Message;
@@ -210,6 +211,7 @@ void Protection(EditorFrame* frame) {
               "repair");
 }
 void SavedBytes(EditorFrame* frame) {
+    using namespace std::string_literals;
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-tab-conversion");
     std::filesystem::create_directory(directory);
@@ -220,13 +222,15 @@ void SavedBytes(EditorFrame* frame) {
         std::string before;
         std::string after;
     };
-    const std::array<Fixture, 6> fixtures = {{
+    const std::array<Fixture, 8> fixtures = {{
         {"utf8-bom", "Untabify Selection", FileEncoding::Utf8, "\x{ef}\x{bb}\x{bf}😀\tX\r\n \t中\nlast\t",
          "\x{ef}\x{bb}\x{bf}😀  X\r\n    中\nlast    "},
         {"gbk", "Untabify Selection", FileEncoding::Gbk, "\x{d6}\x{d0}\tX\rY\t\n", "\x{d6}\x{d0}   X\rY   \n"},
         {"utf16-bom", "Untabify Selection", FileEncoding::Utf16Le,
          std::string("\x{ff}\x{fe}\x{2d}\x{4e}\x{09}\0X\0\r\0\n\0\x{09}\0B\0", 16),
          std::string("\x{ff}\x{fe}\x{2d}\x{4e} \0 \0 \0X\0\r\0\n\0 \0 \0 \0 \0B\0", 26)},
+        {"tabify-nul", "Tabify Selection", FileEncoding::Utf8, "    A\0\0KEEP\0"s, "\tA\0\0KEEP\0"s},
+        {"untabify-nul", "Untabify Selection", FileEncoding::Utf8, "\tA\0\0KEEP\0"s, "    A\0\0KEEP\0"s},
         {"tabify-utf8", "Tabify Selection", FileEncoding::Utf8, "\x{ef}\x{bb}\x{bf}    中\r\n  A  \n",
          "\x{ef}\x{bb}\x{bf}\t中\r\n  A\t \n"},
         {"tabify-indent-gbk", "Tabify Indent", FileEncoding::Gbk, "    \x{d6}\x{d0}   X\rY   Z",

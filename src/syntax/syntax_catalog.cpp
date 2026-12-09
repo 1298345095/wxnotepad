@@ -2276,8 +2276,7 @@ const SyntaxDefinition& SyntaxFor(SyntaxLanguage language) {
 std::optional<SyntaxLanguage> SyntaxFromOriginalSchemeId(int identity) {
     if (identity < 0) return std::nullopt;
     for (const auto& definition : SyntaxCatalog()) {
-        if (definition.original.schemeId == identity &&
-            SyntaxSettingsLanguage(definition.language) == definition.language)
+        if (definition.original.schemeId == identity && HasOwnSyntaxSettingsSection(definition.language))
             return definition.language;
     }
     return std::nullopt;
@@ -2312,6 +2311,10 @@ SyntaxLanguage SyntaxSettingsLanguage(SyntaxLanguage language) {
     default:
         return language;
     }
+}
+
+bool HasOwnSyntaxSettingsSection(SyntaxLanguage language) {
+    return SyntaxSettingsLanguage(language) == language;
 }
 
 const char* SyntaxSettingsSection(SyntaxLanguage language) {

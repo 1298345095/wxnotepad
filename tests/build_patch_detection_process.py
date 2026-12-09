@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process
+from support.observed_app import Process
 
 ORIGINAL_INI_LEXER = 9
 parser = argparse.ArgumentParser(description=__doc__)

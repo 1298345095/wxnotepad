@@ -233,9 +233,9 @@ void Validate(EditorFrame& frame, OriginalSettings& preferences) {
         WordWrapOptions wrapOptions;
         ShowWordWrapSettingsDialog(&frame, wrapOptions);
     });
-    IndentationSettings indentation(preferences);
+    IndentationSettings indentation(preferences.indentation);
     hook.Check(Policy::Fixed, [&frame, &preferences, &indentation] {
-        ShowTabSettingsDialog(&frame, preferences, SyntaxLanguage::PlainText, indentation);
+        ShowTabSettingsDialog(&frame, preferences.indentation, SyntaxLanguage::PlainText, indentation);
     });
     hook.Check(Policy::Fixed, [&frame, &preferences] { ShowAutoCompletionSettingsDialog(&frame, preferences); });
     hook.Check(Policy::Fixed, [&frame, &preferences] { ShowAutoSaveSettingsDialog(&frame, preferences.autoSave); });

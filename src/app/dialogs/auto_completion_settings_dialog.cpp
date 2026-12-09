@@ -11,7 +11,6 @@
 #include <wx/valtext.h>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdlib>
 #include <limits>
 #include <vector>
@@ -85,7 +84,7 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     insertion->Add(insertGrid, 0, wxEXPAND);
     const auto* tags = check(insertion, wxTRANSLATE("Auto close HTML and XML tags"),
                              (completion.completeOption & WordCompletionOption::CloseTags) != 0);
-    const auto* indent = check(insertion, wxTRANSLATE("Auto Indent"), preferences.autoIndent);
+    const auto* indent = check(insertion, wxTRANSLATE("Auto Indent"), preferences.indentation.autoIndent);
     wordColumn->Add(words, 0, wxEXPAND | wxALL, gap);
     insertionColumn->Add(insertion, 0, wxEXPAND | wxALL, gap);
     auto* completeScope = new wxStaticBoxSizer(wxVERTICAL, &dialog, _("Complete words inside"));
@@ -146,7 +145,7 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     completion.completeOption = commitFlags(wordControls, completion.completeOption);
     completion.completeOption = tags->GetValue() ? completion.completeOption | WordCompletionOption::CloseTags
                                                  : completion.completeOption & ~WordCompletionOption::CloseTags;
-    preferences.autoIndent = indent->GetValue();
+    preferences.indentation.autoIndent = indent->GetValue();
     const auto unsignedValue = [](const wxTextCtrl* control, int minimum) {
         // Original GetDlgItemInt(FALSE) accepts a decimal prefix; invalid input
         // yields zero. Values are subsequently assigned to an int and clamped.
@@ -171,9 +170,6 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     completion.completeScope = commitFlags(completeControls, WordCompletionScope::Other);
     completion.scanWordScope = commitFlags(scanControls, WordCompletionScope::Other);
     completion.fillUpMask = commitFlags(keyControls, 0);
-    completion.fillUpPunctuation.clear();
-    for (const wxUniChar ch : punctuation->GetValue().Left(WordCompletionLimits::MaxPunctuationCharacters))
-        if (ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue())))
-            completion.fillUpPunctuation += ch;
+    completion.SetFillUpPunctuation(punctuation->GetValue());
     return true;
 }

@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 from english_settings import english_settings
-from settings_process import Application, tabs
+from settings_process import tabs
+from support.observed_app import Application
 from temporary_directory import TemporaryDirectory
 
 

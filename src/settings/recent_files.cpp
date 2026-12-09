@@ -47,6 +47,20 @@ void RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int 
     if (history.size() > static_cast<size_t>(capacity)) history.resize(capacity);
 }
 
+void RecentFiles::ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath) {
+    if (currentPath.empty())
+        history.clear();
+    else
+        history.assign(1, currentPath);
+}
+
+std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, size_t index) {
+    if (index >= history.size()) return std::nullopt;
+    const wxString removed = history[index];
+    history.erase(history.begin() + static_cast<std::ptrdiff_t>(index));
+    return removed;
+}
+
 wxString RecentFiles::ExpandPath(wxString path) {
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
     if (path.StartsWith(documentsToken)) {

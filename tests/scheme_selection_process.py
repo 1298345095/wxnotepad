@@ -8,7 +8,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus
+from support.app_package import menu_id, menus
+from support.observed_app import Process
 
 SCHEMES = ((32, "Python"), (54, "JSON"), (5, "Resource Script"), (197, "2nd Text File"), (196, "ANSI Art"))
 

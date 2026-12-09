@@ -6,8 +6,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from localization_package import Process, menu_id, menus
 from resource_process import native_edit, wait_state
+from support.app_package import menu_id, menus
+from support.observed_app import Process
 
 LANGUAGES = {
     "en": (1033, "Automatic", ["Ini Config File", "Makefile", "Diff File"]),

@@ -93,7 +93,8 @@ void SchemeWorkflow(EditorFrame* frame, SettingsStore& settings, const SchemeFix
     Require(editor->Send(Message::GetTabWidth) == 5 && editor->Send(Message::GetIndent) == 2,
             "native Tab Settings must apply the language's independent settings");
     SettingsStore reloaded(settings.Path());
-    const auto& saved = reloaded.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
+    const auto& saved =
+        reloaded.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
     Require(saved.tabWidth == 5 && saved.indentWidth == 2 && !saved.useGlobal,
             "Tab Settings must persist to the original language section");
     const auto diskSettings = TestFiles::Bytes(TestFiles::Utf8Path(settings.Path().ToStdString(wxConvUTF8)));
@@ -107,8 +108,8 @@ void SchemeWorkflow(EditorFrame* frame, SettingsStore& settings, const SchemeFix
     const auto stored = settingsText.substr(section, nextSection - section);
     Require(stored.find("TabWidth=5") != std::string::npos,
             "independent original section stores the native dialog's tab width");
-    settings.values.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))] =
-        OriginalSettings{}.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
+    settings.values.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))] =
+        OriginalSettings{}.indentation.schemeTabs[static_cast<size_t>(std::to_underlying(fixture.language))];
     Require(settings.SaveSchemeTabs(fixture.language), "fixture tab defaults must restore");
 
     TestLanguages::SaveNaming(frame, fixture, path);
@@ -241,8 +242,8 @@ public:
         settings_->values.wordWrap = false;
         settings_->values.showIndentGuides = true;
         settings_->values.warnLineEndings = false;
-        settings_->values.detectIndentation = false;
-        settings_->values.globalTabs = {7, 3, true};
+        settings_->values.indentation.detectIndentation = false;
+        settings_->values.indentation.globalTabs = {7, 3, true};
         auto* frame = new EditorFrame(settings_.get());
         frame->Show();
         CallAfter([this, frame] {

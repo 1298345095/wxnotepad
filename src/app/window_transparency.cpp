@@ -71,7 +71,7 @@ bool EditorFrame::SupportsWindowTransparency() const {
 
 void EditorFrame::ApplyWindowTransparency(bool active) {
     if (!SupportsWindowTransparency()) return;
-    const auto& preferences = settings_ ? settings_->values : defaults_;
+    const auto& preferences = Preferences();
     const bool transparent = preferences.transparentMode == TransparentMode::AlwaysOn ||
                              (preferences.transparentMode == TransparentMode::Inactive && !active);
     if (!ApplyNativeWindowTransparency(*this, transparent, preferences.opacityLevel)) transparencyFailed_ = true;
@@ -79,7 +79,7 @@ void EditorFrame::ApplyWindowTransparency(bool active) {
 
 void EditorFrame::ToggleWindowTransparency(TransparentMode mode) {
     if (!SupportsWindowTransparency()) return;
-    auto& preferences = settings_ ? settings_->values : defaults_;
+    auto& preferences = Preferences();
     preferences.transparentMode = preferences.transparentMode == mode ? TransparentMode::Off : mode;
     ApplyWindowTransparency(true);
     if (transparencyFailed_)

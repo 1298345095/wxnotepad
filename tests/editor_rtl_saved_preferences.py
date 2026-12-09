@@ -18,8 +18,9 @@ from editor_rtl_runtime_preferences import (
 )
 from editor_rtl_startup import FILE_BYTES, NATIVE_DEADLINE_SECONDS, UTF8, record
 from localization_layout import screenshot_windows
-from localization_package import menu_id, menus, wait_child
 from style_theme_process import ThemeAcceptance
+from support.app_package import menu_id, menus
+from support.observed_app import wait_child
 from temporary_directory import TemporaryDirectory
 
 VK_F7 = 0x76

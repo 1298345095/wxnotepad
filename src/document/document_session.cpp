@@ -5,21 +5,9 @@
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
 #include "syntax/syntax_scheme.h"
-#include "document/encoding/gbk_codec.h"
-#include "document/encoding/chinese_codec.h"
-#include "document/encoding/japanese_korean_codec.h"
-#include "document/encoding/euc_jp_codec.h"
-#include "document/encoding/iso2022_jp_codec.h"
-#include "document/encoding/iso2022_decode.h"
-#include "document/encoding/iso2022_kr_cn_codec.h"
-
-#include "document/encoding/utf7_hz_codec.h"
-#include "document/encoding/mac_cjk_codec.h"
-#include "document/encoding/utf16_codec.h"
-#include "document/encoding/single_byte_codec.h"
+#include "document/encoding/document_codec.h"
 #include "editor/platform/native_encoding.h"
 #include "ScintillaTypes.h"
-#include "UniConversion.h"
 #include <wx/translation.h>
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -34,6 +22,28 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+struct DocumentHistoryOptions {
+    uintptr_t changes;
+    uintptr_t selections;
+
+    void Restore(EditorControl& editor) const {
+        using enum Scintilla::Message;
+        editor.Send(SetChangeHistory, changes);
+        editor.Send(SetUndoSelectionHistory, selections);
+    }
+};
+
+DocumentHistoryOptions PauseDocumentHistory(EditorControl& editor) {
+    using enum Scintilla::Message;
+    const DocumentHistoryOptions options{static_cast<uintptr_t>(editor.Send(GetChangeHistory)),
+                                         static_cast<uintptr_t>(editor.Send(GetUndoSelectionHistory))};
+    editor.Send(SetChangeHistory, 0);
+    editor.Send(SetUndoSelectionHistory, 0);
+    editor.Send(SetUndoCollection, 0);
+    // Each operation resumes undo collection at its own save-point boundary.
+    return options;
+}
+
 void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     using enum Scintilla::Message;
     // Original EditReplaceDocument plus fvCurFile.Apply: these preferences
@@ -52,6 +62,7 @@ void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     editor.Send(ReleaseDocument, 0, document);
     for (size_t index = 0; index < properties.size(); ++index)
         editor.Send(properties[index].second, static_cast<uintptr_t>(values[index]));
+    editor.Send(SetUndoCollection, 0);
 }
 
 LineEndingCounts CountLineEndings(std::string_view bytes) {
@@ -82,117 +93,6 @@ Scintilla::EndOfLine SelectEol(const LineEndingCounts& counts, Scintilla::EndOfL
     if (preferred == maximum) return configured;
     if (counts.crlf == maximum) return CrLf;
     return counts.lf == maximum ? Lf : Cr;
-}
-
-LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding) {
-    using enum FileEncoding;
-    if (encoding == Gbk) return EncodeGbk(bytes);
-    if (IsSingleByteEncoding(encoding)) return EncodeSingleByte(bytes, encoding);
-    if (encoding == EucJp) return EncodeEucJp(bytes);
-    if (IsIso2022JpEncoding(encoding)) return EncodeIso2022Jp(bytes, encoding);
-    if (IsIso2022KrCnEncoding(encoding)) return EncodeIso2022KrCn(bytes, encoding);
-
-    if (encoding == Utf7) return EncodeUtf7(bytes);
-    if (encoding == Hz) return EncodeHz(bytes);
-    if (encoding == Windows932 || encoding == Windows949 || encoding == EucKr || encoding == Johab)
-        return EncodeJapaneseKorean(bytes, encoding);
-    if (IsMacCjkEncoding(encoding)) return EncodeMacCjk(bytes, encoding);
-    return EncodeChinese(bytes, encoding);
-}
-
-LegacyEncoded EncodeUnmarkedNativeText(std::string_view bytes, FileEncoding encoding) {
-    // Notepad4 EditSaveFile writes CPI_DEFAULT bytes without conversion. The
-    // migrated buffer holds Unicode text plus any undecodable native bytes
-    // produced by Base64 Decode. Retain those bytes while encoding text runs.
-    LegacyEncoded result{{}, false};
-    const auto appendText = [&](std::string_view text) {
-        const auto encoded = EncodeLegacy(text, encoding);
-        result.bytes += encoded.bytes;
-        result.loss |= encoded.loss;
-    };
-    size_t run = 0;
-    for (size_t offset = 0; offset < bytes.size();) {
-        const auto status = Scintilla::Internal::UTF8Classify(bytes.substr(offset));
-        if (status & Scintilla::Internal::UTF8MaskInvalid) {
-            if (run != offset) appendText(bytes.substr(run, offset - run));
-            result.bytes += bytes[offset++];
-            run = offset;
-        } else {
-            offset += static_cast<size_t>(status & Scintilla::Internal::UTF8MaskWidth);
-        }
-    }
-    if (run != bytes.size()) appendText(bytes.substr(run));
-    return result;
-}
-
-LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, const NativeByteRanges& raw) {
-    LegacyEncoded result{{}, false};
-    const auto appendText = [&](std::string_view text) {
-        const auto encoded = EncodeUnmarkedNativeText(text, encoding);
-        result.bytes += encoded.bytes;
-        result.loss |= encoded.loss;
-    };
-    intptr_t position = 0;
-    for (const auto& range : raw) {
-        if (position < range.start)
-            appendText(bytes.substr(static_cast<size_t>(position), static_cast<size_t>(range.start - position)));
-        result.bytes += bytes.substr(static_cast<size_t>(range.start), static_cast<size_t>(range.end - range.start));
-        position = range.end;
-    }
-    if (position < static_cast<intptr_t>(bytes.size())) appendText(bytes.substr(static_cast<size_t>(position)));
-    return result;
-}
-
-std::variant<std::string, SaveResult> EncodeLegacyForSave(const std::string& bytes, FileEncoding encoding,
-                                                          bool nativeDefault, const NativeByteRanges& raw,
-                                                          const EncodingLossDecision& decideLoss) {
-    if ((IsIso2022JpEncoding(encoding) || IsIso2022KrCnEncoding(encoding)) && !raw.empty()) {
-        size_t offset = 0;
-        for (const auto& range : raw) {
-            const auto start = static_cast<size_t>(range.start);
-            if (!IsUtf8(std::string_view(bytes).substr(offset, start - offset)))
-                return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
-            offset = static_cast<size_t>(range.end);
-        }
-        if (!IsUtf8(std::string_view(bytes).substr(offset)))
-            return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
-        return IsIso2022JpEncoding(encoding) ? EncodeIso2022Jp(bytes, encoding, raw).bytes
-                                             : EncodeIso2022KrCn(bytes, encoding, raw).bytes;
-    }
-    const bool validUtf8 = IsUtf8(bytes);
-    if (!validUtf8 && !nativeDefault) return SaveResult{SaveStatus::Failed, _("The document contains invalid UTF-8.")};
-    const auto encoded = nativeDefault && (!validUtf8 || !raw.empty()) ? EncodeNativeBuffer(bytes, encoding, raw)
-                                                                       : EncodeLegacy(bytes, encoding);
-    if (encoded.loss && (!decideLoss || decideLoss() != EncodingLossChoice::Replace))
-        return SaveResult{SaveStatus::Cancelled, {}};
-    return encoded.bytes;
-}
-
-bool IsLegacyEncoding(FileEncoding encoding) {
-    using enum FileEncoding;
-    return encoding == Gbk || IsSingleByteEncoding(encoding) || encoding == Gb18030 || encoding == Big5 ||
-           encoding == ChineseCns || encoding == Windows932 || encoding == Windows949 || encoding == EucKr ||
-           encoding == Johab || encoding == EucJp || encoding == Utf7 || encoding == Hz ||
-           IsIso2022JpEncoding(encoding) || IsIso2022KrCnEncoding(encoding) || IsMacCjkEncoding(encoding);
-}
-
-std::variant<std::string, SaveResult> EncodeForSave(std::string bytes, FileEncoding encoding, bool bom,
-                                                    bool nativeDefault, const NativeByteRanges& raw,
-                                                    const EncodingLossDecision& decideLoss) {
-    using enum FileEncoding;
-    if (IsLegacyEncoding(encoding)) {
-        return EncodeLegacyForSave(bytes, encoding, nativeDefault, raw, decideLoss);
-    } else if (encoding == Utf16Le || encoding == Utf16Be) {
-        auto encoded = encoding == Utf16Be ? EncodeUtf16Be(bytes) : EncodeUtf16Le(bytes);
-        if (!encoded)
-            return SaveResult{SaveStatus::Failed, encoding == Utf16Be
-                                                      ? _("The document could not be encoded as UTF-16BE.")
-                                                      : _("The document could not be encoded as UTF-16LE.")};
-        bytes = std::move(*encoded);
-        if (bom) bytes.insert(0, encoding == Utf16Be ? "\x{fe}\x{ff}" : "\x{ff}\x{fe}");
-    } else if (bom)
-        bytes.insert(0, "\x{ef}\x{bb}\x{bf}");
-    return bytes;
 }
 
 void FixPositionsAfterEolConversion(EditorControl& editor) {
@@ -230,74 +130,6 @@ void EnsureConsistentLineEndings(EditorControl& editor) {
         editor.Send(ConvertEOLs, mode);
         FixPositionsAfterEolConversion(editor);
     }
-}
-
-struct LoadedDocument {
-    std::string text;
-    NativeByteRanges raw;
-    FileEncoding encoding;
-    bool bom;
-    bool systemDefault;
-    bool systemOem;
-    OriginalFileVariables variables;
-};
-
-wxString DecodeLegacyDocument(LoadedDocument& loaded) {
-    using enum FileEncoding;
-    auto& bytes = loaded.text;
-    if (loaded.encoding == Utf7 || loaded.encoding == Hz) {
-        bytes = (loaded.encoding == Utf7 ? DecodeUtf7(bytes) : DecodeHz(bytes)).value();
-    } else if (loaded.encoding == Gbk) {
-        const auto decoded = DecodeGbk(bytes);
-        if (!decoded) return wxString(_("The file is not valid GBK (CP936). The document was not changed."));
-        bytes = *decoded;
-    } else if (IsIso2022KrCnEncoding(loaded.encoding)) {
-        bytes = DecodeIso2022(bytes, FindFileEncodingInfo(loaded.encoding).codePage, &loaded.raw).value();
-    } else if (IsSingleByteEncoding(loaded.encoding)) {
-        bytes = DecodeSingleByte(bytes, loaded.encoding);
-    } else if (IsMacCjkEncoding(loaded.encoding)) {
-        bytes = DecodeMacCjk(bytes, loaded.encoding).value();
-    } else if (IsIso2022JpEncoding(loaded.encoding)) {
-        bytes = DecodeIso2022(bytes, FindFileEncodingInfo(loaded.encoding).codePage, &loaded.raw).value();
-    } else if (loaded.encoding == Windows932 || loaded.encoding == Windows949 || loaded.encoding == EucKr ||
-               loaded.encoding == Johab || loaded.encoding == EucJp) {
-        const auto decoded =
-            loaded.encoding == EucJp ? DecodeEucJp(bytes) : DecodeJapaneseKorean(bytes, loaded.encoding);
-        if (!decoded)
-            // TRANSLATORS: New wxnotepad source-decoding failure for Windows-932 or Windows-949 files.
-            return wxString(_("The file could not be decoded with the selected Japanese or Korean encoding."));
-        bytes = *decoded;
-    } else if (loaded.encoding == Gb18030 || loaded.encoding == Big5 || loaded.encoding == ChineseCns) {
-        const auto decoded = DecodeChinese(bytes, loaded.encoding);
-        if (!decoded) return wxString(_("The file could not be decoded with the selected Chinese encoding."));
-        bytes = *decoded;
-    }
-    return {};
-}
-
-wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& options,
-                              std::optional<unsigned> nativeAnsiCodePage) {
-    using enum FileEncoding;
-    auto& bytes = loaded.text;
-    const bool utf16 = loaded.encoding == Utf16Le || loaded.encoding == Utf16Be;
-    if (!utf16) loaded.variables = ReadOriginalFileVariables(bytes, options.noFileVariables, options.noEncodingTags);
-    if (loaded.bom) bytes.erase(0, utf16 ? 2 : 3);
-    if (loaded.systemDefault && (loaded.encoding != Utf8 || nativeAnsiCodePage.has_value())) {
-        // Native ANSI keeps arbitrary bytes and aliases that cannot round-trip
-        // through Unicode, just like the native Base64 Decode boundary.
-        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, nativeAnsiCodePage);
-    } else if (IsLegacyEncoding(loaded.encoding)) {
-        return DecodeLegacyDocument(loaded);
-    } else if (utf16) {
-        auto decoded = loaded.encoding == Utf16Be ? DecodeUtf16Be(bytes) : DecodeUtf16Le(bytes);
-        if (!decoded)
-            return wxString(loaded.encoding == Utf16Be ? _("The file is not valid UTF-16BE.")
-                                                       : _("The file is not valid UTF-16LE."));
-        bytes = std::move(*decoded);
-        loaded.variables = ReadOriginalFileVariables(bytes, options.noFileVariables, options.noEncodingTags);
-    } else if (!IsUtf8(bytes))
-        return wxString(_("The file is not valid UTF-8. No other encoding was assumed."));
-    return {};
 }
 
 // Preparing a candidate never changes the live document. The caller can repeat
@@ -563,8 +395,8 @@ wxString DocumentSession::WriteBackup(bool automatic) {
     bytes.resize(length);
     // In Notepad4 an ANSI document is held in its native code page. Recover
     // that buffer using the editor's preserved native bytes and current text.
-    if (systemDefaultEncoding_) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
-    return DocumentBackups::Write(path_, bytes, automatic, systemDefaultEncoding_,
+    if (currentEncoding_.systemDefault) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
+    return DocumentBackups::Write(path_, bytes, automatic, currentEncoding_.systemDefault,
                                   static_cast<Scintilla::EndOfLine>(editor_.Send(GetEOLMode)));
 }
 
@@ -592,9 +424,11 @@ SaveResult DocumentSession::SaveTo(const wxString& destination, const EncodingLo
     editor_.Send(Scintilla::Message::GetText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     bytes.resize(length);
     const auto raw = editor_.RawNativeBytes();
-    const auto encoded = EncodeForSave(std::move(bytes), encoding_, hasBom_, systemDefaultEncoding_, *raw, decideLoss);
-    if (const auto* result = std::get_if<SaveResult>(&encoded)) return *result;
-    const auto error = transaction.Commit(destination, std::get<std::string>(encoded));
+    const auto encoded = EncodeDocument(std::move(bytes), CurrentEncoding(), *raw);
+    if (!encoded) return {SaveStatus::Failed, encoded.error()};
+    if (encoded->loss && (!decideLoss || decideLoss() != EncodingLossChoice::Replace))
+        return {SaveStatus::Cancelled, {}};
+    const auto error = transaction.Commit(destination, encoded->bytes);
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.
@@ -740,17 +574,10 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
         if (!replacement) return {OpenStatus::Failed, _("Could not create large-file storage.")};
     }
     editor_.Send(SetReadOnly, 0);
-    const auto changeHistory = editor_.Send(GetChangeHistory);
-    editor_.Send(SetChangeHistory, 0);
-    const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
-    editor_.Send(SetUndoSelectionHistory, 0);
-    editor_.Send(SetUndoCollection, 0);
+    const auto history = PauseDocumentHistory(editor_);
     editor_.Send(ClearAll);
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
-    if (replacement) {
-        ReplaceEditorDocument(editor_, replacement);
-        editor_.Send(SetUndoCollection, 0);
-    }
+    if (replacement) ReplaceEditorDocument(editor_, replacement);
     if (raw.empty())
         editor_.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     else {
@@ -764,15 +591,11 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(GotoPos, 0);
     editor_.Send(SetXOffset, 0);
     editor_.Send(SetSavePoint);
-    editor_.Send(SetChangeHistory, changeHistory);
-    editor_.Send(SetUndoSelectionHistory, selectionHistory);
+    history.Restore(editor_);
     path_ = path;
     fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
-    encoding_ = encoding.encoding;
-    hasBom_ = encoding.bom;
-    systemDefaultEncoding_ = encoding.systemDefault;
-    systemOemEncoding_ = encoding.systemOem;
+    currentEncoding_ = encoding;
     bool unknownLanguage = false;
     if (!keepLanguage) {
         languageOverride_.reset();
@@ -815,19 +638,14 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const auto raw = editor_.RawNativeBytes();
     const auto xOffset = editor_.Send(GetXOffset);
     const auto scrollWidth = editor_.Send(GetScrollWidth);
-    const auto changeHistory = editor_.Send(GetChangeHistory);
-    const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
     const auto document = editor_.Send(CreateDocument, static_cast<uintptr_t>(length + 1), options);
     if (!document) return false;
     editor_.Send(SetReadOnly, 0);
     editor_.Send(Cancel);
-    editor_.Send(SetChangeHistory, 0);
-    editor_.Send(SetUndoSelectionHistory, 0);
-    editor_.Send(SetUndoCollection, 0);
+    const auto history = PauseDocumentHistory(editor_);
     editor_.Send(EmptyUndoBuffer);
     editor_.Send(ClearAll);
     ReplaceEditorDocument(editor_, document);
-    editor_.Send(SetUndoCollection, 0);
     if (raw->empty())
         editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
     else {
@@ -845,8 +663,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
         constexpr int UnreachableSavePoint = -1;
         editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
     }
-    editor_.Send(SetChangeHistory, static_cast<uintptr_t>(changeHistory));
-    editor_.Send(SetUndoSelectionHistory, static_cast<uintptr_t>(selectionHistory));
+    history.Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
     // its horizontal view while clearing the vertical view and selection.
@@ -859,7 +676,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
     if (choice == CurrentEncoding()) return false;
-    if (decide && choice.systemDefault != systemDefaultEncoding_) {
+    if (decide && choice.systemDefault != currentEncoding_.systemDefault) {
         const auto length = editor_.Send(GetLength);
         if ((length || editor_.Send(GetUndoActions)) &&
             !decide(length ? EncodingChangeWarning::AnsiConversion : EncodingChangeWarning::EmptyAnsiHistory))
@@ -868,7 +685,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     // Confirmation can run a modal event loop. Apply the choice to the live
     // document, including changes to its encoding, text or history while waiting.
     if (choice == CurrentEncoding()) return false;
-    const bool crossesAnsi = choice.systemDefault != systemDefaultEncoding_;
+    const bool crossesAnsi = choice.systemDefault != currentEncoding_.systemDefault;
     const auto length = editor_.Send(GetLength);
     // Pinned EditConvertText changes the native buffer, discarding its history.
     // This adapter keeps the original core in UTF-8 and round-trips native text
@@ -883,13 +700,9 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
             text = NativeDefaultEncodingText(wxString::FromUTF8(text.data(), text.size())).utf8_string();
         else if (const auto raw = editor_.RawNativeBytes(); !raw->empty())
             text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw));
-        const auto history = editor_.Send(GetChangeHistory);
-        const auto selectionHistory = editor_.Send(GetUndoSelectionHistory);
         editor_.Send(SetReadOnly, 0);
         editor_.Send(Cancel);
-        editor_.Send(SetChangeHistory, 0);
-        editor_.Send(SetUndoSelectionHistory, 0);
-        editor_.Send(SetUndoCollection, 0);
+        const auto history = PauseDocumentHistory(editor_);
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(ClearAll);
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
@@ -897,8 +710,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
-        editor_.Send(SetChangeHistory, history);
-        editor_.Send(SetUndoSelectionHistory, selectionHistory);
+        history.Restore(editor_);
     }
     // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
     // Untitled document adopts the format; a named one compares BOM presence.
@@ -906,10 +718,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     if (editor_.Send(GetLength) == 0 && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
-    encoding_ = choice.encoding;
-    hasBom_ = choice.bom;
-    systemDefaultEncoding_ = choice.systemDefault;
-    systemOemEncoding_ = choice.systemOem;
+    currentEncoding_ = choice;
     return true;
 }
 
@@ -954,7 +763,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
                  static_cast<uintptr_t>(std::to_underlying(shell ? Scintilla::EndOfLine::Lf : defaultEolMode_)));
     // Style_SetLexer's LexerChanged_Override bit is set by a user switch to a
     // different scheme, but not by FileLoad/New or automatic save detection.
-    if (hasBom_) return;
+    if (currentEncoding_.bom) return;
     std::optional<EncodingChoice> encoding = CurrentEncoding();
     if (shell || overrideEncoding)
         encoding = shell || encodingOptions_.loadASCIIasUTF8 ? std::optional(EncodingChoice(FileEncoding::Utf8))
@@ -967,10 +776,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
          encodingOptions_.loadASCIIasUTF8))
         encoding = EncodingChoice(encoding->encoding);
     if (encoding && *encoding != CurrentEncoding()) {
-        encoding_ = encoding->encoding;
-        hasBom_ = encoding->bom;
-        systemDefaultEncoding_ = encoding->systemDefault;
-        systemOemEncoding_ = encoding->systemOem;
+        currentEncoding_ = *encoding;
         originalEncoding_ = CurrentEncoding();
     }
 }
@@ -985,7 +791,7 @@ bool DocumentSession::DetectAutomaticLanguage() {
     const auto mode = fileVariables_.mode ? std::string_view(*fileVariables_.mode) : std::string_view{};
     // Pinned EditEncoding::Encoding_Init sets g_DOSEncoding to DOS-437, using
     // the native OEM identity only when its code page is also 437.
-    const bool dosEncoding = encoding_ == FileEncoding::Dos437 && !systemDefaultEncoding_;
+    const bool dosEncoding = currentEncoding_.encoding == FileEncoding::Dos437 && !currentEncoding_.systemDefault;
     const auto detected = DetectLanguage(path_, prefix.data(), detection_, mode, dosEncoding);
     automaticLanguage_ = detected ? detected->schemeLanguage : detection_.defaultLanguage;
     markupDialect_ = detected ? detected->markupDialect : std::nullopt;

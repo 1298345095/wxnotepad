@@ -5,7 +5,7 @@
 #include "settings/settings_store.h"
 #include "file_command_driver.h"
 #include "app/localization.h"
-#include "app/window_routing.h"
+#include "app/window_request.h"
 #include <print>
 
 namespace {
