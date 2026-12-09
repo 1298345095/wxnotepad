@@ -24,6 +24,7 @@ void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
 FontSettings StyleProfileIO::Load(const wxString& path, StyleTheme theme, const FontSettings& current) {
     IniDocument profile(path);
     profile.Load(theme == StyleTheme::Dark ? wxString::FromUTF8(OriginalDarkProfile()) : wxString{});
+    profile.IndexValues();
     FontSettings result;
     result.theme = theme;
     ReadCustomColours(profile, result);
@@ -86,6 +87,7 @@ bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExt
     const wxLogNull noGuiLog;
     IniDocument profile(path);
     if (!wxFileExists(path) || !profile.Load()) return false;
+    profile.IndexValues();
     ReadCustomColours(profile, fonts);
     for (const auto& definition : GlobalStyleDefinitions()) {
         const auto key = wxString::FromUTF8(definition.key);
