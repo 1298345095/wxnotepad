@@ -27,6 +27,48 @@ from localization_package import (
 )
 from resource_process import native_edit, wait_state
 
+OPEN_FAILURE_CAPTURE_SECONDS = 15
+
+
+def retain_open_failure(app, error, destination):
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    try:
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / "state.txt").write_bytes((app.folder / "state").read_bytes())
+        (destination / "request.json").write_text(
+            json.dumps({"sequence": app.sequence, "command": "menu", "source": "5000", "assertion": str(error)}),
+            encoding="utf-8",
+        )
+        user = ctypes.WinDLL("user32")
+        user.GetForegroundWindow.restype = ctypes.c_void_p
+        with (destination / "capture.log").open("wb") as output:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-X",
+                    "utf8",
+                    str(Path(__file__).with_name("startup_save_failure.py")),
+                    "--pid",
+                    str(app.process.pid),
+                    "--output",
+                    str(destination),
+                    "--before-foreground",
+                    str(user.GetForegroundWindow() or 0),
+                ],
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                timeout=OPEN_FAILURE_CAPTURE_SECONDS,
+                check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        error.add_note(f"Owned Open dialog failure capture: {destination}; helper exit={result.returncode}")
+    except Exception as capture_error:
+        error.add_note(f"Open dialog failure capture: {capture_error!r}; output={destination}")
+
+
 # Independently reviewed wording from the pinned original resources and the two
 # translation authors. These literals are not read from the delivered catalogs.
 TEXT = {
@@ -765,7 +807,11 @@ class Acceptance:
                     app.finish()
                     app.begin("menu", "5000")  # Real Open native file dialog.
                     title = {"en": "Open file", "zh_CN": "打开文件", "zh_TW": "開啟檔案"}[code]
-                    window = self.dialogs.wait(app.process, title)
+                    try:
+                        window = self.dialogs.wait(app.process, title)
+                    except Exception as error:
+                        retain_open_failure(app, error, self.logs / f"open-dialog-failure-{suffix}")
+                        raise
                     try:
                         self.dialogs.navigate_folder(app, window, self.directory)
                     except BaseException:
