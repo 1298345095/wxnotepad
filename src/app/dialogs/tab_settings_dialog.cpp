@@ -65,7 +65,7 @@ bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences
     wxDialog dialog(parent, wxID_ANY, _("Tab Settings"));
     auto* layout = new wxBoxSizer(wxVERTICAL);
     auto groups = std::make_unique<wxBoxSizer>(wxVERTICAL);
-    auto& scheme = preferences.schemeTabs[static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language)))];
+    auto& scheme = preferences.TabsFor(language);
     wxCheckBox* useGlobal;
     wxCheckBox* useScheme;
     const auto global =

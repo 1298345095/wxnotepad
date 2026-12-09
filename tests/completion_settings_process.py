@@ -51,8 +51,10 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-completion-") as directory:
         if mode == "bounds":
             assert "AutoCScanWordsTimeout=50" in saved and "AutoCVisibleItemCount=8" in saved
             assert "AutoCMinWordLength=" not in saved and "AutoCMinNumberLength=0" in saved
+    # The original 31-character input limit applies before non-punctuation is discarded.
+    long_punctuation = "!?:" + "a" * 28 + "@"
     duplicate_settings = (
-        base + custom + "[Other]\nAutoCMinWordLength=untouched\n"
+        base + custom.replace("!?:", long_punctuation) + "[Other]\nAutoCMinWordLength=untouched\n"
         "AutoCFillUpPunctuation=unrelated\n[sEtTiNgS]\n; duplicate section preserved\n"
         "AutoCMinWordLength=99\nAutoCFillUpPunctuation=duplicate\n"
     )
@@ -64,7 +66,9 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-completion-") as directory:
         raise RuntimeError(result.stdout + result.stderr)
     saved = ini.read_text(encoding="utf-16")
     assert saved.count("AutoCMinWordLength=2") == 1 and "AutoCMinWordLength=99" not in saved
-    assert saved.count("AutoCFillUpPunctuation=!?:") == 1 and "AutoCFillUpPunctuation=duplicate" not in saved
+    assert (
+        saved.splitlines().count("AutoCFillUpPunctuation=!?:") == 1 and "AutoCFillUpPunctuation=duplicate" not in saved
+    )
     assert (
         "[Other]\nAutoCMinWordLength=untouched\nAutoCFillUpPunctuation=unrelated\n"
         "[sEtTiNgS]\n; duplicate section preserved\n"

@@ -210,6 +210,8 @@ add_library(app_shell STATIC
     src/app/dialogs/recent_files_dialog.cpp
     src/app/dialogs/sort_lines_dialog.cpp
     src/settings/settings_store.cpp
+    src/settings/indentation_io.cpp
+    src/settings/word_completion_io.cpp
     src/settings/style_profile_io.cpp
     src/settings/ini_document.cpp
     src/settings/recent_files.cpp

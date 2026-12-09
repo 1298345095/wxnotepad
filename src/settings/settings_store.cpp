@@ -1,6 +1,8 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
 #include "settings/environment_expansion.h"
+#include "settings/indentation_io.h"
+#include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
 #include <utility>
@@ -15,7 +17,6 @@
 #include <wx/utils.h>
 #include <string>
 #include <algorithm>
-#include <cctype>
 #ifdef __WXMSW__
 #include <shlobj.h>
 #include <filesystem>
@@ -76,20 +77,6 @@ wxString ParseOriginalIniString(wxString value, size_t maxUtf16Units) {
         value = value.Mid(1, value.length() - 2);
     // IniGetString's original WCHAR buffers reserve one UTF-16 unit for NUL.
     return Utf16::Prefix(value, maxUtf16Units);
-}
-void ReadSchemeTabs(const IniDocument& document, OriginalSettings& values) {
-    for (size_t index = 0; index < values.indentation.schemeTabs.size(); ++index) {
-        const auto language = static_cast<SyntaxLanguage>(index);
-        if (SyntaxSettingsLanguage(language) != language) continue;
-        const auto* section = SyntaxSettingsSection(language);
-        auto& tabs = values.indentation.schemeTabs[index];
-        tabs.tabWidth =
-            std::clamp(document.ReadInt("TabWidth", tabs.tabWidth, section), 1, OriginalSettingLimits::MaxTabWidth);
-        tabs.indentWidth = std::clamp(document.ReadInt("IndentWidth", tabs.indentWidth, section), 0,
-                                      OriginalSettingLimits::MaxTabWidth);
-        tabs.tabsAsSpaces = document.ReadInt("TabsAsSpaces", tabs.tabsAsSpaces, section) != 0;
-        tabs.useGlobal = document.ReadInt("UseGlobalTabSettings", tabs.useGlobal, section) != 0;
-    }
 }
 void ReadSchemeExtensions(const IniDocument& document, OriginalSettings& values) {
     for (const auto& scheme : SyntaxCatalog()) {
@@ -265,31 +252,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.markLongLines = document_.ReadBool("MarkLongLines", defaults.markLongLines);
     values.longLineMode = std::clamp(document_.ReadInt("LongLineMode", defaults.longLineMode), 1, 2);
     values.selectOption = document_.ReadInt("SelectOption", defaults.selectOption);
-    auto& completion = values.completion;
-    const auto& defaultCompletion = defaults.completion;
-    completion.completeOption = document_.ReadInt("AutoCompleteOption", defaultCompletion.completeOption);
-    const int scopes = document_.ReadInt("AutoCompleteScope", WordCompletionLimits::DefaultScopes);
-    completion.completeScope = scopes & WordCompletionLimits::ScopeMask;
-    completion.scanWordScope = scopes >> WordCompletionLimits::ScanScopeShift;
-    completion.scanWordsTimeout =
-        std::max(document_.ReadInt("AutoCScanWordsTimeout", defaultCompletion.scanWordsTimeout),
-                 WordCompletionLimits::MinScanTimeoutMs);
-    completion.ignoreCase = document_.ReadBool("AutoCIgnoreCase", defaultCompletion.ignoreCase);
-    completion.latexInputMethod = document_.ReadBool("LaTeXInputMethod", defaultCompletion.latexInputMethod);
-    completion.visibleItemCount =
-        std::max(document_.ReadInt("AutoCVisibleItemCount", defaultCompletion.visibleItemCount),
-                 WordCompletionLimits::MinVisibleRows);
-    completion.minWordLength = std::max(document_.ReadInt("AutoCMinWordLength", defaultCompletion.minWordLength),
-                                        WordCompletionLimits::MinWordLength);
-    completion.minNumberLength = std::max(document_.ReadInt("AutoCMinNumberLength", defaultCompletion.minNumberLength),
-                                          WordCompletionLimits::MinNumberLength);
-    completion.fillUpMask = document_.ReadInt("AutoCFillUpMask", defaultCompletion.fillUpMask);
-    const auto punctuation = document_.ReadString("AutoCFillUpPunctuation", defaultCompletion.fillUpPunctuation)
-                                 .Left(WordCompletionLimits::MaxPunctuationCharacters);
-    completion.fillUpPunctuation.clear();
-    for (const wxUniChar ch : punctuation)
-        if (ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue())))
-            completion.fillUpPunctuation += ch;
+    values.completion = WordCompletionIO::Read(document_);
     values.autoInsertMask = document_.ReadInt("AutoInsertMask", defaults.autoInsertMask);
     values.asmLineCommentChar = static_cast<AsmLineCommentChar>(
         std::clamp(document_.ReadInt("AsmLineCommentChar", std::to_underlying(defaults.asmLineCommentChar)),
@@ -308,22 +271,9 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
     values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
     values.warnLineEndings = document_.ReadBool("WarnLineEndings", defaults.warnLineEndings);
-    values.indentation.globalTabs.tabWidth = std::clamp(
-        document_.ReadInt("TabWidth", defaults.indentation.globalTabs.tabWidth), 1, OriginalSettingLimits::MaxTabWidth);
-    values.indentation.globalTabs.indentWidth =
-        std::clamp(document_.ReadInt("IndentWidth", defaults.indentation.globalTabs.indentWidth), 0,
-                   OriginalSettingLimits::MaxTabWidth);
-    values.indentation.globalTabs.tabsAsSpaces =
-        document_.ReadBool("TabsAsSpaces", defaults.indentation.globalTabs.tabsAsSpaces);
-    values.indentation.tabIndents = document_.ReadBool("TabIndents", defaults.indentation.tabIndents);
-    values.indentation.autoIndent = document_.ReadBool("AutoIndent", defaults.indentation.autoIndent);
-    values.indentation.detectIndentation =
-        document_.ReadBool("DetectIndentation", defaults.indentation.detectIndentation);
-    values.indentation.backspaceUnindents =
-        static_cast<uint8_t>(document_.ReadInt("BackspaceUnindents", defaults.indentation.backspaceUnindents));
+    IndentationIO::Read(document_, values.indentation);
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
-    ReadSchemeTabs(document_, values);
     const auto theme = static_cast<StyleTheme>(std::clamp(document_.ReadInt("StyleTheme", 0, "Styles"), 0, 1));
     values.fonts = LoadStyleProfile(theme);
     const int legacyMode = wxFileExists(path) ? (theme == StyleTheme::Dark ? 2 : 1) : 0;
@@ -626,20 +576,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("FileWatchingOption", values.fileWatching.flags, defaults.fileWatching.flags);
     document_.WriteBool("ResetFileWatching", values.fileWatching.resetOnNewFile, defaults.fileWatching.resetOnNewFile);
     document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
-    const auto& completion = values.completion;
-    const auto& defaultCompletion = defaults.completion;
-    document_.WriteInt("AutoCompleteOption", completion.completeOption, defaultCompletion.completeOption);
-    document_.WriteInt("AutoCompleteScope",
-                       completion.completeScope | (completion.scanWordScope << WordCompletionLimits::ScanScopeShift),
-                       WordCompletionLimits::DefaultScopes);
-    document_.WriteInt("AutoCScanWordsTimeout", completion.scanWordsTimeout, defaultCompletion.scanWordsTimeout);
-    document_.WriteBool("AutoCIgnoreCase", completion.ignoreCase, defaultCompletion.ignoreCase);
-    document_.WriteBool("LaTeXInputMethod", completion.latexInputMethod, defaultCompletion.latexInputMethod);
-    document_.WriteInt("AutoCVisibleItemCount", completion.visibleItemCount, defaultCompletion.visibleItemCount);
-    document_.WriteInt("AutoCMinWordLength", completion.minWordLength, defaultCompletion.minWordLength);
-    document_.WriteInt("AutoCMinNumberLength", completion.minNumberLength, defaultCompletion.minNumberLength);
-    document_.WriteInt("AutoCFillUpMask", completion.fillUpMask, defaultCompletion.fillUpMask);
-    document_.WriteString("AutoCFillUpPunctuation", completion.fillUpPunctuation, defaultCompletion.fillUpPunctuation);
+    WordCompletionIO::Write(document_, values.completion, defaults.completion);
     document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
     document_.WriteInt("AsmLineCommentChar", std::to_underlying(values.asmLineCommentChar),
                        std::to_underlying(defaults.asmLineCommentChar));
@@ -652,20 +589,7 @@ bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
     document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
     document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
     document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
-    document_.WriteBool("TabsAsSpaces", values.indentation.globalTabs.tabsAsSpaces,
-                        defaults.indentation.globalTabs.tabsAsSpaces);
-    document_.WriteBool("TabIndents", values.indentation.tabIndents, defaults.indentation.tabIndents);
-    document_.WriteBool("AutoIndent", values.indentation.autoIndent, defaults.indentation.autoIndent);
-    document_.WriteBool("DetectIndentation", values.indentation.detectIndentation,
-                        defaults.indentation.detectIndentation);
-    document_.WriteInt("TabWidth", values.indentation.globalTabs.tabWidth, defaults.indentation.globalTabs.tabWidth);
-    document_.WriteInt("IndentWidth", values.indentation.globalTabs.indentWidth,
-                       defaults.indentation.globalTabs.indentWidth);
-    document_.WriteInt("BackspaceUnindents", values.indentation.backspaceUnindents,
-                       defaults.indentation.backspaceUnindents);
-    for (size_t index = 0; index < values.indentation.schemeTabs.size(); ++index) {
-        WriteSchemeTabs(index);
-    }
+    IndentationIO::Write(document_, values.indentation, defaults.indentation);
     return true;
 }
 
@@ -896,26 +820,11 @@ bool SettingsStore::SuppressMessage(const wxString& key) {
     return document_.Save();
 }
 
-void SettingsStore::WriteSchemeTabs(size_t index) {
-    const auto language = static_cast<SyntaxLanguage>(index);
-    if (SyntaxSettingsLanguage(language) != language) return;
-    const auto& tabs = values.indentation.schemeTabs[index];
-    const auto fallback = OriginalSettings{}.indentation.schemeTabs[index];
-    const auto write = [this, index](const wxString& key, int value, int defaultValue) {
-        document_.WriteInt(key, value, defaultValue, SyntaxSettingsSection(static_cast<SyntaxLanguage>(index)));
-    };
-    write("TabWidth", tabs.tabWidth, fallback.tabWidth);
-    write("IndentWidth", tabs.indentWidth, fallback.indentWidth);
-    write("TabsAsSpaces", tabs.tabsAsSpaces, fallback.tabsAsSpaces);
-    write("UseGlobalTabSettings", tabs.useGlobal, fallback.useGlobal);
-}
-
 bool SettingsStore::SaveSchemeTabs(SyntaxLanguage language) {
     if (wxFileExists(document_.Path()) && !wxIsWritable(document_.Path())) return false;
     if (!document_.Load()) return false;
-    const auto index = static_cast<size_t>(std::to_underlying(SyntaxSettingsLanguage(language)));
-    WriteSchemeTabs(index);
+    IndentationIO::WriteScheme(document_, values.indentation, language);
     if (!document_.Save()) return false;
-    if (savedValues_) savedValues_->indentation.schemeTabs[index] = values.indentation.schemeTabs[index];
+    if (savedValues_) savedValues_->indentation.TabsFor(language) = values.indentation.TabsFor(language);
     return true;
 }

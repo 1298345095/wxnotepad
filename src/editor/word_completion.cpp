@@ -27,6 +27,9 @@
 #include <vector>
 using Scintilla::Message;
 namespace {
+bool IsCompletionPunctuation(wxUniChar ch) {
+    return ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue()));
+}
 using Sci_Position = Scintilla::Position;
 using Sci_PositionU = uintptr_t;
 using Sci_Line = intptr_t;
@@ -582,8 +585,7 @@ public:
         if (settings_.fillUpMask & CompletionFillUp::Space) text += ' ';
         if (settings_.fillUpMask & CompletionFillUp::Punctuation)
             for (const wxUniChar ch : settings_.fillUpPunctuation)
-                if (ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue())))
-                    text += static_cast<char>(ch.GetValue());
+                if (IsCompletionPunctuation(ch)) text += static_cast<char>(ch.GetValue());
         return text;
     }
     bool Run(bool autoInsert, WordCompletionCondition condition, WordCompletionState& state) {
@@ -648,6 +650,13 @@ public:
     }
 };
 } // namespace
+void WordCompletionSettings::SetFillUpPunctuation(const wxString& text) {
+    wxString punctuation;
+    for (const wxUniChar ch : text.Left(WordCompletionLimits::MaxPunctuationCharacters))
+        if (IsCompletionPunctuation(ch)) punctuation += ch;
+    fillUpPunctuation = std::move(punctuation);
+}
+
 void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, const WordCompletionSettings& settings,
                   bool autoInsert, WordCompletionCondition condition) {
     auto& state = editor.CompletionState();

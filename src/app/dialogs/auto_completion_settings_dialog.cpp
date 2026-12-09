@@ -11,7 +11,6 @@
 #include <wx/valtext.h>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdlib>
 #include <limits>
 #include <vector>
@@ -171,9 +170,6 @@ bool ShowAutoCompletionSettingsDialog(wxWindow* parent, OriginalSettings& prefer
     completion.completeScope = commitFlags(completeControls, WordCompletionScope::Other);
     completion.scanWordScope = commitFlags(scanControls, WordCompletionScope::Other);
     completion.fillUpMask = commitFlags(keyControls, 0);
-    completion.fillUpPunctuation.clear();
-    for (const wxUniChar ch : punctuation->GetValue().Left(WordCompletionLimits::MaxPunctuationCharacters))
-        if (ch.GetValue() < 128 && std::ispunct(static_cast<unsigned char>(ch.GetValue())))
-            completion.fillUpPunctuation += ch;
+    completion.SetFillUpPunctuation(punctuation->GetValue());
     return true;
 }

@@ -52,6 +52,29 @@ void CheckScalarSettings(const wxString& path) {
             "date formats use case-insensitive keys, either quote style and the first matching empty field");
 }
 
+void CheckSchemeIndentation(const wxString& path) {
+    const wxString section = SyntaxSettingsSection(SyntaxLanguage::Matlab);
+    const IndentationPreferences initial;
+    const auto& defaults = initial.TabsFor(SyntaxLanguage::Matlab);
+    const wxString overrideSpaces = defaults.tabsAsSpaces ? "+0suffix" : "+2suffix";
+    WriteSettings(path, "[Settings]\nTabsAsSpaces=2\n[" + section + "]\nTabsAsSpaces=" + overrideSpaces +
+                            "\nTabWidth=99\nKeep=scheme\n[Unrelated]\nTabWidth=77\n");
+    SettingsStore store(path);
+    auto& scheme = store.values.indentation.TabsFor(SyntaxLanguage::Octave);
+    Require(!store.values.indentation.globalTabs.tabsAsSpaces && scheme.tabsAsSpaces != defaults.tabsAsSpaces &&
+                scheme.tabWidth == 99,
+            "global tabs use booleans while an alias reads signed integer overrides from its shared scheme section");
+    scheme = defaults;
+    Require(store.SaveSchemeTabs(SyntaxLanguage::Octave), "save a scheme through its alias");
+    const auto text = ReadSettings(path);
+    const SettingsStore restarted(path);
+    Require(text.Contains("[Settings]\r\nTabsAsSpaces=2\r\n") && text.Contains("Keep=scheme") &&
+                text.Contains("[Unrelated]\r\nTabWidth=77\r\n") && !text.Contains("TabWidth=99") &&
+                !text.Contains(overrideSpaces) &&
+                restarted.values.indentation.TabsFor(SyntaxLanguage::Octave) == defaults,
+            "restoring scheme defaults removes only its overrides and preserves unrelated sections");
+}
+
 void CheckHistorySections(const wxString& path) {
     const auto first = TestFiles::Filename(TestFiles::TemporaryDirectory("first.txt"));
     const auto second = TestFiles::Filename(TestFiles::TemporaryDirectory("second.txt"));
@@ -173,6 +196,7 @@ public:
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
             CheckScalarSettings(path);
+            CheckSchemeIndentation(path);
             CheckHistorySections(path);
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");
