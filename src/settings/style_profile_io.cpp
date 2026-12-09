@@ -26,6 +26,10 @@ FontSettings StyleProfileIO::Load(const wxString& path, StyleTheme theme, const 
     IniDocument profile(path);
     profile.Load(theme == StyleTheme::Dark ? wxString::FromUTF8(OriginalDarkProfile()) : wxString{});
     profile.IndexValues();
+    return Read(profile, theme, current);
+}
+
+FontSettings StyleProfileIO::Read(const IniDocument& profile, StyleTheme theme, const FontSettings& current) {
     FontSettings result;
     result.theme = theme;
     ReadCustomColours(profile, result);
