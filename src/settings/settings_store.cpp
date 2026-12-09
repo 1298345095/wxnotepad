@@ -6,7 +6,6 @@
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
 #include <utility>
-#include "search/search_limits.h"
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
 #include <wx/ffile.h>
@@ -146,7 +145,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     recentFileCapacity_ = values.maxRecentFiles;
     values.relativeFileMRU = document_.ReadBool("RelativeFileMRU", true, "Settings2");
     values.portableMyDocs = document_.ReadBool("PortableMyDocs", values.relativeFileMRU, "Settings2");
-    if (values.saveRecentFiles) values.recentFiles = ReadRecentFiles();
+    if (values.saveRecentFiles) values.recentFiles = ReadHistory(recentFiles_);
     values.showMenu = document_.ReadBool("ShowMenu", defaults.showMenu);
     values.showToolbar = document_.ReadBool("ShowToolbar", defaults.showToolbar);
     values.alwaysOnTop = document_.ReadBool("AlwaysOnTop", defaults.alwaysOnTop);
@@ -265,8 +264,8 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         findOpacity >= 0 && findOpacity <= 100 ? findOpacity : defaults.findReplaceOpacityLevel;
     if (values.saveFindReplace) {
         values.findReplaceFlag = document_.ReadInt("FindReplaceFlag", defaults.findReplaceFlag);
-        values.recentFind = document_.ReadHistory("Recent Find", SearchLimits::HistoryEntries);
-        values.recentReplace = document_.ReadHistory("Recent Replace", SearchLimits::HistoryEntries);
+        values.recentFind = ReadHistory(recentFind_);
+        values.recentReplace = ReadHistory(recentReplace_);
     }
     values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
     values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
@@ -390,66 +389,6 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
     const auto value = document_.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
     return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString{};
 #endif
-}
-
-std::vector<wxString> SettingsStore::ReadRecentFiles() const {
-    auto history = document_.ReadHistory("Recent Files", recentFileCapacity_, true);
-    for (auto& path : history)
-        path = RecentFiles::ExpandPath(path);
-    return history;
-}
-
-void SettingsStore::WriteRecentFiles(const std::vector<wxString>& history) {
-    std::vector<wxString> portable;
-    portable.reserve(history.size());
-    for (const auto& path : history)
-        portable.push_back(RecentFiles::PortablePath(path, values.relativeFileMRU, values.portableMyDocs));
-    document_.ReplaceHistorySection("Recent Files", portable);
-}
-
-void SettingsStore::AddRecentFile(const wxString& path) {
-    RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
-}
-
-void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
-    RecentFiles::ClearKeepingCurrent(values.recentFiles, currentPath);
-    if (values.saveRecentFiles && document_.Load()) {
-        WriteRecentFiles({});
-        if (document_.Save() && savedValues_) savedValues_->recentFiles.clear();
-    }
-}
-
-void SettingsStore::ClearSearchHistory(bool replacement) {
-    (replacement ? values.recentReplace : values.recentFind).clear();
-    // Original MRUList::Empty(bSaveFindReplace) removes just this section
-    // immediately, independently of ordinary preference/exit saving.
-    if (values.saveFindReplace && document_.Load()) {
-        document_.ReplaceHistorySection(replacement ? "Recent Replace" : "Recent Find", {});
-        if (document_.Save() && savedValues_)
-            (replacement ? savedValues_->recentReplace : savedValues_->recentFind).clear();
-    }
-}
-
-void SettingsStore::RemoveRecentFile(size_t index) {
-    const auto removed = RecentFiles::RemoveAt(values.recentFiles, index);
-    if (removed && document_.Load()) {
-        auto stored = ReadRecentFiles();
-        const auto matches = [&removed](const auto& path) { return RecentFiles::Equal(path, *removed); };
-        std::erase_if(stored, matches);
-        WriteRecentFiles(stored);
-        if (document_.Save() && savedValues_) std::erase_if(savedValues_->recentFiles, matches);
-    }
-}
-
-void SettingsStore::WriteHistory(const wxString& sectionName, const std::vector<wxString>& history) {
-    if (history.empty()) return;
-    auto merged = document_.ReadHistory(sectionName, SearchLimits::HistoryEntries);
-    for (auto item = history.rbegin(); item != history.rend(); ++item) {
-        std::erase(merged, *item);
-        merged.insert(merged.begin(), *item);
-    }
-    if (merged.size() > SearchLimits::HistoryEntries) merged.resize(SearchLimits::HistoryEntries);
-    document_.ReplaceHistorySection(sectionName, merged);
 }
 
 bool SettingsStore::WritePreferences(const OriginalSettings& defaults) {
@@ -600,6 +539,7 @@ FindReplacePosition ReadFindReplacePosition(const IniDocument& document, const w
 
 bool SettingsStore::HasPendingChanges() const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
+    if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
     if (values.saveFindReplace &&
         (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
         return true;
@@ -657,18 +597,11 @@ bool SettingsStore::Save(bool explicitSave) {
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.
-    if (!explicitSave && values.saveFindReplace) {
-        WriteHistory("Recent Find", values.recentFind);
-        WriteHistory("Recent Replace", values.recentReplace);
-    }
-    // MRUList::MergeSave re-reads disk and adds this process oldest to newest.
-    // It saves independently of SaveSettings and leaves stored history alone when disabled.
-    if (!explicitSave && values.saveRecentFiles && !values.recentFiles.empty()) {
-        auto merged = ReadRecentFiles();
-        for (auto item = values.recentFiles.rbegin(); item != values.recentFiles.rend(); ++item)
-            RecentFiles::Add(merged, *item, recentFileCapacity_);
-        values.recentFiles = std::move(merged);
-        WriteRecentFiles(values.recentFiles);
+    std::optional<HistoryEntries> mergedFiles;
+    if (!explicitSave) {
+        MergeHistory(recentFind_, values.saveFindReplace);
+        MergeHistory(recentReplace_, values.saveFindReplace);
+        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
     }
     const bool saved = document_.Save();
     if (saved && (values.saveSettings || explicitSave)) {
@@ -676,6 +609,12 @@ bool SettingsStore::Save(bool explicitSave) {
         loadedExtensions_ = values.schemeExtensions;
     }
     if (saved) {
+        if (!explicitSave) {
+            if (mergedFiles && values.saveRecentFiles) values.recentFiles = std::move(*mergedFiles);
+            ConfirmHistoryRemovals(recentFiles_);
+            ConfirmHistoryRemovals(recentFind_);
+            ConfirmHistoryRemovals(recentReplace_);
+        }
         RememberSavedValues(explicitSave);
         savePending_ = false;
     }
