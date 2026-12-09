@@ -295,11 +295,12 @@ FindResult SearchSession::FindFrom(intptr_t start, SearchDirection direction, bo
     const auto query = QueryBytes();
     if (!query.length()) return {FindStatus::EmptyQuery};
     using Scintilla::Message;
-    editor_.Send(Message::SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
-    editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
+    const auto flags = SearchFlags();
     const auto length = editor_.Send(Message::GetLength);
-    const auto search = [this, &query](intptr_t from, intptr_t to) {
+    const auto search = [this, &query, flags](intptr_t from, intptr_t to) {
         using enum Scintilla::Message;
+        editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
+        editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
         editor_.Send(SetTargetStart, from);
         editor_.Send(SetTargetEnd, to);
         return editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0;
@@ -311,7 +312,8 @@ FindResult SearchSession::FindFrom(intptr_t start, SearchDirection direction, bo
     if (!found && request_.wrapAround && !extendSelection && (forward ? start > 0 : start < length)) {
         if (confirmWrap_ && !confirmWrap_(direction)) return {FindStatus::Cancelled};
         wrapped = true;
-        found = search(forward ? 0 : length, forward ? length : 0);
+        const auto wrapLength = editor_.Send(Message::GetLength);
+        found = search(forward ? 0 : wrapLength, forward ? wrapLength : 0);
     }
     if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
         return {FindStatus::InvalidPattern};

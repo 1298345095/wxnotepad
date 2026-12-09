@@ -37,6 +37,27 @@ void SelectTo(wxWindow* window, bool backward) {
 #endif
     wxYield();
 }
+void WrapAfterDocumentChange(EditorControl& editor) {
+    using enum Scintilla::Message;
+    SearchSession search(editor);
+    search.Configure({.query = "Needle", .options = {.matchCase = true}});
+    for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("needle"));
+        editor.Send(GotoPos, direction == SearchDirection::Forward ? 6 : 0);
+        search.SetWrapConfirmation([&](SearchDirection) {
+            editor.Send(AppendText, 6, reinterpret_cast<intptr_t>("Needle"));
+            SearchSession nested(editor);
+            nested.Configure({.query = "needle", .wrapAround = false});
+            editor.Send(GotoPos, 0);
+            Require(nested.Find(SearchDirection::Forward).status == FindStatus::Found,
+                    "nested search runs with its own case-insensitive flags");
+            return true;
+        });
+        const auto result = search.Find(direction);
+        Require(result.status == FindStatus::Found && result.wrapped && result.start == 6 && result.end == 12,
+                "confirmed wrap uses the current document length and the original case-sensitive query");
+    }
+}
 class Feedback final : public wxModalDialogHook {
 public:
     Feedback() { Register(); }
@@ -123,6 +144,7 @@ public:
                     return;
                 }
                 auto* editor = frame->Editor();
+                WrapAfterDocumentChange(*editor);
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("oneone one"));
                 NativeSearch::Command(frame, wxID_FIND);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);
