@@ -218,7 +218,6 @@ void SavedBytes(EditorFrame* frame) {
         ++count;
     }
     Require(count == 10, "both Korean commands save UTF-8 UTF-16LE/BE CP949 and Johab");
-    std::filesystem::remove_all(directory);
 }
 
 class HangulApp final : public wxApp {
