@@ -174,7 +174,8 @@ ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decodin
     loaded.systemDefault = sourceEncoding ? sourceEncoding->systemDefault : detected.systemDefault;
     loaded.systemOem = sourceEncoding ? sourceEncoding->systemOem : detected.systemOem;
     const auto error = DecodeLoadedDocument(
-        loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage);
+        loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage,
+        detected.utf8Validated);
     if (!error.empty()) return error;
     return loaded;
 }

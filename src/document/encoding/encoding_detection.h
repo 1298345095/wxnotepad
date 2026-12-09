@@ -144,10 +144,12 @@ struct EncodingOptions {
 struct DetectedEncoding {
     std::optional<FileEncoding> encoding;
     bool bom = false;
-    std::optional<unsigned> unsupportedCodePage;
+    std::optional<unsigned> unsupportedCodePage = std::nullopt;
     bool systemDefault = false;
     bool systemOem = false;
     std::optional<unsigned> nativeAnsiCodePage = std::nullopt;
+    // Applies only to the bytes passed to this detection call.
+    bool utf8Validated = false;
 };
 struct NativeSourceCodePages {
     unsigned ansi;
