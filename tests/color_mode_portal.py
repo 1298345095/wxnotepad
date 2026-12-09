@@ -245,8 +245,9 @@ def main():
         for outcome in ("cancel-dark", "apply-dark"):
             app.begin("menu", str(menu_id(app.state, "Customize Schemes...")))
             style = fixture.dialogs.wait(app.process, "Customize Schemes - Default Theme")
-            # The native tree publishes only visible rows to accessibility. Its Home
-            # then Down keys select the first expanded Global Styles child.
+            # The native tree publishes only visible rows to accessibility. Home
+            # selects the initially collapsed Global Styles; Right expands it,
+            # then Down selects its first style.
             tree = next(node for node in fixture.dialogs.children(style) if node.get_name() == "Scheme styles")
             (evidence / (outcome + "-tree.json")).write_text(
                 json.dumps(
@@ -266,6 +267,7 @@ def main():
             client = next(node for node in fixture.dialogs.children(tree) if node.get_role_name() == "panel")
             assert client.get_component_iface().grab_focus()
             fixture.dialogs.key(app, "Home", window=style)
+            fixture.dialogs.key(app, "Right", window=style)
             fixture.dialogs.key(app, "Down", window=style)
             time.sleep(0.1)
             target = entry(style, "Style settings")
