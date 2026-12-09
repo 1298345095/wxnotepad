@@ -434,7 +434,7 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     document_.WriteInt("FileWatchingOption", values.fileWatching.flags, defaults.fileWatching.flags);
     document_.WriteBool("ResetFileWatching", values.fileWatching.resetOnNewFile, defaults.fileWatching.resetOnNewFile);
     document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
-    WordCompletionIO::Write(document_, values.completion, defaults.completion);
+    WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
     document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
     document_.WriteInt("AsmLineCommentChar", std::to_underlying(values.asmLineCommentChar),
                        std::to_underlying(defaults.asmLineCommentChar));

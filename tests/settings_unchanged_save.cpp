@@ -359,6 +359,38 @@ void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
             "explicit save writes this window's complete backup options");
 }
 
+void ConcurrentCompletionPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-completion.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nAutoCVisibleItemCount=8\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.completion.visibleItemCount = 24;
+    first.values.completion.completeScope = WordCompletionScope::Comment;
+    Require(first.Save(false), "first window saves completion rows and scope");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.completion == first.values.completion,
+            "saving word wrap preserves the other window's completion preferences");
+
+    second.values.saveSettings = false;
+    second.values.completion.scanWordScope = WordCompletionScope::String;
+    second.values.completion.fillUpPunctuation = "!";
+    Require(second.Save(false) && SettingsStore(path).values.completion == first.values.completion,
+            "disabled automatic saving defers edits to completion");
+    second.values.saveSettings = true;
+    auto expected = first.values.completion;
+    expected.scanWordScope = WordCompletionScope::String;
+    expected.fillUpPunctuation = "!";
+    Require(second.Save(false) && SettingsStore(path).values.completion == expected,
+            "a deferred scan scope merges with the other window's completion scope");
+    first.values.completion.completeScope = WordCompletionScope::All;
+    expected.completeScope = WordCompletionScope::All;
+    Require(first.Save(false) && SettingsStore(path).values.completion == expected,
+            "resetting the completion scope preserves the other window's scan scope and punctuation");
+    Require(second.Save(true) && SettingsStore(path).values.completion == second.values.completion,
+            "explicit save writes the current window's complete word completion preferences");
+}
+
 void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-print.ini";
     TestFiles::WriteBytes(file, "[Settings]\nPrintZoom=90\nPrintMarginLeft=10\n");
@@ -592,6 +624,7 @@ public:
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
+            ConcurrentCompletionPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
             ConcurrentIndentation(file.parent_path());
             ViewNormalization(file.parent_path());
