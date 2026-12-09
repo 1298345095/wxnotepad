@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "text/utf16_to_utf8.h"
 #include <ScintillaTypes.h>
 #include <UniConversion.h>
 #include <string>
@@ -78,25 +79,6 @@ bool WrapUnits(const std::wstring& text, size_t count, int column, const wchar_t
     return modified;
 }
 
-std::string WrappedUtf8(const std::wstring& converted) {
-    using namespace Scintilla::Internal;
-    std::string replacement;
-    // These core UTF-16 helpers stop at NUL. Convert each segment so the
-    // original explicit-length WideCharToMultiByte behavior is retained.
-    std::wstring_view remaining(converted);
-    while (!remaining.empty()) {
-        const auto nul = remaining.find(L'\0');
-        const auto segment = remaining.substr(0, nul);
-        const auto offset = replacement.size();
-        const auto byteLength = UTF8Length(segment);
-        replacement.resize(offset + byteLength);
-        UTF8FromUTF16(segment, replacement.data() + offset, byteLength);
-        if (nul == std::wstring_view::npos) break;
-        replacement += '\0';
-        remaining.remove_prefix(nul + 1);
-    }
-    return replacement;
-}
 } // namespace
 
 void EditorControl::JoinLines() {
@@ -156,7 +138,7 @@ bool EditorControl::WrapToColumn(int column) {
     // The original applies normalization only when a whitespace run was
     // collapsed or a break inserted, even if the converted bytes are equal.
     if (WrapUnits(text, count, column, eol, converted)) {
-        const auto replacement = WrappedUtf8(converted);
+        const auto replacement = Utf16::ToUtf8(converted);
         ReplaceRangeAndSelect(start, end, replacement);
     }
     return true;
