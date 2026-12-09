@@ -168,6 +168,7 @@ add_library(editor_features STATIC
     src/document/document_session.cpp
     src/document/document_file.cpp
     src/document/backup_file.cpp
+    src/document/backup_schedule.cpp
     src/document/file_variables.cpp
     src/document/encoding/gbk_codec.cpp
     src/document/encoding/single_byte_codec.cpp

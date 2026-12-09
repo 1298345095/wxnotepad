@@ -434,9 +434,10 @@ void SettingsStore::RemoveRecentFile(size_t index) {
     const auto removed = RecentFiles::RemoveAt(values.recentFiles, index);
     if (removed && document_.Load()) {
         auto stored = ReadRecentFiles();
-        std::erase_if(stored, [&removed](const auto& path) { return RecentFiles::Equal(path, *removed); });
+        const auto matches = [&removed](const auto& path) { return RecentFiles::Equal(path, *removed); };
+        std::erase_if(stored, matches);
         WriteRecentFiles(stored);
-        document_.Save();
+        if (document_.Save() && savedValues_) std::erase_if(savedValues_->recentFiles, matches);
     }
 }
 
@@ -690,8 +691,7 @@ bool SettingsStore::SaveUILanguage(int language) {
     const auto normalized = UILanguage::Normalize(language);
     document_.WriteInt("UILanguage", normalized, -1, "Settings2");
     if (!document_.Save()) return false;
-    values.uiLanguage = normalized;
-    if (savedValues_) savedValues_->uiLanguage = normalized;
+    RememberWrittenPreference(&OriginalSettings::uiLanguage, normalized);
     return true;
 }
 
@@ -707,12 +707,9 @@ bool SettingsStore::SaveWindowRouting(bool reuseWindow, bool singleFileInstance)
     if (singleFileInstance != values.singleFileInstance)
         document_.WriteBool("SingleFileInstance", singleFileInstance, defaults.singleFileInstance, "Settings2");
     if (!document_.Save()) return false;
-    values.reuseWindow = reuseWindow;
-    values.singleFileInstance = singleFileInstance;
-    if (savedValues_) {
-        savedValues_->reuseWindow = reuseWindow;
-        savedValues_->singleFileInstance = singleFileInstance;
-    }
+    if (reuseWindow != values.reuseWindow) RememberWrittenPreference(&OriginalSettings::reuseWindow, reuseWindow);
+    if (singleFileInstance != values.singleFileInstance)
+        RememberWrittenPreference(&OriginalSettings::singleFileInstance, singleFileInstance);
     return true;
 }
 
@@ -762,8 +759,7 @@ bool SettingsStore::SaveStickyWindowPosition(bool sticky) {
     if (!document_.Load()) return false;
     document_.WriteBool("StickyWindowPosition", sticky, false, "Settings2");
     if (!document_.Save()) return false;
-    values.stickyWindowPosition = sticky;
-    if (savedValues_) savedValues_->stickyWindowPosition = sticky;
+    RememberWrittenPreference(&OriginalSettings::stickyWindowPosition, sticky);
     return true;
 }
 
@@ -800,7 +796,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     // Run's port-specific DIP width is outside the shared original resolution records.
     document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!document_.Save()) return false;
-    values.runCommandWidthDIP = 0;
+    RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
     windowPosition_.reset();
     findReplacePositions_.clear();
     return true;

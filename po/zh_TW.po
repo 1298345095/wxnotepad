@@ -5905,6 +5905,10 @@ msgstr "桌面檔案管理員無法顯示檔案內容。"
 msgid "The desktop link could not be created."
 msgstr "無法建立桌面連結。"
 
+#: src/document/document_session.cpp
+msgid "The document changed during save confirmation. Please save again."
+msgstr "確認儲存期間文件已變更。請重新儲存。"
+
 #: src/document/encoding/document_codec.cpp
 msgid "The document contains invalid UTF-8."
 msgstr "文件含有無效的 UTF-8。"

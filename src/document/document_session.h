@@ -1,8 +1,7 @@
 #pragma once
 
 #include <wx/string.h>
-#include <wx/timer.h>
-#include "settings/auto_save_options.h"
+#include "document/backup_schedule.h"
 #include <cstdint>
 #include "ScintillaTypes.h"
 #include "syntax/syntax_detection.h"
@@ -15,7 +14,6 @@
 #include <string>
 #include <utility>
 #include <variant>
-#include <vector>
 
 class EditorControl;
 enum class EncodingLossChoice { Cancel, Replace };
@@ -98,8 +96,8 @@ class DocumentSession final {
 public:
     explicit DocumentSession(EditorControl& editor, EncodingOptions options = {}, SyntaxDetectionOptions detection = {},
                              AutoSaveOptions autoSave = {})
-        : autoSave_(autoSave), editor_(editor), encodingOptions_(options), detection_(std::move(detection)) {}
-    ~DocumentSession();
+        : editor_(editor), encodingOptions_(options), detection_(std::move(detection)),
+          backups_(editor, autoSave, [this](bool automatic) { return WriteBackup(automatic); }) {}
     const wxString& Path() const { return path_; }
     wxString FileNameText(FileNamePart part) const;
     bool IsReadOnlyFile() const { return readOnlyFile_; }
@@ -117,11 +115,10 @@ public:
     SaveResult SaveAs(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                       SaveFileType fileType = SaveType::CurrentScheme, SaveTimeMode timeMode = SaveTimeMode::Current);
     SaveResult SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {});
-    void SaveBackup(bool automatic = false);
-    void ConfigureAutoSave(AutoSaveOptions options);
-    void DocumentChanged();
-    void StopAutoSave(bool keepBackups);
-    static wxString BackupDirectory();
+    void SaveBackup(bool automatic = false) { backups_.Save(automatic); }
+    void ConfigureAutoSave(AutoSaveOptions options) { backups_.Configure(options); }
+    void DocumentChanged() { backups_.DocumentChanged(); }
+    void DiscardBackups() { backups_.Reset(BackupSchedule::Retention::CleanManaged); }
     bool UpdateFileTime();
     // Reload intents obtain their path and any current-encoding hint from this
     // session. Loaded settings are applied before restoring the same-path view.
@@ -165,20 +162,6 @@ public:
     void SetSyntaxDetectionOptions(SyntaxDetectionOptions options) { detection_ = std::move(options); }
 
 private:
-    class BackupTimer final : public wxTimer {
-    public:
-        explicit BackupTimer(DocumentSession& document) : document_(document) {}
-        void Notify() override { document_.SaveBackup(true); }
-
-    private:
-        DocumentSession& document_;
-    };
-    BackupTimer backupTimer_{*this};
-    AutoSaveOptions autoSave_;
-    uint64_t lastBackupRevision_ = 0;
-    uint64_t observedBackupRevision_ = 0;
-    std::vector<wxString> automaticBackupPaths_;
-    void StartBackupTimer(bool reset);
     wxString WriteBackup(bool automatic);
     EditorControl& editor_;
     wxString path_;
@@ -200,11 +183,12 @@ private:
     SyntaxDetectionOptions detection_;
     uint32_t csvOptions_ = CsvOption::Default;
     SyntaxLanguage automaticLanguage_ = SyntaxLanguage::PlainText;
+    BackupSchedule backups_;
     bool DetectAutomaticLanguage();
     void ApplyEmptySchemeDefaults(bool overrideEncoding);
     void ApplySaveCleanup();
     void CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType);
-    SaveResult SaveTo(const wxString& destination, const EncodingLossDecision& decideLoss,
+    SaveResult SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                       std::optional<SaveFileType> fileType = std::nullopt, bool copy = false,
                       SaveTimeMode timeMode = SaveTimeMode::Current);
     OpenResult Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,

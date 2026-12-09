@@ -44,6 +44,10 @@ private:
     bool savePending_ = false;
     bool HasPendingChanges() const;
     void RememberSavedValues(bool explicitSave);
+    template <typename T> void RememberWrittenPreference(T OriginalSettings::* member, T value) {
+        values.*member = value;
+        if (savedValues_) (*savedValues_).*member = value;
+    }
     std::optional<WindowPosition> windowPosition_;
     void WriteWindowPosition();
     std::map<wxString, FindReplacePosition> findReplacePositions_;

@@ -1187,7 +1187,7 @@ bool EditorFrame::ConfirmDiscardChanges(const wxString& prompt) {
                  : choice == wxID_NO ? "Discard"
                                      : "Cancel");
     if (choice == wxID_NO) {
-        document_.StopAutoSave(false);
+        document_.DiscardBackups();
         return true;
     }
     if (choice != wxID_YES) return false;

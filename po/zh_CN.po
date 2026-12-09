@@ -5734,6 +5734,10 @@ msgstr "桌面文件管理器无法显示文件属性。"
 msgid "The desktop link could not be created."
 msgstr "无法创建桌面链接。"
 
+#: src/document/document_session.cpp
+msgid "The document changed during save confirmation. Please save again."
+msgstr "确认保存期间文档发生了更改。请重新保存。"
+
 #: src/document/encoding/document_codec.cpp
 msgid "The document contains invalid UTF-8."
 msgstr "文档包含无效的 UTF-8。"

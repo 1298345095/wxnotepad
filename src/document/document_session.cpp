@@ -14,7 +14,6 @@
 #include <wx/log.h>
 #include <algorithm>
 #include <array>
-#include <limits>
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
@@ -22,6 +21,14 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+
+std::string ReadDocumentBytes(EditorControl& editor, size_t length) {
+    std::string bytes(length + 1, '\0');
+    editor.Send(Scintilla::Message::GetText, length, reinterpret_cast<intptr_t>(bytes.data()));
+    bytes.resize(length);
+    return bytes;
+}
+
 struct DocumentHistoryOptions {
     uintptr_t changes;
     uintptr_t selections;
@@ -320,79 +327,11 @@ SaveResult DocumentSession::SaveCopy(const std::optional<wxString>& destination,
     return SaveTo(*destination, decideLoss, std::nullopt, true);
 }
 
-DocumentSession::~DocumentSession() {
-    StopAutoSave(true);
-}
-
-wxString DocumentSession::BackupDirectory() {
-    return DocumentBackups::Directory();
-}
-
-void DocumentSession::StartBackupTimer(bool reset) {
-    // AutoSave_Start at Notepad4 89b8b36: repeat from the first edit; later
-    // edits do not reset the timer. Win32 SetTimer caps at USER_TIMER_MAXIMUM.
-    if ((autoSave_.flags & AutoSaveOption::Periodic) && autoSave_.periodMilliseconds) {
-        if (reset || !backupTimer_.IsRunning())
-            backupTimer_.Start(static_cast<int>(
-                std::min(autoSave_.periodMilliseconds, static_cast<uint32_t>(std::numeric_limits<int>::max()))));
-    } else {
-        backupTimer_.Stop();
-    }
-}
-
-void DocumentSession::ConfigureAutoSave(AutoSaveOptions options) {
-    const bool reset = options.periodMilliseconds != autoSave_.periodMilliseconds;
-    autoSave_ = options;
-    if (!(options.flags & AutoSaveOption::Periodic))
-        StopAutoSave(false);
-    else
-        StartBackupTimer(reset);
-}
-
-void DocumentSession::DocumentChanged() {
-    const auto revision = editor_.DocumentRevision();
-    if (revision == observedBackupRevision_) return;
-    observedBackupRevision_ = revision;
-    StartBackupTimer(false);
-}
-
-void DocumentSession::StopAutoSave(bool keepBackups) {
-    // AutoSave_Stop: release this lifecycle's paths, retaining files only when
-    // requested by the file action or the original manual-deletion option.
-    backupTimer_.Stop();
-    observedBackupRevision_ = lastBackupRevision_ = editor_.DocumentRevision();
-    if (!keepBackups && !(autoSave_.flags & AutoSaveOption::ManuallyDelete)) {
-        const wxLogNull quiet;
-        for (const auto& path : automaticBackupPaths_)
-            wxRemoveFile(path);
-    }
-    automaticBackupPaths_.clear();
-}
-
-void DocumentSession::SaveBackup(bool automatic) {
-    const auto revision = editor_.DocumentRevision();
-    if (automatic && (!IsModified() || revision == lastBackupRevision_)) return;
-    const auto path = WriteBackup(automatic);
-    if (path.empty()) return;
-    lastBackupRevision_ = revision;
-    if (!automatic) return; // Manual Save Backup is never rotated or cleaned up.
-    if (automaticBackupPaths_.size() == AutoSaveOption::MaximumManagedBackups) {
-        if (!(autoSave_.flags & AutoSaveOption::ManuallyDelete)) {
-            const wxLogNull quiet;
-            wxRemoveFile(automaticBackupPaths_.front());
-        }
-        automaticBackupPaths_.erase(automaticBackupPaths_.begin());
-    }
-    automaticBackupPaths_.push_back(path);
-}
-
 wxString DocumentSession::WriteBackup(bool automatic) {
     using enum Scintilla::Message;
     const auto length = static_cast<size_t>(editor_.Send(GetLength));
-    if (!length) return {};
-    std::string bytes(length + 1, '\0');
-    editor_.Send(GetText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
-    bytes.resize(length);
+    if (!length || (automatic && !IsModified())) return {};
+    auto bytes = ReadDocumentBytes(editor_, length);
     // In Notepad4 an ANSI document is held in its native code page. Recover
     // that buffer using the editor's preserved native bytes and current text.
     if (currentEncoding_.systemDefault) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
@@ -400,7 +339,7 @@ wxString DocumentSession::WriteBackup(bool automatic) {
                                   static_cast<Scintilla::EndOfLine>(editor_.Send(GetEOLMode)));
 }
 
-SaveResult DocumentSession::SaveTo(const wxString& destination, const EncodingLossDecision& decideLoss,
+SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                                    std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode) {
     if (copy) {
         const auto error = DocumentFiles::PrepareSaveCopy(destination);
@@ -420,24 +359,24 @@ SaveResult DocumentSession::SaveTo(const wxString& destination, const EncodingLo
         ApplySaveCleanup();
     }
     const auto length = static_cast<size_t>(editor_.Send(Scintilla::Message::GetLength));
-    std::string bytes(length + 1, '\0');
-    editor_.Send(Scintilla::Message::GetText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
-    bytes.resize(length);
     const auto raw = editor_.RawNativeBytes();
-    const auto encoded = EncodeDocument(std::move(bytes), CurrentEncoding(), *raw);
+    const auto encoding = CurrentEncoding();
+    const auto encoded = EncodeDocument(ReadDocumentBytes(editor_, length), encoding, *raw);
     if (!encoded) return {SaveStatus::Failed, encoded.error()};
-    if (encoded->loss && (!decideLoss || decideLoss() != EncodingLossChoice::Replace))
-        return {SaveStatus::Cancelled, {}};
+    if (encoded->loss) {
+        const auto revision = editor_.DocumentRevision();
+        const auto source = path_;
+        if (!decideLoss || decideLoss() != EncodingLossChoice::Replace) return {SaveStatus::Cancelled, {}};
+        // The modal decision can edit, replace or rename the live document.
+        if (revision != editor_.DocumentRevision() || encoding != CurrentEncoding() || source != path_)
+            return {SaveStatus::Failed, _("The document changed during save confirmation. Please save again.")};
+    }
     const auto error = transaction.Commit(destination, encoded->bytes);
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.
-    if (copy) {
-        StopAutoSave(false);
-        return {SaveStatus::Saved, {}};
-    }
-    CommitSaveState(destination, fileType);
-    StopAutoSave(false);
+    if (!copy) CommitSaveState(destination, fileType);
+    DiscardBackups();
     return {SaveStatus::Saved, {}};
 }
 
@@ -551,7 +490,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (pendingReadOnly_ || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
     pendingReadOnly_ = false;
     if (samePath) RestoreReloadView(editor_, view);
-    StopAutoSave(!samePath);
+    backups_.Reset(samePath ? BackupSchedule::Retention::CleanManaged : BackupSchedule::Retention::KeepFiles);
     return result;
 }
 
@@ -611,7 +550,7 @@ void DocumentSession::New() {
     const auto encoding =
         DefaultEncodingChoice(encodingOptions_.defaultEncoding).value_or(EncodingChoice(FileEncoding::Utf8));
     Replace({}, {}, encoding);
-    StopAutoSave(true);
+    backups_.Reset(BackupSchedule::Retention::KeepFiles);
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = {};
     diskSourceEncoding_.reset();
@@ -632,9 +571,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const bool textModified = editor_.Send(GetModify) != 0;
     const auto length = editor_.Send(GetLength);
     const auto options = editor_.Send(GetDocumentOptions) | std::to_underlying(Scintilla::DocumentOption::TextLarge);
-    std::string text(static_cast<size_t>(length) + 1, '\0');
-    editor_.Send(GetText, static_cast<uintptr_t>(length), reinterpret_cast<intptr_t>(text.data()));
-    text.resize(static_cast<size_t>(length));
+    const auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
     const auto raw = editor_.RawNativeBytes();
     const auto xOffset = editor_.Send(GetXOffset);
     const auto scrollWidth = editor_.Send(GetScrollWidth);
@@ -693,9 +630,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     // the original's cpSource == cpDest early return.
     const auto native = NativeEncodingChoice();
     if (crossesAnsi && native && native->encoding != FileEncoding::Utf8 && length < NativeConversionLimit) {
-        std::string text(static_cast<size_t>(length) + 1, '\0');
-        editor_.Send(GetText, text.size(), reinterpret_cast<intptr_t>(text.data()));
-        text.resize(static_cast<size_t>(length));
+        auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
         if (choice.systemDefault)
             text = NativeDefaultEncodingText(wxString::FromUTF8(text.data(), text.size())).utf8_string();
         else if (const auto raw = editor_.RawNativeBytes(); !raw->empty())

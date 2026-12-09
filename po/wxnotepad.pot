@@ -5510,6 +5510,10 @@ msgstr ""
 msgid "The desktop link could not be created."
 msgstr ""
 
+#: src/document/document_session.cpp
+msgid "The document changed during save confirmation. Please save again."
+msgstr ""
+
 #: src/document/encoding/document_codec.cpp
 msgid "The document contains invalid UTF-8."
 msgstr ""
