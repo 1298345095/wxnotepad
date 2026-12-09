@@ -80,7 +80,7 @@ wxString ParseOriginalIniString(wxString value, size_t maxUtf16Units) {
 }
 void ReadSchemeExtensions(const IniDocument& document, OriginalSettings& values) {
     for (const auto& scheme : SyntaxCatalog()) {
-        if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
+        if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         if (const auto extension = document.FindValue(SyntaxSettingsSection(scheme.language), "File Extensions");
             extension && !extension->empty())
             values.schemeExtensions[scheme.language] = *extension;
@@ -287,7 +287,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
 
 void SettingsStore::WriteExtensions() {
     for (const auto& scheme : SyntaxCatalog()) {
-        if (SyntaxSettingsLanguage(scheme.language) != scheme.language) continue;
+        if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         const auto value = SyntaxExtensionsFor(scheme.language, values.schemeExtensions);
         if (value != SyntaxExtensionsFor(scheme.language, loadedExtensions_))
             document_.WriteString(SyntaxSettingsSection(scheme.language), value, SyntaxExtensionsFor(scheme.language),

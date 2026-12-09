@@ -5,7 +5,7 @@ std::vector<SchemeGroup> AlphabeticalSchemeGroups() {
     std::vector<SyntaxLanguage> languages;
     for (const auto& definition : SyntaxCatalog()) {
         if (definition.language != SyntaxLanguage::PlainText && definition.language != SyntaxLanguage::SecondText &&
-            SyntaxSettingsLanguage(definition.language) == definition.language)
+            HasOwnSyntaxSettingsSection(definition.language))
             languages.push_back(definition.language);
     }
     std::ranges::sort(languages, [](SyntaxLanguage first, SyntaxLanguage second) {

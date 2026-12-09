@@ -38,7 +38,7 @@ void Read(const IniDocument& document, IndentationPreferences& preferences) {
         static_cast<uint8_t>(document.ReadInt("BackspaceUnindents", preferences.backspaceUnindents));
     for (size_t index = 0; index < preferences.schemeTabs.size(); ++index) {
         const auto language = static_cast<SyntaxLanguage>(index);
-        if (SyntaxSettingsLanguage(language) != language) continue;
+        if (!HasOwnSyntaxSettingsSection(language)) continue;
         const auto* section = SyntaxSettingsSection(language);
         auto& tabs = preferences.schemeTabs[index];
         ReadWidths(document, section, tabs);
@@ -57,7 +57,7 @@ void Write(IniDocument& document, const IndentationPreferences& preferences, con
     document.WriteInt("BackspaceUnindents", preferences.backspaceUnindents, defaults.backspaceUnindents);
     for (size_t index = 0; index < preferences.schemeTabs.size(); ++index) {
         const auto language = static_cast<SyntaxLanguage>(index);
-        if (SyntaxSettingsLanguage(language) == language)
+        if (HasOwnSyntaxSettingsSection(language))
             WriteSchemeTabs(document, language, preferences.schemeTabs[index], defaults.schemeTabs[index]);
     }
 }
