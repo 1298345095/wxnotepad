@@ -1,6 +1,7 @@
 #include "settings/style_profile_io.h"
 #include <wx/filefn.h>
 #include <wx/log.h>
+#include <vector>
 
 namespace {
 wxString ReadStyle(const IniDocument& document, const char* key, const char* fallback, const char* section) {
@@ -124,23 +125,22 @@ bool StyleProfileIO::Export(const wxString& path, const FontSettings& fonts, con
     const wxLogNull noGuiLog;
     IniDocument profile(path);
     if (wxFileExists(path) && !wxIsWritable(path)) return false;
-    return profile.Update([&] {
-        for (const auto& definition : GlobalStyleDefinitions()) {
-            const auto key = wxString::FromUTF8(definition.key);
-            profile.WriteString(key, fonts.GlobalStyle(key), {}, "Global Styles", true);
-        }
-        for (const auto& scheme : SyntaxCatalog()) {
-            if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
-            const auto* section = SyntaxSettingsSection(scheme.language);
-            profile.WriteString(section, SyntaxExtensionsFor(scheme.language, extensions), {}, "File Extensions", true);
-            profile.WriteString("UseDefaultCodeStyle", fonts.Scheme(scheme.language).useCode ? "1" : "0", {}, section,
-                                true);
-            for (const auto& definition : SyntaxStyleDefinitions(scheme.language))
-                profile.WriteString(wxString::FromUTF8(definition.key), fonts.TokenStyle(scheme.language, definition),
-                                    {}, section, true);
-        }
-        for (size_t index = 0; index < fonts.customColours.size(); ++index)
-            profile.WriteString(wxString::Format("%02zu", index + 1),
-                                wxString::Format("#%06X", fonts.customColours[index]), {}, "Custom Colors", true);
-    });
+    std::vector<IniDocument::Field> fields;
+    for (const auto& definition : GlobalStyleDefinitions()) {
+        const auto key = wxString::FromUTF8(definition.key);
+        fields.push_back({"Global Styles", key, fonts.GlobalStyle(key)});
+    }
+    for (const auto& scheme : SyntaxCatalog()) {
+        if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
+        const auto* section = SyntaxSettingsSection(scheme.language);
+        fields.push_back({"File Extensions", section, SyntaxExtensionsFor(scheme.language, extensions)});
+        fields.push_back({section, "UseDefaultCodeStyle", fonts.Scheme(scheme.language).useCode ? "1" : "0"});
+        for (const auto& definition : SyntaxStyleDefinitions(scheme.language))
+            fields.push_back(
+                {section, wxString::FromUTF8(definition.key), fonts.TokenStyle(scheme.language, definition)});
+    }
+    for (size_t index = 0; index < fonts.customColours.size(); ++index)
+        fields.push_back({"Custom Colors", wxString::Format("%02zu", index + 1),
+                          wxString::Format("#%06X", fonts.customColours[index])});
+    return profile.Update([&] { profile.WriteFields(fields); });
 }
