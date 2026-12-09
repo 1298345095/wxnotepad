@@ -1,5 +1,5 @@
 #pragma once
-#include "editor/native_byte_history.h"
+#include "editor/native_byte_ranges.h"
 #include <optional>
 #include <string>
 #include <string_view>

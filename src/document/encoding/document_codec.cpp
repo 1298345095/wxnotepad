@@ -12,7 +12,7 @@
 #include "document/encoding/utf16_codec.h"
 #include "document/encoding/single_byte_codec.h"
 #include "editor/platform/native_encoding.h"
-#include "UniConversion.h"
+#include "editor/native_byte_runs.h"
 #include <wx/translation.h>
 #include <utility>
 
@@ -46,46 +46,16 @@ LegacyEncoded EncodeLegacy(std::string_view bytes, FileEncoding encoding, const 
     std::unreachable();
 }
 
-LegacyEncoded EncodeUnmarkedNativeText(std::string_view bytes, FileEncoding encoding) {
+LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, const NativeByteRanges& raw) {
     // Notepad4 EditSaveFile writes CPI_DEFAULT bytes without conversion. The
     // migrated buffer holds Unicode text plus any undecodable native bytes
     // produced by Base64 Decode. Retain those bytes while encoding text runs.
     LegacyEncoded result{{}, false};
-    const auto appendText = [&](std::string_view text) {
-        const auto encoded = EncodeLegacy(text, encoding);
-        result.bytes += encoded.bytes;
+    result.bytes = NativeByteRuns::Encode(bytes, 0, raw, [&](auto text) {
+        auto encoded = EncodeLegacy(text, encoding);
         result.loss |= encoded.loss;
-    };
-    size_t run = 0;
-    for (size_t offset = 0; offset < bytes.size();) {
-        const auto status = Scintilla::Internal::UTF8Classify(bytes.substr(offset));
-        if (status & Scintilla::Internal::UTF8MaskInvalid) {
-            if (run != offset) appendText(bytes.substr(run, offset - run));
-            result.bytes += bytes[offset++];
-            run = offset;
-        } else {
-            offset += static_cast<size_t>(status & Scintilla::Internal::UTF8MaskWidth);
-        }
-    }
-    if (run != bytes.size()) appendText(bytes.substr(run));
-    return result;
-}
-
-LegacyEncoded EncodeNativeBuffer(std::string_view bytes, FileEncoding encoding, const NativeByteRanges& raw) {
-    LegacyEncoded result{{}, false};
-    const auto appendText = [&](std::string_view text) {
-        const auto encoded = EncodeUnmarkedNativeText(text, encoding);
-        result.bytes += encoded.bytes;
-        result.loss |= encoded.loss;
-    };
-    intptr_t position = 0;
-    for (const auto& range : raw) {
-        if (position < range.start)
-            appendText(bytes.substr(static_cast<size_t>(position), static_cast<size_t>(range.start - position)));
-        result.bytes += bytes.substr(static_cast<size_t>(range.start), static_cast<size_t>(range.end - range.start));
-        position = range.end;
-    }
-    if (position < static_cast<intptr_t>(bytes.size())) appendText(bytes.substr(static_cast<size_t>(position)));
+        return std::move(encoded.bytes);
+    });
     return result;
 }
 

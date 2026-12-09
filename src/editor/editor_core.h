@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/editor_control.h"
+#include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
 #include <span>
 #include <utility>

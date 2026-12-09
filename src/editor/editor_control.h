@@ -11,7 +11,7 @@
 #include "editor/special_insert.h"
 #include "editor/url_conversion.h"
 #include "editor/base64_conversion.h"
-#include "editor/native_byte_history.h"
+#include "editor/native_byte_ranges.h"
 #include "editor/occurrence_marking.h"
 #include <ScintillaMessages.h>
 #include <ScintillaTypes.h>

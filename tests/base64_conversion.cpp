@@ -3,6 +3,8 @@
 #include <print>
 #include "native_completion_helpers.h"
 #include "settings/settings_store.h"
+#include "document/encoding/document_codec.h"
+#include "editor/platform/native_encoding.h"
 #include "file_helpers.h"
 #include "clipboard_publication.h"
 #include <array>
@@ -278,6 +280,10 @@ void CommandStates(EditorFrame* frame) {
         "PASS: Base64 command availability, original empty/read-only/rectangle/zero-result and pending Redo rules");
 }
 void NativeAnsiBytes(EditorFrame* frame) {
+    // Only the second UTF-8 spelling of é is marked as a literal native byte range.
+    const auto mixed = EncodeDocument("éé\x{ff}中é", EncodingChoice(FileEncoding::Windows1252, false, true), {{2, 4}});
+    Require(mixed && mixed->loss && mixed->bytes == "\x{e9}\x{c3}\x{a9}\x{ff}?\x{e9}",
+            "native save preserves marked and malformed bytes and reports loss in unmarked text");
 #ifdef __WXMSW__
     DiagnosticPrint::Print(stderr, "Base64 native ANSI code page: {}\n", GetACP());
 #endif
@@ -405,6 +411,22 @@ void NativeAnsiBytes(EditorFrame* frame) {
     Require(payload.starts_with(std::string("Unicode: U+") + unicode + "\n"),
             "native Character Info interprets original C2 A0 bytes in their active native code page");
     Require(TestEditor::Text(editor) == beforeInfo, "character information retains composed document bytes");
+    TestEditor::ResetStream(editor, "wg==\néX\noA==", 0, 4, Scintilla::EndOfLine::Lf);
+    Menu(frame, "Decode");
+    const auto lastLine = editor->Send(Message::PositionFromLine, 2);
+    editor->Send(Message::SetSel, lastLine, editor->Send(Message::GetLength));
+    Menu(frame, "Decode");
+    const auto accent = NativeDefaultEncodingBytes("é");
+    Require(frame->Save([] { return EncodingLossChoice::Replace; }).status == SaveStatus::Saved &&
+                TestFiles::Bytes(path) == "\x{c2}\n" + accent + "X\n\x{a0}",
+            "saving interleaved decoded bytes and ordinary UTF-8 text preserves each run");
+    editor->Send(Message::SetSel, editor->Send(Message::GetLength), lastLine);
+    const auto accentEnd = editor->Send(Message::PositionAfter, editor->Send(Message::PositionFromLine, 1));
+    editor->Send(Message::AddSelection, accentEnd, 0);
+    editor->Send(Message::SetCopySeparator, 0, reinterpret_cast<intptr_t>("|"));
+    Require(editor->NativeSelectedBytes() == "\x{c2}\n" + accent + "|\x{a0}",
+            "disjoint selections in reverse creation order retain native bytes, converted text and separator");
+    editor->Send(Message::SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
     for (const auto encoding : {FileEncoding::Gbk, FileEncoding::Utf8}) {
         editor->Send(Message::SetSavePoint);
         TestFiles::WriteBytes(path, "gQ==");
