@@ -7,6 +7,12 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#ifdef __WXMSW__
+#include <windows.h>
+#include <future>
+#include <memory>
+#include <thread>
+#endif
 
 namespace {
 void Require(bool condition, const char* message) {
@@ -75,6 +81,46 @@ void FailedReplacement(const std::filesystem::path& root) {
     std::puts("PASS: failed replacement retains the destination and cleans its sibling");
 }
 
+#ifdef __WXMSW__
+using ReadHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+ReadHandle ReadWithoutDeleteSharing(const std::filesystem::path& path) {
+    const auto handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(handle != INVALID_HANDLE_VALUE, "a real native reader permits writes but denies replacement");
+    return ReadHandle(handle, &CloseHandle);
+}
+
+void WindowsReplacementSharing(const std::filesystem::path& root) {
+    const auto destination = root / "shared-replacement.txt";
+    TestFiles::WriteBytes(destination, "original shared bytes");
+    const auto before = DirectoryEntries(root);
+    {
+        auto reader = ReadWithoutDeleteSharing(destination);
+        DocumentFiles::SaveTransaction save;
+        Require(save.Prepare(TestFiles::Filename(destination)).empty(), "a shared reader permits save preparation");
+        auto release = std::async(std::launch::async, [reader = std::move(reader)]() mutable {
+            constexpr auto TemporaryReadDuration = std::chrono::milliseconds(100);
+            std::this_thread::sleep_for(TemporaryReadDuration);
+            reader.reset();
+        });
+        const auto error = save.Commit(TestFiles::Filename(destination), "saved after temporary reader");
+        release.get();
+        Require(error.empty() && TestFiles::Bytes(destination) == "saved after temporary reader",
+                "safe save waits for a real short-lived Windows reader before replacing complete bytes");
+    }
+    Require(DirectoryEntries(root) == before, "successful delayed replacement leaves no pending sibling");
+    {
+        auto reader = ReadWithoutDeleteSharing(destination);
+        DocumentFiles::SaveTransaction save;
+        Require(!save.Commit(TestFiles::Filename(destination), "must not replace locked bytes").empty(),
+                "a Windows reader that remains open still rejects replacement");
+    }
+    Require(TestFiles::Bytes(destination) == "saved after temporary reader" && DirectoryEntries(root) == before,
+            "persistent sharing failure retains destination bytes and removes the pending sibling");
+    std::puts("PASS: native Windows readers recover on release and preserve bytes on persistent sharing failure");
+}
+#endif
+
 void PreservePreparedTimestamp(const std::filesystem::path& root) {
     const auto destination = root / "preserved-time.txt";
     TestFiles::WriteBytes(destination, "old contents");
@@ -130,6 +176,9 @@ void CheckDocumentFileTransactions() {
     CancelPreparedSave(root.Path());
     CommitSavedBytes(root.Path());
     FailedReplacement(root.Path());
+#ifdef __WXMSW__
+    WindowsReplacementSharing(root.Path());
+#endif
     PreservePreparedTimestamp(root.Path());
     DestinationAfterDecision(root.Path());
     PrepareCopyDestination(root.Path());
