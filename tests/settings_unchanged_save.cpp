@@ -274,6 +274,35 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ViewNormalization(const std::filesystem::path& directory) {
+    const auto file = directory / "view-normalization.ini";
+    const std::string original = "[Settings]\nEndAtLastLine=1\n";
+    TestFiles::WriteBytes(file, original);
+    const auto path = TestFiles::Filename(file);
+    SettingsStore settings(path);
+    {
+        const DenyIniAccess denied(path);
+        Require(settings.Save(false), "an unchanged imported default does not reopen the INI");
+    }
+    Require(TestFiles::Bytes(file) == original, "an unchanged imported default retains its original representation");
+    SettingsStore other(path);
+    settings.values.showToolbar = false;
+    IniDocument stored(path);
+    Require(settings.Save(false) && stored.Load() && !stored.FindValue("EndAtLastLine", "Settings"),
+            "a real preference save removes an unchanged explicitly stored default");
+    other.values.endAtLastLine = 3;
+    Require(other.Save(false), "another window saves a distinct scroll mode");
+    settings.values.showStatusbar = false;
+    Require(settings.Save(false) && stored.Load() && stored.ReadInt("EndAtLastLine", -1) == 3,
+            "normalization preserves the other window's changed scroll mode");
+    {
+        const DenyIniAccess denied(path);
+        Require(settings.Save(false), "a completed merged save still skips unchanged INI access");
+    }
+    Require(settings.Save(true) && stored.Load() && !stored.FindValue("EndAtLastLine", "Settings"),
+            "explicit save still writes this window's complete view preferences");
+}
+
 void PreferenceGroups(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "preference-groups.ini");
     const auto check = [&](auto group, auto field, const auto& value, const char* message) {
@@ -404,6 +433,7 @@ public:
             PositionsAndHistories(path, file);
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ViewNormalization(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
             LoadOnlyPreference(file.parent_path());

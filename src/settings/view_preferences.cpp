@@ -64,8 +64,12 @@ void Read(const IniDocument& document, ViewPreferences& values) {
 
 void Write(IniDocument& document, const ViewPreferences& values, const ViewPreferences* previous) {
     const ViewPreferences defaults;
+    ViewPreferences stored;
+    if (previous) Read(document, stored);
     const auto write = [&]<typename T>(const char* key, T ViewPreferences::* member, const char* section = "Settings") {
-        if (previous && previous->*member == values.*member) return;
+        // Preserve another window's effective change; otherwise retain the
+        // established normalization and removal of explicitly stored defaults.
+        if (previous && previous->*member == values.*member && stored.*member != values.*member) return;
         if constexpr (std::is_same_v<T, wxString>)
             document.WriteString(key, values.*member, defaults.*member, section);
         else
