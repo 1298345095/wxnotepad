@@ -37,6 +37,7 @@ private:
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
     bool active_ = false;
+    void PrepareAction(int action);
     void Insert(intptr_t position, intptr_t length);
     void Delete(intptr_t position, intptr_t length);
 };
