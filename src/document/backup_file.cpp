@@ -7,7 +7,6 @@
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 #include <string>
-#include <utility>
 #ifdef __WXMSW__
 #include <shlobj.h>
 #include <windows.h>
@@ -90,7 +89,7 @@ wxString Directory() {
     return DefaultBackupDirectory();
 }
 
-wxString Write(const wxString& source, std::string_view bytes, bool automatic, bool nativeDefault,
+wxString Write(const wxString& source, std::string_view bytes, bool automatic, unsigned bufferCodePage,
                Scintilla::EndOfLine lineEnding) {
     const wxLogNull quiet;
     const bool untitled = source.empty();
@@ -104,8 +103,7 @@ wxString Write(const wxString& source, std::string_view bytes, bool automatic, b
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     const auto backup = wxFileName(directory, wxFileName(sibling).GetFullName()).GetFullPath();
     if (untitled) return CreateBackup(backup, bytes) == BackupCreation::Complete ? backup : wxString{};
-    auto metadata = ("AutoSave for " + source).utf8_string();
-    auto output = nativeDefault ? NativeDefaultEncodingBytes(metadata) : std::move(metadata);
+    auto output = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);
     output += BackupMetadataEnding(lineEnding);
     output += bytes;
     return CreateBackup(backup, output) == BackupCreation::Complete ? backup : wxString{};

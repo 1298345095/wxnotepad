@@ -67,16 +67,16 @@ void CheckRecovery(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const std::string raw(1, '\xff');
     RawFixture(frame);
-    RejectAllocation(editor, 2, [&] { editor->Send(InsertText, 1, reinterpret_cast<intptr_t>("x")); });
+    RejectAllocation(editor, 2, [&] { editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("x")); });
     CheckRaw(editor, raw);
     Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "rejected insertion retains the clean history");
     std::puts("PASS: rejected insertion preserves original bytes, provenance and save point");
-    editor->Send(InsertText, 1, reinterpret_cast<intptr_t>("x"));
-    CheckRaw(editor, raw + "x");
+    editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("x"));
+    CheckBytes(editor, "x" + raw, {{1, 2}});
     editor->Send(Undo);
     CheckRaw(editor, raw);
     editor->Send(Redo);
-    CheckRaw(editor, raw + "x");
+    CheckBytes(editor, "x" + raw, {{1, 2}});
     std::puts("PASS: rejected provenance allocation permits later insertion and Undo/Redo");
 }
 
@@ -108,10 +108,17 @@ void CheckDeletionAndHistory(EditorFrame* frame) {
     CheckBytes(editor, "", {});
     editor->Send(Undo);
     CheckRaw(editor, raw);
+    const auto snapshot = editor->RawNativeBytes();
     editor->Send(InsertText, 1, reinterpret_cast<intptr_t>("z"));
     CheckRaw(editor, raw + "z");
+    Require(editor->RawNativeBytes() == snapshot && !editor->Send(CanRedo),
+            "a tail insertion reuses provenance and forks the pending raw deletion");
     editor->Send(Undo);
     CheckRaw(editor, raw);
+    Require(editor->RawNativeBytes() == snapshot, "undoing a tail insertion reuses provenance");
+    editor->Send(Redo);
+    CheckRaw(editor, raw + "z");
+    Require(editor->RawNativeBytes() == snapshot, "redoing the new branch does not restore the discarded raw range");
     std::puts("PASS: rejected deletion, Undo and Redo preserve provenance, save point and future editing");
 }
 

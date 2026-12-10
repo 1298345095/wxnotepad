@@ -334,8 +334,11 @@ wxString DocumentSession::WriteBackup(bool automatic) {
     auto bytes = ReadDocumentBytes(editor_, length);
     // In Notepad4 an ANSI document is held in its native code page. Recover
     // that buffer using the editor's preserved native bytes and current text.
-    if (currentEncoding_.systemDefault) bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes());
-    return DocumentBackups::Write(path_, bytes, automatic, currentEncoding_.systemDefault,
+    const auto bufferEncoding = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
+    const auto codePage = FindFileEncodingInfo(bufferEncoding).codePage;
+    if (bufferEncoding != FileEncoding::Utf8)
+        bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes(), codePage);
+    return DocumentBackups::Write(path_, bytes, automatic, codePage,
                                   static_cast<Scintilla::EndOfLine>(editor_.Send(GetEOLMode)));
 }
 

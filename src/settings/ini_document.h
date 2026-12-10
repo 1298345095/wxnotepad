@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 // One file's original INI representation. Reads and updates preserve unrelated
@@ -32,6 +33,13 @@ public:
     void WriteInt(const wxString& key, int value, int defaultValue, const wxString& sectionName = "Settings");
     void WriteString(const wxString& key, const wxString& value, const wxString& defaultValue,
                      const wxString& sectionName = "Settings", bool includeDefault = false);
+    struct Field {
+        wxString section;
+        wxString key;
+        wxString value;
+    };
+    // Equivalent to successive explicit writes, including empty values and insertion order.
+    void WriteFields(std::span<const Field> fields);
     std::vector<wxString> ReadHistory(const wxString& sectionName, size_t capacity,
                                       bool preserveWhitespace = false) const;
     void ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history);

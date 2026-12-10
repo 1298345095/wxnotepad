@@ -3,6 +3,7 @@
 #include "file_helpers.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
+#include <array>
 #include <cstdio>
 #include <print>
 #include <stdexcept>
@@ -139,6 +140,36 @@ void CheckHistorySections(const wxString& path) {
             "clearing file history retains adjacent sections and search history");
 }
 
+void CheckBulkFields(const wxString& path) {
+    const auto referencePath = TestFiles::Filename(TestFiles::TemporaryDirectory("sequential-fields.ini"));
+    const wxString original = "; preamble\n [STYLES] \n ; keep\nComment=old\ncomment=lower-case\n"
+                              "[Styles]\nComment = duplicate\nUnknown=keep\n[broken\nComment=outside\n";
+    WriteSettings(referencePath, original);
+    WriteSettings(path, original);
+    const std::array<IniDocument::Field, 6> fields{{
+        {"Styles", "Comment", "first"},
+        {"New section", "one", ""},
+        {"Styles", "Empty", ""},
+        {"Other", "one", "other"},
+        {"new SECTION", "two", "second"},
+        {"styles", "Comment", "last"},
+    }};
+    IniDocument sequential(referencePath);
+    Require(sequential.Update([&] {
+        for (const auto& field : fields)
+            sequential.WriteString(field.key, field.value, {}, field.section, true);
+    }),
+            "write reference fields individually");
+    IniDocument batch(path);
+    Require(batch.Update([&] {
+        batch.IndexValues();
+        batch.WriteFields(fields);
+    }) && batch.FindValue("Comment", "styles") == "last",
+            "bulk write invalidates the old index");
+    Require(ReadSettings(path) == ReadSettings(referencePath),
+            "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
+}
+
 void CheckStyleFileIsolation(const wxString& path) {
     WriteSettings(path, "[Settings]\nWordWrap=1\n[Main Only]\nKeep=main\n"
                         "[Window Position 1024x768]\nRunDlgSizeX=321\n");
@@ -217,6 +248,7 @@ public:
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistorySections(path);
+            CheckBulkFields(path);
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");
             return 0;

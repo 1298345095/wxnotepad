@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <ranges>
+#include <set>
 #include <string>
 
 bool IniDocument::Load(const wxString& defaultText) {
@@ -174,6 +176,51 @@ void IniDocument::WriteString(const wxString& key, const wxString& value, const 
         insertion = lines_.size();
     }
     lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(insertion), key + "=" + value);
+}
+
+void IniDocument::WriteFields(std::span<const Field> fields) {
+    struct Section {
+        std::vector<const Field*> writes;
+        std::set<wxString> keys;
+    };
+    std::map<wxString, Section, SectionLess> sections;
+    std::vector<decltype(sections)::iterator> sectionOrder;
+    for (const auto& field : fields) {
+        const auto [section, added] = sections.try_emplace("[" + field.section + "]");
+        if (added) sectionOrder.push_back(section);
+        section->second.writes.push_back(&field);
+    }
+
+    std::vector<wxString> updated;
+    updated.reserve(lines_.size() + fields.size() + sections.size());
+    const auto writeFields = [&](Section& section) {
+        // WriteString inserts each new value immediately after the first header.
+        for (const auto* field : section.writes | std::views::reverse) {
+            if (section.keys.insert(field->key).second) updated.push_back(field->key + "=" + field->value);
+        }
+        section.writes.clear();
+    };
+    Section* current = nullptr;
+    for (const auto& original : lines_) {
+        const auto line = original.Strip(wxString::both);
+        if (line.StartsWith("[")) {
+            updated.push_back(original);
+            const auto section = sections.find(line);
+            current = section == sections.end() ? nullptr : &section->second;
+            if (current) writeFields(*current);
+        } else if (!current || !line.Contains('=') ||
+                   !current->keys.contains(line.BeforeFirst('=').Trim().Trim(false))) {
+            updated.push_back(original);
+        }
+    }
+    for (const auto section : sectionOrder) {
+        if (!section->second.writes.empty()) {
+            updated.push_back(section->first);
+            writeFields(section->second);
+        }
+    }
+    lines_ = std::move(updated);
+    index_.reset();
 }
 
 wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, const wxString& sectionName) const {

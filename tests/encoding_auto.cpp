@@ -46,6 +46,31 @@ void CheckQuickReloadWithUtf8SystemAnsi() {
             "native GBK fallback decodes valid text and marks the malformed byte for lossless Save");
 #endif
 }
+#ifdef __WXMSW__
+void CheckNativeBlockBoundaries() {
+    constexpr size_t blockBytes = 4096;
+    NativeByteRanges raw;
+    const auto checkTrailingLead = [&](unsigned page, size_t prefixLength, std::string_view encoded,
+                                       std::string_view decoded) {
+        const std::string prefix(prefixLength, 'a');
+        const auto source = prefix + std::string(encoded) + "\x{81}";
+        const auto expected = prefix + std::string(decoded) + "\x{81}";
+        const auto end = static_cast<intptr_t>(expected.size());
+        Require(NativeDefaultEncodingBuffer(source, raw, page) == expected && raw == NativeByteRanges{{end - 1, end}},
+                "a native character split at a block boundary decodes before an incomplete trailing lead");
+    };
+    checkTrailingLead(936, blockBytes - 1, "\x{d6}\x{d0}", "中");
+    for (size_t split = 1; split <= 3; ++split)
+        checkTrailingLead(54936, blockBytes - split, "\x{94}\x{39}\x{fc}\x{36}", "😀");
+
+    // CP932 87 90 decodes to U+2252, which re-encodes as 81 E0.
+    const std::string aliases = "\x{87}\x{90}\x{87}\x{90}";
+    const auto prefix = aliases + std::string(blockBytes - 1 - aliases.size(), 'a');
+    Require(NativeDefaultEncodingBuffer(prefix + "\x{82}\x{a0}", raw, 932) == prefix + "あ" &&
+                raw == NativeByteRanges{{0, 4}},
+            "adjacent aliases stay raw while character-wise fallback consumes a character across the block boundary");
+}
+#endif
 void CheckJapaneseKoreanNativeCodePages() {
     for (const auto& [page, encoding, bytes] :
          {std::tuple{932U, FileEncoding::Windows932, std::string_view("\xb6\xfb\xfc")},
@@ -473,6 +498,9 @@ public:
                 std::filesystem::create_directory(directory);
                 CheckAutomaticDetection(editor, directory);
                 CheckQuickReloadWithUtf8SystemAnsi();
+#ifdef __WXMSW__
+                CheckNativeBlockBoundaries();
+#endif
                 CheckJapaneseKoreanNativeCodePages();
                 result_ = 0;
             } catch (const std::exception& error) {

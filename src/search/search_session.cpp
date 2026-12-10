@@ -5,6 +5,7 @@
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -96,10 +97,6 @@ std::string EscapeWildcards(const char* input) {
     return output;
 }
 
-// Target validation precedes both callers. Keep capture expansion against that
-// current target, and avoid creating an undo action for byte-identical results.
-enum class ReplacementEffect : std::uint8_t { Unchanged, Changed, ExpansionFailed };
-
 struct ReplacementCursor {
     intptr_t position;
     intptr_t limit;
@@ -131,19 +128,6 @@ void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd) 
     editor.Send(SetSel, anchor > caret ? replacementEnd : anchor, anchor > caret ? caret : replacementEnd);
 }
 
-ReplacementEffect EvaluateTargetReplacement(EditorControl& editor, const std::string& replacement, bool regex) {
-    using enum Scintilla::Message;
-    using enum ReplacementEffect;
-    const auto length = static_cast<size_t>(editor.Send(GetTargetEnd) - editor.Send(GetTargetStart));
-    std::string matched(length + 1, '\0');
-    editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
-    matched.resize(length);
-    if (!regex) return matched == replacement ? Unchanged : Changed;
-    const auto expanded = editor.ExpandRegexReplacement(replacement);
-    if (!expanded) return ExpansionFailed;
-    return matched == *expanded ? Unchanged : Changed;
-}
-
 class DeferredUndoAction {
 public:
     explicit DeferredUndoAction(EditorControl& editor) : editor_(editor) {}
@@ -164,6 +148,32 @@ private:
     EditorControl& editor_;
     bool started_ = false;
 };
+
+struct TargetReplacement {
+    intptr_t length;
+    bool changed;
+};
+
+std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
+                                                        const std::string& replacement, bool regex,
+                                                        DeferredUndoAction* undo = nullptr) {
+    using enum Scintilla::Message;
+    std::optional<std::string> expanded;
+    std::string_view bytes = replacement;
+    if (regex) {
+        expanded = editor.ExpandRegexReplacement(replacement);
+        if (!expanded) return std::nullopt;
+        bytes = *expanded;
+    }
+    if (bytes.size() == static_cast<size_t>(matchLength)) {
+        std::string matched(bytes.size() + 1, '\0');
+        editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
+        matched.resize(bytes.size());
+        if (matched == bytes) return TargetReplacement{matchLength, false};
+    }
+    if (undo) undo->Begin();
+    return TargetReplacement{editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data())), true};
+}
 
 } // namespace
 
@@ -385,16 +395,13 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         SelectMatch(match);
         return {false, match};
     }
-    const auto replacement = ReplacementBytes();
-    const auto effect =
-        applyReplacement ? EvaluateTargetReplacement(editor_, replacement, UsesRegex()) : ReplacementEffect::Unchanged;
-    if (effect == ReplacementEffect::ExpansionFailed) return {};
-    const bool changesBytes = effect == ReplacementEffect::Changed;
+    bool changesBytes = false;
     auto after = end;
-    if (changesBytes) {
-        editor_.Send(UsesRegex() ? ReplaceTargetRE : ReplaceTarget, replacement.length(),
-                     reinterpret_cast<intptr_t>(replacement.c_str()));
-        after = editor_.Send(GetTargetEnd);
+    if (applyReplacement) {
+        const auto result = ReplaceTargetIfChanged(editor_, end - start, ReplacementBytes(), UsesRegex());
+        if (!result) return {};
+        changesBytes = result->changed;
+        if (changesBytes) after = editor_.Send(GetTargetEnd);
     }
     editor_.Send(SetSel, after, after);
     return {changesBytes, Find(SearchDirection::Forward)};
@@ -415,17 +422,17 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     const auto replacement = ReplacementBytes();
     size_t count = 0;
     bool editing = false;
-    const bool regexStartOfLine = UsesRegex() && query.length() && query.data()[0] == '^';
+    const bool regex = UsesRegex();
+    const bool regexStartOfLine = regex && query.starts_with('^');
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
     editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
-    const auto replacementMessage = UsesRegex() ? ReplaceTargetRE : ReplaceTarget;
     {
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
         // once a replacement reaches the updated document end.
-        while (query.length() && (cursor.position < cursor.limit || (UsesRegex() && cursor.position == cursor.limit))) {
+        while (query.length() && (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit))) {
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             editor_.Send(SetTargetStart, cursor.position);
             editor_.Send(SetTargetEnd, cursor.limit);
@@ -437,18 +444,11 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
-            const auto effect = EvaluateTargetReplacement(editor_, replacement, UsesRegex());
-            if (effect == ReplacementEffect::ExpansionFailed)
-                return {ReplaceAllStatus::ExpansionFailed, count, undo.Started()};
-            if (effect == ReplacementEffect::Changed) {
-                undo.Begin();
-                const auto inserted = editor_.Send(replacementMessage, replacement.size(),
-                                                   reinterpret_cast<intptr_t>(replacement.c_str()));
-                cursor.limit += inserted - (match.end - match.start);
-                cursor.position = match.start + inserted;
-            } else {
-                cursor.position = match.end;
-            }
+            const auto matchLength = match.end - match.start;
+            const auto result = ReplaceTargetIfChanged(editor_, matchLength, replacement, regex, &undo);
+            if (!result) return {ReplaceAllStatus::ExpansionFailed, count, undo.Started()};
+            cursor.limit += result->length - matchLength;
+            cursor.position = match.start + result->length;
             ++count;
             replacementEnd = cursor.position;
             if (!AdvanceReplacement(editor_, cursor, match, regexStartOfLine)) break;
