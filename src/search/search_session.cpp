@@ -208,18 +208,20 @@ void SearchSession::SeedFindOptions(bool transformBackslashes) {
     replacementPrepared_ = true;
 }
 
-bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
-    using Scintilla::Message;
-    auto length = editor_.Send(Message::GetSelText);
+std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool selectWord) {
+    auto length = editor_.SelectionByteCount();
     if (length == 0 && selectWord) {
         editor_.SelectWord();
-        length = editor_.Send(Message::GetSelText);
+        length = editor_.SelectionByteCount();
     }
-    if (length <= 0 || static_cast<size_t>(length) >= SearchLimits::SelectionBytes) return false;
+    if (length == 0 || length > maxBytes) return std::nullopt;
+    return wxString::FromUTF8(editor_.SelectedBytes(false, SelectionFormat::Text));
+}
 
-    std::string text(static_cast<size_t>(length) + 1, '\0');
-    editor_.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    request_.query = wxString::FromUTF8(text.c_str());
+bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
+    auto text = SelectionAsFindText(SearchLimits::SelectionBytes - 1, selectWord);
+    if (!text) return false;
+    request_.query = std::move(*text);
     request_.options.regularExpression = false;
     request_.options.boostRegex = true;
     request_.options.dotAll = false;

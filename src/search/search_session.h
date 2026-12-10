@@ -69,6 +69,7 @@ public:
     void Configure(SearchRequest request);
     void SeedFindText(const wxString& query);
     void SeedFindOptions(bool transformBackslashes);
+    std::optional<wxString> SelectionAsFindText(size_t maxBytes, bool selectWord = false);
     bool SaveSelectionAsFindText(bool selectWord);
     std::optional<FindResult> FindSelection(SearchDirection direction);
     FindResult Find(SearchDirection direction, bool extendSelection = false);

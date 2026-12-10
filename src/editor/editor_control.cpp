@@ -597,6 +597,10 @@ uint64_t EditorControl::SelectionRevision() const {
     return core_->SelectionRevision();
 }
 
+uint64_t EditorControl::SelectionByteCount() const {
+    return core_->SelectionByteCount();
+}
+
 intptr_t EditorControl::SelectionCharacterCount() {
     return core_->SelectionCharacterCount();
 }
