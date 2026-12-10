@@ -30,6 +30,7 @@ private:
     wxTimer timer_;
     int options_ = MarkOccurrenceOption_Default;
     unsigned flags_ = 0;
+    uint64_t documentRevision_ = 0;
     std::string text_;
     size_t matchCount_ = 0;
     intptr_t lastMatch_ = 0;
@@ -37,10 +38,12 @@ private:
     intptr_t bookmarkLine_ = -1;
     bool bookmarkForFindAll_ = false;
     bool pending_ = false;
+    bool firstSelection_ = true;
     bool ignoreSelectionUpdate_ = false;
     int incrementSize_ = 1;
     double duration_ = 64;
-    void Reset(unsigned flags, std::string text, bool clearIndicators = true);
+    enum class KeepMarks { None, Indicators, All };
+    void Reset(unsigned flags, std::string text, KeepMarks keep = KeepMarks::None);
     void Start(bool changed, unsigned flags, std::string text);
     void MarkSelection(bool changed);
     void Continue();

@@ -18,6 +18,12 @@ case-sensitive character use the pinned Unicode 17 sensitivity table and the
 original exact-case cache flag. This matters when toggling Match Case: unchanged
 numeric needles retain manually added bookmarks rather than resetting marking.
 
+Explicit Find All results belong to the document revision searched. Repeating
+Select All reapplies its selections. An empty regex match contributes to the
+count. The first nonempty match replaces the prior selection, and subsequent
+nonempty matches add selections. Highlights and bookmarks use the byte ranges
+of those nonempty matches.
+
 Updates follow the original UpdateUI selection/content flags, including its
 one-update exemption after successful bookmark navigation. Work starts
 immediately, searches line-aligned measured 1 MiB ranges, aggregates the original

@@ -139,11 +139,16 @@ void EmptyMatches(const FindControls& find) {
     Selections(editor, {{2, 3}}, 0);
     Load(editor, "a b c Z", 6, 7);
     find.Select("a|(?=b)|c", 3);
-    // Pinned runtime deliberately retains the unrelated old selection when
-    // the first range cache includes a zero-width match in its count.
-    Selections(editor, {{6, 7}, {0, 1}, {4, 5}}, 2);
+    Selections(editor, {{0, 1}, {4, 5}}, 1);
+    const auto options = editor->Occurrences().Options();
+    editor->Occurrences().SetOptions(0);
+    find.Select("a|c", 2);
+    editor->Send(Message::SetSel, 7, 7);
+    find.Select("a|c", 2);
+    Selections(editor, {{0, 1}, {4, 5}}, 1);
+    editor->Occurrences().SetOptions(options);
     find.Toggle("Regular expression", false);
-    std::puts("PASS: original no-match, pure zero-width, anchor and mixed-zero selection behavior");
+    std::puts("PASS: empty matches, anchors and repeated Select All preserve the intended selection ranges");
 }
 void MarkingsAndMultiline(const FindControls& find) {
     auto* editor = find.editor;
