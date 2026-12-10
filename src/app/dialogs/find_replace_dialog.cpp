@@ -19,7 +19,6 @@
 #include <wx/dataobj.h>
 #include <wx/hyperlink.h>
 #include <array>
-#include <string>
 #include <utility>
 
 FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, SearchSession& search,
@@ -399,14 +398,9 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
 
 bool FindReplaceDialog::SeedQuery(bool firstTime) {
     // Pinned Edit.cpp::CopySelectionAsFindText and Helpers.cpp::AddBackslashW.
-    const auto length = editor_.Send(Scintilla::Message::GetSelText);
     wxString text;
-    if (length > 0 && static_cast<uintptr_t>(length) <= SearchLimits::SelectionBytes &&
-        (selectionOptions_ & SelectOption_CopySelectionAsFindText)) {
-        std::string bytes(static_cast<size_t>(length) + 1, '\0');
-        editor_.Send(Scintilla::Message::GetSelText, 0, reinterpret_cast<intptr_t>(bytes.data()));
-        text = wxString::FromUTF8(bytes.c_str());
-    }
+    if (selectionOptions_ & SelectOption_CopySelectionAsFindText)
+        text = search_.SelectionAsFindText(SearchLimits::SelectionBytes).value_or(wxString{});
     const bool selected = !text.empty();
     if (!selected && firstTime && (selectionOptions_ & SelectOption_CopyPasteBufferAsFindText) &&
         wxTheClipboard->Open()) {

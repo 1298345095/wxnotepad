@@ -72,6 +72,7 @@ public:
     uint64_t DocumentRevision() const { return documentRevision_; }
     void QueueStateChange(EditorStateChange change);
     uint64_t SelectionRevision() const;
+    uint64_t SelectionByteCount() const;
     intptr_t SelectionCharacterCount();
     void ToggleWordWrap();
     void SetWordWrapMode(Scintilla::Wrap mode);

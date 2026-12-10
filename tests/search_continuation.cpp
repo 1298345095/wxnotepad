@@ -128,6 +128,31 @@ void SelectionSearch(EditorFrame* frame) {
     Require(!FindVisible(frame) && !editor->Send(CanUndo), "selection search neither opens Find nor edits text");
 }
 
+void JoinedSelectionText(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    SearchSession search(*editor);
+    TestEditor::ResetStream(editor, "");
+    constexpr char bytes[] = "A\0xB";
+    editor->Send(AddText, sizeof(bytes) - 1, reinterpret_cast<intptr_t>(bytes));
+    editor->Send(SetSel, 4, 3);
+    editor->Send(AddSelection, 0, 2);
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(":::"));
+    const wxString joined = "A :::B";
+    Require(!search.SelectionAsFindText(joined.size() - 1) && search.SelectionAsFindText(joined.size()) == joined,
+            "find text counts the custom separator, joins in document order and converts NUL to space");
+
+    TestEditor::ResetStream(editor, "ab\ncd", 0, 0, Scintilla::EndOfLine::CrLf);
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, 4);
+    const wxString rectangle = "a\r\nc";
+    Require(search.SelectionAsFindText(rectangle.size()) == rectangle,
+            "rectangular find text counts document line endings even with a custom copy separator");
+
+    TestEditor::ResetStream(editor, "a b");
+    editor->Send(AddSelection, 2, 2);
+    Require(!search.SelectionAsFindText(joined.size()), "multiple empty carets supply no separator or find text");
+}
+
 void ImplicitNext(EditorFrame* frame) {
     auto* editor = frame->Editor();
     TestEditor::ResetStream(editor, "a[.] x a[.]", 0, 4);
@@ -483,6 +508,7 @@ struct Scenario {
 constexpr std::array scenarios{
     Scenario{SaveWord},
     Scenario{SelectionSearch},
+    Scenario{JoinedSelectionText},
     Scenario{ImplicitNext, SelectOption_CopySelectionAsFindText, InitialRegexAndBackslashFlags},
     Scenario{ImplicitPrevious},
     Scenario{DisabledSeed, 0},

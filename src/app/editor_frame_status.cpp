@@ -161,20 +161,6 @@ void ApplyNarrowNativeLayout(wxStatusBar* status, [[maybe_unused]] int documentS
 wxString Number(intptr_t value) {
     return wxNumberFormatter::ToString(static_cast<wxLongLong_t>(value), wxNumberFormatter::Style_WithThousandsSep);
 }
-intptr_t SelectionBytes(EditorControl& editor) {
-    using enum Scintilla::Message;
-    const auto selections = editor.Send(GetSelections);
-    intptr_t bytes = 0;
-    for (intptr_t selection = 0; selection < selections; ++selection)
-        bytes += editor.Send(GetSelectionNEnd, selection) - editor.Send(GetSelectionNStart, selection);
-    if (selections > 1) {
-        auto separatorBytes = editor.Send(GetCopySeparator);
-        if (!separatorBytes)
-            separatorBytes = editor.Send(GetEOLMode) == std::to_underlying(Scintilla::EndOfLine::CrLf) ? 2 : 1;
-        bytes += (selections - 1) * separatorBytes;
-    }
-    return bytes;
-}
 wxString DocumentSize(intptr_t bytes) {
     if (bytes < 1024)
         // TRANSLATORS: IDS_STATUSITEM_FORMAT document size; %s is the locale-formatted byte count.
@@ -250,7 +236,7 @@ void EditorFrame::UpdateCaretStatus() {
     if (selected && rectangle)
         bytes = "--";
     else
-        bytes = Number(selected ? SelectionBytes(*editor_) : 0);
+        bytes = Number(selected ? editor_->SelectionByteCount() : 0);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; selected Unicode characters / bytes; rectangular counts use "--".
     SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
