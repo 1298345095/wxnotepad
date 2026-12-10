@@ -68,15 +68,9 @@ bool ShowHexCode(EditorControl& editor, bool nativeDefaultEncoding) {
     using enum Scintilla::Message;
     // Notepad4 89b8b36 EditShowHex: the binary selection getter preserves NUL,
     // and multiple selections retain the original inter-selection EOL bytes.
-    const auto length = editor.Send(GetSelText);
-    if (!length) return true;
+    const auto bytes = editor.SelectedBytes(nativeDefaultEncoding, SelectionFormat::Binary);
+    if (bytes.empty()) return true;
     if (editor.Send(SelectionIsRectangle)) return false;
-    std::string bytes(static_cast<size_t>(length) + 1, '\0');
-    editor.Send(GetSelText, 1, reinterpret_cast<intptr_t>(bytes.data()));
-    bytes.resize(static_cast<size_t>(length));
-    // The migrated core keeps UTF-8. Only CPI_DEFAULT used native ACP bytes in
-    // the original; explicit legacy codecs and UTF-16 used UTF-8 editor bytes.
-    if (nativeDefaultEncoding) bytes = editor.NativeSelectedBytes();
     std::string output("[");
     for (const unsigned char byte : bytes) {
         output += "0123456789ABCDEF"[byte >> 4];
