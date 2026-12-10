@@ -1,59 +1,41 @@
-#include "editor/editor_control.h"
-#include "text/utf16_to_utf8.h"
-#include <string>
-#include <string_view>
-#include "UniConversion.h"
+#include "editor/whitespace_edit.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
 using Scintilla::Message;
-using namespace Scintilla::Internal;
-std::wstring SelectedUnits(EditorControl& editor, intptr_t start, intptr_t end) {
-    const std::string_view bytes(
-        reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, start, end - start)),
-        static_cast<size_t>(end - start));
-    std::wstring units(UTF16Length(bytes), L'\0');
-    UTF16FromUTF8(bytes, units.data(), units.size());
-    return units;
-}
-bool FlushTabStop(std::wstring& output, std::wstring& spaces, wchar_t unit, wchar_t next) {
-    output += spaces.size() > 1 || next == L' ' || next == L'\t' ? L'\t' : unit;
-    spaces.clear();
-    return unit != output.back();
+bool IsTabOrSpace(char ch) {
+    return ch == ' ' || ch == '\t';
 }
 } // namespace
 
 bool EditorControl::TabsToSpaces(bool onlyIndent) {
     if (Send(Message::GetSelectionEmpty)) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    // Adapted from Notepad4 89b8b36 Edit.cpp::EditTabsToSpaces. These
-    // counters intentionally use UTF-16 units, including on 32-bit-wchar_t hosts.
-    const auto start =
-        Send(Message::PositionFromLine, Send(Message::LineFromPosition, Send(Message::GetSelectionStart)));
-    const auto end = Send(Message::GetSelectionEnd);
-    const auto input = SelectedUnits(*this, start, end);
+    // Adapted from Notepad4 89b8b36 Edit.cpp::EditTabsToSpaces.
+    WhitespaceEdit edit(*this);
+    const auto input = edit.Bytes();
     const auto tabWidth = Send(Message::GetTabWidth);
-    std::wstring output;
+    std::string spaces;
     bool lineStart = true;
-    bool modified = false;
     intptr_t column = 0;
-    for (const wchar_t unit : input) {
-        if (unit == L'\t' && (!onlyIndent || lineStart)) {
-            output.append(static_cast<size_t>(tabWidth - column % tabWidth), L' ');
+    for (size_t index = 0; index < input.size();) {
+        const char ch = input[index];
+        if (ch == '\t' && (!onlyIndent || lineStart)) {
+            spaces.resize(static_cast<size_t>(tabWidth - column % tabWidth), ' ');
+            edit.Replace(index, index + 1, spaces);
+            ++index;
             column = 0;
-            modified = true;
         } else {
-            ++column;
-            if (unit == L'\n' || unit == L'\r') {
+            column += ConsumeUtf16Columns(input, index);
+            if (ch == '\n' || ch == '\r') {
                 column = 0;
                 lineStart = true;
-            } else if (unit != L' ') {
+            } else if (ch != ' ') {
                 lineStart = false;
             }
-            output += unit;
         }
     }
-    if (modified) ReplaceRangeAndSelect(start, end, Utf16::ToUtf8(output));
+    edit.Apply();
     return true;
 }
 
@@ -61,41 +43,30 @@ bool EditorControl::SpacesToTabs(bool onlyIndent) {
     if (Send(Message::GetSelectionEmpty)) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditSpacesToTabs.
-    const auto start =
-        Send(Message::PositionFromLine, Send(Message::LineFromPosition, Send(Message::GetSelectionStart)));
-    const auto end = Send(Message::GetSelectionEnd);
-    const auto input = SelectedUnits(*this, start, end);
+    WhitespaceEdit edit(*this);
+    const auto input = edit.Bytes();
     const auto tabWidth = Send(Message::GetTabWidth);
-    std::wstring output;
-    output.reserve(input.size());
-    std::wstring spaces;
     bool lineStart = true;
-    bool modified = false;
     intptr_t column = 0;
-    for (size_t index = 0; index < input.size(); ++index) {
-        const wchar_t unit = input[index];
-        if ((unit == L' ' || unit == L'\t') && (!onlyIndent || lineStart)) {
-            spaces += unit;
-            if (spaces.size() == static_cast<size_t>(tabWidth - column % tabWidth) || unit == L'\t') {
-                const auto next = index + 1 < input.size() ? input[index + 1] : L'\0';
-                const bool changed = FlushTabStop(output, spaces, unit, next);
+    size_t pending = 0;
+    for (size_t index = 0; index < input.size();) {
+        const char ch = input[index];
+        if (IsTabOrSpace(ch) && (!onlyIndent || lineStart)) {
+            ++pending;
+            ++index;
+            if (pending == static_cast<size_t>(tabWidth - column % tabWidth) || ch == '\t') {
+                if (pending > 1 || (index < input.size() && IsTabOrSpace(input[index])))
+                    edit.Replace(index - pending, index, "\t");
+                pending = 0;
                 column = 0;
-                modified = modified || changed;
             }
         } else {
-            column += static_cast<intptr_t>(spaces.size()) + 1;
-            output += spaces;
-            spaces.clear();
-            if (unit == L'\n' || unit == L'\r') {
-                column = 0;
-                lineStart = true;
-            } else {
-                lineStart = false;
-            }
-            output += unit;
+            column += static_cast<intptr_t>(pending) + ConsumeUtf16Columns(input, index);
+            pending = 0;
+            lineStart = ch == '\n' || ch == '\r';
+            if (lineStart) column = 0;
         }
     }
-    output += spaces;
-    if (modified || output.size() != input.size()) ReplaceRangeAndSelect(start, end, Utf16::ToUtf8(output));
+    edit.Apply();
     return true;
 }

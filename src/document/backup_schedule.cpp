@@ -26,7 +26,7 @@ void BackupSchedule::Configure(AutoSaveOptions options) {
     if (options_.flags & AutoSaveOption::Periodic)
         UpdateTimer(periodChanged);
     else
-        Reset(Retention::CleanManaged);
+        StopAndRelease(Retention::CleanManaged);
 }
 
 void BackupSchedule::DocumentChanged() {
@@ -42,14 +42,21 @@ void BackupSchedule::RemoveManagedFile(const wxString& path) const {
     wxRemoveFile(path);
 }
 
-void BackupSchedule::Reset(Retention retention) {
+void BackupSchedule::StopAndRelease(Retention retention) {
     Stop();
-    observedRevision_ = lastBackupRevision_ = editor_.DocumentRevision();
-    if (retention == Retention::CleanManaged) {
+    if (retention == Retention::CleanManaged && !(options_.flags & AutoSaveOption::ManuallyDelete)) {
         for (const auto& path : managedPaths_)
             RemoveManagedFile(path);
+        if (lastBackupManaged_) lastBackupRevision_.reset();
     }
     managedPaths_.clear();
+    lastBackupManaged_ = false;
+}
+
+void BackupSchedule::Reset(Retention retention) {
+    StopAndRelease(retention);
+    observedRevision_ = editor_.DocumentRevision();
+    lastBackupRevision_ = observedRevision_;
 }
 
 void BackupSchedule::Save(bool automatic) {
@@ -58,6 +65,7 @@ void BackupSchedule::Save(bool automatic) {
     const auto path = write_(automatic);
     if (path.empty()) return;
     lastBackupRevision_ = revision;
+    lastBackupManaged_ = automatic;
     if (!automatic) return; // Manual backups are never rotated or removed.
     if (managedPaths_.size() == AutoSaveOption::MaximumManagedBackups) {
         RemoveManagedFile(managedPaths_.front());

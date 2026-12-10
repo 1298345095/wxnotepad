@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
 #include "UniConversion.h"
@@ -157,14 +158,9 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
         if (line.dropped) continue;
         // The UTF-16 sort key can map different input bytes to the same character.
         // Move the original bytes and their native encoding provenance together.
-        if (!sourceRanges.empty() && !line.bytes.empty()) {
-            const auto end = line.start + static_cast<intptr_t>(line.bytes.size());
-            const auto delta = static_cast<intptr_t>(output.size()) - line.start;
-            auto range = std::ranges::upper_bound(sourceRanges, line.start, {}, &NativeByteRange::end);
-            for (; range != sourceRanges.end() && range->start < end; ++range) {
-                outputRanges.push_back({std::max(line.start, range->start) + delta, std::min(end, range->end) + delta});
-            }
-        }
+        NativeByteRuns::CopyRanges(outputRanges, sourceRanges, line.start,
+                                   line.start + static_cast<intptr_t>(line.bytes.size()),
+                                   static_cast<intptr_t>(output.size()));
         output += line.bytes;
         output += eol;
     }
