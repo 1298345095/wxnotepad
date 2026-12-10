@@ -56,15 +56,17 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
         next_ = std::make_shared<NativeByteRanges>();
         next_->reserve(current_->size() + changed_->size() + 1);
     }
-    if (!undo && !redo && collecting) {
-        PendingAction pending{action, {}};
-        if (!changed_->empty()) {
-            Actions prepared;
-            prepared.emplace(action, changed_);
-            pending.node = prepared.extract(prepared.begin());
-        }
-        preparedAction_ = std::move(pending);
+    if (!undo && !redo && collecting) PrepareAction(action);
+}
+
+void NativeByteHistory::PrepareAction(int action) {
+    PendingAction pending{action, {}};
+    if (!changed_->empty()) {
+        Actions prepared;
+        prepared.emplace(action, changed_);
+        pending.node = prepared.extract(prepared.begin());
     }
+    preparedAction_ = std::move(pending);
 }
 
 void NativeByteHistory::Insert(intptr_t position, intptr_t length) {

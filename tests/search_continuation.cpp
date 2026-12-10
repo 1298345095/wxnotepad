@@ -128,7 +128,7 @@ void SelectionSearch(EditorFrame* frame) {
     Require(!FindVisible(frame) && !editor->Send(CanUndo), "selection search neither opens Find nor edits text");
 }
 
-void JoinedSelectionText(EditorFrame* frame) {
+void JoinedSelectionText(const EditorFrame* frame) {
     auto* editor = frame->Editor();
     SearchSession search(*editor);
     TestEditor::ResetStream(editor, "");
@@ -508,7 +508,7 @@ struct Scenario {
 constexpr std::array scenarios{
     Scenario{SaveWord},
     Scenario{SelectionSearch},
-    Scenario{JoinedSelectionText},
+    Scenario{[](EditorFrame* frame) { JoinedSelectionText(frame); }},
     Scenario{ImplicitNext, SelectOption_CopySelectionAsFindText, InitialRegexAndBackslashFlags},
     Scenario{ImplicitPrevious},
     Scenario{DisabledSeed, 0},

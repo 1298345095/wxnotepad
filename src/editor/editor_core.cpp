@@ -1000,7 +1000,7 @@ std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, Selec
     if (nativeDefaultEncoding) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary);
     core::SelectionText selected;
     selected.asBinary = binary;
-    if (!RunNativeOperation([&] { CopySelectionRange(selected); })) return {};
+    if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
     return std::string(selected.AsView());
 }
 
