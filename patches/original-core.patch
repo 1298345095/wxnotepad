@@ -510,9 +510,29 @@
  #include <cstring>
  
  #include <string>
+--- a/scintilla/src/Editor.h
++++ b/scintilla/src/Editor.h
+@@ -5,6 +5,8 @@
+ // Copyright 1998-2011 by Neil Hodgson <neilh@scintilla.org>
+ // The License.txt file describes the conditions under which this software may be distributed.
+ #pragma once
++
++struct NativeTextCopy;
+ 
+ namespace Scintilla::Internal {
+ 
+@@ -560,6 +562,8 @@
+ 
+ 	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
+ 	std::string RangeText(Sci::Position start, Sci::Position end) const;
++	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
++	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
+ 	bool CopyLineRange(SelectionText &ss, bool allowProtected = true) const;
+ 	void CopySelectionRange(SelectionText &ss, bool allowLineCopy = false) const;
+ 	void CopyRangeToClipboard(Sci::Position start, Sci::Position end, bool lineCopy = false) const;
 --- a/scintilla/src/Editor.cxx
 +++ b/scintilla/src/Editor.cxx
-@@ -25,10 +25,15 @@
+@@ -25,10 +25,16 @@
  #include <algorithm>
  #include <iterator>
  #include <memory>
@@ -521,6 +541,7 @@
  #include <atomic>
  //#include <future>
  
++#include "editor/native_byte_ranges.h"
  #include "ParallelSupport.h"
 +#ifdef __WX__
 +#include "parallel_tasks.h"
@@ -528,7 +549,7 @@
  #include "ScintillaTypes.h"
  #include "ScintillaMessages.h"
  #include "ScintillaStructures.h"
-@@ -260,7 +265,15 @@
+@@ -260,7 +266,15 @@
  			vs.Refresh(*surface, pdoc->tabInChars);
  		}
  		SetScrollBars();
@@ -544,7 +565,25 @@
  	}
  }
  
-@@ -1618,7 +1631,9 @@
+@@ -1103,7 +1117,7 @@
+ 	}
+ 	SetSelection(selectionStart, selectionEnd);
+ 
+-	const std::string selectedText = RangeText(selectionStart, selectionEnd);
++	auto selectedText = CopyDocumentRange(selectionStart, selectionEnd);
+ 
+ 	const Point currentLocation = LocationFromPosition(CurrentPosition());
+ 	const Sci::Line currentLine = LineFromLocation(currentLocation);
+@@ -1117,7 +1131,7 @@
+ 		pdoc->InsertString(pdoc->LengthNoExcept(), eol);
+ 	GoToLine(currentLine + lineDelta);
+ 
+-	Sci::Position selectionLength = pdoc->InsertString(CurrentPosition(), selectedText);
++	Sci::Position selectionLength = InsertDocumentCopy(CurrentPosition(), std::move(selectedText));
+ 	if (appendEol) {
+ 		const Sci::Position lengthInserted = pdoc->InsertString(CurrentPosition() + selectionLength, eol);
+ 		selectionLength += lengthInserted;
+@@ -1618,7 +1632,9 @@
  		length = std::min(length/(blockSize/2), linesBeingWrapped);
  		const uint32_t threadCount = std::min(static_cast<uint32_t>(length), model.hardwareConcurrency);
  
@@ -555,7 +594,7 @@
  		std::vector<std::future<void>> features;
  		for (uint32_t i = 0; i < threadCount; i++) {
  			features.push_back(std::async(std::launch::async, [this] {
-@@ -1683,7 +1698,7 @@
+@@ -1683,7 +1699,7 @@
  		wrappedBytesAllThread.fetch_add(wrappedBytesOneThread, std::memory_order_relaxed);
  	}
  
@@ -564,7 +603,7 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
-@@ -2579,6 +2594,30 @@
+@@ -2579,6 +2595,30 @@
  }
  
  void Editor::RestoreSelection(Sci::Position newPos, UndoRedo history) {
@@ -595,7 +634,7 @@
  	EnsureModelState();
  	if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Enabled) && modelState) {
  		// Undo wants the element after the current as it just undid it
-@@ -2586,14 +2625,17 @@
+@@ -2586,14 +2626,17 @@
  		const SelectionWithScroll selAndLine = modelState->SelectionFromStack(index, history);
  		if (!selAndLine.selection.empty()) {
  			if (FlagSet(undoSelectionHistoryOption, UndoSelectionHistoryOption::Scroll)) {
@@ -615,7 +654,7 @@
  				// Restore main if possible.
  				if (mainForRectangular < sel.Count()) {
  					sel.SetMain(mainForRectangular);
-@@ -2605,7 +2647,13 @@
+@@ -2605,7 +2648,13 @@
  	}
  	if (newPos >= 0)
  		SetEmptySelection(newPos);
@@ -630,7 +669,7 @@
  }
  
  void Editor::Undo() {
-@@ -2990,6 +3038,27 @@
+@@ -2990,6 +3039,27 @@
  }
  
  void Editor::NotifyModified(Document *, DocModification mh, void *) {
@@ -658,7 +697,7 @@
  	// omitted ContainerNeedsUpdate(Update::Content);
  	if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
  		ContainerNeedsUpdate(Update::Text);
-@@ -3059,7 +3128,7 @@
+@@ -3059,7 +3129,7 @@
  		}
  		if (FlagSet(mh.modificationType, (ModificationFlags::BeforeInsert | ModificationFlags::BeforeDelete)) && pcs->HiddenLines()) {
  			// Some lines are hidden so may need shown.
@@ -667,7 +706,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Update contraction state for inserted and removed lines
-@@ -3078,7 +3147,7 @@
+@@ -3078,7 +3148,7 @@
  			const Sci::Line lineDoc = pdoc->SciLineFromPosition(mh.position);
  			if (vs.annotationVisible != AnnotationVisible::Hidden) {
  				if (pcs->SetHeight(lineDoc, pcs->GetHeight(lineDoc) + static_cast<int>(mh.annotationLinesAdded))) {
@@ -676,7 +715,7 @@
  				}
  				Redraw();
  			}
-@@ -3089,7 +3158,7 @@
+@@ -3089,7 +3159,7 @@
  			}
  		}
  		if (FlagSet(mh.modificationType, ModificationFlags::InsertText | ModificationFlags::DeleteText)) {
@@ -685,7 +724,7 @@
  		}
  		if (mh.linesAdded != 0) {
  			// Avoid scrolling of display if change before current display
-@@ -3097,7 +3166,7 @@
+@@ -3097,7 +3167,7 @@
  				const Sci::Line newTop = std::clamp<Sci::Line>(topLine + mh.linesAdded, 0, MaxScrollPos());
  				if (newTop != topLine) {
  					SetTopLine(newTop);
@@ -694,7 +733,7 @@
  				}
  			}
  
-@@ -3121,7 +3190,7 @@
+@@ -3121,7 +3191,7 @@
  	}
  
  	if (mh.linesAdded != 0 && !CanDeferToLastStep(mh)) {
@@ -703,7 +742,7 @@
  	}
  
  	if (FlagSet(mh.modificationType, (ModificationFlags::ChangeMarker | ModificationFlags::ChangeMargin))) {
-@@ -3135,12 +3204,12 @@
+@@ -3135,12 +3205,12 @@
  		}
  	}
  	if ((FlagSet(mh.modificationType, ModificationFlags::ChangeFold)) && (FlagSet(foldAutomatic, AutomaticFold::Change))) {
@@ -718,7 +757,70 @@
  		Redraw();
  	}
  
-@@ -6118,6 +6187,12 @@
+@@ -3422,17 +3492,17 @@
+ 		const UndoGroup ug(pdoc);
+ 
+ 		const Sci::Position startPrevious = pdoc->LineStart(line - 1);
+-		const std::string linePrevious = RangeText(startPrevious, pdoc->LineEnd(line - 1));
++		auto linePrevious = CopyDocumentRange(startPrevious, pdoc->LineEnd(line - 1));
+ 
+ 		Sci::Position startCurrent = pdoc->LineStart(line);
+-		const std::string lineCurrent = RangeText(startCurrent, pdoc->LineEnd(line));
+-
+-		pdoc->DeleteChars(startCurrent, lineCurrent.length());
+-		pdoc->DeleteChars(startPrevious, linePrevious.length());
+-		startCurrent -= linePrevious.length();
+-
+-		startCurrent += pdoc->InsertString(startPrevious, lineCurrent);
+-		pdoc->InsertString(startCurrent, linePrevious);
++		auto lineCurrent = CopyDocumentRange(startCurrent, pdoc->LineEnd(line));
++
++		pdoc->DeleteChars(startCurrent, lineCurrent.bytes.length());
++		pdoc->DeleteChars(startPrevious, linePrevious.bytes.length());
++		startCurrent -= linePrevious.bytes.length();
++
++		startCurrent += InsertDocumentCopy(startPrevious, std::move(lineCurrent));
++		InsertDocumentCopy(startCurrent, std::move(linePrevious));
+ 		// Move caret to start of current line
+ 		MovePositionTo(SelectionPosition(startCurrent));
+ 	}
+@@ -3452,15 +3522,15 @@
+ 		const Sci::Line lineNum1 = lineStart + i;
+ 		Sci::Position lineStart2 = pdoc->LineStart(lineNum2);
+ 		const Sci::Position lineStart1 = pdoc->LineStart(lineNum1);
+-		const std::string line2 = RangeText(lineStart2, pdoc->LineEnd(lineNum2));
+-		const std::string line1 = RangeText(lineStart1, pdoc->LineEnd(lineNum1));
+-		const Sci::Position lineLen2 = line2.length();
+-		const Sci::Position lineLen1 = line1.length();
++		auto line2 = CopyDocumentRange(lineStart2, pdoc->LineEnd(lineNum2));
++		auto line1 = CopyDocumentRange(lineStart1, pdoc->LineEnd(lineNum1));
++		const Sci::Position lineLen2 = line2.bytes.length();
++		const Sci::Position lineLen1 = line1.bytes.length();
+ 		pdoc->DeleteChars(lineStart2, lineLen2);
+ 		pdoc->DeleteChars(lineStart1, lineLen1);
+ 		lineStart2 -= lineLen1;
+-		pdoc->InsertString(lineStart2, line1);
+-		pdoc->InsertString(lineStart1, line2);
++		InsertDocumentCopy(lineStart2, std::move(line1));
++		InsertDocumentCopy(lineStart1, std::move(line2));
+ 	}
+ 	// Wholly select all affected lines
+ 	sel.RangeMain() = SelectionRange(pdoc->LineStart(lineStart),
+@@ -3484,11 +3554,11 @@
+ 			start = SelectionPosition(pdoc->LineStart(line));
+ 			end = SelectionPosition(pdoc->LineEnd(line));
+ 		}
+-		const std::string text = RangeText(start.Position(), end.Position());
++		auto text = CopyDocumentRange(start.Position(), end.Position());
+ 		Sci::Position lengthInserted = 0;
+ 		if (forLine)
+ 			lengthInserted = pdoc->InsertString(end.Position(), eol);
+-		pdoc->InsertString(end.Position() + lengthInserted, text);
++		InsertDocumentCopy(end.Position() + lengthInserted, std::move(text));
+ 	}
+ 	if (sel.Count() && sel.IsRectangular()) {
+ 		SelectionPosition last = sel.Last();
+@@ -6118,6 +6188,12 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(technology);
  	surf->Init(wMain.GetID());
@@ -731,7 +833,7 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
-@@ -6128,6 +6203,11 @@
+@@ -6128,6 +6204,11 @@
  	}
  	std::unique_ptr<Surface> surf = Surface::Allocate(printing ? Technology::Default : technology);
  	surf->Init(sid, wMain.GetID(), printing);
