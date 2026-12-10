@@ -31,6 +31,7 @@ public:
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void UpdateEditorFont(bool useCodeStyle);
     void UpdateFindAllResult();
+    void UpdateButtons();
     void CaptureAppearanceWidth();
 
 private:
@@ -87,7 +88,6 @@ private:
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
     bool HandleSearchKey(const wxKeyEvent& event);
-    void UpdateButtons();
     void ConfigureSearch();
     wxBoxSizer* AddHistory(wxTextCtrl& input, bool replacement);
     void RefreshHistory();

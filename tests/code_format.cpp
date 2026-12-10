@@ -232,6 +232,22 @@ public:
                 NativeSearch::Command(frame, pretty);
                 Require(TestEditor::Text(frame) == "{\n  \"a\": 1\n}\n", "original JSON pretty bytes");
                 Availability(frame);
+                Choose(frame, SyntaxLanguage::JavaScript);
+                for (const char* newline : {"\n", "\r\n", "\r", "/*\n*/"}) {
+                    const auto input = std::string("function f() { return") + newline + " 42; }";
+                    TestEditor::ResetStream(frame->Editor(), input.c_str());
+                    NativeSearch::Command(frame, command);
+                    const auto terminator = newline[0] == '/' ? "\n" : newline;
+                    Require(TestEditor::Text(frame) == std::string("function f(){return") + terminator + "42;}",
+                            "JavaScript compression preserves the restricted return production");
+                }
+                for (const char* separator : {"\xe2\x80\xa8", "\xe2\x80\xa9"}) {
+                    const auto input = std::string("let a = 1 /*") + separator + "*/ ++b;";
+                    TestEditor::ResetStream(frame->Editor(), input.c_str());
+                    NativeSearch::Command(frame, command);
+                    Require(TestEditor::Text(frame) == std::string("let a=1") + separator + "++b;",
+                            "a Unicode line separator in a block comment keeps prefix increment on the next line");
+                }
                 CapturedFiles(frame);
                 CapturedCommands(frame);
                 result_ = 0;

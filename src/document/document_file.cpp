@@ -27,9 +27,16 @@ bool ReplaceDestination(const wxString& temporary, const wxString& destination) 
     constexpr auto SharingRetryBudget = std::chrono::seconds(1);
     constexpr DWORD SharingRetryIntervalMilliseconds = 10;
     const auto deadline = std::chrono::steady_clock::now() + SharingRetryBudget;
-    while (!MoveFileExW(temporary.wc_str(), destination.wc_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        const auto error = GetLastError();
-        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) ||
+    for (;;) {
+        // Replacing an existing file merges its named streams into the prepared file.
+        if (ReplaceFileW(destination.wc_str(), temporary.wc_str(), nullptr, 0, nullptr, nullptr)) return true;
+        auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND) {
+            if (MoveFileExW(temporary.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH)) return true;
+            error = GetLastError();
+        }
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_ALREADY_EXISTS &&
+             error != ERROR_FILE_EXISTS) ||
             std::chrono::steady_clock::now() >= deadline) {
             SetLastError(error);
             return false;
@@ -38,7 +45,6 @@ bool ReplaceDestination(const wxString& temporary, const wxString& destination) 
         // Keep the prepared bytes intact and do not enter a nested UI loop.
         Sleep(SharingRetryIntervalMilliseconds);
     }
-    return true;
 }
 
 std::optional<FILETIME> ReadAccessTime(const wxString& path) {
@@ -97,10 +103,14 @@ struct PendingSave {
 
 std::optional<wxString> SaveDestination(const wxString& destination) {
 #ifdef __WXMSW__
-    return destination;
+    const auto attributes = GetFileAttributesW(destination.wc_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return destination;
+    const std::filesystem::path path(destination.ToStdWstring());
 #else
+    const std::filesystem::path path(destination.utf8_string());
+#endif
     std::error_code error;
-    auto target = std::filesystem::absolute(std::filesystem::path(destination.utf8_string()), error);
+    auto target = std::filesystem::absolute(path, error);
     if (error) return std::nullopt;
     constexpr unsigned MaximumLinkTraversals = 40;
     for (unsigned links = 0; links <= MaximumLinkTraversals; ++links) {
@@ -109,14 +119,19 @@ std::optional<wxString> SaveDestination(const wxString& destination) {
         target = parent / target.filename();
         const auto status = std::filesystem::symlink_status(target, error);
         if (error && error != std::errc::no_such_file_or_directory) return std::nullopt;
-        if (!std::filesystem::is_symlink(status)) return wxString::FromUTF8(target.string());
+        if (!std::filesystem::is_symlink(status)) {
+#ifdef __WXMSW__
+            return wxString(target.native());
+#else
+            return wxString::FromUTF8(target.native());
+#endif
+        }
         if (links == MaximumLinkTraversals) return std::nullopt;
         const auto link = std::filesystem::read_symlink(target, error);
         if (error) return std::nullopt;
         target = link.is_absolute() ? link : target.parent_path() / link;
     }
     return std::nullopt;
-#endif
 }
 
 wxString PrepareSave(const wxString& destination, PendingSave& temporary) {

@@ -295,6 +295,16 @@ public:
                 Require(all.status == ReplaceAllStatus::Completed && all.count == 2 && !all.changed &&
                             editor->Send(Message::CanRedo) && Text(*editor) == "one one",
                         "Replace All returns the count without introducing no-op history");
+                editor->Send(Message::SetReadOnly, 1);
+                search.Configure({"one", "", {}, false});
+                const auto readOnly = search.ReplaceAll();
+                Require(readOnly.status == ReplaceAllStatus::ReadOnly && readOnly.count == 0 && !readOnly.changed &&
+                            search.ReplaceInSelection().status == ReplaceAllStatus::ReadOnly &&
+                            !search.ReplaceOne().changed && Text(*editor) == "one one" &&
+                            !editor->Send(Message::GetModify),
+                        "read-only replacements finish without counting edits or changing text");
+                editor->Send(Message::SetReadOnly, 0);
+                Require(editor->Send(Message::CanRedo), "rejected replacements preserve redo history");
 
                 Load(*editor, "中文");
                 search.Configure({wxString::FromUTF8("(?=文)"), "X", {false, false, true}, false});

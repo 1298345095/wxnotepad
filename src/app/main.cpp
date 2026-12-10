@@ -487,8 +487,7 @@ public:
         waylandActivationToken_.clear();
         if (!options.request.startup.empty()) {
             wxFileName path(options.request.startup);
-            path.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
-                           wxPATH_NORM_SHORTCUT);
+            path.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
             options.request.startup = path.GetFullPath();
         }
         if (!options.schemeName.empty())

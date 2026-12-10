@@ -4,6 +4,11 @@
 #include <wx/evtloop.h>
 #include <wx/scopeguard.h>
 #include <algorithm>
+#ifdef __WXMSW__
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 FileChangeMonitor::FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide)
     : owner_(owner), decide_(std::move(decide)), checkTimer_(this), reloadTimer_(this) {
@@ -65,12 +70,26 @@ void FileChangeMonitor::InstallWatch() {
 }
 
 FileChangeMonitor::Identity FileChangeMonitor::ReadIdentity() const {
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(path_, error)) return {};
-    const auto lastWrite = std::filesystem::last_write_time(path_, error);
-    if (error) return {};
-    const auto size = std::filesystem::file_size(path_, error);
-    return error ? Identity{} : Identity{true, lastWrite, size};
+#ifdef __WXMSW__
+    const auto handle =
+        CreateFileW(path_.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool read = GetFileInformationByHandle(handle, &info) != 0;
+    CloseHandle(handle);
+    if (!read || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    const auto combine = [](DWORD high, DWORD low) { return (static_cast<uint64_t>(high) << 32) | low; };
+    return {true, info.dwVolumeSerialNumber, combine(info.nFileIndexHigh, info.nFileIndexLow),
+            combine(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
+            combine(info.nFileSizeHigh, info.nFileSizeLow)};
+#else
+    struct stat info{};
+    if (::stat(path_.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return {};
+    const auto modified = std::chrono::seconds(info.st_mtim.tv_sec) + std::chrono::nanoseconds(info.st_mtim.tv_nsec);
+    return {true, info.st_dev, info.st_ino, static_cast<uint64_t>(modified.count()),
+            static_cast<uintmax_t>(info.st_size)};
+#endif
 }
 
 void FileChangeMonitor::Check() {

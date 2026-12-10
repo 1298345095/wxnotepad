@@ -23,6 +23,7 @@ struct ViewPreferences {
     wxString toolbarButtons = DefaultToolbarButtons;
     int fullScreenMode = FullScreenMode_Default;
     bool wordWrap = true;
+    int zoomLevel = DisplayUnits::ZoomPercentScale;
     int wordWrapMode = std::to_underlying(Scintilla::Wrap::Auto);
     WrapContinuationIndent wordWrapIndent = WrapContinuationIndent::None;
     bool wordWrapSelectSubLine = false;

@@ -1,5 +1,6 @@
 #include "settings/recent_files.h"
 #include "settings/environment_expansion.h"
+#include <wx/config.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
@@ -61,19 +62,27 @@ std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, si
     return removed;
 }
 
-wxString RecentFiles::ExpandPath(wxString path) {
+wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
+    int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
     if (path.StartsWith(documentsToken)) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
         path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
+    if (kind == PathKind::Directory) {
 #ifdef __WXMSW__
-    path = ExpandWindowsEnvironment(path);
+        path = ExpandWindowsEnvironment(path);
 #endif
+        flags |= wxPATH_NORM_ENV_VARS;
+    } else if (path.StartsWith("%") || path.StartsWith("$")) {
+        // Portable file history substitutes only a leading directory. The
+        // remaining path is literal even if the remembered file is missing.
+        const auto separator = path.find_first_of(wxFileName::GetPathSeparators());
+        if (separator != wxString::npos) path = wxExpandEnvVars(path.Left(separator)) + path.Mid(separator);
+    }
     wxFileName filename(path);
-    filename.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE,
-                       ApplicationDirectory());
+    filename.Normalize(flags, ApplicationDirectory());
     return filename.GetFullPath();
 }
 
@@ -110,7 +119,13 @@ wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool por
         if (kind == PathKind::Directory && path == documents) return "%CSIDL:MYDOCUMENTS%";
         if (path.StartsWith(prefix)) return "%CSIDL:MYDOCUMENTS%/" + path.Mid(prefix.length());
     }
-    if (filename.MakeRelativeTo(application)) return filename.GetFullPath();
+    if (filename.MakeRelativeTo(application)) {
+        const wxString relativePath = filename.GetFullPath();
+        if (kind == PathKind::File &&
+            (relativePath.StartsWith("$") || relativePath.StartsWith("%") || relativePath.StartsWith("~")))
+            return "./" + relativePath;
+        return relativePath;
+    }
     return path;
 #endif
 }

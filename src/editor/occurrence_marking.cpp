@@ -238,12 +238,20 @@ void OccurrenceMarking::Continue() {
     const bool wasPending = pending_;
     const auto length = editor_.Send(Message::GetLength);
     auto position = stopPosition_;
-    auto limit = std::min(length, stopPosition_ + incrementSize_ * MeasuredSize + static_cast<intptr_t>(text_.size()));
+    // Boost expressions can consume arbitrarily many lines, including via an explicit
+    // newline or character class when dot-all is off. Keep their complete matching
+    // context; the time budget still yields between successive matches.
+    const bool fullContext = (flags_ & std::to_underlying(Scintilla::FindOption::Cxx11RegEx)) != 0;
+    auto limit =
+        fullContext
+            ? length
+            : std::min(length, stopPosition_ + incrementSize_ * MeasuredSize + static_cast<intptr_t>(text_.size()));
     if (limit < length) {
         limit = editor_.Send(Message::PositionFromLine, editor_.Send(Message::LineFromPosition, limit) + 1);
         if (limit + MeasuredSize >= length) limit = length;
     }
-    if (flags_ & Multiline) position = std::max(position - static_cast<intptr_t>(text_.size()) + 1, lastMatch_);
+    if (!fullContext && (flags_ & Multiline))
+        position = std::max(position - static_cast<intptr_t>(text_.size()) + 1, lastMatch_);
     auto stop = position;
     std::array<Range, 240> ranges{};
     size_t index = 0;
