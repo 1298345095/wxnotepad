@@ -1248,12 +1248,22 @@ public:
             gtk_scrolled_window_set_policy(window, GTK_POLICY_ALWAYS, vertical);
         }
         frame->Show();
-        if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(GTK_WIDGET(frame->GetHandle()))))
-            frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
         NativeKeys::AfterPresentation(frame, [this, frame, settingsScenario, sample, tabs, clusters, styled, wrapped,
                                               scrolling, nul, compatibility](bool ready) {
             try {
                 Require(ready, "editor direction fixture is natively presented");
+                auto* widget = GTK_WIDGET(frame->GetHandle());
+                if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(widget))) {
+                    // Exercise the asynchronous fullscreen transition, then measure
+                    // pointer coordinates only after its native allocation is painted.
+                    frame->ShowFullScreen(true, wxFULLSCREEN_NOBORDER | wxFULLSCREEN_NOCAPTION);
+                    NativePaint::Complete(frame->Editor(), [widget] {
+                        auto* native = gtk_widget_get_window(widget);
+                        return native && (gdk_window_get_state(native) & GDK_WINDOW_STATE_FULLSCREEN) &&
+                               gtk_widget_get_allocated_width(widget) == gdk_window_get_width(native) &&
+                               gtk_widget_get_allocated_height(widget) == gdk_window_get_height(native);
+                    });
+                }
                 if (!compatibility) {
                     auto* settings = frame->GetMenuBar()->GetMenu(5);
                     auto* owner = settings->m_owner;

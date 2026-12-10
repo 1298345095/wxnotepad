@@ -233,7 +233,7 @@ def main():
         environment["WXNOTEPAD_RECENT_LABEL"] = "expanded"
         with tempfile.TemporaryDirectory(prefix="wxnotepad-literal-history-") as literal_folder:
             token = "%WXNOTEPAD_RECENT_LABEL%" if os.name == "nt" else "$WXNOTEPAD_RECENT_LABEL"
-            literal = Path(literal_folder) / f"item-{token}.txt"
+            literal = Path(literal_folder).resolve() / f"item-{token}.txt"
             literal.write_bytes(b"literal name")
             (literal.parent / "item-expanded.txt").write_bytes(b"second file")
             ini.write_text(english_settings("[Settings]\nSaveRecentFiles=65\n"), encoding="utf-16")
