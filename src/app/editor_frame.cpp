@@ -1266,6 +1266,11 @@ void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bo
     }
 }
 
+void EditorFrame::ApplyFontProfile(const FontSettings& fonts) {
+    editor_->SetFontSettings(fonts);
+    ApplySyntaxStyles(*editor_, document_.Language());
+}
+
 void EditorFrame::ChooseDefaultFont(bool code) {
     auto& fonts = Preferences().fonts;
     auto& style = code ? fonts.codeStyle : fonts.textStyle;
@@ -1298,7 +1303,6 @@ void EditorFrame::ChooseDefaultFont(bool code) {
     chosen.SetStrikethrough(initial.GetStrikethrough());
 #endif
     style = MergeChosenFont(style, chosen);
-    editor_->SetFontSettings(fonts);
-    ApplySyntaxLanguage(*editor_, document_.Language(), document_.EffectiveLanguage());
+    ApplyFontProfile(fonts);
     UpdatePositionStatus();
 }
