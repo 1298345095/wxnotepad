@@ -116,7 +116,9 @@ void SelectionBoundaries(EditorFrame* frame, bool backwards) {
 void Conversions(EditorFrame* frame) {
     auto* editor = frame->Editor();
     // Literal results from the pinned EditSpacesToTabs/EditTabsToSpaces rules.
-    const std::array<ConversionFixture, 13> fixtures = {{
+    const std::array<ConversionFixture, 15> fixtures = {{
+        {"Tabify Selection", 4, "A\xff  Z", "A\xff\tZ"},
+        {"Untabify Selection", 4, "A\xff\tZ", "A\xff  Z"},
         {"Tabify Selection", 4, "abc d", "abc d"},
         {"Tabify Selection", 4, "abc  d", "abc\t d"},
         {"Tabify Selection", 4, " \t  X\t Y\r\n    Z\n \r  ", "\t  X\t Y\r\n\tZ\n \r  "},
@@ -210,6 +212,53 @@ void Protection(EditorFrame* frame) {
     std::puts("PASS: no-change, empty/rectangular guard order, feedback, pending redo and literal read-only selection "
               "repair");
 }
+#ifdef __WXMSW__
+void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice nativeGbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), nativeGbk}).status == OpenStatus::Opened,
+            "open a document with a known native code page");
+    TestFiles::WriteBytes(path, "x\t\xc2\n\x81");
+    Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+            "reload two isolated native lead bytes");
+    editor.Send(DeleteRange, 3, 1); // Joining the raw bytes makes them look like valid UTF-8.
+    editor.Send(SetTabWidth, 4);
+    const auto check = [&](std::string_view prefix) {
+        const auto start = static_cast<intptr_t>(prefix.size());
+        if (*editor.RawNativeBytes() != NativeByteRanges{{start, start + 2}})
+            throw std::runtime_error(
+                std::format("expected native-byte marker at [{}..{}) after prefix <{}>", start, start + 2, prefix));
+        Require(document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == std::string(prefix) + "\xc2\x81",
+                "Save retains the native bytes even when they also form valid UTF-8");
+    };
+    check("x\t");
+    editor.Send(SelectAll);
+    editor.TabsToSpaces();
+    check("x   ");
+    editor.Send(Undo);
+    check("x\t");
+    editor.Send(Redo);
+    check("x   ");
+    editor.Send(SelectAll);
+    editor.SpacesToTabs();
+    check("x\t");
+    editor.Send(Undo);
+    editor.Send(SelectAll);
+    editor.WrapToColumn(80);
+    check("x ");
+    editor.Send(Undo);
+    check("x   ");
+    editor.Send(SetSel, 0, 0);
+    editor.CompressWhitespace();
+    check("x ");
+    editor.Send(Undo);
+    check("x   ");
+}
+#endif
 void SavedBytes(EditorFrame* frame) {
     using namespace std::string_literals;
     auto* editor = frame->Editor();
@@ -259,6 +308,9 @@ void SavedBytes(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == fixture.after,
                 "one Redo and Save restore independent converted bytes");
     }
+#ifdef __WXMSW__
+    CheckNativeWhitespaceEdits(frame, directory / "raw.txt");
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: effective file tab settings; independent UTF-8 BOM, GBK and UTF-16LE BOM saves; language and "
               "one-step Undo/Redo");

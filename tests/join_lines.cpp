@@ -240,7 +240,9 @@ void SavedBytes(EditorFrame* frame) {
         std::string lines;
         std::string paragraphs;
     };
-    const std::array<Fixture, 3> fixtures = {{
+    using namespace std::string_literals;
+    const std::array<Fixture, 4> fixtures = {{
+        {"embedded-nul", FileEncoding::Utf8, "A\n\0B\n\n\0C\nD"s, "A \0B \0C D"s, "A \0B\n\n\0C D"s},
         {"utf8", FileEncoding::Utf8, "\x{ef}\x{bb}\x{bf}中\r\n\n尾", "\x{ef}\x{bb}\x{bf}中 尾",
          "\x{ef}\x{bb}\x{bf}中\n\n尾"},
         {"gbk", FileEncoding::Gbk, "\x{d6}\x{d0}\r\n\x{ce}\x{c4}", "\x{d6}\x{d0} \x{ce}\x{c4}",

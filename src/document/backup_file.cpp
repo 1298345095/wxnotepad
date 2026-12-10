@@ -14,10 +14,10 @@
 
 namespace {
 wxString BackupPath(const wxString& source, bool automatic) {
-    // Notepad4 extracts from the first dot of the full path, then removes
-    // the automatic timestamp suffix at the last space in the constructed name.
-    const auto dot = source.find('.');
-    const auto extension = dot == wxString::npos ? wxString(".bak") : source.Mid(dot);
+    // Keep compound extensions without including any parent directory in the suffix.
+    const auto leaf = wxFileName(source).GetFullName();
+    const auto dot = leaf.find('.');
+    const auto extension = dot == wxString::npos ? wxString(".bak") : leaf.Mid(dot);
     const auto time = wxDateTime::UNow();
     auto backup = source + time.Format(" %Y%m%d %H%M%S");
     if (automatic)

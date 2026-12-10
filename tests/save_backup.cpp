@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "document/backup_file.h"
 #include "editor/editor_control.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
@@ -286,12 +287,24 @@ void ExtensionQuirks(EditorFrame& frame) {
     const auto nestedPath = RequireSourcePath(frame, nested);
     const auto fallback = FallbackDirectory();
     Require(MatchingNames(fallback, unique).empty(), "dotted-parent fixture namespace is unused");
-    NativeSearch::Command(&frame, command);
+    const auto [nestedStart, nestedEnd] = TimestampedBackup(frame, command);
+    const auto siblings = MatchingNames(dotted, name.string() + " ");
+    const auto automatic = [&nestedPath](std::string_view bytes) {
+        const auto path = DocumentBackups::Write(nestedPath, bytes, true, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+        return TestFiles::Utf8Path(path.utf8_string());
+    };
+    const auto first = automatic("first revision");
+    wxMilliSleep(20); // Automatic names use millisecond timestamps.
+    const auto second = automatic("second revision");
     const OwnedBackups owned{MatchingNames(fallback, unique)};
-    Require(owned.paths == std::vector{fallback / name}, "first dot in full path uses bare leaf in fallback");
-    Require(TestFiles::Bytes(owned.paths.front()) == "AutoSave for " + nestedPath.utf8_string() + "\r\ndot in parent",
-            "dotted-parent fallback includes the original path and CRLF metadata");
-    Require(frame.DocumentPath() == nestedPath, "dotted-parent fallback keeps the document path");
+    Require(owned.paths.empty() && siblings.size() == 1 && TestFiles::Bytes(siblings.front()) == "dot in parent",
+            "a dot in a parent directory allows a timestamped sibling backup");
+    RequireTimestamp(siblings.front(), TestFiles::Filename(name), ".txt", nestedStart, nestedEnd);
+    Require(first.parent_path() == siblings.front().parent_path() && second.parent_path() == first.parent_path() &&
+                first != second && TestFiles::Bytes(first) == "first revision" &&
+                TestFiles::Bytes(second) == "second revision",
+            "successive automatic backups under a dotted parent retain both revisions");
+    Require(frame.DocumentPath() == nestedPath, "dotted-parent backup keeps the document path");
 }
 
 struct EncodedFixture {

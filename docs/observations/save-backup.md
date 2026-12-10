@@ -23,11 +23,13 @@ Creation or write failures remain silent. Manual backups stay untracked by
 
 The typical name is `name.ext YYYYMMDD HHMMSS.ext`, based on local time. The
 unnamed prefix is literally `Untitled`, and the default extension is `.bak`.
-The original scans for the first dot in the full path. The captured
-`parent.dot/file.txt` case therefore fell back to the bare `file.txt` leaf. A
-space in the extension also affects the original's last-space suffix removal:
+The extension starts at the first dot in the leaf name. Under
+`parent.dot/file.txt`, manual and periodic backups retain their timestamps
+beside the source. The captured original used a bare `file.txt` in the fallback
+directory, where the next backup could collide with the first. A
+space in the extension affects the original's last-space suffix removal:
 `file.my suffix` retained milliseconds and PID and ended in `.my.my suffix`.
-The counterpart preserves these exceptions to normal manual naming.
+The counterpart preserves this extension-space naming.
 
 The writer saves the live buffer's bytes, with no BOM or ordinary save cleanup.
 An ANSI document's Windows-native buffer is restored from the migrated editor's
