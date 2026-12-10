@@ -113,6 +113,17 @@ public:
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
                 CheckEscapeForms(*editor, search);
+                Load(*editor, std::string("\0a \0A", 5));
+                search.Configure({"\\x00a", "", {.transformBackslashes = true}, false});
+                Require(search.FindAll().count == 2, "case-insensitive Find All also folds characters after NUL");
+                Load(*editor, "\x{ff}a \x{ff}A");
+                search.Configure({"\\xFFa", "", {.transformBackslashes = true}, false});
+                Require(search.FindAll().count == 2, "case-insensitive Find All folds text next to a raw byte");
+                Load(*editor, "first\nsecond\n");
+                search.Configure({"first\\n", "", {.transformBackslashes = true}, false, true});
+                Require(search.FindAll().count == 1 && (editor->Send(Message::MarkerGet, 0) & 1) &&
+                            !(editor->Send(Message::MarkerGet, 1) & 1),
+                        "a match ending at a line boundary bookmarks only the line containing its bytes");
                 Load(*editor, "a\nb a\nb a\nb");
                 editor->Send(Message::SetSel, 4, 7);
                 search.Configure({"a\\nb", "X\\tY", {false, false, false, true}, false});

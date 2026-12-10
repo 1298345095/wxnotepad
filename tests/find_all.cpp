@@ -178,16 +178,18 @@ public:
                 std::puts("PASS: original empty-match and anchor counts, invalid regex and no matches");
 
                 load("abc");
+                Toggle(bookmark, false);
                 query->SetValue("a|(?=b)|c");
                 run();
-                Require(result->GetLabel() == "3 matches" && marked(0) && marked(1) && !marked(2),
-                        "original adjacent range aggregation retains mixed zero-width indicator positions");
+                Require(result->GetLabel() == "3 matches" && marked(0) && !marked(1) && marked(2),
+                        "zero-width matches do not shift the next nonempty highlight");
                 load("a\nb");
+                Toggle(bookmark, true);
                 query->SetValue("a\\n|b");
                 run();
                 Require(result->GetLabel() == "2 matches" && marked(2) && (editor->Send(Message::MarkerGet, 0) & 1) &&
-                            !(editor->Send(Message::MarkerGet, 1) & 1),
-                        "original adjacent multiline regex ranges share the first bookmarked line");
+                            (editor->Send(Message::MarkerGet, 1) & 1),
+                        "adjacent matches on different lines each bookmark their own starting line");
 
                 load("a\nb\na\nb");
                 query->SetValue("a\\nb");
