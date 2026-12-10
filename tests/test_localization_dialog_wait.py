@@ -18,6 +18,50 @@ class NativeReadError(Exception):
         self.code = code
 
 
+class SchemeSelection(unittest.TestCase):
+    def test_scheme_confirmation_waits_for_button_after_partial_text_snapshot(self):
+        for platform in ("linux", "win32"):
+            for menu, caption in (("&File", "OK"), ("文件(&F)", "确定"), ("檔案(&F)", "確認")):
+                with (
+                    self.subTest(platform=platform, menu=menu),
+                    patch.object(localization_native.sys, "platform", platform),
+                ):
+                    app = SimpleNamespace(
+                        sequence=0,
+                        folder=Path("owned-app"),
+                        process=Mock(),
+                        state={
+                            "menu.17.path": "4/0",
+                            "menu_top.0.label": menu,
+                            "scheme_tree_selected": "0",
+                            "scheme_tree.0.label": "Python",
+                        },
+                    )
+                    dialogs = localization_native.Dialogs.__new__(localization_native.Dialogs)
+                    window = object()
+                    dialogs.wait = Mock(return_value=window)
+                    dialogs.key = Mock()
+                    dialogs.texts = Mock(return_value=[])
+
+                    def confirm(window, caption):
+                        app.state = {"sequence": "1", "result": "ok", "scheme_override": "Python"}
+
+                    dialogs.click = Mock(side_effect=confirm)
+
+                    def observe(folder, process, predicate, timeout):
+                        self.assertTrue(predicate(app.state), app.state)
+                        return app.state
+
+                    with (
+                        patch.object(localization_native, "command") as command,
+                        patch.object(localization_native, "wait_state", side_effect=observe),
+                    ):
+                        dialogs.select_scheme(app, "Python")
+                    command.assert_called_once_with(app.folder, "1\nmenu\n17\n")
+                    dialogs.click.assert_called_once_with(window, "OK" if platform == "linux" else caption)
+                    self.assertEqual(app.state["scheme_override"], "Python")
+
+
 class DialogWait(unittest.TestCase):
     def setUp(self):
         self.now = 0.0
