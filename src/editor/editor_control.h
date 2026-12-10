@@ -26,6 +26,7 @@
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
+enum class SelectionFormat { Text, Binary };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
 struct SyntaxOriginalMetadata;
@@ -103,6 +104,7 @@ public:
     void CopyAsRtf(bool nativeAnsi);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
+    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position);
     wxString CaptureTitleExcerpt(bool defaultEncoding);

@@ -986,6 +986,15 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     ScintillaBase::NotifyModified(document, modification, userData);
 }
 
+std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
+    const bool binary = format == SelectionFormat::Binary;
+    if (nativeDefaultEncoding) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary);
+    core::SelectionText selected;
+    selected.asBinary = binary;
+    if (!RunNativeOperation([&] { CopySelectionRange(selected); })) return {};
+    return std::string(selected.AsView());
+}
+
 std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
     std::string result;
     const auto raw = nativeBytes_.Snapshot();
