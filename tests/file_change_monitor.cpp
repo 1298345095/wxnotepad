@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/file_change_monitor.h"
+#include "document/document_file.h"
 #include "file_helpers.h"
 #include "steady_stopwatch.h"
 #include <wx/wx.h>
@@ -55,7 +56,12 @@ void CheckMonitorLifetime(wxFrame& owner) {
     Wait([&decisions] { return decisions == 1; });
     Require(TestFiles::Bytes(path) == "after repeated refresh", "native notification preserves the written file");
 
-    TestFiles::WriteBytes(path, "second change after decision");
+    const auto before = std::filesystem::last_write_time(path);
+    const std::string replacement(std::filesystem::file_size(path), 'x');
+    DocumentFiles::SaveTransaction preserveTime(true);
+    Require(preserveTime.Commit(TestFiles::Filename(path), replacement).empty() &&
+                std::filesystem::last_write_time(path) == before,
+            "replace content with equal size and original time");
     Wait([&decisions] { return decisions == 2; });
     TestFiles::WriteBytes(path, "stopped");
     monitor.Stop();

@@ -328,10 +328,35 @@ void SelectionAndHistory(EditorFrame* frame) {
     editor->Send(SetSel, 0, static_cast<intptr_t>(embedded.size()));
     editor->Send(EmptyUndoBuffer);
     editor->SortLines(SortOption::MergeDuplicate);
-    Require(TestEditor::Text(editor) == "a\nb",
-            "original NUL-terminated conversions truncate every line before comparison and output");
+    Require(TestEditor::Text(editor) == std::string("a\0y\nb\0x\nb\0z", 11),
+            "sort and duplicate comparison preserve bytes after an embedded NUL");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == embedded, "Undo restores embedded NUL bytes");
+    TestEditor::ResetStream(editor, "b\nA\xff!\na\n", 0, 8, Scintilla::EndOfLine::Lf);
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == "A\xff!\na\nb\n", "sort moves each original byte without recoding it");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "b\nA\xff!\na\n", "Undo restores the original malformed byte and line order");
+    TestEditor::ResetStream(editor, "\xff\n\xc3\xbf\n\xff", 0, 6, Scintilla::EndOfLine::Lf);
+    editor->SortLines(SortOption::MergeDuplicate);
+    Require(TestEditor::Text(editor) == "\xc3\xbf\n\xff",
+            "merging duplicates distinguishes raw FF from Unicode U+00FF");
+    TestEditor::ResetStream(editor, "b\nA/w==", 3, 7, Scintilla::EndOfLine::Lf);
+    Require(editor->ConvertBase64(Base64Conversion::Decode, {}, true), "decode one byte in the native encoding");
+    const auto beforeSort = TestEditor::Text(editor);
+    const auto beforeRanges = *editor->RawNativeBytes();
+    auto sortedRanges = beforeRanges;
+    for (auto& range : sortedRanges) {
+        range.start -= 2;
+        range.end -= 2;
+    }
+    editor->Send(SetSel, 0, editor->Send(GetLength));
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == beforeSort.substr(2) + "\nb" && *editor->RawNativeBytes() == sortedRanges,
+            "sorting moves the decoded byte and any native encoding provenance with its line");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == beforeSort && *editor->RawNativeBytes() == beforeRanges,
+            "undo restores the decoded byte and its original provenance");
     TestEditor::ResetStream(editor, "b\r\na\nb\rC", 0, 8, Scintilla::EndOfLine::CrLf);
     editor->SortLines();
     Require(TestEditor::Text(editor) == "C\r\na\r\nb\r\nb",

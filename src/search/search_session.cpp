@@ -81,10 +81,14 @@ std::string TransformBackslashes(const wxString& text, bool transform) {
 }
 // Adapted from Notepad4 89b8b36, src/Edit.cpp EscapeWildcards
 // (BSD-3-Clause; see licenses/Notepad4.txt). Documents use UTF-8, without DBCS pairs.
-std::string EscapeWildcards(const char* input) {
+std::string EscapeWildcards(std::string_view input) {
     std::string output;
-    while (*input) {
-        char ch = *input++;
+    for (char ch : input) {
+        // The built-in regex compiler treats a literal NUL as a backslash.
+        if (ch == '\0') {
+            output += "\\x00";
+            continue;
+        }
         if (ch == '*') {
             output.push_back('.');
         } else if (ch == '?') {
@@ -179,7 +183,7 @@ std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, i
 
 std::string SearchSession::QueryBytes() const {
     const auto bytes = TransformBackslashes(request_.query, request_.options.transformBackslashes);
-    return request_.options.wildcardSearch ? EscapeWildcards(bytes.c_str()) : bytes;
+    return request_.options.wildcardSearch ? EscapeWildcards(bytes) : bytes;
 }
 
 std::string SearchSession::ReplacementBytes() const {
@@ -327,24 +331,23 @@ FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, 
         editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
         editor_.Send(SetTargetStart, from);
         editor_.Send(SetTargetEnd, to);
-        return editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0;
+        if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0)
+            return FindStatus::Found;
+        return editor_.Send(GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))
+                   ? FindStatus::InvalidPattern
+                   : FindStatus::NotFound;
     };
     bool wrapped = false;
     // EditFindNext/EditFindPrev use the selection endpoint directly, even
     // after an empty match. Let the pinned matcher choose the backward path.
-    bool found = search(start, forward ? length : 0);
-    if (!found && allowWrap && request_.wrapAround && (forward ? start > 0 : start < length)) {
+    auto status = search(start, forward ? length : 0);
+    if (status == FindStatus::NotFound && allowWrap && request_.wrapAround && (forward ? start > 0 : start < length)) {
         if (confirmWrap_ && !confirmWrap_(direction)) return {FindStatus::Cancelled};
         wrapped = true;
         const auto wrapLength = editor_.Send(Message::GetLength);
-        found = search(forward ? 0 : wrapLength, forward ? wrapLength : 0);
+        status = search(forward ? 0 : wrapLength, forward ? wrapLength : 0);
     }
-    if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
-        return {FindStatus::InvalidPattern};
-    }
-    if (!found) {
-        return {FindStatus::NotFound};
-    }
+    if (status != FindStatus::Found) return {status};
     return {FindStatus::Found, wrapped, editor_.Send(Message::GetTargetStart), editor_.Send(Message::GetTargetEnd)};
 }
 
@@ -388,6 +391,7 @@ ReplaceOneResult SearchSession::ReplaceNext() {
 
 ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     using enum Scintilla::Message;
+    if (applyReplacement && editor_.Send(GetReadOnly)) return {};
     const auto start = editor_.Send(GetSelectionStart);
     const auto end = editor_.Send(GetSelectionEnd);
     // Pinned EditReplace revalidates captures from selection start to EOF.
@@ -420,6 +424,7 @@ ReplaceAllResult SearchSession::ReplaceInSelection() {
 
 ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     using enum Scintilla::Message;
+    if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
     const auto replacement = ReplacementBytes();
     size_t count = 0;

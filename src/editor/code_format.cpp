@@ -397,15 +397,31 @@ void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char*
     PrettyFormatter(output, syntax, styledText, textLength, editor).Run();
 }
 
-std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax) {
+std::string_view JavaScriptLineTerminator(std::string_view text) {
+    if (text.starts_with("\r\n")) return text.substr(0, 2);
+    if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
+    if (text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9")) return text.substr(0, 3);
+    return {};
+}
+
+std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
+                              bool startsDocument, bool endsDocument) {
     auto* styledText = packed.data();
     const auto* textBuffer = styledText + textLength + 1;
+    const std::string_view text(textBuffer, textLength);
+    std::string_view pendingBreak;
     size_t index = 0;
     int chPrev = 0;
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     for (size_t offset = 0; offset < textLength; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
+            // Removing a line terminator (even in a block comment) can change
+            // automatic semicolon insertion. Delimiters with an unfinished
+            // expression or an explicit semicolon allow the line break to go.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || !startsDocument) &&
+                (!index || std::string_view(";{([,:").find(static_cast<char>(chPrev)) == std::string_view::npos))
+                pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             stylePrev = style;
             continue;
         }
@@ -419,7 +435,12 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             }
         }
         const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
-        if (spaceOption & SpaceOption_SpaceBefore) styledText[index++] = ' ';
+        if (!pendingBreak.empty()) {
+            pendingBreak.copy(styledText + index, pendingBreak.size());
+            index += pendingBreak.size();
+            pendingBreak = {};
+        } else if (spaceOption & SpaceOption_SpaceBefore)
+            styledText[index++] = ' ';
         chPrev = ch;
         styledText[index++] = static_cast<char>(ch);
         if (spaceOption & SpaceOption_SpaceAfter) {
@@ -427,6 +448,10 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             styledText[index++] = ' ';
         }
         stylePrev = style;
+    }
+    if (!endsDocument && !pendingBreak.empty()) {
+        pendingBreak.copy(styledText + index, pendingBreak.size());
+        index += pendingBreak.size();
     }
     return {styledText, index};
 }
@@ -454,7 +479,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string_view result;
         bool changed = false;
         if (command == CodeFormatting::Compress) {
-            result = CompressCode(packed, textLength, syntax);
+            result = CompressCode(packed, textLength, syntax, start == 0, end == Send(GetLength));
             changed = result.size() < textLength;
         } else {
             CodePretty(output, syntax, packed.data(), textLength, *this);

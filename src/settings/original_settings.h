@@ -57,7 +57,6 @@ struct OriginalSettings : ViewPreferences {
     FileWatchingOptions fileWatching;
     AutoSaveOptions autoSave;
     EncodingOptions encoding;
-    int zoomLevel = DisplayUnits::ZoomPercentScale;
     int renderingTechnology = std::to_underlying(Scintilla::Technology::DirectWrite);
     Scintilla::Bidirectional bidirectional = Scintilla::Bidirectional::Disabled;
     int fontQuality = std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized);

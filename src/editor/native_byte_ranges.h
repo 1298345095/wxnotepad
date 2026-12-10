@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 struct NativeByteRange {
@@ -11,3 +12,8 @@ struct NativeByteRange {
 };
 using NativeByteRanges = std::vector<NativeByteRange>;
 using NativeByteSnapshot = std::shared_ptr<const NativeByteRanges>;
+
+struct NativeTextCopy {
+    std::string bytes;
+    NativeByteRanges raw;
+};

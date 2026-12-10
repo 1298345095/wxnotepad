@@ -115,6 +115,8 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     void Copy(bool) const override;
+    NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
+    Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
     void CopyToClipboard(const Scintilla::Internal::SelectionText& text) const override;
     void Cut(bool, bool lineCopy = false) override;
     bool CanPaste() const noexcept override;

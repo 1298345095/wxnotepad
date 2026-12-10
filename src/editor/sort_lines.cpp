@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
 #include "UniConversion.h"
@@ -18,7 +19,8 @@ using namespace Scintilla::Internal;
 constexpr unsigned wholeLineTieBreakOptions = SortOption::Column | SortOption::FileType;
 
 struct SortLine {
-    std::wstring text;
+    std::string bytes;
+    intptr_t start;
     intptr_t index;
     bool dropped = false;
     std::wstring sortText;
@@ -52,18 +54,34 @@ size_t ColumnOffset(std::wstring_view text, intptr_t column, intptr_t tabWidth) 
     return offset;
 }
 
+std::wstring SortKey(std::string_view bytes) {
+    std::wstring text;
+    text.reserve(bytes.size());
+    while (!bytes.empty()) {
+        const auto width = UTF8Classify(bytes) & UTF8MaskWidth;
+        if (width == 1) {
+            const auto byte = static_cast<unsigned char>(bytes.front());
+            // Lone low surrogates distinguish raw bytes from all valid Unicode scalars.
+            text += static_cast<wchar_t>(byte < 0x80 ? byte : 0xdc00 + byte);
+        } else {
+            wchar_t units[2];
+            const auto count = UTF16FromUTF8(bytes.substr(0, width), units, std::size(units));
+            text.append(units, count);
+        }
+        bytes.remove_prefix(width);
+    }
+    return text;
+}
+
 SortLine ReadSortLine(EditorControl& editor, intptr_t line, unsigned options, intptr_t column) {
     using enum Scintilla::Message;
     const auto start = editor.Send(PositionFromLine, line);
     const auto end = editor.Send(GetLineEndPosition, line);
     std::string_view bytes(reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start)),
                            static_cast<size_t>(end - start));
-    // The original conversion reads NUL-terminated line text.
-    bytes = bytes.substr(0, bytes.find('\0'));
-    std::wstring text(UTF16Length(bytes), L'\0');
-    UTF16FromUTF8(bytes, text.data(), text.size());
-    SortLine entry{std::move(text), line};
-    entry.sortText = options & SortOption::IgnoreCase ? OriginalNlsUppercase(entry.text) : entry.text;
+    auto text = SortKey(bytes);
+    SortLine entry{std::string(bytes), start, line};
+    entry.sortText = options & SortOption::IgnoreCase ? OriginalNlsUppercase(text) : std::move(text);
     if (options & SortOption::Column) {
         entry.entryOffset = ColumnOffset(entry.sortText, column, editor.Send(GetTabWidth));
     } else if (options & SortOption::FileType) {
@@ -133,14 +151,17 @@ void OrderSortLines(std::vector<SortLine>& lines, unsigned options) {
                   [](const SortLine& left, const SortLine& right) { return left.index < right.index; });
 }
 
-std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view eol) {
+std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view eol,
+                            const NativeByteRanges& sourceRanges, NativeByteRanges& outputRanges) {
     std::string output;
     for (const auto& line : lines) {
         if (line.dropped) continue;
-        const auto start = output.size();
-        const auto length = UTF8Length(line.text);
-        output.resize(start + length);
-        UTF8FromUTF16(line.text, output.data() + start, length);
+        // The UTF-16 sort key can map different input bytes to the same character.
+        // Move the original bytes and their native encoding provenance together.
+        NativeByteRuns::CopyRanges(outputRanges, sourceRanges, line.start,
+                                   line.start + static_cast<intptr_t>(line.bytes.size()),
+                                   static_cast<intptr_t>(output.size()));
+        output += line.bytes;
         output += eol;
     }
     return output;
@@ -212,12 +233,13 @@ void EditorControl::SortLines(unsigned options) {
     const std::string_view eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n"
                                  : mode == Scintilla::EndOfLine::Cr ? "\r"
                                                                     : "\n";
-    auto output = FormatSortLines(lines, eol);
+    NativeByteRanges outputRanges;
+    auto output = FormatSortLines(lines, eol, *RawNativeBytes(), outputRanges);
     if (!output.empty() && Send(Message::GetLineEndPosition, lastLine) == targetEnd)
         output.resize(output.size() - eol.size());
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
-    Send(Message::ReplaceTarget, output.size(), reinterpret_cast<intptr_t>(output.data()));
+    ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
     Send(Message::EndUndoAction);
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());

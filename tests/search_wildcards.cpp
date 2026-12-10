@@ -203,16 +203,22 @@ public:
                         "Find/Replace switch restores combined submitted options");
                 dialog->Present(true, 0, true);
                 load("abc a");
+                const std::string binary("\0aZ a\0bc", 8);
+                editor->Send(Message::AppendText, binary.size(), reinterpret_cast<intptr_t>(binary.data()));
                 query->SetValue("a\\x00?c");
                 Click(query->GetParent(), findAll->GetId());
-                Require(count->GetLabel() == "2 matches",
-                        "original wildcard translation stops at a transformed NUL byte");
+                Require(count->GetLabel() == "1 match", "a wildcard containing NUL matches the whole pattern");
+                replacement->SetValue("X");
+                Click(query->GetParent(), wxID_REPLACE_ALL);
+                Require(Text(editor) == std::string("abc a\0aZ X", 10),
+                        "Replace All leaves prefix-only matches intact");
+                editor->Send(Message::Undo);
+                Require(Text(editor) == "abc a" + binary, "Undo restores the full binary document");
                 query->SetValue("\\x00a");
-                Click(query->GetParent(), findAll->GetId());
-                Require(search.Find(SearchDirection::Forward).status == FindStatus::EmptyQuery &&
-                            Text(editor) == "abc a",
-                        "a leading transformed NUL produces the original empty prepared wildcard query");
-                std::puts("PASS: native combined mode transitions, transformed Unicode operations and NUL truncation");
+                editor->Send(Message::GotoPos, 0);
+                next();
+                Selection(editor, 5, 7, "a wildcard can search for a leading transformed NUL");
+                std::puts("PASS: combined mode transitions and transformed Unicode and binary wildcard searches");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

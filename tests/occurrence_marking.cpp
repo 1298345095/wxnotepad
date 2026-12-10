@@ -94,6 +94,12 @@ public:
                 std::puts("PASS: native occurrence default, selection matching, history and Off");
                 SearchSession search(*editor);
                 SearchRequest request;
+                request.query = "missing";
+                search.Configure(request);
+                Require(search.FindAll().count == 0, "initial Find All has no matches");
+                editor->Send(Message::AppendText, 7, reinterpret_cast<intptr_t>("missing"));
+                Require(search.FindAll().count == 1, "repeating Find All sees matches added after an empty result");
+                editor->Send(Message::Undo);
                 request.query = "ONE";
                 request.options.matchCase = true;
                 request.bookmarkMatchedLines = true;

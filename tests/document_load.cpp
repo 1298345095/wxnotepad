@@ -2,6 +2,7 @@
 #include "document/document_session.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
+#include <wx/utils.h>
 #include <array>
 #include <cstdio>
 #include <optional>
@@ -285,6 +286,22 @@ void ConfigureBeforeRestore(EditorControl& editor) {
 } // namespace
 
 void CheckDocumentLoadIntents(EditorControl& editor) {
+    {
+        DocumentSession document(editor);
+        // This process owns the fixture variable for its lifetime.
+        Require(wxSetEnv("WXNOTEPAD_LITERAL_PATH_TEST", "expanded"), "set literal-path fixture variable");
+        const auto literal = TestFiles::TemporaryDirectory("prefix-$WXNOTEPAD_LITERAL_PATH_TEST.txt");
+        const auto other = TestFiles::TemporaryDirectory("prefix-expanded.txt");
+        TestFiles::WriteBytes(literal, "literal");
+        TestFiles::WriteBytes(other, "other");
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(literal)}).status == OpenStatus::Opened &&
+                    Text(editor) == "literal",
+                "open the selected literal filename");
+        Append(editor, "!");
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(literal) == "literal!" &&
+                    TestFiles::Bytes(other) == "other",
+                "save edits only to the selected file");
+    }
     PathlessIntents(editor);
     SourceIdentity(editor);
     DecisionOrder(editor);

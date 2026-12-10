@@ -222,7 +222,7 @@ expanding folds and scrolling the caret. Byte offsets remain UTF-8 offsets; GUI
 string indices do not become document positions.
 
 The frame supplies the native wrap-confirmation callback. The session invokes it
-only after the original directional boundary conditions are met; Cancel retains
+after a valid search exhausts the requested direction. Cancel retains
 the selection/view and returns a distinct outcome without not-found feedback.
 Extended-selection searches never wrap. The frame owns native not-found messages
 and the original suppression choices; `SettingsStore` reads and immediately writes
@@ -234,11 +234,10 @@ query/options changes or edits. Find All bookmarks survive ordinary mark
 invalidation and are replaced by the next Find All request. Document replacement
 also clears bookmarks, including transitions between two empty documents.
 
-Select All uses this same incremental scan in selection mode. It keeps individual
-nonempty match ranges instead of aggregating adjacent indicator ranges and uses
-the original first-batch and main-selection rules. Empty matches still contribute
-to the original count/progress rules. The scan owns selection generation; callers
-do not repeat the search or copy document text into another matching model.
+Select All uses this same incremental scan in selection mode. Its first
+nonempty match replaces the prior selection, and each later nonempty match adds
+a selection. Empty matches contribute to the count. Repeating the command
+reapplies the selections even when the query and document are unchanged.
 
 Regex search uses the pinned target-local context and backward line-by-line
 path. Find resumes directly at the selection endpoint, including an empty match.

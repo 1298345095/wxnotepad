@@ -12,7 +12,9 @@ styles and scheme metadata. Compress removes default style bytes and comments,
 retains string/escape styles, removes non-string line continuations and adds
 the original separators at style transitions. These include adjacent word
 characters, CSS dimensions/colors/custom properties, adjacent plus/minus
-operators and spaces around CSS math operators.
+operators and spaces around CSS math operators. JavaScript compression keeps
+line terminators that may affect automatic semicolon insertion, including
+line breaks inside removed block comments.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
 comment-line and statement rules. It preserves the original string, template,

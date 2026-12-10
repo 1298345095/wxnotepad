@@ -230,6 +230,22 @@ def main():
             )
             restart([first])
             print("PASS: portable Documents token and environment expansion resolve through native restart chooser")
+        environment["WXNOTEPAD_RECENT_LABEL"] = "expanded"
+        with tempfile.TemporaryDirectory(prefix="wxnotepad-literal-history-") as literal_folder:
+            token = "%WXNOTEPAD_RECENT_LABEL%" if os.name == "nt" else "$WXNOTEPAD_RECENT_LABEL"
+            literal = Path(literal_folder).resolve() / f"item-{token}.txt"
+            literal.write_bytes(b"literal name")
+            (literal.parent / "item-expanded.txt").write_bytes(b"second file")
+            ini.write_text(english_settings("[Settings]\nSaveRecentFiles=65\n"), encoding="utf-16")
+            app = Application(executable, folder, environment, literal)
+            try:
+                app.close()
+                restart([literal])
+                literal.unlink()
+                restart([literal])
+            finally:
+                app.stop()
+        print("PASS: recent file with a literal environment variable name survives restart")
     print("PASS: remembered recent history saves independently of SaveSettings")
 
 

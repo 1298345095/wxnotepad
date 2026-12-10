@@ -233,8 +233,10 @@ private:
     OccurrenceMarking occurrences_{*this};
     std::unique_ptr<Core> core_;
     bool initialPositionPending_ = false;
+    class WhitespaceEdit;
     // Select the replacement using the main selection's original direction.
-    void ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement);
+    void ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
+                               NativeByteRanges ranges = {});
     void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
     uint64_t documentRevision_ = 0;
     bool lineNumbersVisible_ = true;

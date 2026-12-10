@@ -222,8 +222,14 @@ void IntervalReset(EditorFrame& frame, const fs::path& root) {
     Require(Backups(folder).size() == 1, "zero period stops scheduling while retaining tracked files");
     SetOptions(frame, true, false);
     Wait([&folder] { return Backups(folder).size() == 2; }, "nonzero interval restores pending revision eligibility");
+    SetOptions(frame, false, false);
+    Require(Backups(folder).empty(), "disabling periodic backup removes its managed copies");
+    SetOptions(frame, true, false);
+    Wait([&folder] { return Backups(folder).size() == 1; }, "re-enabling backs up unsaved changes without a new edit");
+    Require(TestFiles::Bytes(Backups(folder).front()) == TestEditor::Text(&frame),
+            "the recreated backup contains the current unsaved revision");
     Require(frame.Save().status == SaveStatus::Saved && Backups(folder).empty(),
-            "Save cleans entries tracked before and after a zero-period pause");
+            "Save cleans the backup tracked after re-enabling");
 }
 void RetentionAndBoundaries(EditorFrame& frame, SettingsStore& store, const fs::path& root) {
     const auto folder = root / "retention";
@@ -303,8 +309,10 @@ void Lifecycle(EditorFrame& frame, const fs::path& root) {
             "successful same-file reload deletes managed entries");
     TestEditor::Append(&frame, "manual");
     NativeSearch::Command(&frame, frame.GetMenuBar()->FindMenuItem("File", "Save Backup"));
+    SetOptions(frame, false, false);
+    SetOptions(frame, true, false);
     Pump(300);
-    Require(Backups(folder).size() == 1, "successful manual backup suppresses automatic backup of that revision");
+    Require(Backups(folder).size() == 1, "a manual backup still covers its revision after re-enabling");
     TestEditor::Append(&frame, "next");
     Wait([&folder] { return Backups(folder).size() == 2; }, "next edit becomes eligible after manual backup");
     Require(frame.Save().status == SaveStatus::Saved && Backups(folder).size() == 1,

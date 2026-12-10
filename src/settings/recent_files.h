@@ -12,6 +12,6 @@ bool Equal(const wxString& left, const wxString& right);
 void Add(std::vector<wxString>& history, const wxString& path, int capacity);
 void ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath);
 std::optional<wxString> RemoveAt(std::vector<wxString>& history, size_t index);
-wxString ExpandPath(wxString path);
+wxString ExpandPath(wxString path, PathKind kind = PathKind::File);
 wxString PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind = PathKind::File);
 } // namespace RecentFiles

@@ -452,11 +452,14 @@ void FindReplaceDialog::ConfigureSearch() {
 }
 
 void FindReplaceDialog::UpdateButtons() {
-    for (const int id : {wxID_FORWARD, wxID_BACKWARD, wxID_REPLACE, wxID_REPLACE_ALL})
-        FindWindow(id)->Enable(!query_->IsEmpty());
-    replaceSelectionButton_->Enable(!query_->IsEmpty());
-    findAllButton_->Enable(!query_->IsEmpty());
-    selectAllButton_->Enable(!query_->IsEmpty());
+    const bool hasQuery = !query_->IsEmpty();
+    for (const int id : {wxID_FORWARD, wxID_BACKWARD})
+        FindWindow(id)->Enable(hasQuery);
+    const bool editable = hasQuery && !editor_.Send(Scintilla::Message::GetReadOnly);
+    for (auto* button : {replaceButton_, replaceAllButton_, replaceSelectionButton_})
+        button->Enable(editable);
+    findAllButton_->Enable(hasQuery);
+    selectAllButton_->Enable(hasQuery);
 }
 
 void FindReplaceDialog::SaveFindText() {
@@ -501,7 +504,7 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
         return;
     }
-    if (result.status == ExpansionFailed) return;
+    if (result.status == ExpansionFailed || result.status == ReadOnly) return;
     replacementResult_->SetLabel(
         result.status == InvalidPattern
             ? _("Invalid regular expression")

@@ -87,6 +87,61 @@ void CheckReload(EditorFrame* frame, const char* encoded, const std::string& ori
     std::filesystem::remove_all(directory);
 }
 
+void CheckCopiedBytes(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    const auto directory = TestFiles::TemporaryDirectory("native-byte-copies");
+    std::filesystem::create_directory(directory);
+    const auto path = directory / "copies.txt";
+    TestFiles::WriteBytes(path, "");
+    Require(frame->Open(TestFiles::Filename(path), FileEncoding::Utf8).status == OpenStatus::Opened,
+            "open the named copy fixture");
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("File", "ANSI"));
+    TestEditor::ResetStream(editor, "A\nww==qQ==\nB\nC", 6, 10, Scintilla::EndOfLine::Lf);
+    // Each byte is an incomplete CP936 lead byte. Together they also spell UTF-8 é.
+    Menu(frame, "Decode");
+    editor->Send(SetSel, 2, 6);
+    Menu(frame, "Decode");
+    const std::string raw = "\xc3\xa9";
+    // Insert the same editor bytes as ordinary Unicode. Only this copy should be transcoded on save.
+    editor->Send(InsertText, 4, reinterpret_cast<intptr_t>(raw.c_str()));
+    const std::string lineOnDisk = raw + "\xa8\xa6";
+    const std::string before = "A\n" + lineOnDisk + "\nB\nC";
+    const auto saved = [&](const std::string& expected) {
+        return frame->Save([] { return EncodingLossChoice::Cancel; }).status == SaveStatus::Saved &&
+               TestFiles::Bytes(path) == expected;
+    };
+    Require(saved(before), "independently decoded bytes keep their identity on disk");
+    editor->Send(EmptyUndoBuffer);
+    struct Fixture {
+        const char* menu;
+        intptr_t anchor, caret;
+        std::string after;
+    };
+    const Fixture fixtures[] = {
+        {"Duplicate", 2, 4, "A\n" + raw + lineOnDisk + "\nB\nC"},
+        {"Duplicate Line", 4, 4, "A\n" + lineOnDisk + "\n" + lineOnDisk + "\nB\nC"},
+        {"Transpose", 4, 4, lineOnDisk + "\nA\nB\nC"},
+        {"Move Up", 9, 2, lineOnDisk + "\nB\nA\nC"},
+        {"Move Down", 2, 9, "A\nC\n" + lineOnDisk + "\nB"},
+        {nullptr, 0, 10, "C\nB\n" + lineOnDisk + "\nA"},
+    };
+    for (const auto& fixture : fixtures) {
+        editor->Send(SetSel, fixture.anchor, fixture.caret);
+        if (fixture.menu)
+            NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", fixture.menu));
+        else
+            editor->Send(LineReverse);
+        Require(saved(fixture.after), fixture.menu ? fixture.menu : "reverse lines");
+        editor->Send(Undo);
+        Require(saved(before), "undo restores both the original order and native bytes");
+        editor->Send(Redo);
+        Require(saved(fixture.after), "redo preserves copied native bytes on disk");
+        editor->Send(Undo);
+    }
+    Require(saved(before), "final undo restores the file");
+    std::filesystem::remove_all(directory);
+}
+
 class NativeByteLoadApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -104,7 +159,10 @@ public:
                 const auto native = NativeEncodingChoice();
                 if (native && native->encoding != FileEncoding::Utf8) {
                     CheckReload(frame, "gQ==", std::string(1, '\x81'));
-                    if (GetACP() == 936) CheckReload(frame, "ouM=", std::string("\xa2\xe3", 2));
+                    if (GetACP() == 936) {
+                        CheckReload(frame, "ouM=", std::string("\xa2\xe3", 2));
+                        CheckCopiedBytes(frame);
+                    }
                     result_ = 0;
                 } else {
                     std::printf("SKIP: native legacy ANSI lifecycle is unavailable for ACP %u\n", GetACP());

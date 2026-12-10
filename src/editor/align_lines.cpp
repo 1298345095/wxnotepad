@@ -31,8 +31,7 @@ AlignmentColumns MeasureLines(EditorControl& editor, intptr_t first, intptr_t la
     return columns;
 }
 
-std::vector<std::string_view> AlignmentWords(const std::string& text) {
-    std::string_view trimmed(text.c_str());
+std::vector<std::string_view> AlignmentWords(std::string_view trimmed) {
     const auto firstWord = trimmed.find_first_not_of("\r\n\t ");
     if (firstWord == std::string_view::npos) return {};
     trimmed = trimmed.substr(firstWord, trimmed.find_last_not_of("\r\n\t ") - firstWord + 1);
@@ -59,8 +58,13 @@ struct AlignmentSpacing {
 AlignmentSpacing MeasureSpacing(const std::vector<std::string_view>& words, AlignmentMode mode, intptr_t width,
                                 bool nextLineBlank, bool singleLine) {
     intptr_t wordsLength = 0;
-    for (const auto word : words)
-        wordsLength += static_cast<intptr_t>(Scintilla::Internal::UTF16Length(word));
+    // GetColumn measures one column per character between tabs.
+    for (auto word : words) {
+        while (!word.empty()) {
+            word.remove_prefix(Scintilla::Internal::UTF8DrawBytes(word.data(), word.size()));
+            ++wordsLength;
+        }
+    }
     const auto extraSpaces = width - wordsLength - static_cast<intptr_t>(words.size()) + 1;
     const bool paragraph = mode == AlignmentMode::JustifyParagraph;
     const bool justify = (mode == AlignmentMode::Justify || paragraph) && words.size() > 1 && wordsLength >= 2 &&
@@ -127,8 +131,7 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
 
 AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     using enum AlignmentResult;
-    // Edit.cpp::EditAlignText, Notepad4 89b8b36. Core columns count Unicode
-    // characters; the original Windows word lengths count UTF-16 code units.
+    // Adapted from Notepad4 89b8b36 Edit.cpp::EditAlignText.
     using Scintilla::Message;
     if (Send(Message::SelectionIsRectangle)) return RectangularSelection;
     const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
