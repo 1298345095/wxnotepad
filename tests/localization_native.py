@@ -551,9 +551,13 @@ class Dialogs:
         command(app.folder, f"{sequence}\nmenu\n{choose}\n")
         # Read actual expanded rows rather than fixed tree positions. An ASCII
         # prefix shortens navigation when the translated caption retains one.
-        title = {"&File": "Select Scheme", "文件(&F)": "选择语法高亮", "檔案(&F)": "選擇語法高亮"}[
-            app.state["menu_top.0.label"]
-        ]
+        title, okay = {
+            "&File": ("Select Scheme", "OK"),
+            "文件(&F)": ("选择语法高亮", "确定"),
+            "檔案(&F)": ("選擇語法高亮", "確認"),
+        }[app.state["menu_top.0.label"]]
+        if sys.platform != "win32":
+            okay = "OK"
         window = self.wait(app.process, title)
 
         def tree_state(predicate):
@@ -594,9 +598,8 @@ class Dialogs:
         assert app.state["scheme_tree_selected"] == str(target), app.state
         label = rows[target]
         assert app.state[f"scheme_tree.{target}.label"] == label, app.state
+        # click() waits for the native button; a one-shot text snapshot can be partial.
         # GTK uses its stock OK caption; Windows uses the translated wx catalog.
-        buttons = self.texts(window)
-        okay = next(caption for caption in ("OK", "确定", "確認") if caption in buttons)
         self.click(window, okay)
         tree_state(lambda state: state["sequence"] == str(sequence))
         assert app.state["result"] == "ok" and "scheme_tree_selected" not in app.state, app.state
