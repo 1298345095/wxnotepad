@@ -359,6 +359,41 @@ void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
             "explicit save writes this window's complete backup options");
 }
 
+void ConcurrentDocumentOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-document-options.ini";
+    TestFiles::WriteBytes(file, "[Settings]\n[Settings2]\nNoFileVariables=1\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.encoding.loadASCIIasUTF8 = false;
+    first.values.fileWatching.mode = FileWatchingMode::ShowMessage;
+    Require(first.Save(false), "the first window saves its encoding and file watching preferences");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false), "the second window saves an unrelated wrap preference");
+    const SettingsStore reopened(path);
+    Require(reopened.values.encoding == first.values.encoding &&
+                reopened.values.fileWatching == first.values.fileWatching,
+            "a wrap change preserves both document preference groups");
+
+    second.values.encoding.noEncodingTags = true;
+    second.values.fileWatching.checkInterval = 2500;
+    Require(second.Save(false), "save two independent keys from the second window");
+    auto encoding = first.values.encoding;
+    encoding.noEncodingTags = true;
+    auto watching = first.values.fileWatching;
+    watching.checkInterval = 2500;
+    const SettingsStore merged(path);
+    Require(merged.values.encoding == encoding && merged.values.fileWatching == watching,
+            "automatic save merges individual keys within each group");
+
+    first.values.encoding.noFileVariables = false;
+    Require(first.Save(true), "explicitly save the first window's document options");
+    const SettingsStore explicitSave(path);
+    Require(explicitSave.values.encoding.noFileVariables && !explicitSave.values.encoding.noEncodingTags &&
+                explicitSave.values.fileWatching == first.values.fileWatching,
+            "explicit save writes the window's preferences and preserves the load-only file-variable key");
+}
+
 void ConcurrentCompletionPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-completion.ini";
     TestFiles::WriteBytes(file, "[Settings]\nAutoCVisibleItemCount=8\n");
@@ -624,6 +659,7 @@ public:
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
+            ConcurrentDocumentOptions(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
             ConcurrentIndentation(file.parent_path());

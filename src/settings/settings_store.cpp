@@ -1,5 +1,6 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
+#include "settings/document_options_io.h"
 #include "settings/environment_expansion.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
@@ -162,25 +163,8 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.noAutoDetection = document_.ReadBool("NoAutoDetection", defaults.noAutoDetection, "Settings2");
     values.fixLineEndings = document_.ReadBool("FixLineEndings", defaults.fixLineEndings);
     values.fixTrailingBlanks = document_.ReadBool("FixTrailingBlanks", defaults.fixTrailingBlanks);
-    values.fileWatching.mode = static_cast<FileWatchingMode>(
-        std::clamp(document_.ReadInt("FileWatchingMode", std::to_underlying(defaults.fileWatching.mode)),
-                   std::to_underlying(FileWatchingMode::None), std::to_underlying(FileWatchingMode::AutoReload)));
-    values.fileWatching.checkInterval =
-        document_.ReadInt("FileCheckInterval", defaults.fileWatching.checkInterval, "Settings2");
-    values.fileWatching.autoReloadDelay =
-        document_.ReadInt("AutoReloadTimeout", defaults.fileWatching.autoReloadDelay, "Settings2");
-    values.fileWatching.flags = document_.ReadInt("FileWatchingOption", defaults.fileWatching.flags);
-    values.fileWatching.resetOnNewFile = document_.ReadBool("ResetFileWatching", defaults.fileWatching.resetOnNewFile);
-    values.encoding.defaultEncoding =
-        NormalizeEncodingSetting(document_.ReadInt("DefaultEncoding", defaults.encoding.defaultEncoding));
-    values.encoding.skipUnicodeDetection =
-        document_.ReadBool("SkipUnicodeDetection", defaults.encoding.skipUnicodeDetection);
-    values.encoding.loadANSIasUTF8 = document_.ReadBool("LoadANSIasUTF8", defaults.encoding.loadANSIasUTF8);
-    values.encoding.loadASCIIasUTF8 = document_.ReadBool("LoadASCIIasUTF8", defaults.encoding.loadASCIIasUTF8);
-    values.encoding.loadNFOasOEM = document_.ReadBool("LoadNFOasOEM", defaults.encoding.loadNFOasOEM);
-    values.encoding.noEncodingTags = document_.ReadBool("NoEncodingTags", defaults.encoding.noEncodingTags);
-    values.encoding.noFileVariables =
-        document_.ReadBool("NoFileVariables", defaults.encoding.noFileVariables, "Settings2");
+    values.fileWatching = DocumentOptionsIO::ReadFileWatching(document_);
+    values.encoding = DocumentOptionsIO::ReadEncoding(document_);
     values.zoomLevel = std::clamp(document_.ReadInt("ZoomLevel", defaults.zoomLevel), Scintilla::MinZoomLevel,
                                   Scintilla::MaxZoomLevel);
     values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
@@ -398,13 +382,7 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
     document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
     document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
-    document_.WriteInt("DefaultEncoding", values.encoding.defaultEncoding, defaults.encoding.defaultEncoding);
-    document_.WriteBool("SkipUnicodeDetection", values.encoding.skipUnicodeDetection,
-                        defaults.encoding.skipUnicodeDetection);
-    document_.WriteBool("LoadANSIasUTF8", values.encoding.loadANSIasUTF8, defaults.encoding.loadANSIasUTF8);
-    document_.WriteBool("LoadASCIIasUTF8", values.encoding.loadASCIIasUTF8, defaults.encoding.loadASCIIasUTF8);
-    document_.WriteBool("LoadNFOasOEM", values.encoding.loadNFOasOEM, defaults.encoding.loadNFOasOEM);
-    document_.WriteBool("NoEncodingTags", values.encoding.noEncodingTags, defaults.encoding.noEncodingTags);
+    DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
     document_.WriteInt("ZoomLevel", values.zoomLevel, defaults.zoomLevel);
 #ifdef __WXMSW__
     document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
@@ -425,14 +403,7 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
     document_.WriteBool("FixLineEndings", values.fixLineEndings, defaults.fixLineEndings);
     document_.WriteBool("FixTrailingBlanks", values.fixTrailingBlanks, defaults.fixTrailingBlanks);
-    document_.WriteInt("FileWatchingMode", std::to_underlying(values.fileWatching.mode),
-                       std::to_underlying(defaults.fileWatching.mode));
-    document_.WriteInt("FileCheckInterval", values.fileWatching.checkInterval, defaults.fileWatching.checkInterval,
-                       "Settings2");
-    document_.WriteInt("AutoReloadTimeout", values.fileWatching.autoReloadDelay, defaults.fileWatching.autoReloadDelay,
-                       "Settings2");
-    document_.WriteInt("FileWatchingOption", values.fileWatching.flags, defaults.fileWatching.flags);
-    document_.WriteBool("ResetFileWatching", values.fileWatching.resetOnNewFile, defaults.fileWatching.resetOnNewFile);
+    DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);
     document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
     WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
     document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);

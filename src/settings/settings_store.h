@@ -48,12 +48,15 @@ private:
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
             : view(settings), printing(settings.printing), indentation(settings.indentation),
-              autoSave(settings.autoSave), completion(settings.completion) {}
+              autoSave(settings.autoSave), completion(settings.completion), encoding(settings.encoding),
+              fileWatching(settings.fileWatching) {}
         ViewPreferences view;
         PrintOptions printing;
         IndentationPreferences indentation;
         AutoSaveOptions autoSave;
         WordCompletionSettings completion;
+        EncodingOptions encoding;
+        FileWatchingOptions fileWatching;
     };
     std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;
