@@ -388,6 +388,7 @@ ReplaceOneResult SearchSession::ReplaceNext() {
 
 ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     using enum Scintilla::Message;
+    if (applyReplacement && editor_.Send(GetReadOnly)) return {};
     const auto start = editor_.Send(GetSelectionStart);
     const auto end = editor_.Send(GetSelectionEnd);
     // Pinned EditReplace revalidates captures from selection start to EOF.
@@ -420,6 +421,7 @@ ReplaceAllResult SearchSession::ReplaceInSelection() {
 
 ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     using enum Scintilla::Message;
+    if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
     const auto replacement = ReplacementBytes();
     size_t count = 0;

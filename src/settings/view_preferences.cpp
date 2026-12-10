@@ -15,6 +15,7 @@ void VisitPlainFields(const auto& visit) {
     visit("ToolbarButtons", &ViewPreferences::toolbarButtons);
     visit("FullScreenMode", &ViewPreferences::fullScreenMode);
     visit("WordWrap", &ViewPreferences::wordWrap);
+    visit("ZoomLevel", &ViewPreferences::zoomLevel);
     visit("WordWrapSelectSubLine", &ViewPreferences::wordWrapSelectSubLine);
     visit("ShowWordWrapSymbols", &ViewPreferences::showWordWrapSymbols);
     visit("AutoShrinkScrollWidth", &ViewPreferences::autoShrinkScrollWidth, "wxnotepad");
@@ -42,6 +43,7 @@ void Read(const IniDocument& document, ViewPreferences& values) {
         document.ReadInt("WordWrapIndent", std::to_underlying(defaults.wordWrapIndent)),
         std::to_underlying(WrapContinuationIndent::None), std::to_underlying(WrapContinuationIndent::DeepIndent)));
     values.endAtLastLine = std::clamp(document.ReadInt("EndAtLastLine", defaults.endAtLastLine), 0, 4);
+    values.zoomLevel = std::clamp(values.zoomLevel, Scintilla::MinZoomLevel, Scintilla::MaxZoomLevel);
     const int callTipMode = document.ReadInt("ShowCallTip", std::to_underlying(defaults.showCallTip));
     if (callTipMode >= std::to_underlying(ColorCallTipMode::Off) &&
         callTipMode <= std::to_underlying(ColorCallTipMode::ABGR))

@@ -54,7 +54,7 @@ struct ReplaceOneResult {
     bool changed = false;
     std::optional<FindResult> next;
 };
-enum class ReplaceAllStatus : uint8_t { Completed, InvalidPattern, ExpansionFailed, RectangularSelection };
+enum class ReplaceAllStatus : uint8_t { Completed, InvalidPattern, ExpansionFailed, RectangularSelection, ReadOnly };
 struct ReplaceAllResult {
     ReplaceAllStatus status;
     size_t count = 0;

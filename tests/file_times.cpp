@@ -349,6 +349,9 @@ void UpdateSymlinkTarget(EditorFrame* frame) {
                 frame->DocumentPath() == TestFiles::Filename(link) && frame->DocumentIsModified(),
             "symlink timestamp update preserves target bytes and live dirty document identity/text");
     std::puts("PASS: actual file symlink preserves target and link timestamp identities");
+    Require(frame->Save().status == SaveStatus::Saved && std::filesystem::is_symlink(link) &&
+                TestFiles::Bytes(target) == text && frame->DocumentPath() == TestFiles::Filename(link),
+            "ordinary Save follows the file link and keeps the editor's link spelling");
 }
 #endif
 class FileTimesApp final : public wxApp {

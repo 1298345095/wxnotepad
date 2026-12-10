@@ -54,12 +54,19 @@ void CancelPreparedSave(const std::filesystem::path& root) {
 void CommitSavedBytes(const std::filesystem::path& root) {
     const auto destination = root / "commit.bin";
     TestFiles::WriteBytes(destination, "longer original contents");
+#ifdef __WXMSW__
+    const auto stream = std::filesystem::path(destination.native() + L":review-note");
+    TestFiles::WriteBytes(stream, "annotation");
+#endif
     const auto before = DirectoryEntries(root);
     const std::string bytes("x\0y", 3);
     DocumentFiles::SaveTransaction save;
     Require(save.Commit(TestFiles::Filename(destination), bytes).empty() && TestFiles::Bytes(destination) == bytes &&
                 DirectoryEntries(root) == before,
             "implicit preparation commits complete binary bytes without an old tail or pending sibling");
+#ifdef __WXMSW__
+    Require(TestFiles::Bytes(stream) == "annotation", "saving existing NTFS content preserves its named streams");
+#endif
     std::puts("PASS: safe file commit replaces complete binary content");
 }
 

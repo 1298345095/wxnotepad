@@ -859,6 +859,7 @@ void EditorFrame::ConvertTabs(bool toTabs, bool onlyIndent) {
 }
 
 void EditorFrame::UpdateTimestamps() {
+    if (editor_->Send(Scintilla::Message::GetReadOnly)) return;
     const auto raw = settings_ ? settings_->TimestampTemplate() : wxString(DefaultTimestampTemplate);
     const auto separator = raw.find('|');
     if (separator == wxString::npos) return;

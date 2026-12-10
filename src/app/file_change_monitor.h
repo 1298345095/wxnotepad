@@ -11,7 +11,7 @@
 class wxWindow;
 
 // Directory notifications are only a signal to compare the current file's
-// last-write/size identity. Log mode polls that identity on each timer tick,
+// file identity, modification time and size. Log mode polls on each timer tick,
 // as in the pinned InstallFileWatching/WatchTimerProc.
 class FileChangeMonitor final : public wxEvtHandler {
 public:
@@ -24,7 +24,9 @@ public:
 private:
     struct Identity {
         bool exists = false;
-        std::filesystem::file_time_type lastWrite{};
+        uintmax_t device = 0;
+        uintmax_t file = 0;
+        uint64_t lastWrite = 0;
         uintmax_t size = 0;
         bool operator==(const Identity&) const = default;
     };
