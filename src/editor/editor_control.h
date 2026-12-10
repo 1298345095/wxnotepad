@@ -26,6 +26,7 @@
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
+enum class SelectionFormat { Text, Binary };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;
 struct SyntaxOriginalMetadata;
@@ -71,6 +72,7 @@ public:
     uint64_t DocumentRevision() const { return documentRevision_; }
     void QueueStateChange(EditorStateChange change);
     uint64_t SelectionRevision() const;
+    uint64_t SelectionByteCount() const;
     intptr_t SelectionCharacterCount();
     void ToggleWordWrap();
     void SetWordWrapMode(Scintilla::Wrap mode);
@@ -103,6 +105,7 @@ public:
     void CopyAsRtf(bool nativeAnsi);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
+    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position);
     wxString CaptureTitleExcerpt(bool defaultEncoding);

@@ -83,7 +83,7 @@ std::expected<LegacyEncoded, wxString> EncodeLegacyForSave(const std::string& by
 } // namespace
 
 wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& options,
-                              std::optional<unsigned> nativeAnsiCodePage) {
+                              std::optional<unsigned> nativeAnsiCodePage, bool utf8Validated) {
     using enum FileEncoding;
     auto& bytes = loaded.text;
     const bool utf16 = loaded.encoding == Utf16Le || loaded.encoding == Utf16Be;
@@ -105,7 +105,7 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
                                                            : _("The file is not valid UTF-16LE."));
             bytes = std::move(*decoded);
             loaded.variables = ReadOriginalFileVariables(bytes, options.noFileVariables, options.noEncodingTags);
-        } else if (!IsUtf8(bytes)) {
+        } else if (!utf8Validated && !IsUtf8(bytes)) {
             return wxString(_("The file is not valid UTF-8. No other encoding was assumed."));
         }
         break;

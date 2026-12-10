@@ -361,6 +361,7 @@ private:
     std::array<int, StatusField::Count> statusPreferredWidths_{};
     wxSize statusMeasuredSize_;
     int statusFeedbackWidth_ = 0;
+    void ApplyFontProfile(const FontSettings& fonts);
     void ChooseDefaultFont(bool code);
     void ChooseLanguage(std::optional<SyntaxLanguage> language, bool namedScheme = false);
     void ChooseCsvLanguage();

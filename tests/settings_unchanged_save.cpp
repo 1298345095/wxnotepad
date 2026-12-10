@@ -331,6 +331,101 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-auto-save.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nAutoSavePeriod=60000\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.autoSave.periodMilliseconds = 120000;
+    Require(first.Save(false), "first window saves a longer backup period");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == first.values.autoSave,
+            "saving word wrap preserves the other window's backup period");
+
+    second.values.saveSettings = false;
+    second.values.autoSave.flags |= AutoSaveOption::Periodic;
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == first.values.autoSave,
+            "disabled preference saving defers the backup flags");
+    second.values.saveSettings = true;
+    const AutoSaveOptions expected{second.values.autoSave.flags, first.values.autoSave.periodMilliseconds};
+    Require(second.Save(false) && SettingsStore(path).values.autoSave == expected,
+            "saving deferred backup flags preserves the other window's period");
+    first.values.autoSave.periodMilliseconds = AutoSaveOption::DefaultPeriodMilliseconds;
+    Require(first.Save(false) && SettingsStore(path).values.autoSave ==
+                                     AutoSaveOptions{expected.flags, AutoSaveOption::DefaultPeriodMilliseconds},
+            "resetting the backup period preserves the other window's flags");
+    Require(second.Save(true) && SettingsStore(path).values.autoSave == second.values.autoSave,
+            "explicit save writes this window's complete backup options");
+}
+
+void ConcurrentDocumentOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-document-options.ini";
+    TestFiles::WriteBytes(file, "[Settings]\n[Settings2]\nNoFileVariables=1\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.encoding.loadASCIIasUTF8 = false;
+    first.values.fileWatching.mode = FileWatchingMode::ShowMessage;
+    Require(first.Save(false), "the first window saves its encoding and file watching preferences");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false), "the second window saves an unrelated wrap preference");
+    const SettingsStore reopened(path);
+    Require(reopened.values.encoding == first.values.encoding &&
+                reopened.values.fileWatching == first.values.fileWatching,
+            "a wrap change preserves both document preference groups");
+
+    second.values.encoding.noEncodingTags = true;
+    second.values.fileWatching.checkInterval = 2500;
+    Require(second.Save(false), "save two independent keys from the second window");
+    auto encoding = first.values.encoding;
+    encoding.noEncodingTags = true;
+    auto watching = first.values.fileWatching;
+    watching.checkInterval = 2500;
+    const SettingsStore merged(path);
+    Require(merged.values.encoding == encoding && merged.values.fileWatching == watching,
+            "automatic save merges individual keys within each group");
+
+    first.values.encoding.noFileVariables = false;
+    Require(first.Save(true), "explicitly save the first window's document options");
+    const SettingsStore explicitSave(path);
+    Require(explicitSave.values.encoding.noFileVariables && !explicitSave.values.encoding.noEncodingTags &&
+                explicitSave.values.fileWatching == first.values.fileWatching,
+            "explicit save writes the window's preferences and preserves the load-only file-variable key");
+}
+
+void ConcurrentCompletionPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-completion.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nAutoCVisibleItemCount=8\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.completion.visibleItemCount = 24;
+    first.values.completion.completeScope = WordCompletionScope::Comment;
+    Require(first.Save(false), "first window saves completion rows and scope");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false) && SettingsStore(path).values.completion == first.values.completion,
+            "saving word wrap preserves the other window's completion preferences");
+
+    second.values.saveSettings = false;
+    second.values.completion.scanWordScope = WordCompletionScope::String;
+    second.values.completion.fillUpPunctuation = "!";
+    Require(second.Save(false) && SettingsStore(path).values.completion == first.values.completion,
+            "disabled automatic saving defers edits to completion");
+    second.values.saveSettings = true;
+    auto expected = first.values.completion;
+    expected.scanWordScope = WordCompletionScope::String;
+    expected.fillUpPunctuation = "!";
+    Require(second.Save(false) && SettingsStore(path).values.completion == expected,
+            "a deferred scan scope merges with the other window's completion scope");
+    first.values.completion.completeScope = WordCompletionScope::All;
+    expected.completeScope = WordCompletionScope::All;
+    Require(first.Save(false) && SettingsStore(path).values.completion == expected,
+            "resetting the completion scope preserves the other window's scan scope and punctuation");
+    Require(second.Save(true) && SettingsStore(path).values.completion == second.values.completion,
+            "explicit save writes the current window's complete word completion preferences");
+}
+
 void ConcurrentPrintPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-print.ini";
     TestFiles::WriteBytes(file, "[Settings]\nPrintZoom=90\nPrintMarginLeft=10\n");
@@ -563,6 +658,9 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentAutoSaveOptions(file.parent_path());
+            ConcurrentDocumentOptions(file.parent_path());
+            ConcurrentCompletionPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
             ConcurrentIndentation(file.parent_path());
             ViewNormalization(file.parent_path());

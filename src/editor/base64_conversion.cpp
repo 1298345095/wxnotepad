@@ -118,15 +118,11 @@ std::string ImageExtension(const wxString& path) {
 
 bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path, bool defaultEncoding) {
     using Scintilla::Message;
-    const auto length = Send(Message::GetSelText);
-    if (!length) return true;
-    if (Send(Message::SelectionIsRectangle)) return false;
-    std::string input(static_cast<size_t>(length) + 1, '\0');
     const bool encode = command == Base64Conversion::Encode || command == Base64Conversion::UrlSafeEncode ||
                         command == Base64Conversion::HtmlEmbeddedImage;
-    Send(Message::GetSelText, encode, reinterpret_cast<intptr_t>(input.data()));
-    input.resize(static_cast<size_t>(length));
-    if (defaultEncoding) input = NativeSelectedBytes(encode);
+    const auto input = SelectedBytes(defaultEncoding, encode ? SelectionFormat::Binary : SelectionFormat::Text);
+    if (input.empty()) return true;
+    if (Send(Message::SelectionIsRectangle)) return false;
     std::string output;
     NativeByteRanges raw;
     if (encode) {

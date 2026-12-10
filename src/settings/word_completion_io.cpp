@@ -1,6 +1,22 @@
 #include "settings/word_completion_io.h"
-#include "settings/ini_document.h"
+#include "settings/ini_preference_writer.h"
 #include <algorithm>
+
+namespace {
+void WriteScopes(IniDocument& document, const WordCompletionSettings& values, const WordCompletionSettings* previous,
+                 const WordCompletionSettings& stored) {
+    const bool completeChanged = !previous || values.completeScope != previous->completeScope;
+    const bool scanChanged = !previous || values.scanWordScope != previous->scanWordScope;
+    if (!completeChanged && !scanChanged &&
+        (values.completeScope != stored.completeScope || values.scanWordScope != stored.scanWordScope))
+        return;
+    // The two independently editable scopes share one INI key.
+    const int completeScope = completeChanged ? values.completeScope : stored.completeScope;
+    const int scanScope = scanChanged ? values.scanWordScope : stored.scanWordScope;
+    document.WriteInt("AutoCompleteScope", completeScope | (scanScope << WordCompletionLimits::ScanScopeShift),
+                      WordCompletionLimits::DefaultScopes);
+}
+} // namespace
 
 namespace WordCompletionIO {
 WordCompletionSettings Read(const IniDocument& document) {
@@ -24,18 +40,23 @@ WordCompletionSettings Read(const IniDocument& document) {
     return completion;
 }
 
-void Write(IniDocument& document, const WordCompletionSettings& completion, const WordCompletionSettings& defaults) {
-    document.WriteInt("AutoCompleteOption", completion.completeOption, defaults.completeOption);
-    document.WriteInt("AutoCompleteScope",
-                      completion.completeScope | (completion.scanWordScope << WordCompletionLimits::ScanScopeShift),
-                      WordCompletionLimits::DefaultScopes);
-    document.WriteInt("AutoCScanWordsTimeout", completion.scanWordsTimeout, defaults.scanWordsTimeout);
-    document.WriteBool("AutoCIgnoreCase", completion.ignoreCase, defaults.ignoreCase);
-    document.WriteBool("LaTeXInputMethod", completion.latexInputMethod, defaults.latexInputMethod);
-    document.WriteInt("AutoCVisibleItemCount", completion.visibleItemCount, defaults.visibleItemCount);
-    document.WriteInt("AutoCMinWordLength", completion.minWordLength, defaults.minWordLength);
-    document.WriteInt("AutoCMinNumberLength", completion.minNumberLength, defaults.minNumberLength);
-    document.WriteInt("AutoCFillUpMask", completion.fillUpMask, defaults.fillUpMask);
-    document.WriteString("AutoCFillUpPunctuation", completion.fillUpPunctuation, defaults.fillUpPunctuation);
+void Write(IniDocument& document, const WordCompletionSettings& completion, const WordCompletionSettings* previous) {
+    const WordCompletionSettings defaults;
+    WordCompletionSettings stored;
+    if (previous) {
+        document.IndexValues();
+        stored = Read(document);
+    }
+    const IniPreferenceWriter write{document, completion, defaults, previous, stored};
+    write("AutoCompleteOption", &WordCompletionSettings::completeOption);
+    WriteScopes(document, completion, previous, stored);
+    write("AutoCScanWordsTimeout", &WordCompletionSettings::scanWordsTimeout);
+    write("AutoCIgnoreCase", &WordCompletionSettings::ignoreCase);
+    write("LaTeXInputMethod", &WordCompletionSettings::latexInputMethod);
+    write("AutoCVisibleItemCount", &WordCompletionSettings::visibleItemCount);
+    write("AutoCMinWordLength", &WordCompletionSettings::minWordLength);
+    write("AutoCMinNumberLength", &WordCompletionSettings::minNumberLength);
+    write("AutoCFillUpMask", &WordCompletionSettings::fillUpMask);
+    write("AutoCFillUpPunctuation", &WordCompletionSettings::fillUpPunctuation);
 }
 } // namespace WordCompletionIO

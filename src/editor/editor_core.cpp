@@ -425,6 +425,15 @@ uint64_t EditorControl::Core::SelectionRevision() const noexcept {
     return selectionRevision_;
 }
 
+uint64_t EditorControl::Core::SelectionByteCount() const noexcept {
+    if (sel.Empty()) return 0;
+    // CopySelectionRange joins rectangles with the document EOL and other ranges with the configured separator.
+    const auto separator = sel.selType == core::Selection::SelTypes::rectangle || copySeparator.empty()
+                               ? pdoc->EOLString()
+                               : std::string_view(copySeparator);
+    return static_cast<uint64_t>(sel.Length()) + static_cast<uint64_t>(sel.Count() - 1) * separator.size();
+}
+
 intptr_t EditorControl::Core::SelectionCharacterCount() {
     if (WndProc(Message::SelectionIsRectangle, 0, 0)) return 0;
     const auto start = WndProc(Message::GetSelectionStart, 0, 0);
@@ -984,6 +993,15 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     // This watcher runs even when BatchUpdate suppresses parent notifications.
     // Publish provenance before callbacks can observe or save the changed text.
     ScintillaBase::NotifyModified(document, modification, userData);
+}
+
+std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
+    const bool binary = format == SelectionFormat::Binary;
+    if (nativeDefaultEncoding) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary);
+    core::SelectionText selected;
+    selected.asBinary = binary;
+    if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
+    return std::string(selected.AsView());
 }
 
 std::string EditorControl::Core::NativeSelectedBytes(bool binary) {

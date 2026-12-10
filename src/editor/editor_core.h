@@ -35,10 +35,11 @@ public:
     }
 
     uint64_t SelectionRevision() const noexcept;
-
+    uint64_t SelectionByteCount() const noexcept;
     intptr_t SelectionCharacterCount();
     bool CanPasteText(bool clipboardHasText) const noexcept;
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
+    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary);
     std::string NativeBytesAfter(intptr_t position) const;
     void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);

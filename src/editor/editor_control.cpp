@@ -577,6 +577,10 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
 }
 
+std::string EditorControl::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
+    return core_->SelectedBytes(nativeDefaultEncoding, format);
+}
+
 std::string EditorControl::NativeSelectedBytes(bool binary) {
     return core_->NativeSelectedBytes(binary);
 }
@@ -591,6 +595,10 @@ void EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeBy
 
 uint64_t EditorControl::SelectionRevision() const {
     return core_->SelectionRevision();
+}
+
+uint64_t EditorControl::SelectionByteCount() const {
+    return core_->SelectionByteCount();
 }
 
 intptr_t EditorControl::SelectionCharacterCount() {

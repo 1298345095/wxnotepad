@@ -20,3 +20,10 @@ struct AutoSaveOptions {
     uint32_t periodMilliseconds = AutoSaveOption::DefaultPeriodMilliseconds;
     bool operator==(const AutoSaveOptions&) const = default;
 };
+
+class IniDocument;
+
+namespace AutoSaveOptionsIO {
+AutoSaveOptions Read(const IniDocument& document);
+void Write(IniDocument& document, const AutoSaveOptions& values, const AutoSaveOptions* previous);
+} // namespace AutoSaveOptionsIO

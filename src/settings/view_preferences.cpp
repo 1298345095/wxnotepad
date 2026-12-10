@@ -1,7 +1,7 @@
 #include "settings/view_preferences.h"
-#include "settings/ini_document.h"
+#include "settings/ini_preference_reader.h"
+#include "settings/ini_preference_writer.h"
 #include <algorithm>
-#include <type_traits>
 
 namespace {
 void VisitPlainFields(const auto& visit) {
@@ -34,15 +34,7 @@ void VisitPlainFields(const auto& visit) {
 namespace ViewPreferencesIO {
 void Read(const IniDocument& document, ViewPreferences& values) {
     const ViewPreferences defaults;
-    VisitPlainFields([&]<typename T>(const char* key, T ViewPreferences::* member, const char* section = "Settings") {
-        auto& value = values.*member;
-        if constexpr (std::is_same_v<T, bool>)
-            value = document.ReadBool(key, defaults.*member, section);
-        else if constexpr (std::is_same_v<T, wxString>)
-            value = document.ReadString(key, defaults.*member, section);
-        else
-            value = static_cast<T>(document.ReadInt(key, static_cast<int>(defaults.*member), section));
-    });
+    VisitPlainFields(IniPreferenceReader{document, values, defaults});
     values.wordWrapMode =
         std::clamp(document.ReadInt("WordWrapMode", defaults.wordWrapMode), std::to_underlying(Scintilla::Wrap::Word),
                    std::to_underlying(Scintilla::Wrap::Auto));
@@ -66,15 +58,7 @@ void Write(IniDocument& document, const ViewPreferences& values, const ViewPrefe
     const ViewPreferences defaults;
     ViewPreferences stored;
     if (previous) Read(document, stored);
-    const auto write = [&]<typename T>(const char* key, T ViewPreferences::* member, const char* section = "Settings") {
-        // Preserve another window's effective change; otherwise retain the
-        // established normalization and removal of explicitly stored defaults.
-        if (previous && previous->*member == values.*member && stored.*member != values.*member) return;
-        if constexpr (std::is_same_v<T, wxString>)
-            document.WriteString(key, values.*member, defaults.*member, section);
-        else
-            document.WriteInt(key, static_cast<int>(values.*member), static_cast<int>(defaults.*member), section);
-    };
+    const IniPreferenceWriter write{document, values, defaults, previous, stored};
     VisitPlainFields(write);
     write("WordWrapMode", &ViewPreferences::wordWrapMode);
     write("WordWrapIndent", &ViewPreferences::wordWrapIndent);

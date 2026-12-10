@@ -148,6 +148,9 @@ void OptionsEntry(EditorFrame* frame) {
     Require(TestEditor::Text(frame->Editor()) == text, "closing CSV Options preserves document bytes");
 }
 void FontInheritance(EditorFrame* frame) {
+    const auto tsv = TestFiles::TemporaryDirectory("font-columns.tsv");
+    TestFiles::WriteBytes(tsv, "A\tB\nC\tD\n");
+    Require(frame->Open(TestFiles::Filename(tsv)).status == OpenStatus::Opened, "font fixture opens as TSV");
     auto* editor = frame->Editor();
     const auto defaultStyle = static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::Default));
     constexpr intptr_t TextFontHundredths = 1300;
@@ -160,6 +163,9 @@ void FontInheritance(EditorFrame* frame) {
     Require(frame->GetMenuBar()->IsChecked(codeStyle) &&
                 editor->Send(Message::StyleGetSizeFractional, defaultStyle) == CodeFontHundredths,
             "Use Default Code Style applies the configured code font to CSV");
+    editor->Send(Message::Colourise, 0, -1);
+    TestSyntax::Style(editor, 1, SCE_CSV_DELIMITER);
+    TestSyntax::Style(editor, 2, SCE_CSV_COLUMN_1);
     TestSyntax::Command(frame, codeStyle);
     Require(!frame->GetMenuBar()->IsChecked(codeStyle) &&
                 editor->Send(Message::StyleGetSizeFractional, defaultStyle) == TextFontHundredths,

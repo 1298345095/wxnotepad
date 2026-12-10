@@ -46,9 +46,17 @@ private:
     std::optional<OriginalSettings> savedValues_;
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
+        explicit PersistedPreferences(const OriginalSettings& settings)
+            : view(static_cast<const ViewPreferences&>(settings)), printing(settings.printing),
+              indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
+              encoding(settings.encoding), fileWatching(settings.fileWatching) {}
         ViewPreferences view;
         PrintOptions printing;
         IndentationPreferences indentation;
+        AutoSaveOptions autoSave;
+        WordCompletionSettings completion;
+        EncodingOptions encoding;
+        FileWatchingOptions fileWatching;
     };
     std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;

@@ -794,8 +794,7 @@ void EditorFrame::RefreshColorMode() {
         } else if (settings_)
             saved = settings_->SwitchStyleTheme(theme);
     }
-    editor_->SetFontSettings(temporaryProfile ? *temporaryProfile : preferences.fonts);
-    ApplySyntaxStyles(*editor_, document_.Language());
+    ApplyFontProfile(temporaryProfile ? *temporaryProfile : preferences.fonts);
     if (GetStatusBar()) UpdatePositionStatus();
 #ifdef __WXMSW__
     // The deferred system-colour refresh also handles desktop-driven transitions.

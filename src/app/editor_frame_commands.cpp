@@ -9,7 +9,6 @@
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/popup_placement.h"
 #include "settings/settings_store.h"
-#include "syntax/syntax_scheme.h"
 #include <array>
 #include <memory>
 #include <utility>
@@ -599,8 +598,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateLanguageMenu() {
             auto& fonts = Preferences().fonts;
             auto& scheme = fonts.Scheme(document_.Language());
             scheme.useCode = !scheme.useCode;
-            editor_->SetFontSettings(fonts);
-            ApplySyntaxLanguage(*editor_, document_.Language(), document_.EffectiveLanguage());
+            ApplyFontProfile(fonts);
             UpdatePositionStatus();
             UpdateWindowUI(wxUPDATE_UI_RECURSE);
         },
