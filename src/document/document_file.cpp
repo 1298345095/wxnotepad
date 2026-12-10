@@ -142,7 +142,9 @@ wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
         wxFile existing(destination, wxFile::read_write);
         if (!existing.IsOpened()) return _("Could not open the destination for writing.");
     }
-    temporary.path = wxFileName::CreateTempFileName(destination + ".wxnotepad-", &temporary.file);
+    const auto directory = wxFileName(destination).GetPath();
+    const wxFileName sibling(directory.empty() ? wxString(".") : directory, ".wxnotepad-");
+    temporary.path = wxFileName::CreateTempFileName(sibling.GetFullPath(), &temporary.file);
     if (temporary.path.empty())
         return _("Could not create a temporary file beside the destination. Check the folder and access permissions.");
     return {};

@@ -19,6 +19,17 @@ void Require(bool condition, const char* message) {
 }
 void Left(EditorControl* editor) {
     using enum Scintilla::Message;
+    const std::string binary("x  y\0z  w", 9);
+    TestEditor::ResetStream(editor, "");
+    editor->Send(AddText, binary.size(), reinterpret_cast<intptr_t>(binary.data()));
+    editor->Send(SetSel, binary.size(), 0);
+    editor->Send(SetSavePoint);
+    editor->AlignLines(AlignmentMode::Left);
+    Require(TestEditor::Text(editor) == std::string("x y\0z w", 7),
+            "alignment preserves the embedded NUL and the words after it");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == binary && !editor->Send(GetModify),
+            "one Undo restores the original binary line");
     TestEditor::ResetStream(editor, "  one   two  \r\n    three\nTAIL", 1, 18);
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete, "left alignment succeeds");
     Require(TestEditor::Text(editor) == "  one two\r\n  three\nTAIL",
@@ -277,9 +288,9 @@ void OriginalEdges(EditorControl* editor) {
     TestEditor::ResetStream(editor, "\t😀\t中  \r\n  a b\nLONGEST\rx", 28, 1);
     const auto eol = editor->Send(GetEOLMode);
     editor->AlignLines(AlignmentMode::Right);
-    Require(TestEditor::Text(editor) == "     😀 中\r\n      a b\n  LONGEST\r        x",
-            "Tabs, supplementary UTF-16 word lengths, Unicode and mixed EOLs retain original alignment");
-    TestEditor::RequireSelection(editor, 44, 0, "Unicode reversed partial selection expands through unterminated EOF");
+    Require(TestEditor::Text(editor) == "      😀 中\r\n      a b\n  LONGEST\r        x",
+            "right alignment measures supplementary characters in editor columns and retains mixed EOLs");
+    TestEditor::RequireSelection(editor, 45, 0, "Unicode reversed partial selection expands through unterminated EOF");
     Require(editor->Send(GetEOLMode) == eol, "alignment preserves insertion EOL mode");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "\t😀\t中  \r\n  a b\nLONGEST\rx" && !editor->Send(CanUndo) &&
@@ -287,12 +298,11 @@ void OriginalEdges(EditorControl* editor) {
             "mixed-EOL right alignment has one Undo");
     TestEditor::RequireSelection(editor, 28, 1, "Undo restores original partial reversed endpoints");
     editor->Send(Redo);
-    Require(TestEditor::Text(editor) == "     😀 中\r\n      a b\n  LONGEST\r        x",
+    Require(TestEditor::Text(editor) == "      😀 中\r\n      a b\n  LONGEST\r        x",
             "mixed-EOL Redo restores literal bytes");
     TestEditor::ResetStream(editor, "😀 😀\n123", 0, 13);
     editor->AlignLines(AlignmentMode::Justify);
-    Require(TestEditor::Text(editor) == "😀😀\n123",
-            "original negative UTF-16 gap width concatenates supplementary words");
+    Require(TestEditor::Text(editor) == "😀 😀\n123", "justification keeps the separator between supplementary words");
     TestEditor::ResetStream(editor, "x  y\nz   w", 1, 1);
     editor->AlignLines(AlignmentMode::Left);
     Require(TestEditor::Text(editor) == "x y\nz   w", "an empty stream selection aligns only its current logical line");
