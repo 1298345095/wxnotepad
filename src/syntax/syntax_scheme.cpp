@@ -10,6 +10,7 @@
 #include <SciLexer.h>
 #include <utility>
 #include <wx/settings.h>
+#include <wx/scopeguard.h>
 
 namespace {
 // Scintilla's public color values are BGR; upstream default strings are RGB.
@@ -65,9 +66,18 @@ void ApplyIndentationGuides(EditorControl& editor, SyntaxLanguage language, bool
 }
 
 void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language) {
-    ApplyFontSettings(editor, language);
-    editor.Send(Scintilla::Message::StyleClearAll);
-    ApplyStyleProfile(editor, language);
+    {
+        // Resolve margins from the final font set instead of realizing every
+        // intermediate token style. Standalone Send calls remain synchronous.
+        const bool wasDeferred = editor.deferStyleMetrics_;
+        wxON_BLOCK_EXIT_SET(editor.deferStyleMetrics_, wasDeferred);
+        editor.deferStyleMetrics_ = true;
+        ApplyFontSettings(editor, language);
+        editor.Send(Scintilla::Message::StyleClearAll);
+        ApplyStyleProfile(editor, language);
+    }
+    editor.UpdateLineNumberMargin();
+    editor.UpdateBookmarkMargin();
 }
 
 void ApplySyntaxLanguage(EditorControl& editor, SyntaxLanguage language, std::optional<SyntaxLanguage> markupDialect,

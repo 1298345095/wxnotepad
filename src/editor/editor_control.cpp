@@ -630,7 +630,7 @@ void EditorControl::SetBookmarkMarginVisible(bool visible) {
 }
 
 void EditorControl::UpdateBookmarkMargin() {
-    if (!bookmarkMarginWidthDirty_) return;
+    if (deferStyleMetrics_ || !bookmarkMarginWidthDirty_) return;
     bookmarkMarginWidthDirty_ = false;
     const auto width =
         (bookmarkMarginVisible_ || changeHistoryOptions_ != 0) ? core_->WndProc(Message::TextHeight, 0, 0) - 2 : 0;
@@ -688,7 +688,7 @@ void EditorControl::FinishBatchFold() {
 }
 
 void EditorControl::UpdateFoldMargin() {
-    if (!foldMarginWidthDirty_) return;
+    if (deferStyleMetrics_ || !foldMarginWidthDirty_) return;
     foldMarginWidthDirty_ = false;
     // Original Styles.cpp::UpdateFoldMarginWidth, default CodeFolding size 0.
     const auto width =
@@ -709,6 +709,7 @@ void EditorControl::SetCurrentBlockHighlighted(bool enabled) {
 }
 
 void EditorControl::UpdateLineNumberMargin() {
+    if (deferStyleMetrics_) return;
     UpdateFoldMargin();
     if (!lineNumberWidthDirty_) return;
     lineNumberWidthDirty_ = false;
