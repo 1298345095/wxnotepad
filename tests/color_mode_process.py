@@ -221,10 +221,10 @@ def gtk_high_contrast(fixture):
             assert fixture.config.read_bytes() == before, "Temporary native HC colors do not overwrite custom styles"
             assert document.read_bytes() == original
             record(fixture, "gtk-high-contrast-" + label, app)
-            windows = fixture.dialogs.windows(app.process)
-            assert windows
+            # The app can acknowledge No Blink before AT-SPI publishes its frame.
+            frame = fixture.dialogs.wait(app.process, app.state["title"])
             capture_and_check(
-                fixture.dialogs, app, windows[0], fixture.logs / ("gtk-hc-" + label + ".png"), system_dialog=True
+                fixture.dialogs, app, frame, fixture.logs / ("gtk-hc-" + label + ".png"), system_dialog=True
             )
             variants[theme] = {
                 "native_dark": app.state["native_dark"],
