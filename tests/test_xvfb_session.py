@@ -102,8 +102,10 @@ class PrivateXvfb(unittest.TestCase):
                 "import json,os,subprocess,sys,time\nfrom pathlib import Path\n"
                 "root,index,count=sys.argv[1:]\nroot=Path(root)\n"
                 'subprocess.run(["xdpyinfo"],check=True,stdout=subprocess.DEVNULL)\n'
+                'data=Path(os.environ["XDG_DATA_HOME"])\n'
+                "assert data.is_absolute() and data.is_dir(), data\n"
                 '(root/(index+".json")).write_text(json.dumps(dict(display=os.environ["DISPLAY"],'
-                'authority=os.environ["XAUTHORITY"])),encoding="utf-8")\n'
+                'authority=os.environ["XAUTHORITY"],data=str(data))),encoding="utf-8")\n'
                 "deadline=time.monotonic()+15\n"
                 'while len(list(root.glob("*.json")))<int(count):\n'
                 '    assert time.monotonic()<deadline, "private displays did not start concurrently"\n'
@@ -136,6 +138,7 @@ class PrivateXvfb(unittest.TestCase):
             ]
             with subprocess.Popen(
                 command,
+                env=dict(os.environ, XDG_DATA_HOME=str(directory)),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -153,6 +156,8 @@ class PrivateXvfb(unittest.TestCase):
             self.assertEqual(len(observations), CONCURRENT_SESSIONS)
             self.assertEqual(len({item["display"] for item in observations}), CONCURRENT_SESSIONS)
             self.assertEqual(len({item["authority"] for item in observations}), CONCURRENT_SESSIONS)
+            self.assertEqual(len({item["data"] for item in observations}), CONCURRENT_SESSIONS)
+            self.assertTrue(all(not Path(item["data"]).exists() for item in observations))
             self.assertTrue(
                 all(not Path(item["authority"]).exists() for item in observations),
                 "private authentication files are removed after their command exits",
