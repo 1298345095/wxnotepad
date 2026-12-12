@@ -24,6 +24,18 @@ WAIT_TIMEOUT = 258
 
 
 class PackageCleanup(unittest.TestCase):
+    def test_exited_process_does_not_hide_a_live_package_process(self):
+        executable = Path("/package/wxnotepad")
+        entries = [Path("/proc/10"), Path("/proc/20"), Path("/proc/30")]
+        with (
+            mock.patch.object(sys, "platform", "linux"),
+            mock.patch.object(Path, "iterdir", return_value=iter(entries)),
+            mock.patch.object(
+                Path, "resolve", side_effect=[ProcessLookupError(), Path("/other/wxnotepad"), executable]
+            ),
+        ):
+            self.assertEqual(package_processes.package_pids(executable), {30})
+
     def test_cleanup_skips_preexisting_processes_and_attaches_errors_to_initial_failure(self):
         failure = RuntimeError("startup failed")
         dispatcher = mock.Mock(pid=30)

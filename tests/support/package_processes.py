@@ -20,7 +20,8 @@ def package_pids(executable):
             try:
                 if (entry / "exe").resolve(strict=True) == executable:
                     pids.add(int(entry.name))
-            except FileNotFoundError, PermissionError:
+            except FileNotFoundError, PermissionError, ProcessLookupError:
+                # A process can exit between listing its PID and resolving /proc/<pid>/exe.
                 pass
     else:
         from ctypes import wintypes
