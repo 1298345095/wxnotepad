@@ -1013,8 +1013,11 @@ private Weston compositor. Openbox is not an application runtime dependency.
 
 The tray fixtures run KDE's actual system-tray applet using the test-only Ubuntu
 `plasma-workspace`, `plasma-desktop` and `plasma-sdk` packages on both private
-backends. Each fixture owns KDED and Plasmoid Viewer, isolated configuration and
-cache directories, and checks the real host before starting the editor. Local
+backends. Each private display sets its own temporary `XDG_DATA_HOME` before
+starting the session bus so D-Bus-activated KDE ActivityManager processes do
+not share a SQLite database across shards. Each fixture owns KDED and Plasmoid
+Viewer, isolated configuration and cache directories, and checks the real host
+before starting the editor. Local
 extracted packages can be selected with `WXNOTEPAD_KDE_PREFIX`. Native AT-SPI
 observes and activates the host's rendered application icon. A separate owned
 session bus rejects actual item registration to verify that publication failure
