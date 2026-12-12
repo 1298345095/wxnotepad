@@ -162,6 +162,18 @@ public:
                 auto* editor = frame->Editor();
                 WrapAfterDocumentChange(*editor);
                 ReplaceAfterDocumentChange(*editor);
+                SearchSession invalid(*editor);
+                invalid.Configure({.query = "(", .options = {.regularExpression = true}});
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+                editor->Send(SetSel, 2, 1);
+                bool prompted = false;
+                invalid.SetWrapConfirmation([&](SearchDirection) {
+                    prompted = true;
+                    return false;
+                });
+                for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward})
+                    Require(invalid.Find(direction).status == FindStatus::InvalidPattern && !prompted,
+                            "invalid expressions report the error without asking to wrap");
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("oneone one"));
                 NativeSearch::Command(frame, wxID_FIND);
                 auto* query = wxDynamicCast(wxWindow::FindWindowByName("Find query", frame), wxTextCtrl);

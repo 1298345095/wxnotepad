@@ -10,7 +10,8 @@ regular-expression delimiters, hotspot span and Markdown URL extraction apply.
 A filename containing spaces needs an explicit selection or a hotspot. Leading
 and trailing original punctuation is trimmed; unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
-attribute. The isolated original Windows probe confirms the selected and
+attribute. Attribute names are case-insensitive and fragment values are
+case-sensitive. The isolated original Windows probe confirms the selected and
 caret-local `#target` cases both select bytes 33–46 of the frozen fixture.
 
 The raw filesystem name is checked before interpreting a location suffix. A
@@ -19,7 +20,8 @@ original preference; otherwise the current document directory is tried. Leading
 Windows `%VARIABLE%`, or Linux `$VARIABLE`/`~`, use native filesystem notation.
 URI percent escapes are retained. Colon and parenthesized line/column suffixes
 are committed only if the resulting filesystem target exists. Existing full
-names and URI ports retain their original classification.
+names and URI ports retain their original classification. Existing filenames
+ending in a period take precedence over stripping sentence punctuation.
 Existing names and location-suffixed files are resolved before stripping
 punctuation from a possible URI scheme. This preserves selected relative names
 such as `目标, selected file.txt:2:4` instead of truncating them to `file.txt:2:4`.

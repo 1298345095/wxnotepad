@@ -124,9 +124,12 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.autoSave = AutoSaveOptionsIO::Read(document_);
     values.saveBeforeRunningTools = document_.ReadBool("SaveBeforeRunningTools", defaults.saveBeforeRunningTools);
     const auto openWith = document_.ReadString("OpenWithDir", {});
-    if (!openWith.empty()) values.openWithDirectory = RecentFiles::ExpandPath(openWith);
+    if (!openWith.empty())
+        values.openWithDirectory = RecentFiles::ExpandPath(openWith, RecentFiles::PathKind::Directory);
     const auto favorites = document_.ReadString("Favorites", {});
-    if (!favorites.empty()) values.favoritesDirectory = RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites));
+    if (!favorites.empty())
+        values.favoritesDirectory =
+            RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites), RecentFiles::PathKind::Directory);
     values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
     values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
@@ -165,8 +168,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.fixTrailingBlanks = document_.ReadBool("FixTrailingBlanks", defaults.fixTrailingBlanks);
     values.fileWatching = DocumentOptionsIO::ReadFileWatching(document_);
     values.encoding = DocumentOptionsIO::ReadEncoding(document_);
-    values.zoomLevel = std::clamp(document_.ReadInt("ZoomLevel", defaults.zoomLevel), Scintilla::MinZoomLevel,
-                                  Scintilla::MaxZoomLevel);
     values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
                                             std::to_underlying(Scintilla::Technology::Default),
                                             std::to_underlying(Scintilla::Technology::DirectWrite1));
@@ -383,7 +384,6 @@ bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const Ori
     document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
     document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
     DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
-    document_.WriteInt("ZoomLevel", values.zoomLevel, defaults.zoomLevel);
 #ifdef __WXMSW__
     document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
     document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);

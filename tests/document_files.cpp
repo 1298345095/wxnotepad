@@ -12,6 +12,8 @@
 #include <future>
 #include <memory>
 #include <thread>
+#else
+#include <unistd.h>
 #endif
 
 namespace {
@@ -54,12 +56,19 @@ void CancelPreparedSave(const std::filesystem::path& root) {
 void CommitSavedBytes(const std::filesystem::path& root) {
     const auto destination = root / "commit.bin";
     TestFiles::WriteBytes(destination, "longer original contents");
+#ifdef __WXMSW__
+    const auto stream = std::filesystem::path(destination.native() + L":review-note");
+    TestFiles::WriteBytes(stream, "annotation");
+#endif
     const auto before = DirectoryEntries(root);
     const std::string bytes("x\0y", 3);
     DocumentFiles::SaveTransaction save;
     Require(save.Commit(TestFiles::Filename(destination), bytes).empty() && TestFiles::Bytes(destination) == bytes &&
                 DirectoryEntries(root) == before,
             "implicit preparation commits complete binary bytes without an old tail or pending sibling");
+#ifdef __WXMSW__
+    Require(TestFiles::Bytes(stream) == "annotation", "saving existing NTFS content preserves its named streams");
+#endif
     std::puts("PASS: safe file commit replaces complete binary content");
 }
 
@@ -80,6 +89,21 @@ void FailedReplacement(const std::filesystem::path& root) {
             "a failed replacement retains the new destination and removes the pending sibling");
     std::puts("PASS: failed replacement retains the destination and cleans its sibling");
 }
+
+#ifndef __WXMSW__
+void LongDestinationName(const std::filesystem::path& root) {
+    const long limit = ::pathconf(root.c_str(), _PC_NAME_MAX);
+    constexpr size_t TypicalNameLimit = 255;
+    const auto destination = root / std::string(limit > 0 ? static_cast<size_t>(limit) : TypicalNameLimit, 'a');
+    TestFiles::WriteBytes(destination, "original");
+    Require(TestFiles::Bytes(destination) == "original", "create a file at the Linux filename limit");
+    const auto before = DirectoryEntries(root);
+    DocumentFiles::SaveTransaction save;
+    Require(save.Commit(TestFiles::Filename(destination), "edited").empty() &&
+                TestFiles::Bytes(destination) == "edited" && DirectoryEntries(root) == before,
+            "save a valid long filename without requiring a longer sibling name");
+}
+#endif
 
 #ifdef __WXMSW__
 using ReadHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
@@ -178,6 +202,8 @@ void CheckDocumentFileTransactions() {
     FailedReplacement(root.Path());
 #ifdef __WXMSW__
     WindowsReplacementSharing(root.Path());
+#else
+    LongDestinationName(root.Path());
 #endif
     PreservePreparedTimestamp(root.Path());
     DestinationAfterDecision(root.Path());

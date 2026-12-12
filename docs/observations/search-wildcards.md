@@ -19,15 +19,15 @@ replacement formatter: `$0`, `\0` and `$&` refer to the complete match. Regex an
 wildcard checkboxes exclude one another. Wildcards can combine with Transform
 Backslashes: the shared query pipeline transforms first and then escapes
 wildcards; the replacement pipeline transforms first and then uses the original
-regex formatter. Wildcard translation stops at the first transformed NUL byte,
-as the original C-string helper does. Selecting regex clears both other options;
-selecting transform retains wildcard mode.
+regex formatter. Wildcard translation preserves transformed NUL bytes and the
+rest of the pattern, including for replacement. Selecting regex clears both
+other options. Selecting transform retains wildcard mode.
 
 `tests/search_wildcards.cpp` exercises the native controls and real editor state.
 Its source-derived fixtures cover greedy/empty stars, question marks, literal
 metacharacters, UTF-8 byte matching, case/word options, Find All indicators and
 bookmarks, replacement formatting, selection replacement and exact Undo/Redo.
-Combined-mode fixtures also cover transformed Unicode, NUL truncation and
+Combined-mode fixtures also cover transformed Unicode, embedded NUL and
 Find/Replace switching. The owned dialog explicitly disables clipboard seeding
 and supplies its own search-result callback; native wrap/no-match presentation
 is covered by the corresponding search feedback ticket.

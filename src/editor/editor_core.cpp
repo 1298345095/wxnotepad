@@ -6,6 +6,7 @@
 #endif
 #include "editor/display_units.h"
 #include "editor/editor_ids.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/native_drawing_error.h"
 #include "editor/platform/print_surface.h"
@@ -15,6 +16,7 @@
 #include <wx/dcclient.h>
 #include <wx/dataobj.h>
 #include <wx/dnd.h>
+#include <wx/scopeguard.h>
 #include <wx/settings.h>
 #include <wx/weakref.h>
 #include <chrono>
@@ -1026,6 +1028,19 @@ std::string EditorControl::Core::NativeBytesAfter(intptr_t position) const {
     constexpr intptr_t characterLookaheadBytes = 8;
     const auto end = std::min(position + characterLookaheadBytes, pdoc->Length());
     return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot());
+}
+
+NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {
+    NativeTextCopy copy{RangeText(start, end), {}};
+    NativeByteRuns::CopyRanges(copy.raw, *nativeBytes_.Snapshot(), start, end, 0);
+    return copy;
+}
+
+Sci::Position EditorControl::Core::InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) {
+    if (copy.raw.empty()) return pdoc->InsertString(position, copy.bytes);
+    nativeBytes_.ExpectInsertion(position, static_cast<intptr_t>(copy.bytes.size()), std::move(copy.raw));
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    return pdoc->InsertString(position, copy.bytes);
 }
 
 void EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {

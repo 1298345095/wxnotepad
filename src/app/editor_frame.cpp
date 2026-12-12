@@ -788,6 +788,7 @@ bool EditorFrame::ShowFeedbackMessage(Feedback::Message type, const wxString& me
 }
 
 void EditorFrame::UpdateDocumentState() {
+    if (findDialog_) findDialog_->UpdateButtons();
     ApplyUnicodeControlCharacter();
     UpdateDocumentTitle();
     const wxString encoding = DocumentEncodingLabel(document_);

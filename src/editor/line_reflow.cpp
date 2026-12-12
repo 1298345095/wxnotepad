@@ -1,7 +1,6 @@
 #include "editor/editor_control.h"
-#include "text/utf16_to_utf8.h"
+#include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
-#include <UniConversion.h>
 #include <string>
 #include <string_view>
 
@@ -12,71 +11,18 @@ bool IsLineEnd(char ch) {
     return ch == '\r' || ch == '\n';
 }
 
-bool JoinParagraphText(const std::string& text, const char* eol, std::string& joined) {
-    joined.reserve(text.size());
-    bool modified = false;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (!IsLineEnd(text[i])) {
-            joined += text[i];
-            continue;
-        }
-        if (text[i] == '\r' && text[i + 1] == '\n') ++i;
-        if (!IsLineEnd(text[i + 1]) && text[i + 1] != '\0') {
-            joined += ' ';
-            modified = true;
-            continue;
-        }
-        while (IsLineEnd(text[i + 1])) {
-            ++i;
-            modified = true;
-        }
-        if (text[i + 1] == '\0') continue;
-        if (!joined.empty()) joined += eol;
-        joined += eol;
-    }
-    return modified;
+bool IsHorizontalSpace(char ch) {
+    return ch == ' ' || ch == '\t';
 }
 
-void AppendWordBoundary(std::wstring& converted, int nextWord, int column, const wchar_t* eol, int& lineLength,
-                        bool& modified) {
-    if (nextWord <= 0) return;
-    if (lineLength + nextWord + 1 > column) {
-        converted += eol;
-        lineLength = 0;
-        modified = true;
-    } else if (lineLength > 0) {
-        converted += L' ';
-        ++lineLength;
+intptr_t NextWordLength(std::string_view text, size_t index) {
+    intptr_t length = 0;
+    while (index < text.size()) {
+        const char ch = text[index];
+        if (ch == '\0' || ch == ' ' || (ch >= '\t' && ch <= '\r')) break;
+        length += ConsumeUtf16Columns(text, index);
     }
-}
-
-bool WrapUnits(const std::wstring& text, size_t count, int column, const wchar_t* eol, std::wstring& converted) {
-    const auto white = [](wchar_t ch) { return ch == L' ' || ch == L'\t'; };
-    const auto space = [](wchar_t ch) { return ch == L' ' || (ch >= 9 && ch <= 13); };
-    int lineLength = 0;
-    bool modified = false;
-    // Edit.cpp::EditWrapToColumn at 89b8b36 counts UTF-16 units, preserving
-    // existing EOLs and emitting the current EOL only when inserting a break.
-    for (size_t index = 0; index < count; ++index) {
-        const auto ch = text[index];
-        if (!white(ch)) {
-            converted += ch;
-            if (ch == L'\r' || ch == L'\n')
-                lineLength = 0;
-            else
-                ++lineLength;
-            continue;
-        }
-        while (white(text[index + 1])) {
-            ++index;
-            modified = true;
-        }
-        size_t wordEnd = index + 1;
-        while (wordEnd < count && text[wordEnd] && !space(text[wordEnd]))
-            ++wordEnd;
-        AppendWordBoundary(converted, static_cast<int>(wordEnd - index - 1), column, eol, lineLength, modified);
-    }
-    return modified;
+    return length;
 }
 
 } // namespace
@@ -94,20 +40,31 @@ bool EditorControl::JoinParagraphs() {
     if (Send(Message::SelectionIsRectangle)) return false;
 
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditJoinLinesEx.
-    const auto start =
-        Send(Message::PositionFromLine, Send(Message::LineFromPosition, Send(Message::GetSelectionStart)));
-    const auto end = Send(Message::GetSelectionEnd);
-    const auto length = end - start;
-    const auto* bytes = reinterpret_cast<const char*>(Send(Message::GetRangePointer, start, length));
-    const std::string text(bytes, static_cast<size_t>(length));
+    WhitespaceEdit edit(*this);
+    const auto text = edit.Bytes();
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
-    const char* eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\n";
-    std::string joined;
-    if (JoinParagraphText(text, eol, joined)) {
-        // Original EditReplaceRange replaces even identical bytes and repairs
-        // the expanded selection in its original direction after the core call.
-        ReplaceRangeAndSelect(start, end, joined);
+    const std::string eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n"
+                            : mode == Scintilla::EndOfLine::Cr ? "\r"
+                                                               : "\n";
+    const auto paragraph = eol + eol;
+    bool modified = false;
+    for (size_t index = 0; (index = text.find_first_of("\r\n", index)) != text.npos;) {
+        const auto first = index++;
+        if (text[first] == '\r' && index < text.size() && text[index] == '\n') ++index;
+        const auto firstEolEnd = index;
+        while (index < text.size() && IsLineEnd(text[index]))
+            ++index;
+        const bool multiple = index != firstEolEnd;
+        if (multiple || index < text.size()) modified = true;
+        std::string_view boundary;
+        if (index < text.size()) {
+            boundary = " ";
+            if (multiple) boundary = first ? paragraph : eol;
+        }
+        edit.Replace(first, index, boundary);
     }
+    // EditJoinLinesEx creates an undo action even for an already normalized paragraph break.
+    if (modified) edit.Apply(true);
     return true;
 }
 
@@ -120,26 +77,42 @@ void EditorControl::SplitLines() {
 
 bool EditorControl::WrapToColumn(int column) {
     using Scintilla::Message;
-    using namespace Scintilla::Internal;
     if (Send(Message::GetSelectionEmpty)) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    const auto start =
-        Send(Message::PositionFromLine, Send(Message::LineFromPosition, Send(Message::GetSelectionStart)));
-    const auto end = Send(Message::GetSelectionEnd);
-    const auto length = end - start;
-    const auto* bytes = reinterpret_cast<const char*>(Send(Message::GetRangePointer, start, length));
-    const std::string_view utf8(bytes, static_cast<size_t>(length));
-    const auto count = UTF16Length(utf8);
-    std::wstring text(count + 1, L'\0');
-    UTF16FromUTF8(utf8, text.data(), count);
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
-    const auto eol = mode == Scintilla::EndOfLine::CrLf ? L"\r\n" : mode == Scintilla::EndOfLine::Cr ? L"\r" : L"\n";
-    std::wstring converted;
-    // The original applies normalization only when a whitespace run was
-    // collapsed or a break inserted, even if the converted bytes are equal.
-    if (WrapUnits(text, count, column, eol, converted)) {
-        const auto replacement = Utf16::ToUtf8(converted);
-        ReplaceRangeAndSelect(start, end, replacement);
+    const char* eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\n";
+    WhitespaceEdit edit(*this);
+    const auto text = edit.Bytes();
+    intptr_t lineLength = 0;
+    bool modified = false;
+    for (size_t index = 0; index < text.size();) {
+        const char ch = text[index];
+        if (!IsHorizontalSpace(ch)) {
+            lineLength += ConsumeUtf16Columns(text, index);
+            if (IsLineEnd(ch)) lineLength = 0;
+            continue;
+        }
+        const auto first = index;
+        do {
+            ++index;
+        } while (index < text.size() && IsHorizontalSpace(text[index]));
+        if (index - first > 1) modified = true;
+        const auto word = NextWordLength(text, index);
+        std::string_view boundary;
+        if (word > 0) {
+            if (lineLength + word + 1 > column) {
+                boundary = eol;
+                lineLength = 0;
+                modified = true;
+            } else if (lineLength > 0) {
+                boundary = " ";
+                ++lineLength;
+            }
+        }
+        edit.Replace(first, index, boundary);
     }
+    // The original normalizes single tabs and trailing blanks only when at
+    // least one whitespace run was collapsed or a line break was inserted.
+    if (modified) edit.Apply();
     return true;
 }

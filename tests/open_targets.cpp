@@ -68,7 +68,7 @@ void FileTarget(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto folder = Directory();
     const std::string contents = "first\nabcd中文\nlast\n";
-    for (const auto& filename : {"target.txt", "目标 file.txt", "cwd-only.txt", "target.cpp", "name)"})
+    for (const auto& filename : {"target.txt", "目标 file.txt", "cwd-only.txt", "target.cpp", "name)", "log42", "lo"})
         std::ofstream(folder / NativePath(wxString::FromUTF8(filename)), std::ios::binary) << contents;
     std::filesystem::create_directory(folder / "documents");
     std::ofstream(folder / "documents" / "parent.txt") << "source\n";
@@ -117,6 +117,7 @@ void FileTarget(EditorFrame* frame) {
     run("target.txt:2:4", 0, 14, "target.txt", 9);
     run("target.txt(2,4)", 0, 15, "target.txt", 9);
     run("target.txt:2", 0, 12, "target.txt", 6);
+    run("log42:2", 0, 7, "log42", 6);
     run("target.txt(2)", 0, 13, "target.txt", 6);
     run("target.txt:2:6.", 0, 15, "target.txt", 13);
     run("target.txt:2:4\tignored", 0, 22, "target.txt", 9);
@@ -124,6 +125,12 @@ void FileTarget(EditorFrame* frame) {
     run("prefix target.txt(2,4): warning", 10, 10, "target.txt", 9);
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
+    run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
+#ifndef __WXMSW__
+    std::ofstream(folder / "note", std::ios::binary) << contents;
+    std::ofstream(folder / "note.", std::ios::binary) << contents;
+    run("note.", 0, 5, "note.", 0);
+#endif
     run("target.cpp", 0, 10, "target.cpp", 0);
     run("name)", 0, 5, "name)", 0);
     const auto quoted = "  '" + TestFiles::Filename(folder / NativePath(wxString::FromUTF8("目标 file.txt"))) + "'  ";
@@ -169,6 +176,14 @@ void Anchor(EditorFrame* frame) {
     editor->Send(Message::SetSel, 0, 7);
     NativeSearch::Command(frame, open);
     TestEditor::RequireSelection(editor, 17, 28, "id anchor is used when no name anchor exists");
+    const std::string similar =
+        "#target\n<a data-name='target'>\n<a name='target-extra'>\n<i id=targeted>\n<i id='Target'>\n<i ID=target>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(similar.c_str()));
+    editor->Send(Message::SetSel, 0, 7);
+    NativeSearch::Command(frame, open);
+    const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
+    TestEditor::RequireSelection(editor, attribute, attribute + 9,
+                                 "anchor navigation selects the exact attribute and ID");
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }

@@ -2,11 +2,15 @@
 #include <utility>
 
 // Original Edit.cpp::EditReplaceRange; callers retain their own no-change rules.
-void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement) {
+void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
+                                          NativeByteRanges ranges) {
     using enum Scintilla::Message;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
     Send(SetTargetRange, start, end);
-    Send(ReplaceTarget, replacement.size(), reinterpret_cast<intptr_t>(replacement.data()));
+    if (ranges.empty())
+        Send(ReplaceTarget, replacement.size(), reinterpret_cast<intptr_t>(replacement.data()));
+    else
+        ReplaceTargetWithNativeBytes(replacement, std::move(ranges));
     const auto resultEnd = start + static_cast<intptr_t>(replacement.size());
     Send(SetSel, backwards ? resultEnd : start, backwards ? start : resultEnd);
 }

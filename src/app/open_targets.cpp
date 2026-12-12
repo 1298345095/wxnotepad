@@ -37,21 +37,15 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
     Scintilla::TextToFindFull find{};
     // Original Markdown URL: [alt](url), including balanced URL parentheses.
     auto searchStart = start;
-    auto searchEnd = end;
     find.chrg.cpMax = end;
     find.lpstrText = "\\(\\w*:?\\.*/";
-    while (searchStart < searchEnd) {
+    while (searchStart < end) {
         find.chrg.cpMin = searchStart;
         const auto position = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find));
         if (position < 0) break;
-        searchStart = position + 1;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
-        searchEnd = match < 0 ? end : match;
-        if (caret >= searchStart && caret <= searchEnd) {
-            start = searchStart;
-            end = searchEnd;
-            break;
-        }
+        const auto linkEnd = match < 0 ? end : match;
+        if (caret > position && caret <= linkEnd) return Range(editor, position + 1, linkEnd);
         searchStart = find.chrgText.cpMax;
     }
     return Range(editor, start, end);
@@ -105,9 +99,12 @@ bool FindAnchor(EditorControl& editor, const wxString& target) {
         escaped += ch;
     }
     for (const char* attribute : {"name", "id"}) {
-        const std::string pattern = std::string(attribute) + "\\s*=\\s*['\"]?" + escaped + "['\"]?";
+        // Attribute names are case-insensitive; the entire fragment value is case-sensitive.
+        const std::string pattern =
+            std::string("(?<!\\S)(?i:") + attribute + ")\\s*=\\s*(['\"]?)" + escaped + "\\1(?=\\s|/?>|$)";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
-        constexpr auto flags = Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix;
+        constexpr auto flags =
+            Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx | Scintilla::FindOption::MatchCase;
         if (editor.Send(Message::FindTextFull, static_cast<uintptr_t>(flags), reinterpret_cast<intptr_t>(&find)) >= 0) {
             editor.Send(Message::EnsureVisible, editor.Send(Message::LineFromPosition, find.chrgText.cpMin));
             editor.JumpToPosition(find.chrgText.cpMax);
@@ -200,7 +197,7 @@ Location FileLocation(wxString target) {
         position = end;
         while (position > 0 && digit(target[position - 1]))
             --position;
-        if (position < end && position > 0) {
+        if (position < end && position > 0 && target[position - 1] == (separator == ':' ? ':' : '(')) {
             result.column = result.line;
             if (!target.Mid(position, end - position).ToLongLong(&result.line)) return result;
             suffix = position - 1;
@@ -305,12 +302,14 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
     auto target = TrimTarget(wxString::FromUTF8(SelectedTarget(*editor_)));
-    if (target.empty()) return true;
-    if (target.EndsWith(".")) target.RemoveLast();
-    if (target.empty()) return true;
+    if (target.empty() || target == ".") return true;
     // A selected filename with spaces can end in a location suffix. Resolve
     // that existing file before interpreting its final word as a URI scheme.
     auto resolved = ResolvePath(target, document_.Path());
+    if (!resolved.path && target.EndsWith(".")) {
+        target.RemoveLast();
+        resolved = ResolvePath(target, document_.Path());
+    }
     if (!resolved.path) {
         const auto normalized = TrimSchemePrefix(target);
         if (normalized != target) {

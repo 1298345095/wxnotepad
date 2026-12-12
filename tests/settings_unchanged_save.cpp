@@ -312,10 +312,12 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
     SettingsStore first(path);
     SettingsStore second(path);
     first.values.wordWrap = false;
+    first.values.zoomLevel = 110;
     Require(first.Save(false), "the first window saves its wrap setting");
     second.values.showToolbar = false;
     Require(second.Save(false), "the second window saves its toolbar setting");
     SettingsStore reopened(path);
+    Require(reopened.values.zoomLevel == 110, "saving the toolbar preserves the other window's zoom");
     Require(!reopened.values.wordWrap && !reopened.values.showToolbar,
             "saving the toolbar preserves the other window's wrap change");
     second.values.saveSettings = false;

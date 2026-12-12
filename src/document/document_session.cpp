@@ -453,8 +453,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     // pending even if F10 is subsequently released before opening another file.
     pendingReadOnly_ |= keepReadOnly;
     wxFileName loadPath(*plan.source);
-    loadPath.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG |
-                       wxPATH_NORM_SHORTCUT);
+    loadPath.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
     wxLogNull quiet;
     const auto readDocument = [&] {
         auto options = encodingOptions_;

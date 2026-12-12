@@ -30,6 +30,10 @@ The patch has these narrowly scoped purposes:
   restoration so committed edits and Undo/Redo finish their model/history work.
   Preserve a restored rectangular selection's main row across style rebuilds
   and subsequent visual retries.
+- `Editor.h` and `Editor.cxx` pass copied document ranges through the wx host
+  when duplicating selections or lines, moving lines, transposing or reversing
+  lines. The host carries native ANSI byte ranges with the text during insertion
+  so Save, Undo and Redo preserve their original encoding.
 - `Platform.h`: permit the wx clip operation to propagate allocation failure to
   the host recovery boundary. Other platform signatures retain their original
   exception contract.

@@ -8,6 +8,16 @@
 #include <UniConversion.h>
 
 namespace NativeByteRuns {
+// Append the provenance of a copied source span at its new offset in the output.
+inline void CopyRanges(NativeByteRanges& output, std::span<const NativeByteRange> ranges, intptr_t first, intptr_t last,
+                       intptr_t destination) {
+    if (ranges.empty() || first == last) return;
+    const auto shift = destination - first;
+    auto range = std::ranges::upper_bound(ranges, first, {}, &NativeByteRange::end);
+    for (; range != ranges.end() && range->start < last; ++range)
+        output.push_back({std::max(first, range->start) + shift, std::min(last, range->end) + shift});
+}
+
 // Malformed bytes in unmarked text also retain their original native value.
 inline void AppendUnmarked(std::string& result, std::string_view text, const auto& encodeText) {
     using namespace Scintilla::Internal;

@@ -62,6 +62,20 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
     Require(Text(editor) == slicedText && !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo),
             "sliced Find All preserves bytes and history");
     std::puts("PASS: native Find All refreshes the initial partial count after asynchronous search");
+    constexpr size_t firstSlice = 1024 * 1024;
+    const auto start = firstSlice - ShortLineBytes * 2;
+    const auto end = firstSlice + ShortLineBytes * 4;
+    slicedText.replace(start, 5, "BEGIN");
+    slicedText.replace(end, 3, "END");
+    Load(editor, slicedText);
+    auto* dialog = query->GetParent();
+    Toggle(wxDynamicCast(wxWindow::FindWindowByName("Regular expression", dialog), wxCheckBox), true);
+    query->SetValue(R"(BEGIN[\s\S]*END)");
+    Click(dialog, action->GetId());
+    NativePaint::Complete(editor);
+    Require(result->GetLabel() == "1 match" && editor->Send(Message::IndicatorValueAt, 8, start) &&
+                editor->Send(Message::IndicatorValueAt, 8, end + 2),
+            "a multiline Boost pattern can span the first search slice with dot-all off");
 }
 class FindAllApp final : public wxApp {
 public:
@@ -164,16 +178,18 @@ public:
                 std::puts("PASS: original empty-match and anchor counts, invalid regex and no matches");
 
                 load("abc");
+                Toggle(bookmark, false);
                 query->SetValue("a|(?=b)|c");
                 run();
-                Require(result->GetLabel() == "3 matches" && marked(0) && marked(1) && !marked(2),
-                        "original adjacent range aggregation retains mixed zero-width indicator positions");
+                Require(result->GetLabel() == "3 matches" && marked(0) && !marked(1) && marked(2),
+                        "zero-width matches do not shift the next nonempty highlight");
                 load("a\nb");
+                Toggle(bookmark, true);
                 query->SetValue("a\\n|b");
                 run();
                 Require(result->GetLabel() == "2 matches" && marked(2) && (editor->Send(Message::MarkerGet, 0) & 1) &&
-                            !(editor->Send(Message::MarkerGet, 1) & 1),
-                        "original adjacent multiline regex ranges share the first bookmarked line");
+                            (editor->Send(Message::MarkerGet, 1) & 1),
+                        "adjacent matches on different lines each bookmark their own starting line");
 
                 load("a\nb\na\nb");
                 query->SetValue("a\\nb");

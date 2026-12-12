@@ -63,6 +63,14 @@ public:
                 auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);
                 query->SetValue("one");
                 replacement->SetValue("oneone");
+                const int readOnly = frame->GetMenuBar()->FindMenuItem("File", "Read Only Mode");
+                Command(frame, readOnly);
+                Require(!dialog->FindWindow(wxID_REPLACE)->IsEnabled() &&
+                            !dialog->FindWindow(wxID_REPLACE_ALL)->IsEnabled() &&
+                            dialog->FindWindow(wxID_FORWARD)->IsEnabled(),
+                        "switching to read-only disables replacements while keeping search enabled");
+                Command(frame, readOnly);
+                Require(dialog->FindWindow(wxID_REPLACE_ALL)->IsEnabled(), "writable mode restores Replace All");
                 editor->Send(Message::GotoPos, 0);
                 NativeF3(query);
                 Require(editor->Send(Message::GetSelectionStart) == 0 && editor->Send(Message::GetSelectionEnd) == 3,

@@ -54,9 +54,11 @@ constexpr std::array<uint32_t, 89> CaseSensitivityMask = {
     0xffb7f7ffU, 0x1bfbfffbU, 0x0007ffffU, 0xffff003fU, 0x0000003fU, 0xf9ffffffU, 0x000fffffU, 0x0000000fU,
 };
 bool CaseSensitiveSelection(std::string_view text) {
-    for (const auto character : wxString::FromUTF8(text.data(), text.size())) {
+    const auto characters = wxString::FromUTF8(text.data(), text.size());
+    // A raw byte can be followed by case-sensitive text even when decoding fails.
+    if (characters.empty() && !text.empty()) return true;
+    for (const auto character : characters) {
         auto ch = character.GetValue();
-        if (!ch) break;
         if (ch < 0x600) {
             if ((CaseSensitivityMask[ch >> 5] >> (ch & 31)) & 1) return true;
         } else if (ch <= 0x1e943) {
@@ -74,13 +76,12 @@ bool CaseSensitiveSelection(std::string_view text) {
 }
 
 void MarkRanges(EditorControl& editor, const std::array<Range, 240>& ranges, size_t count, unsigned flags,
-                size_t matchCount, intptr_t& bookmarkLine) {
+                bool& firstSelection, intptr_t& bookmarkLine) {
     if ((flags & SelectMatches) && count) {
         size_t first = 0;
-        // The original includes empty matches in matchCount, but not in the
-        // range cache. Preserve its first-batch selection replacement rule.
-        if (matchCount == count) {
+        if (firstSelection) {
             editor.Send(Message::SetSelection, ranges[0].start + ranges[0].length, ranges[0].start);
+            firstSelection = false;
             first = 1;
         }
         for (size_t i = first; i < count; ++i)
@@ -92,7 +93,7 @@ void MarkRanges(EditorControl& editor, const std::array<Range, 240>& ranges, siz
         if (!(flags & SelectMatches)) editor.Send(IndicatorFillRange, range.start, range.length);
         if (!(flags & Bookmark)) continue;
         auto line = editor.Send(LineFromPosition, range.start);
-        const auto last = flags & Multiline ? editor.Send(LineFromPosition, range.start + range.length) : line;
+        const auto last = flags & Multiline ? editor.Send(LineFromPosition, range.start + range.length - 1) : line;
         line = std::max(line, bookmarkLine + 1);
         for (; line <= last; ++line)
             editor.Send(MarkerAdd, line, EditorMarker::Bookmark);
@@ -111,18 +112,20 @@ OccurrenceMarking::~OccurrenceMarking() {
     timer_.Stop();
 }
 
-void OccurrenceMarking::Reset(unsigned flags, std::string text, bool clearIndicators) {
+void OccurrenceMarking::Reset(unsigned flags, std::string text, KeepMarks keep) {
     const bool hadResult = matchCount_ || pending_ || (flags_ & FromFindAll);
     timer_.Stop();
-    if (clearIndicators && matchCount_) {
+    if (keep == KeepMarks::None && matchCount_) {
         editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
         editor_.Send(Message::IndicatorClearRange, 0, editor_.Send(Message::GetLength));
     }
-    if ((bookmarkLine_ >= 0 || bookmarkForFindAll_) && ((flags | flags_) & Bookmark) &&
+    if (keep != KeepMarks::All && (bookmarkLine_ >= 0 || bookmarkForFindAll_) && ((flags | flags_) & Bookmark) &&
         ((flags & (Bookmark | FromFindAll)) || !bookmarkForFindAll_))
         editor_.Send(Message::MarkerDeleteAll, EditorMarker::Bookmark);
     flags_ = flags;
     text_ = std::move(text);
+    documentRevision_ = editor_.DocumentRevision();
+    firstSelection_ = true;
     pending_ = false;
     ignoreSelectionUpdate_ = false;
     incrementSize_ = 1;
@@ -140,7 +143,7 @@ void OccurrenceMarking::Clear() {
 
 void OccurrenceMarking::Stop() {
     // EditMarkAll::Stop is called after the old document has been released.
-    Reset(0, {}, false);
+    Reset(0, {}, KeepMarks::Indicators);
 }
 
 void OccurrenceMarking::SetOptions(int options) {
@@ -154,6 +157,7 @@ void OccurrenceMarking::SetOptions(int options) {
 void OccurrenceMarking::Update(Scintilla::Update updated) {
     using enum Scintilla::Update;
     const auto value = static_cast<unsigned>(std::to_underlying(updated));
+    if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
     if (value & static_cast<unsigned>(std::to_underlying(Selection))) {
         if (ignoreSelectionUpdate_) {
             ignoreSelectionUpdate_ = false;
@@ -197,8 +201,11 @@ void OccurrenceMarking::MarkSelection(bool changed) {
 }
 
 void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
-    if (!changed && flags == (flags_ & (SearchForLineEnd - 1)) && text == text_) return;
-    Reset(flags, std::move(text));
+    const bool same = !changed && documentRevision_ == editor_.DocumentRevision() &&
+                      flags == (flags_ & ~SearchForLineEnd) && text == text_;
+    if (same && !(flags & SelectMatches)) return;
+    // Reapply explicit selections even when the user repeats the same query.
+    Reset(flags, std::move(text), same ? KeepMarks::All : KeepMarks::None);
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() == 1 &&
         (text_[0] == '^' || text_[0] == '$')) {
         matchCount_ = static_cast<size_t>(editor_.Send(Message::GetLineCount) - (text_[0] == '^' ? 1 : 0));
@@ -232,24 +239,36 @@ std::optional<size_t> OccurrenceMarking::FindAllCount() const {
 }
 
 void OccurrenceMarking::Continue() {
+    if (documentRevision_ != editor_.DocumentRevision()) {
+        Clear();
+        return;
+    }
     using Clock = std::chrono::steady_clock;
     const auto begin = Clock::now();
     const auto previousCount = matchCount_;
     const bool wasPending = pending_;
     const auto length = editor_.Send(Message::GetLength);
     auto position = stopPosition_;
-    auto limit = std::min(length, stopPosition_ + incrementSize_ * MeasuredSize + static_cast<intptr_t>(text_.size()));
+    // Boost expressions can consume arbitrarily many lines, including via an explicit
+    // newline or character class when dot-all is off. Keep their complete matching
+    // context; the time budget still yields between successive matches.
+    const bool fullContext = (flags_ & std::to_underlying(Scintilla::FindOption::Cxx11RegEx)) != 0;
+    auto limit =
+        fullContext
+            ? length
+            : std::min(length, stopPosition_ + incrementSize_ * MeasuredSize + static_cast<intptr_t>(text_.size()));
     if (limit < length) {
         limit = editor_.Send(Message::PositionFromLine, editor_.Send(Message::LineFromPosition, limit) + 1);
         if (limit + MeasuredSize >= length) limit = length;
     }
-    if (flags_ & Multiline) position = std::max(position - static_cast<intptr_t>(text_.size()) + 1, lastMatch_);
+    if (!fullContext && (flags_ & Multiline))
+        position = std::max(position - static_cast<intptr_t>(text_.size()) + 1, lastMatch_);
     auto stop = position;
     std::array<Range, 240> ranges{};
     size_t index = 0;
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
-        MarkRanges(editor_, ranges, index, flags_, matchCount_, bookmarkLine_);
+        MarkRanges(editor_, ranges, index, flags_, firstSelection_, bookmarkLine_);
         index = 0;
     };
     while (position < limit && std::chrono::duration<double, std::milli>(Clock::now() - begin).count() < TimeSlot) {
@@ -265,7 +284,8 @@ void OccurrenceMarking::Continue() {
             position = editor_.Send(Message::PositionAfter, found);
             continue;
         }
-        if (index && found == position && !(flags_ & (SelectMatches | SearchForLineEnd)))
+        if (index && found == ranges[index - 1].start + ranges[index - 1].length &&
+            !(flags_ & (SelectMatches | Bookmark | SearchForLineEnd)))
             ranges[index - 1].length += count;
         else {
             ranges[index++] = {found, count};

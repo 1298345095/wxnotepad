@@ -228,7 +228,8 @@ void ColumnCases(EditorControl* editor) {
     };
     // Literal results from Edit.cpp::EditWrapToColumn (89b8b36), including
     // its bModified condition rather than a comparison of output bytes.
-    const std::array<Fixture, 21> fixtures = {{
+    const std::array<Fixture, 22> fixtures = {{
+        {"A\xff  B", 0, 5, 80, "A\xff B", 0, 4},
         {"one two three", 2, 13, 6, "one\ntwo\nthree", 0, 13},
         {"one two three", 13, 2, 6, "one\ntwo\nthree", 13, 0},
         {"one two three", 1, 5, 4, "one\ntwo three", 0, 5},

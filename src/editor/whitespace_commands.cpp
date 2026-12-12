@@ -1,40 +1,13 @@
 #include "editor/editor_control.h"
+#include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
-#include <string>
 #include <string_view>
 #include <utility>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-struct CompressedText {
-    intptr_t length;
-    bool modified;
-};
-
-CompressedText CompressSpaces(std::string& buffer, size_t count, char previous) {
-    const char* const limit = buffer.data() + count;
-    char* output = buffer.data();
-    bool modified = false;
-    for (const char* input = buffer.data(); input < limit;) {
-        const char ch = *input++;
-        if (ch != ' ' && ch != '\t') {
-            previous = ch;
-            *output++ = ch;
-            continue;
-        }
-        if (previous == '\n' || previous == '\r') continue;
-        while (input < limit && (*input == ' ' || *input == '\t'))
-            ++input;
-        if (*input == '\n' || *input == '\r') continue;
-        previous = ' ';
-        *output++ = ' ';
-        if (ch == '\t') modified = true;
-    }
-    return {output - buffer.data(), modified || output < limit};
-}
-
 void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
     using enum Scintilla::Message;
     const auto end = editor.Send(GetLineEndPosition, line);
@@ -164,14 +137,19 @@ bool EditorControl::CompressWhitespace() {
         if (end < length) next = static_cast<char>(Send(Message::GetCharAt, end));
     }
 
-    const auto count = static_cast<size_t>(end - start);
-    std::string buffer(count + 2, '\0');
-    Send(wholeDocument ? Message::GetText : Message::GetSelText, wholeDocument ? count + 1 : 0,
-         reinterpret_cast<intptr_t>(buffer.data()));
-    buffer[count] = next;
-    const auto result = CompressSpaces(buffer, count, previous);
-    if (result.modified)
-        ReplaceRangeAndSelect(start, end, std::string_view(buffer.data(), static_cast<size_t>(result.length)));
+    if (start == end) return true;
+    WhitespaceEdit edit(*this, start, end);
+    const auto text = edit.Bytes();
+    for (size_t index = 0; (index = text.find_first_of(" \t", index)) != text.npos;) {
+        const auto first = index;
+        index = text.find_first_not_of(" \t", first);
+        if (index == text.npos) index = text.size();
+        const char before = first ? text[first - 1] : previous;
+        const char after = index < text.size() ? text[index] : next;
+        const bool lineEdge = before == '\r' || before == '\n' || after == '\r' || after == '\n';
+        edit.Replace(first, index, lineEdge ? "" : " ");
+    }
+    edit.Apply();
     return true;
 }
 
