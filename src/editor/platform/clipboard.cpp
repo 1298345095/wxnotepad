@@ -122,8 +122,8 @@ bool GtkHasData() {
 
 bool EditorClipboard::HasData([[maybe_unused]] wxWindow& owner) {
 #ifdef __WXMSW__
-    const NativeClipboard clipboard(static_cast<HWND>(owner.GetHandle()));
-    return clipboard && ::CountClipboardFormats() != 0;
+    // Match Notepad4's Clear Clipboard menu update without contending with a native paste.
+    return ::CountClipboardFormats() != 0;
 #else
     if (wxTheClipboard->IsOpened()) return false;
     wxTheClipboard->UsePrimarySelection(false);
