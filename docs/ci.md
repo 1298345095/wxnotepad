@@ -1049,6 +1049,13 @@ before starting its original executable. Otherwise a delayed toolbar enter event
 can replace search feedback with command help. Windows retains its direct test
 command; all navigation assertions and the 30-second timeout remain unchanged.
 
+The GTK encoding picker timers wait for the opening F9 or F8 release before
+selecting an encoding and dismissing the dialog. On Wayland the compositor can
+deliver key-up to a surface that the timer has already destroyed. To exercise
+this ordering locally, set `WXNOTEPAD_NATIVE_KEY_DELAY_MS=40` for the Wayland
+test wrapper with `--tests '^original_oem_dos_localized_1028$'`. Keep the
+three-second release deadline and the real key-up assertion in `NativeKeys::Shortcut`.
+
 The GTK Update Timestamps fixture uses the existing `FeedbackResponse` helper to
 accept result dialogs after their opening shortcut's actual key release. An
 immediate `CallAfter` click can close the dialog before F5 release reaches wx;
