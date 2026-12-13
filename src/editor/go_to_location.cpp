@@ -1,6 +1,7 @@
 #include "editor/go_to_location.h"
 #include <utility>
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <cwchar>
@@ -53,7 +54,11 @@ GoToResult GoToLocation(EditorControl& editor, const wxString& line, const wxStr
     intptr_t position;
     if (translatedColumn && !translatedLine) {
         if (newColumn <= 0 || newColumn > editor.Send(Message::GetLength)) return GoToResult::InvalidColumn;
-        position = editor.Send(Message::PositionBefore, newColumn);
+        const auto byte = newColumn - 1;
+        if (NativeByteRuns::Intersects(*editor.RawNativeBytes(), byte, newColumn))
+            position = byte - editor.IsNativeTrailByte(byte);
+        else
+            position = editor.Send(Message::PositionBefore, newColumn);
     } else {
         if (newLine <= 0 || newLine > editor.Send(Message::GetLineCount))
             return newColumn > 0 ? GoToResult::InvalidLine : GoToResult::InvalidColumn;
