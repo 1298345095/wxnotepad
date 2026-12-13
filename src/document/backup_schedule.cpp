@@ -41,7 +41,7 @@ void BackupSchedule::RemoveManagedFile(const ManagedBackup& backup) const {
         return;
     const wxLogNull quiet;
     // Save As, Save Copy or another writer can reuse the managed name.
-    if (DocumentFiles::ReadVersion(backup.path) == backup.version) wxRemoveFile(backup.path);
+    if (DocumentFiles::ReadEntryVersion(backup.path) == backup.version) wxRemoveFile(backup.path);
 }
 
 void BackupSchedule::StopAndRelease(Retention retention) {
@@ -64,16 +64,16 @@ void BackupSchedule::Reset(Retention retention) {
 void BackupSchedule::Save(bool automatic) {
     const auto revision = editor_.DocumentRevision();
     if (automatic && revision == lastBackupRevision_) return;
-    const auto path = write_(automatic);
-    if (path.empty()) return;
+    const auto backup = write_(automatic);
+    // The name may already refer to another file by the time the writer
+    // returns. Only a confirmed copy covers this revision or enters rotation.
+    if (!backup || DocumentFiles::ReadEntryVersion(backup->path) != backup->version) return;
     lastBackupRevision_ = revision;
     lastBackupManaged_ = automatic;
     if (!automatic) return; // Manual backups are never rotated or removed.
-    const auto version = DocumentFiles::ReadVersion(path);
-    if (!version || !version->exists) return;
     if (managedBackups_.size() == AutoSaveOption::MaximumManagedBackups) {
         RemoveManagedFile(managedBackups_.front());
         managedBackups_.erase(managedBackups_.begin());
     }
-    managedBackups_.push_back({path, *version});
+    managedBackups_.push_back(*backup);
 }

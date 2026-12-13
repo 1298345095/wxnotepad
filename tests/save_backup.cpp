@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "document/backup_file.h"
+#include "document/backup_schedule.h"
 #include "editor/editor_control.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
@@ -291,7 +292,8 @@ void ExtensionQuirks(EditorFrame& frame) {
     const auto siblings = MatchingNames(dotted, name.string() + " ");
     const auto automatic = [&nestedPath](std::string_view bytes) {
         const auto path = DocumentBackups::Write(nestedPath, bytes, true, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
-        return TestFiles::Utf8Path(path.utf8_string());
+        Require(path.has_value(), "automatic sibling backup succeeds");
+        return TestFiles::Utf8Path(path->path.utf8_string());
     };
     const auto first = automatic("first revision");
     wxMilliSleep(20); // Automatic names use millisecond timestamps.
@@ -626,6 +628,51 @@ void NativeEncodingBackups(EditorFrame& frame) {
 }
 #endif
 
+void BackupOwnership(EditorControl& editor) {
+    const auto folder = BackupFixtureDirectory("ownership");
+    fs::create_directory(folder);
+    const auto source = TestFiles::Filename(folder / "source.txt");
+    const auto moved = folder / "moved";
+    fs::path path;
+    int attempts = 0;
+    BackupSchedule schedule(editor, {}, [&](bool automatic) {
+        ++attempts;
+        const auto name = attempts == 1 ? source : TestFiles::Filename(folder / "retry.txt");
+        const auto backup =
+            DocumentBackups::Write(name, "draft", automatic, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "create a backup for registration");
+        path = TestFiles::Utf8Path(backup->path.utf8_string());
+        if (attempts == 1) {
+            fs::rename(path, moved);
+            TestFiles::WriteBytes(path, "other");
+            fs::last_write_time(path, fs::last_write_time(moved));
+        }
+        return backup;
+    });
+    schedule.Save(true);
+    const auto replaced = path;
+    schedule.Save(true);
+    schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(fs::exists(replaced) && TestFiles::Bytes(replaced) == "other",
+            "cleanup must not claim a replacement that appeared before backup registration");
+    Require(attempts == 2 && !fs::exists(path), "a displaced backup leaves its revision eligible for retry");
+#ifndef __WXMSW__
+    BackupSchedule links(editor, {}, [&](bool automatic) {
+        const auto backup = DocumentBackups::Write(TestFiles::Filename(folder / "linked.txt"), "draft", automatic,
+                                                   Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "create a managed backup before moving it");
+        path = TestFiles::Utf8Path(backup->path.utf8_string());
+        return backup;
+    });
+    links.Save(true);
+    const auto renamed = folder / "renamed";
+    fs::rename(path, renamed);
+    fs::create_symlink(renamed, path);
+    links.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(fs::is_symlink(path), "cleanup preserves a new symlink pointing to the original backup");
+#endif
+}
+
 class SaveBackupApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -644,6 +691,7 @@ public:
         frame->Show();
         CallAfter([this, frame, ini] {
             try {
+                BackupOwnership(*frame->Editor());
                 NamedBackup(*frame);
                 NamedFallback(*frame, {"fallback-lf", FileEncoding::Windows1252, "caf\xe9\nlast", "\ncafé\nlast"});
                 NamedFallback(*frame, {"fallback-cr", FileEncoding::Utf8, "one🙂\rtwo", "\rone🙂\rtwo"});

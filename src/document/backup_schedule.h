@@ -1,6 +1,6 @@
 #pragma once
 
-#include "document/document_file.h"
+#include "document/backup_file.h"
 #include "settings/auto_save_options.h"
 #include <wx/timer.h>
 #include <wx/scopeguard.h>
@@ -13,7 +13,7 @@ class EditorControl;
 class BackupSchedule final : private wxTimer {
 public:
     enum class Retention { KeepFiles, CleanManaged };
-    using Writer = std::function<wxString(bool automatic)>;
+    using Writer = std::function<std::optional<DocumentBackups::CreatedBackup>(bool automatic)>;
 
     BackupSchedule(EditorControl& editor, AutoSaveOptions options, Writer write);
     void Configure(AutoSaveOptions options);
@@ -32,10 +32,7 @@ public:
     }
 
 private:
-    struct ManagedBackup {
-        wxString path;
-        DocumentFiles::FileVersion version;
-    };
+    using ManagedBackup = DocumentBackups::CreatedBackup;
     void Notify() override { Save(true); }
     void UpdateTimer(bool restart);
     void StopAndRelease(Retention retention);

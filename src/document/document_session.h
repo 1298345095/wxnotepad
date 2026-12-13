@@ -166,7 +166,7 @@ public:
     void SetSyntaxDetectionOptions(SyntaxDetectionOptions options) { detection_ = std::move(options); }
 
 private:
-    wxString WriteBackup(bool automatic);
+    std::optional<DocumentBackups::CreatedBackup> WriteBackup(bool automatic);
     EditorControl& editor_;
     wxString path_;
     EncodingChoice currentEncoding_{FileEncoding::Utf8};

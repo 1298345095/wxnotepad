@@ -59,27 +59,46 @@ std::string_view BackupMetadataEnding(Scintilla::EndOfLine mode) {
     return "\r\n";
 }
 
-enum class BackupCreation { OpenFailed, WriteFailed, Complete };
+struct BackupCreation {
+    std::optional<DocumentBackups::CreatedBackup> backup;
+    bool openFailed = false;
+};
 
 BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
 #ifdef __WXMSW__
     const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return BackupCreation::OpenFailed;
+    if (file == INVALID_HANDLE_VALUE) return {std::nullopt, true};
     DWORD written = 0;
     const bool complete = bytes.size() <= MAXDWORD &&
                           WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
                           written == bytes.size();
+    // CREATE_NEW denies delete sharing until close. Capture the identity
+    // while the name is reserved, then read the final last-write timestamp.
+    const auto writtenVersion = DocumentFiles::ReadEntryVersion(path);
     CloseHandle(file);
 #else
     wxFile file;
-    if (!file.Create(path, false)) return BackupCreation::OpenFailed;
+    if (!file.Create(path, false)) return {std::nullopt, true};
     const bool written = file.Write(bytes.data(), bytes.size()) == bytes.size();
+    const auto writtenVersion = DocumentFiles::ReadVersion(file);
     const bool complete = file.Close() && written;
 #endif
     // Only a failure to create the file permits the caller to try a fallback.
-    if (!complete) wxRemoveFile(path);
-    return complete ? BackupCreation::Complete : BackupCreation::WriteFailed;
+    const auto current = DocumentFiles::ReadEntryVersion(path);
+    if (!writtenVersion || !writtenVersion->exists || !current || !current->exists ||
+        current->device != writtenVersion->device || current->file != writtenVersion->file ||
+        current->size != writtenVersion->size)
+        return {};
+#ifndef __WXMSW__
+    if (current->lastWrite != writtenVersion->lastWrite) return {};
+#endif
+    if (!complete) {
+        wxRemoveFile(path);
+        return {};
+    }
+    if (current->size != bytes.size()) return {};
+    return {DocumentBackups::CreatedBackup{path, *current}};
 }
 
 } // namespace
@@ -89,24 +108,24 @@ wxString Directory() {
     return DefaultBackupDirectory();
 }
 
-wxString Write(const wxString& source, std::string_view bytes, bool automatic, unsigned bufferCodePage,
-               Scintilla::EndOfLine lineEnding) {
+std::optional<CreatedBackup> Write(const wxString& source, std::string_view bytes, bool automatic,
+                                   unsigned bufferCodePage, Scintilla::EndOfLine lineEnding) {
     const wxLogNull quiet;
     const bool untitled = source.empty();
     const auto sibling = BackupPath(untitled ? wxString("Untitled") : source, automatic);
     if (!untitled) {
         const auto result = CreateBackup(sibling, bytes);
-        if (result != BackupCreation::OpenFailed) return result == BackupCreation::Complete ? sibling : wxString{};
+        if (!result.openFailed) return result.backup;
     }
 
     const auto directory = Directory();
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     const auto backup = wxFileName(directory, wxFileName(sibling).GetFullName()).GetFullPath();
-    if (untitled) return CreateBackup(backup, bytes) == BackupCreation::Complete ? backup : wxString{};
+    if (untitled) return CreateBackup(backup, bytes).backup;
     auto output = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);
     output += BackupMetadataEnding(lineEnding);
     output += bytes;
-    return CreateBackup(backup, output) == BackupCreation::Complete ? backup : wxString{};
+    return CreateBackup(backup, output).backup;
 }
 
 } // namespace DocumentBackups

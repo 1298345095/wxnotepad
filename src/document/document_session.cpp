@@ -341,7 +341,7 @@ SaveResult DocumentSession::SaveCopy(const std::optional<wxString>& destination,
     return SaveTo(*destination, decideLoss, std::nullopt, true);
 }
 
-wxString DocumentSession::WriteBackup(bool automatic) {
+std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool automatic) {
     using enum Scintilla::Message;
     const auto length = static_cast<size_t>(editor_.Send(GetLength));
     if (!length || (automatic && !IsModified())) return {};
