@@ -57,12 +57,18 @@ State ReadState(std::istringstream& row) {
 void Check(EditorControl* editor, State state) {
     auto expected = Unhex(state.bytes);
     // The captured formatter turns this media condition into an and() function.
-    // Keep the historical bytes frozen and account for the one required space.
+    // Pretty also splits the nested :not() pseudo-class. Keep captures frozen.
     if (expected.starts_with("@media screen and(min-width:")) {
         const auto gap = expected.find('(');
         expected.insert(gap, 1, ' ');
         if (state.anchor > static_cast<intptr_t>(gap)) ++state.anchor;
         if (state.caret > static_cast<intptr_t>(gap)) ++state.caret;
+        if (const auto selector = expected.find("a: not([class]):hover"); selector != std::string::npos) {
+            const auto space = selector + 2;
+            expected.erase(space, 1);
+            if (state.anchor > static_cast<intptr_t>(space)) --state.anchor;
+            if (state.caret > static_cast<intptr_t>(space)) --state.caret;
+        }
     }
     const auto actual = TestEditor::Text(editor);
     if (actual != expected) std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", expected, actual);
@@ -298,6 +304,13 @@ public:
                     const auto input = "a { width: calc(" + expression + "); color: red; }";
                     CheckCssSpacing(frame, input, [sign](const std::string& text) {
                         return text.contains(std::string(" ") + sign + " ");
+                    });
+                }
+                for (const auto* selector : {"a:hover", "a:not(.off)", "button:focus-visible", "a   :hover"}) {
+                    const auto input = std::string("@media print { ") + selector + " { color: red; } }";
+                    CheckCssSpacing(frame, input, [selector](const std::string& text) {
+                        return text.contains(selector) ||
+                               (std::string_view(selector) == "a   :hover" && text.contains("a :hover"));
                     });
                 }
                 bool selectorsCorrect = true;

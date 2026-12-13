@@ -46,8 +46,10 @@ empty main selections, read-only and tabs. The receipt is adjacent to the TSV.
 
 The captured media query loses the space between `and` and `(`, turning the
 keyword into a function token. Both formatters retain this separator, including
-at partial selection boundaries. The replay adds the required space to the
-expected output and adjusts selection offsets without changing the capture.
+at partial selection boundaries. Pretty also keeps the nested selector
+`a:not([class]):hover` intact where the original inserts a space after the
+first colon. The replay accounts for these two spaces and their effects on
+selection offsets without changing the capture.
 
 The companion file fixture captures 46 original UTF-8/BOM, UTF-16LE/BE BOM,
 GBK, Big5, Windows-1252, save/reopen and explicit equal-length no-op cases.

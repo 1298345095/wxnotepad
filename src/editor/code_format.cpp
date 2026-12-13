@@ -105,6 +105,54 @@ struct FormattingEdges {
     int afterStyle = 0;
 };
 
+// Inside a block the CSS lexer can classify "a:hover" as a property and
+// value. A following rule block distinguishes this from a declaration.
+void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& packed, size_t length,
+                             FormattingEdges& edges) {
+    using enum Scintilla::Message;
+    const std::string_view text(packed.data() + length + 1, length);
+    if (edges.after != ':' && !text.contains(':')) return;
+    bool selector = false;
+    size_t parentheses = 0;
+    const auto inspect = [&](int ch, int style, int next) {
+        if (style != SCE_CSS_OPERATOR) return style;
+        if (ch == '{' || ch == '}' || ch == ';') {
+            selector = ch == '{';
+            parentheses = 0;
+        } else if (ch == ')') {
+            ++parentheses;
+        } else if (ch == '(' && parentheses) {
+            --parentheses;
+        } else if (ch == ':' && selector && !parentheses && (IsDefaultWordCharacter(next) || next == '-')) {
+            return SCE_CSS_PSEUDOCLASS;
+        }
+        return style;
+    };
+    // A partial selection can end in the space before the pseudo-class.
+    if (edges.after >= 0) {
+        const auto lineEnd = editor.Send(GetLineEndPosition, editor.Send(LineFromPosition, end));
+        if (lineEnd > end + 1) {
+            const auto tailLength = lineEnd - end - 1;
+            const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, end + 1, tailLength));
+            std::string_view suffix(bytes, static_cast<size_t>(tailLength));
+            while (!suffix.empty()) {
+                const auto pos = suffix.find_last_of("{};()");
+                if (pos == suffix.npos) break;
+                inspect(suffix[pos], static_cast<int>(editor.Send(GetStyleIndexAt, end + 1 + pos)), 0);
+                suffix = suffix.substr(0, pos);
+            }
+        }
+        edges.afterStyle = inspect(edges.after, edges.afterStyle, static_cast<int>(editor.Send(GetCharAt, end + 1)));
+    }
+    int next = edges.after;
+    for (size_t pos = length; pos > 0;) {
+        --pos;
+        const auto ch = static_cast<unsigned char>(text[pos]);
+        packed[pos] = static_cast<char>(inspect(ch, packed[pos], next));
+        next = ch;
+    }
+}
+
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
@@ -636,7 +684,9 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         // CSS needs the next token's style to distinguish a pseudo-class
         // from a property colon, including before the first paint.
         const bool hasSuffix = end < Send(GetLength);
-        Send(Colourise, 0, syntax.lexer == SCLEX_CSS && hasSuffix ? end + 1 : end);
+        const auto styleEnd =
+            syntax.lexer == SCLEX_CSS && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
+        Send(Colourise, 0, styleEnd);
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
@@ -656,6 +706,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
                 edges.afterStyle = static_cast<int>(Send(GetStyleIndexAt, end));
             }
         }
+        if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
         if (command == CodeFormatting::Compress) {
             result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
