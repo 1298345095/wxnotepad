@@ -5,6 +5,8 @@
 
 // Some Notepad4 commands reposition the selection even when read-only protection rejects the edit.
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret);
+void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::string_view prefix,
+                      std::string_view suffix);
 void RepairJoinedLineEndings(EditorControl& editor);
 inline void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount) {
     if (editor.Send(Scintilla::Message::GetLineCount) < previousLineCount) RepairJoinedLineEndings(editor);
