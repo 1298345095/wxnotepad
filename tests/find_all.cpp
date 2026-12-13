@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/window_request.h"
 #include "editor/editor_control.h"
 #include "search/search_session.h"
 #include "document/document_session.h"
@@ -174,6 +175,20 @@ public:
                 run();
                 Require((editor->Send(Message::MarkerGet, 0) & 1) && (editor->Send(Message::MarkerGet, 1) & 1),
                         "Find All bookmarks each matched line");
+                const auto saveFind = frame->GetMenuBar()->FindMenuItem("Search", "Save Find Text");
+                Command(frame, saveFind);
+                NativePaint::Complete(editor);
+                Require(result->GetLabel() == "3 matches" && marked(0), "saving the same query retains its matches");
+                query->SetValue("on");
+                run();
+                query->SetValue("draft");
+                Command(frame, saveFind);
+                NativePaint::Complete(editor);
+                Require(query->GetValue() == "draft" && result->GetLabel().empty() && !marked(0) &&
+                            (editor->Send(Message::MarkerGet, 0) & 1),
+                        "saving a different selection clears stale matches but retains the draft and bookmarks");
+                query->SetValue("one");
+                run();
                 Toggle(regex, true);
                 query->SetValue("[");
                 Require(marked(0) && result->GetLabel() == "3 matches", "draft edits keep the submitted results");
@@ -235,6 +250,14 @@ public:
                 NativePaint::Complete(editor);
                 Require(result->GetLabel() == "Invalid regular expression" && !marked(0),
                         "invalid patterns clear markings and retain error feedback across editor UI updates");
+                WindowRequest request;
+                request.search = StartupSearch{"one"};
+                Require(frame->ReceiveWindowRequest(request) == OpenStatus::Opened, "receive a search without a file");
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty() && query->GetValue() == "(",
+                        "a forwarded search clears the old regex error without changing the open draft");
+                run();
+                Require(result->GetLabel() == "Invalid regular expression", "the draft can be resubmitted");
                 editor->Send(Message::InsertText, 0, reinterpret_cast<intptr_t>("!"));
                 NativePaint::Complete(editor);
                 Require(result->GetLabel().empty(), "document edits clear stale invalid-pattern feedback");

@@ -62,17 +62,15 @@ bool EditorFrame::NewWindow() {
 void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) {
     using Scintilla::Message;
     if (request.query.empty() || editor_->Send(Message::GetLength) == 0) return;
-    auto search = search_.Request();
-    search.query = request.query;
-    search.options.regularExpression = request.regularExpression;
+    auto options = search_.Request().options;
+    options.regularExpression = request.regularExpression;
     if (request.regularExpression)
-        search.options.boostRegex = search.preferBoostRegex;
+        options.boostRegex = search_.Request().preferBoostRegex;
     else {
-        search.options.dotAll = false;
-        if (request.transformBackslashes) search.options.transformBackslashes = true;
+        options.dotAll = false;
+        if (request.transformBackslashes) options.transformBackslashes = true;
     }
-    search_.Configure(std::move(search));
-    search_.SeedFindText(request.query);
+    search_.SeedFindText(request.query, options);
     if (!jumped) editor_->Send(Message::GotoPos, request.backward ? editor_->Send(Message::GetLength) : 0);
     auto result = search_.Find(request.backward ? SearchDirection::Backward : SearchDirection::Forward);
     // Original startup EditFindNext/Prev reports an invalid expression through

@@ -102,7 +102,9 @@ EditorFrame::EditorFrame(SettingsStore* settings, std::optional<bool> alwaysOnTo
       alwaysOnTopOverride_(alwaysOnTopOverride), indentation_(Preferences().indentation), wordWrap_(*editor_),
       document_(*editor_, Preferences().encoding, DetectionOptions(Preferences()), Preferences().autoSave),
       fileWatchingOptions_(Preferences().fileWatching),
-      fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_) {
+      fileChangeMonitor_(*this, [this] { return HandleFileChange(); }), search_(*editor_, [this] {
+          if (findDialog_) findDialog_->ClearSearchResults();
+      }) {
 #ifdef __WXGTK__
     creatingNativeFrame_ = false;
     InitializeInitialWindowPosition();
