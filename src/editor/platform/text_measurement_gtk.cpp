@@ -1,5 +1,6 @@
 #include "editor/platform/text_measurement.h"
 #include "core_headers.h"
+#include "utf8_scalar.h"
 #include "editor/display_units.h"
 #include "editor/platform/native_drawing_error.h"
 #include <wx/dc.h>
@@ -119,20 +120,25 @@ Characters Decode(std::string_view text, bool utf8) {
         throw std::length_error("Pango text measurement exceeds its native length limit");
     Characters characters;
     if (utf8) {
-        // wxString::FromUTF8 rejects invalid input and preserves embedded NULs.
         // Validate each NUL-delimited piece because GLib's bounded validator
         // treats an embedded NUL as invalid UTF-8.
         for (size_t start = 0; start < text.size();) {
             const auto nul = text.find('\0', start);
             const auto end = nul == std::string_view::npos ? text.size() : nul;
             const auto length = static_cast<gssize>(end - start);
-            if (!g_utf8_validate(text.data() + start, length, nullptr)) return {};
+            if (!g_utf8_validate(text.data() + start, length, nullptr)) {
+                characters.text = WindowsUtf8::ReplaceInvalid(text);
+                characters.count =
+                    static_cast<size_t>(std::count_if(characters.text.begin(), characters.text.end(),
+                                                      [](unsigned char ch) { return (ch & 0xc0) != 0x80; }));
+                break;
+            }
             characters.count += static_cast<size_t>(g_utf8_strlen(text.data() + start, length));
             if (nul == std::string_view::npos) break;
             ++characters.count;
             start = end + 1;
         }
-        characters.text.assign(text);
+        if (characters.text.empty()) characters.text.assign(text);
     } else {
         // wxString::From8BitData maps each byte directly to its Latin-1 value.
         characters.count = text.size();
@@ -557,10 +563,7 @@ void TextMeasurement::MeasureWidths(const MeasurementFont& font, std::string_vie
     size_t character = 0;
     size_t cursorExtent = 0;
     for (size_t byte = 0; byte < text.size();) {
-        const unsigned char lead = text[byte];
-        size_t length = 1;
-        if (utf8 && lead >= 0xc0) length = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-        length = std::min(length, text.size() - byte);
+        const auto length = utf8 ? WindowsUtf8::ReadScalar(text.substr(byte)).consumed : 1;
         ++character;
         size_t extent = character - 1;
         if (!cursorPositions.empty()) {
