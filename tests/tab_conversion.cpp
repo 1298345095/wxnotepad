@@ -218,7 +218,6 @@ void Protection(EditorFrame* frame) {
     std::puts("PASS: no-change, empty/rectangular guard order, feedback, pending redo and literal read-only selection "
               "repair");
 }
-#ifdef __WXMSW__
 void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -248,8 +247,20 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     const bool wrap = check("é X", 0, "é\nX", [&] { editor.WrapToColumn(3); });
     const bool next = check("X é", 2, "X\né", [&] { editor.WrapToColumn(3); });
     Require(spaces && tabs && wrap && next, "native text sets tab stops and both word widths without rewriting bytes");
+
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const bool expand = check("\x81@\tX", 0, "\x81@   X", [&] { editor.TabsToSpaces(); });
+    const bool compress = check("\x81@   X", 0, "\x81@\tX", [&] { editor.SpacesToTabs(); });
+    const bool firstWord = check("\x81@ X", 0, "\x81@ X", [&] { editor.WrapToColumn(3); });
+    const bool lastWord = check("X \x81@", 2, "X \x81@", [&] { editor.WrapToColumn(3); });
+    Require(expand && compress && firstWord && lastWord, "one GBK pair occupies one column in either word");
 }
 
+#ifdef __WXMSW__
 void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -309,11 +320,6 @@ void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path&
         check(prefix);
         editor.Send(Undo);
     }
-    EditorCoreObservation::SetNativeText(editor, "\x81@\tX", {{0, 2}});
-    editor.Send(SelectAll);
-    editor.TabsToSpaces();
-    Require(TestEditor::Text(&editor) == "\x81@   X" && *editor.RawNativeBytes() == NativeByteRanges{{0, 2}},
-            "one GBK double-byte character occupies one UTF-16 column");
 }
 #endif
 void SavedBytes(EditorFrame* frame) {
@@ -365,8 +371,8 @@ void SavedBytes(EditorFrame* frame) {
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == fixture.after,
                 "one Redo and Save restore independent converted bytes");
     }
-#ifdef __WXMSW__
     CheckNativeColumns(frame, directory / "native-columns.txt");
+#ifdef __WXMSW__
     CheckNativeWhitespaceEdits(frame, directory / "raw.txt");
 #endif
     std::filesystem::remove_all(directory);
