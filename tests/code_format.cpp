@@ -272,6 +272,28 @@ public:
                     }
                 }
                 Require(correct, "JavaScript compression preserves numeric and regular expression token boundaries");
+                for (const auto& sample : {
+                         Compression{"const[   value = 1 ];", "const value=1;"},
+                         Compression{"const[/**/]value = 1;", "const value = 1;"},
+                         Compression{"a +[/**/]+b;", "a + +b;"},
+                         Compression{"[const n = 12  ].toString();", "const n=12 .toString();"},
+                         Compression{"const n = a /[   /b/.test(s) ];", "const n = a / /b/.test(s);"},
+                         Compression{"const[  \n  ]name = 42;", "const\nname = 42;"},
+                     }) {
+                    std::string source(sample.source);
+                    const auto start = source.find('[');
+                    const auto end = source.find(']') - 1;
+                    source.erase(start, 1);
+                    source.erase(end, 1);
+                    TestEditor::ResetStream(frame->Editor(), source.c_str(), end, start);
+                    NativeSearch::Command(frame, command);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != sample.expected)
+                        std::println(stderr, "Compressed <{}>, expected <{}>", actual, sample.expected);
+                    Require(actual == sample.expected, "partial compression preserves JavaScript separators");
+                    frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == source, "one Undo restores the selected source");
+                }
                 CapturedFiles(frame);
                 CapturedCommands(frame);
                 result_ = 0;

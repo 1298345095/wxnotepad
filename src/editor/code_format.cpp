@@ -412,8 +412,22 @@ bool KeepJavaScriptSpace(int previousStyle, int previous, int next) {
     return previousStyle == SCE_JS_REGEX && IsDefaultWordCharacter(next);
 }
 
+bool KeepJavaScriptEdgeSpace(int previousStyle, int previous, int next) {
+    // The tokens on either side of a selected comment can both be outside
+    // the range. Neither is available to the ordinary style-transition check.
+    const auto word = [](int ch) { return ch == '$' || IsDefaultWordCharacter(ch); };
+    return (word(previous) && word(next)) || (previous == next && (next == '+' || next == '-')) ||
+           KeepJavaScriptSpace(previousStyle, previous, next);
+}
+
+struct CompressionEdges {
+    int before = -1;
+    int beforeStyle = SCE_JS_DEFAULT;
+    int after = -1;
+};
+
 std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
-                              bool startsDocument, bool endsDocument) {
+                              CompressionEdges edges) {
     auto* styledText = packed.data();
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
@@ -428,7 +442,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             // Removing a line terminator (even in a block comment) can change
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
-            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || !startsDocument) &&
+            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || edges.before >= 0) &&
                 (!index || std::string_view(";{([,:").find(static_cast<char>(chPrev)) == std::string_view::npos))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             stylePrev = style;
@@ -450,7 +464,8 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             pendingBreak = {};
         } else if ((spaceOption & SpaceOption_SpaceBefore) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
-                    KeepJavaScriptSpace(tokenStyle, chPrev, ch))) {
+                    (index ? KeepJavaScriptSpace(tokenStyle, chPrev, ch)
+                           : offset && KeepJavaScriptEdgeSpace(edges.beforeStyle, edges.before, ch)))) {
             styledText[index++] = ' ';
         }
         tokenStyle = style;
@@ -462,9 +477,14 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         }
         stylePrev = style;
     }
-    if (!endsDocument && !pendingBreak.empty()) {
+    if (edges.after >= 0 && !pendingBreak.empty()) {
         pendingBreak.copy(styledText + index, pendingBreak.size());
         index += pendingBreak.size();
+    } else if (syntax.lexer == SCLEX_JAVASCRIPT && edges.after >= 0 &&
+               stylePrev <= syntax.original.commentStyleMarker &&
+               KeepJavaScriptEdgeSpace(index ? tokenStyle : edges.beforeStyle, index ? chPrev : edges.before,
+                                       edges.after)) {
+        styledText[index++] = ' ';
     }
     return {styledText, index};
 }
@@ -492,7 +512,15 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string_view result;
         bool changed = false;
         if (command == CodeFormatting::Compress) {
-            result = CompressCode(packed, textLength, syntax, start == 0, end == Send(GetLength));
+            CompressionEdges edges;
+            if (syntax.lexer == SCLEX_JAVASCRIPT) {
+                if (start > 0) {
+                    edges.before = static_cast<int>(Send(GetCharAt, start - 1));
+                    edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));
+                }
+                if (end < Send(GetLength)) edges.after = static_cast<int>(Send(GetCharAt, end));
+            }
+            result = CompressCode(packed, textLength, syntax, edges);
             changed = result.size() < textLength;
         } else {
             CodePretty(output, syntax, packed.data(), textLength, *this);
