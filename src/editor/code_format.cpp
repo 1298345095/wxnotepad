@@ -85,12 +85,16 @@ bool IsCssMathSign(int ch, int style) {
     return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
 }
 
+bool CssValuesWouldMerge(int previous, int next) {
+    return IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-');
+}
+
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
     // Either side of a binary + or - may be outside a partial selection.
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
     // AddStyleSeparator cannot see the token outside a selection. Keep
     // separate values such as "1px solid" and "10px -2px" at either edge.
-    if (IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-')) return true;
+    if (CssValuesWouldMerge(previous, next)) return true;
     // Joining a condition keyword or container name with '(' creates a function token.
     if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     // Whitespace between simple selectors is itself a combinator. A comment
@@ -620,8 +624,14 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     int tokenStyle = SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
-        return cssSpace &&
-               KeepCssSpace(index ? chPrev : edges.before, index ? tokenStyle : edges.beforeStyle, next, style);
+        if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
+        const auto previous = index ? chPrev : edges.before;
+        const auto previousStyle = index ? tokenStyle : edges.beforeStyle;
+        if (cssSpace) return KeepCssSpace(previous, previousStyle, next, style);
+        // A removed comment can separate values even without whitespace.
+        // It does not turn a compound selector such as a/**/.b into a descendant.
+        return previousStyle > syntax.original.commentStyleMarker && style > syntax.original.commentStyleMarker &&
+               CssValuesWouldMerge(previous, next);
     };
     const auto needsSeparator = [&](int next, bool atEdge) {
         const auto previous = index ? chPrev : edges.before;
