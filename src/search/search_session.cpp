@@ -305,6 +305,17 @@ void SearchSession::RestoreHistory(std::vector<wxString> find, std::vector<wxStr
 }
 
 void SearchSession::Remember(bool replacement) {
+    if (request_.query.empty()) return;
+    // History is optional. A failed allocation must not leave the submitted
+    // replacement using the previous request's initialization or empty flag.
+    hasFindText_ = true;
+    replacementPrepared_ = replacementPrepared_ || request_.options != SearchOptions{};
+    if (replacement) {
+        lastReplaceEmpty_ = request_.replacement.empty();
+        replacementInitialized_ = true;
+        replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
+    }
+
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
     const auto add = [](std::vector<wxString>& history, const wxString& text) {
@@ -312,21 +323,18 @@ void SearchSession::Remember(bool replacement) {
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        const auto escaped = EscapeFindText(text).text;
+        auto escaped = EscapeFindText(text).text;
         std::erase(history, escaped);
-        history.insert(history.begin(), escaped);
+        history.insert(history.begin(), std::move(escaped));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
     };
-    if (!request_.query.empty()) {
-        hasFindText_ = true;
-        replacementPrepared_ = replacementPrepared_ || request_.options != SearchOptions{};
+    try {
         add(recentFind_, request_.query);
-        if (replacement) {
-            add(recentReplace_, request_.replacement);
-            lastReplaceEmpty_ = request_.replacement.empty();
-            replacementInitialized_ = true;
-            replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
-        }
+        if (replacement) add(recentReplace_, request_.replacement);
+    } catch (const std::bad_alloc&) {
+        editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    } catch (const std::length_error&) {
+        editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
     }
 }
 
@@ -342,7 +350,11 @@ FindAllResult SearchSession::FindAll(bool selectAll) {
     using enum FindStatus;
     using Scintilla::Message;
     auto query = QueryBytes();
-    if (!query) return {Failed};
+    if (!query) {
+        // A previous count would overwrite the failure on the next UI update.
+        if (MatchCount()) editor_.Occurrences().Clear();
+        return {Failed};
+    }
     if (query->empty()) return {EmptyQuery};
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
     const bool multiline =

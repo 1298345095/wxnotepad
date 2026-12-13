@@ -4,6 +4,7 @@
 #include "document_load.h"
 #include "document_files.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "search/search_session.h"
 #include <wx/wx.h>
 #include <wx/filename.h>
@@ -375,7 +376,16 @@ void SearchPreparationFailures(EditorControl& editor) {
     };
     search.Configure({wxString::FromUTF8(payload), "x", {}, false});
     reject("find", [&] { return search.Find(SearchDirection::Forward).status == FindStatus::Failed; });
-    reject("select all", [&] { return search.FindAll(true).status == FindStatus::Failed; });
+    for (const bool select : {false, true}) {
+        search.Configure({"one", "", {}, false});
+        Require(search.FindAll().count == 2 && editor.Send(IndicatorValueAt, EditorIndicator::Occurrence, 0),
+                "seed a successful search before failing the next query");
+        search.Configure({wxString::FromUTF8(payload), "x", {}, false});
+        reject(select ? "select all" : "find all", [&] {
+            return search.FindAll(select).status == FindStatus::Failed && !search.MatchCount() &&
+                   !editor.Occurrences().Pending() && !editor.Send(IndicatorValueAt, EditorIndicator::Occurrence, 0);
+        });
+    }
     const auto rejectedRange = [](ReplaceAllResult result) {
         return result.status == ReplaceAllStatus::EditFailed && !result.changed && !result.count;
     };
@@ -387,6 +397,33 @@ void SearchPreparationFailures(EditorControl& editor) {
     });
     reject("replace all", [&] { return rejectedRange(search.ReplaceAll()); });
     reject("replace selection", [&] { return rejectedRange(search.ReplaceInSelection()); });
+    for (size_t skip : {0, 1}) {
+        SearchSession history(editor);
+        history.Configure({"one", "two", {}, false});
+        history.RestoreHistory({}, {}, true);
+        editor.Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool injected = false;
+        bool escaped = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(
+                CompletionAllocationFault::ByteVectorAllocationSize(sizeof(wxString)), skip);
+            try {
+                history.Remember(true);
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || escaped || history.LastReplaceEmpty() || !history.ReplacementInitialized() ||
+            editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::BadAlloc)) {
+            std::fprintf(stderr, "History allocation %zu: injected=%d escaped=%d\n", skip, injected, escaped);
+            safe = false;
+        }
+        history.Remember(true);
+        Require(history.RecentFind() == std::vector<wxString>{"one"} &&
+                    history.RecentReplace() == std::vector<wxString>{"two"},
+                "a later submission can retry either history entry");
+    }
     Require(safe && search.ReplaceInSelection().count == 1 && Text(editor) == payload + " one",
             "failed search preparation preserves the selection and Redo and permits retry");
 }
