@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -98,13 +98,18 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
 
     auto action = CommentAction::None;
     const std::string padded = std::string(prefix) + (spaceAfterComment ? " " : "");
-    Send(Message::BeginUndoAction);
-    for (auto line = firstLine; line <= lastLine; ++line)
-        ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
-                          spaceAfterComment, requireBoundary, action);
     // Pinned EditToggleLineComments records Redo before expanding the
     // visible selection to whole lines.
-    Send(Message::EndUndoAction);
+    {
+        constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+        Send(Message::SetStatus, ok);
+        const TargetEditGroup group(*this);
+        for (auto line = firstLine; line <= lastLine; ++line) {
+            ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
+                              spaceAfterComment, requireBoundary, action);
+            if (Send(Message::GetStatus) != ok) return true;
+        }
+    }
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
         const auto end = Send(Message::PositionFromLine, lastLine + 1);

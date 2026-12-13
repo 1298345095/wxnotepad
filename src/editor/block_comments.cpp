@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
@@ -101,10 +101,8 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
-        Send(Message::BeginUndoAction);
-        Send(Message::DeleteRange, end, closing.chrgText.cpMax - end);
-        Send(Message::DeleteRange, start, opening.chrgText.cpMax - start);
-        Send(Message::EndUndoAction);
+        const TargetEditGroup group(*this);
+        if (DeleteTextRange(*this, end, closing.chrgText.cpMax)) DeleteTextRange(*this, start, opening.chrgText.cpMax);
         return true;
     }
     return enclose();

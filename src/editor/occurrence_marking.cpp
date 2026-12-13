@@ -292,8 +292,11 @@ void OccurrenceMarking::Continue() {
         if (index && (flags_ & SelectMatches)) IgnoreCurrentSelectionUpdate();
         index = 0;
     };
-    // Other commands can set a failure status between timer slices.
-    editor_.Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
+    // A background scan needs a clean search status, but must not erase
+    // the result of the command that changed the selection or ran between slices.
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    const auto previousStatus = wasPending || !(flags_ & FromFindAll) ? editor_.Send(Message::GetStatus) : ok;
+    editor_.Send(Message::SetStatus, ok);
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
@@ -332,6 +335,8 @@ void OccurrenceMarking::Continue() {
             break;
     }
     mark();
+    if (previousStatus != ok && editor_.Send(Message::GetStatus) == ok)
+        editor_.Send(Message::SetStatus, previousStatus);
     stop = std::max(stop, position);
     pending_ = stop < length;
     if (pending_) {

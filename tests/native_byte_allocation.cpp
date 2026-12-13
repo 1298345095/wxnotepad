@@ -6,6 +6,7 @@
 #include "editor/platform/native_encoding.h"
 #include "editor/latex_input.h"
 #include <ScintillaStructures.h>
+#include <SciLexer.h>
 #include <cstdio>
 #include <exception>
 
@@ -332,7 +333,7 @@ NativeByteRanges AppendRawRuns(std::string& original) {
 }
 
 void CheckRejectedCommands(EditorControl& editor) {
-    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n";
+    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
     const auto raw = AppendRawRuns(original);
     bool retained = true;
     const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke,
@@ -372,6 +373,19 @@ void CheckRejectedCommands(EditorControl& editor) {
     Require(alignment == AlignmentResult::EditFailed, "failed line replacement interrupts left alignment");
     check("right alignment", last, first + 1, [&] { alignment = editor.AlignLines(AlignmentMode::Right); });
     Require(alignment == AlignmentResult::EditFailed, "failed indentation interrupts right alignment");
+    const auto comments = static_cast<intptr_t>(original.find("// one"));
+    const auto block = static_cast<intptr_t>(original.find("/* body */"));
+    check("add line comments", first + 1, last, [&] { editor.ToggleLineComments("//", true); });
+    check("remove line comments", block, comments + 1, [&] { editor.ToggleLineComments("//", true); });
+    const auto lexer = editor.Send(GetLexer);
+    editor.Send(SetLexer, SCLEX_CPP);
+    check("remove block comment", block + 3, block + 7, [&] {
+        editor.Send(Colourise, 0, -1);
+        const auto style = editor.Send(GetStyleIndexAt, block + 3);
+        Require(style > 0, "the current lexer identifies the comment body");
+        editor.ToggleBlockComments("/*", "*/", static_cast<int>(style));
+    });
+    editor.Send(SetLexer, lexer);
     check("strip leading", first, last, [&] { editor.StripLeadingBlanks(); });
     check("strip trailing", last, first, [&] { editor.StripTrailingBlanks(); });
     check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });

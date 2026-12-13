@@ -203,13 +203,18 @@ void CheckPendingSelection(EditorControl* editor) {
         editor->FlushPendingUIUpdate();
         Require(marks.Pending() && !marks.MatchCount(), "the first slice precedes the selected word");
     };
+    constexpr auto outside = std::to_underlying(Scintilla::Status::OutsideDocument);
+    editor->Send(SetStatus, outside);
     start();
+    Require(editor->Send(GetStatus) == outside, "automatic marking preserves a preceding command failure");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor->Send(SetSel, prefixBytes, prefixBytes);
     editor->FlushPendingUIUpdate();
     Require(!marks.Pending(), "collapsing a selection cancels the unfinished scan before its first match");
     start();
     editor->Send(AppendText, 4, reinterpret_cast<intptr_t>("late"));
     editor->FlushPendingUIUpdate();
+    editor->Send(SetStatus, outside);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (marks.Pending() && std::chrono::steady_clock::now() < deadline) {
         wxYield();
@@ -218,6 +223,8 @@ void CheckPendingSelection(EditorControl* editor) {
     Require(!marks.Pending() && marks.MatchCount() == 2 && editor->Send(IndicatorValueAt, 8, prefixBytes) &&
                 editor->Send(IndicatorValueAt, 8, prefixBytes + 5),
             "an edit while the first match is pending restarts automatic marking");
+    Require(editor->Send(GetStatus) == outside, "timer slices preserve intervening command failures");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor->Send(SetSavePoint);
 }
 
