@@ -4,11 +4,15 @@
 #include <wx/window.h>
 #include <wx/utils.h>
 #include <gtk/gtk.h>
+#include <gdk/gdkwayland.h>
+#include <new>
 #include <array>
 #include <string>
 #include <utility>
 
 namespace {
+constexpr auto DropRevisionKey = "wxnotepad-drop-revision";
+
 GdkAtom FileTarget() {
     return gdk_atom_intern_static_string("text/uri-list");
 }
@@ -84,40 +88,54 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                 gtk_drag_finish(context, FALSE, FALSE, time);
                 return TRUE;
             }
+            // Requests can outlive the current document. Keep each stamp
+            // with its transfer, even if another drop starts before delivery.
+            if (target != FileTarget()) {
+                auto* revision = new (std::nothrow) uint64_t(editor.callbacks_.documentRevision());
+                if (!revision) {
+                    editor.callbacks_.clearFeedback();
+                    gtk_drag_finish(context, FALSE, FALSE, time);
+                    return TRUE;
+                }
+                g_object_set_data_full(
+                    G_OBJECT(context), DropRevisionKey, revision,
+                    +[](gpointer value) { delete static_cast<uint64_t*>(value); });
+            }
             gtk_drag_get_data(widget, context, target, time);
             return TRUE;
         }),
         this);
-    g_signal_connect(widget, "drag-data-received",
-                     G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint,
-                                    guint time, gpointer value) {
-                         auto& editor = *static_cast<GtkTextDragDrop*>(value);
-                         editor.callbacks_.clearFeedback();
-                         if (gtk_selection_data_get_target(data) == FileTarget()) {
-                             auto** uris = gtk_selection_data_get_uris(data);
-                             auto* filename =
-                                 uris && uris[0] ? g_filename_from_uri(uris[0], nullptr, nullptr) : nullptr;
-                             const bool accepted = filename != nullptr;
-                             if (accepted) editor.callbacks_.dropFile(wxConvFileName->cMB2WX(filename));
-                             g_free(filename);
-                             g_strfreev(uris);
-                             gtk_drag_finish(context, accepted, FALSE, time);
-                             return;
-                         }
-                         auto* text = gtk_selection_data_get_text(data);
-                         const auto action = gdk_drag_context_get_selected_action(context);
-                         bool accepted = text && *text && !editor.callbacks_.readOnly() &&
-                                         (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
-                         if (accepted) {
-                             accepted = editor.callbacks_.dropText(x, y, reinterpret_cast<const char*>(text),
-                                                                   action == GDK_ACTION_MOVE);
-                         }
-                         g_free(text);
-                         // Native GTK peers rely on the delete request after a successful
-                         // move; the original core handles deletion for our own source.
-                         gtk_drag_finish(context, accepted, accepted && action == GDK_ACTION_MOVE, time);
-                     }),
-                     this);
+    g_signal_connect(
+        widget, "drag-data-received",
+        G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint, guint time,
+                       gpointer value) {
+            auto& editor = *static_cast<GtkTextDragDrop*>(value);
+            editor.callbacks_.clearFeedback();
+            if (gtk_selection_data_get_target(data) == FileTarget()) {
+                auto** uris = gtk_selection_data_get_uris(data);
+                auto* filename = uris && uris[0] ? g_filename_from_uri(uris[0], nullptr, nullptr) : nullptr;
+                const bool accepted = filename != nullptr;
+                if (accepted) editor.callbacks_.dropFile(wxConvFileName->cMB2WX(filename));
+                g_free(filename);
+                g_strfreev(uris);
+                gtk_drag_finish(context, accepted, FALSE, time);
+                return;
+            }
+            auto* text = gtk_selection_data_get_text(data);
+            const auto action = gdk_drag_context_get_selected_action(context);
+            const auto* revision = static_cast<const uint64_t*>(g_object_get_data(G_OBJECT(context), DropRevisionKey));
+            bool accepted = text && *text && revision && *revision == editor.callbacks_.documentRevision() &&
+                            !editor.callbacks_.readOnly() && (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
+            if (accepted) {
+                accepted =
+                    editor.callbacks_.dropText(x, y, reinterpret_cast<const char*>(text), action == GDK_ACTION_MOVE);
+            }
+            g_free(text);
+            // Native GTK peers rely on the delete request after a successful
+            // move; the original core handles deletion for our own source.
+            gtk_drag_finish(context, accepted, accepted && action == GDK_ACTION_MOVE, time);
+        }),
+        this);
 }
 
 GtkTextDragDrop::~GtkTextDragDrop() {
@@ -143,7 +161,11 @@ wxDragResult GtkTextDragDrop::Start(std::string_view text) {
     const auto endHandler =
         g_signal_connect(widget, "drag-end", G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gpointer value) {
                              auto& transfer = *static_cast<Transfer*>(value);
-                             if (!transfer.failed) {
+                             // X11 can finish a rejected Move without drag-failed.
+                             // Wayland reports rejection via drag-failed and does not
+                             // set the X11 drop-success flag even for successful moves.
+                             if (!transfer.failed && (GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()) ||
+                                                      gdk_drag_drop_succeeded(context))) {
                                  const auto action = transfer.operation ? transfer.operation
                                                                         : gdk_drag_context_get_selected_action(context);
                                  if (action == GDK_ACTION_MOVE)

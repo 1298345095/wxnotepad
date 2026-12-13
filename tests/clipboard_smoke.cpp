@@ -35,6 +35,7 @@
 #include <utility>
 #ifdef __WXMSW__
 #include <windows.h>
+#include <wx/dnd.h>
 #endif
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
@@ -2271,6 +2272,40 @@ private:
     bool onRelease_;
 };
 
+#ifdef __WXMSW__
+void CheckDeferredOleDrop(EditorControl* editor) {
+    using enum Scintilla::Message;
+    auto* target = editor->GetDropTarget();
+    bool retained = true;
+    for (const bool protect : {false, true}) {
+        TestEditor::ResetStream(editor, "left right");
+        auto callback = std::make_shared<std::function<void()>>();
+        DeferredText data(callback);
+        bool rendered = false;
+        *callback = [&] {
+            rendered = true;
+            if (protect)
+                editor->Send(SetReadOnly, 1);
+            else
+                TestEditor::ResetStream(editor, "next draft");
+        };
+        // Supply the same IDataObject that wxIDropTarget passes to OnData.
+        target->MSWSetDataSource(data.GetInterface());
+        const auto action = target->OnData(50, 5, wxDragMove);
+        target->MSWSetDataSource(nullptr);
+        Require(rendered, "OLE requested delayed text for the drop");
+        if (action != wxDragNone || Text(editor) != (protect ? "left right" : "next draft") || editor->Send(CanUndo) ||
+            editor->Send(GetModify)) {
+            std::println(stderr, "OLE drop on {} target: <{}> action={}", protect ? "protected" : "replaced",
+                         Text(editor), static_cast<int>(action));
+            retained = false;
+        }
+        editor->Send(SetReadOnly, 0);
+    }
+    Require(retained, "a rejected OLE drop cannot request deletion of the source text");
+}
+#endif
+
 void CheckDeferredReads(EditorControl* editor) {
     using enum Scintilla::Message;
     bool retained = true;
@@ -2839,6 +2874,9 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckLineCutRelease(editor);
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
+#ifdef __WXMSW__
+            CheckDeferredOleDrop(editor);
+#endif
         }
     }
 }

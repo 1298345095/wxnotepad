@@ -27,6 +27,7 @@
 #elif defined(__WXGTK__)
 #include "native_key_helpers.h"
 #include <gtk/gtk.h>
+#include <gdk/gdkwayland.h>
 #endif
 
 namespace {
@@ -282,7 +283,8 @@ public:
                              // GTK's Wayland source can omit drag-data-delete across native
                              // processes. This peer host owns successful move deletion just
                              // as its Windows OLE host does, after native acknowledgement.
-                             if (!peer.failed_ && !peer.deleted_ && peer.operation_ == GDK_ACTION_MOVE)
+                             if (!peer.failed_ && !peer.deleted_ && peer.operation_ == GDK_ACTION_MOVE &&
+                                 GDK_IS_WAYLAND_DISPLAY(gdk_display_get_default()))
                                  peer.Remove(peer.sourceStart_, peer.sourceEnd_);
                              peer.dragging_ = false;
                              peer.sourceStage_ = "end";
@@ -319,7 +321,10 @@ public:
             GetConnectWidget(), "drag-data-get",
             G_CALLBACK(+[](GtkWidget* widget, GdkDragContext*, GtkSelectionData* data, guint, guint, gpointer value) {
                 auto& peer = *static_cast<NativePeer*>(value);
-                if (peer.files_.empty()) return;
+                if (peer.files_.empty()) {
+                    if (peer.renderText) peer.renderText();
+                    return;
+                }
                 if (gtk_selection_data_get_target(data) == gdk_atom_intern_static_string("text/uri-list")) {
                     std::vector<NativeUri> ownedUris;
                     std::vector<gchar*> uris;
@@ -387,6 +392,9 @@ public:
     bool delayFirstPress = false;
     wxDragResult result = wxDragNone;
     std::function<void()> changed;
+#ifdef __WXGTK__
+    std::function<void()> renderText;
+#endif
     bool IsDragging() const { return dragging_; }
     void PrintSourceState(FILE* output = stderr) const {
         std::print(output, "Peer source stage={} attempts={:d} dragging={:d}", sourceStage_, sourceAttempts_,
@@ -849,7 +857,9 @@ void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
                          }),
                          &delayed);
 #endif
-    Drag(frame, wxPoint(810, 10), At(editor, 5));
+    // Start at a distinct point within the selected text so two successive
+    // presses cannot turn into a double-click on the source widget.
+    Drag(frame, wxPoint(820, 10), At(editor, 5));
 #ifdef __WXGTK__
     g_signal_handler_disconnect(peer->GetConnectWidget(), delayHandler);
     Require(delayed, "incoming native move must exercise slow source initialization");
@@ -869,8 +879,75 @@ void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
             "native peer insertion must undo once to the save point");
     std::puts("PASS: read-only rejection and incoming Unicode/multiline native peer move");
 }
+#ifdef __WXGTK__
+void DeferredPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool protect : {false, true}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("left right"));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        peer->Assign("source");
+        bool rendered = false;
+        peer->renderText = [&] {
+            if (rendered) return;
+            rendered = true;
+            if (protect) {
+                editor->Send(SetReadOnly, 1);
+            } else {
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("next draft"));
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+            }
+        };
+        NativePaint::Complete(editor);
+        Drag(frame, wxPoint(protect ? 820 : 810, 10), At(editor, 5));
+        peer->WaitForSource();
+        peer->renderText = {};
+        Require(rendered, "peer rendered delayed text for the drop");
+        if (Text(editor) != (protect ? "left right" : "next draft") || editor->Send(CanUndo) ||
+            editor->Send(GetModify) || peer->CurrentValue() != "source") {
+            peer->PrintSourceState();
+            std::println(stderr, "drop on {} target: <{}> source: <{}>", protect ? "protected" : "replaced",
+                         Text(editor), peer->CurrentValue().utf8_string());
+            retained = false;
+        }
+        editor->Send(SetReadOnly, 0);
+    }
+    // Exercise the editor as the source too. The selected action is still
+    // Move after the receiver rejects the delayed text.
+    peer->Hide();
+    EditorControl receiver(frame);
+    receiver.SetSize(800, 0, 600, 700);
+    receiver.Send(SetText, 0, reinterpret_cast<intptr_t>("receiver"));
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+    editor->Send(SetSel, 0, 3);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto protectReceiver =
+        g_signal_connect(editor->GetConnectWidget(), "drag-data-get",
+                         G_CALLBACK(+[](GtkWidget*, GdkDragContext*, GtkSelectionData*, guint, guint, gpointer value) {
+                             static_cast<EditorControl*>(value)->Send(Scintilla::Message::SetReadOnly, 1);
+                         }),
+                         &receiver);
+    NativePaint::Complete(&receiver);
+    Drag(frame, At(editor, 1), wxPoint(850, 40));
+    g_signal_handler_disconnect(editor->GetConnectWidget(), protectReceiver);
+    Require(receiver.Send(GetReadOnly) && Text(&receiver) == "receiver", "receiver rejected delayed editor data");
+    if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify)) {
+        std::println(stderr, "editor deleted rejected text: <{}>", Text(editor));
+        retained = false;
+    }
+    receiver.Hide();
+    peer->Show();
+    NativePaint::Complete(editor);
+    Require(retained, "a stale or protected drop rejects the move and preserves the peer's text");
+}
+#endif
+
 void OutgoingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
     using enum Scintilla::Message;
+    peer->Assign({});
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("中😀\r\nline tail"));
     editor->Send(SetSel, 0, 13);
     editor->Send(EmptyUndoBuffer);
@@ -1223,6 +1300,9 @@ private:
                 // still report its action during the rejection handshake.
                 SelfDrags(frame, editor);
                 IncomingPeerDrags(frame, editor, peer);
+#ifdef __WXGTK__
+                DeferredPeerDrags(frame, editor, peer);
+#endif
                 OutgoingPeerDrags(frame, editor, peer);
                 NativeByteDrags(frame, editor);
                 DragScrollCancellation(frame, editor);

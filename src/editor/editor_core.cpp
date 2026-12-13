@@ -176,6 +176,7 @@ public:
     void OnLeave() override { editor_.ClearDropFeedback(); }
     bool OnDrop(wxCoord, wxCoord) override { return FilesOffered() || !editor_.pdoc->IsReadOnly(); }
     wxDragResult OnData(wxCoord x, wxCoord y, wxDragResult result) override {
+        const auto revision = editor_.window_.DocumentRevision();
         const auto action = OnDragOver(x, y, result);
         editor_.ClearDropFeedback();
         if (action == wxDragNone || !GetData()) return wxDragNone;
@@ -188,6 +189,8 @@ public:
             wxQueueEvent(editor_.window_.GetEventHandler(), event);
             return wxDragCopy;
         }
+        // OLE may dispatch other edits while the source renders its text.
+        if (editor_.window_.DocumentRevision() != revision || editor_.pdoc->IsReadOnly()) return wxDragNone;
         const auto& value = static_cast<wxTextDataObject*>(data->GetObject(data->GetReceivedFormat()))->GetText();
         const auto utf8 = value.ToUTF8();
         if (utf8.length() == 0) return wxDragNone;
@@ -381,7 +384,7 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
 #ifdef __WXGTK__
     gtkDragDrop_ = std::make_unique<GtkTextDragDrop>(
         window_, GtkTextDragDrop::Callbacks{
-                     [this] { return pdoc->IsReadOnly(); },
+                     [this] { return pdoc->IsReadOnly(); }, [this] { return window_.DocumentRevision(); },
                      [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
                      [this] { ClearDropFeedback(); },
                      [this](int x, int y, std::string_view text, bool move) { return DropTextAt(x, y, text, move); },

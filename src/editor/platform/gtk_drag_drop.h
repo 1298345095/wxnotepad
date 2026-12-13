@@ -4,6 +4,7 @@
 
 #ifdef __WXGTK__
 #include <wx/dnd.h>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -14,6 +15,7 @@ class GtkTextDragDrop final {
 public:
     struct Callbacks {
         std::function<bool()> readOnly;
+        std::function<uint64_t()> documentRevision;
         std::function<bool(int, int)> showFeedback;
         std::function<void()> clearFeedback;
         std::function<bool(int, int, std::string_view, bool)> dropText;
