@@ -138,6 +138,26 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
+    editor->Send(SetSel, 3, 3);
+    editor->Send(WordRightExtend);
+    TestEditor::RequireSelection(editor, 3, 9, "word right extends over both native characters and trailing spaces");
+    editor->Send(WordLeft);
+    TestEditor::RequireSelection(editor, 3, 3, "word left skips spaces before the complete GBK word");
+    editor->Send(SetSel, 1, 1);
+    editor->Send(WordRightEnd);
+    TestEditor::RequireSelection(editor, 7, 7, "word end skips leading spaces and stops before trailing spaces");
+    editor->Send(WordLeftEndExtend);
+    TestEditor::RequireSelection(editor, 7, 1, "previous word end preserves a reversed native selection");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!\x81]!", {{1, 3}});
+    editor->Send(SetSel, 1, 1);
+    editor->Send(WordRightExtend);
+    TestEditor::RequireSelection(editor, 1, 3, "a native word does not absorb neighboring punctuation");
+    editor->Send(SetSel, 3, 3);
+    editor->Send(WordLeftExtend);
+    TestEditor::RequireSelection(editor, 3, 1, "backward word selection excludes punctuation before the native pair");
     editor->Send(SetSavePoint);
 
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
