@@ -131,7 +131,7 @@ private:
     void UpdateNotificationState(const Scintilla::NotificationData& notification) const;
     std::unique_ptr<Scintilla::Internal::CaseFolder> CaseFolderForEncoding() const override;
     std::string CaseMapString(const std::string& value, CaseMapping mapping) const override;
-    bool MapAroundNativeBytes(CaseMapping mapping);
+    bool MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
 #ifdef __WXMSW__
     bool TransliterateSelections(int command);
 #endif

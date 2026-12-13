@@ -1173,7 +1173,7 @@ std::unique_ptr<core::CaseFolder> EditorControl::Core::CaseFolderForEncoding() c
 }
 
 namespace {
-NativeTextCopy MapNativeSelection(const NativeTextCopy& source, int command) {
+std::optional<NativeTextCopy> MapNativeSelection(const NativeTextCopy& source, const auto& map) {
     // Keep sentence boundaries, word context and the original comparison
     // through the first NUL across the whole selection. These mappings
     // preserve the UTF-8 SUBSTITUTE control, including literal occurrences.
@@ -1181,10 +1181,11 @@ NativeTextCopy MapNativeSelection(const NativeTextCopy& source, int command) {
     auto masked = source.bytes;
     for (const auto range : source.raw)
         std::fill(masked.begin() + range.start, masked.begin() + range.end, substitute);
-    NativeTextCopy result{MapCustomCase(masked, command), {}};
-    if (result.bytes == masked ||
-        std::ranges::count(result.bytes, substitute) != std::ranges::count(masked, substitute))
-        return source;
+    auto mapped = map(masked);
+    if (!mapped) return std::nullopt;
+    if (*mapped == masked) return source;
+    NativeTextCopy result{std::move(*mapped), {}};
+    if (std::ranges::count(result.bytes, substitute) != std::ranges::count(masked, substitute)) return std::nullopt;
 
     size_t input = 0;
     size_t output = 0;
@@ -1196,7 +1197,7 @@ NativeTextCopy MapNativeSelection(const NativeTextCopy& source, int command) {
         }
         output = result.bytes.find(substitute, output);
         const auto length = static_cast<size_t>(range.end - range.start);
-        if (result.bytes.compare(output, length, masked, input, length) != 0) return source;
+        if (result.bytes.compare(output, length, masked, input, length) != 0) return std::nullopt;
         result.bytes.replace(output, length, source.bytes, input, length);
         result.raw.push_back({static_cast<intptr_t>(output), static_cast<intptr_t>(output + length)});
         input += length;
@@ -1207,7 +1208,9 @@ NativeTextCopy MapNativeSelection(const NativeTextCopy& source, int command) {
 
 NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
     if (command >= CustomCaseCommand::Sentence && command <= CustomCaseCommand::Katakana)
-        return MapNativeSelection(source, command);
+        return MapNativeSelection(
+                   source, [command](std::string_view text) { return std::optional{MapCustomCase(text, command)}; })
+            .value_or(source);
     NativeTextCopy result;
     const auto appendMapped = [&](std::string_view part) {
         if (part.empty()) return;
@@ -1240,11 +1243,13 @@ NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
 }
 } // namespace
 
-bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping) {
+bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared) {
     if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
     const auto command = std::to_underlying(mapping);
     const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
-    if (!letterCase && !(command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::Katakana)) return false;
+    if (prepared.empty() && !letterCase &&
+        !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
+        return false;
 
     // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
     // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
@@ -1255,8 +1260,15 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping) {
         const auto end = current.End().Position();
         if (start == end) continue;
         const auto source = CopyDocumentRange(start, end);
-        const auto result = source.raw.empty() ? NativeTextCopy{CaseMapString(source.bytes, mapping), {}}
-                                               : MapNativeSpans(source, command);
+        NativeTextCopy result;
+        if (!prepared.empty()) {
+            result = std::move(prepared.front());
+            prepared = prepared.subspan(1);
+        } else if (source.raw.empty()) {
+            result.bytes = CaseMapString(source.bytes, mapping);
+        } else {
+            result = MapNativeSpans(source, command);
+        }
         if (result.bytes == source.bytes) continue;
         core::Range range(start, end);
         std::string_view replacement = result.bytes;
@@ -1296,16 +1308,28 @@ std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMap
 bool EditorControl::Core::TransliterateSelections(int command) {
     // ELS must finish every range before the original core opens its UndoGroup:
     // a failed later service call must retain text, save point and pending Redo.
+    const bool preserveNative = !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
+    std::vector<NativeTextCopy> native;
     std::vector<std::string> mapped;
     for (size_t index = 0; index < sel.Count(); ++index) {
         auto range = sel.Range(index);
         range.ClearVirtualSpace();
         if (!range.Length()) continue;
-        const auto text = RangeText(range.Start().Position(), range.End().Position());
-        auto result = MapElsTransliteration(text, command);
-        if (!result) return false;
-        mapped.push_back(std::move(*result));
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        if (preserveNative) {
+            auto source = CopyDocumentRange(start, end);
+            auto result = MapNativeSelection(
+                source, [command](std::string_view text) { return MapElsTransliteration(text, command); });
+            if (!result) return false;
+            native.push_back(std::move(*result));
+        } else {
+            auto result = MapElsTransliteration(RangeText(start, end), command);
+            if (!result) return false;
+            mapped.push_back(std::move(*result));
+        }
     }
+    if (!native.empty()) return MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
     preparedElsMappings_ = mapped;
     struct ClearMappings {
         std::span<const std::string>& mappings;

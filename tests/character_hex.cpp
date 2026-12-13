@@ -6,6 +6,8 @@
 #include "character_hex_fixtures.h"
 #include "editor/platform/character_hex.h"
 #include "encoded_file_helpers.h"
+#include "editor/platform/custom_case.h"
+#include "native_transform_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <utility>
@@ -204,6 +206,16 @@ void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("character-hex");
     std::filesystem::create_directory(directory);
+#ifdef __WXMSW__
+    TestFiles::CheckNativeTransform(frame, directory / "native.txt",
+                                    R"(\x41 )"
+                                    "\xc2\x81"
+                                    R"( \u0042)",
+                                    "A \xc2\x81 B", [](EditorControl& control) {
+                                        control.Send(Message::SelectAll);
+                                        control.Send(Message::CustomCaseMapping, CustomCaseCommand::HexToCharacter);
+                                    });
+#endif
     for (const bool encode : {true, false}) {
         const std::array<TestFiles::EncodedFixture, 3> fixtures{
             {{"utf8", FileEncoding::Utf8,
