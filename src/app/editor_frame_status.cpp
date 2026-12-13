@@ -60,6 +60,15 @@ class BaselineStatusBar final : public wxStatusBar {
 public:
     using wxStatusBar::wxStatusBar;
 
+    bool GetFieldRect(int field, wxRect& rect) const override {
+        if (!wxStatusBar::GetFieldRect(field, rect)) return false;
+        // wxStatusBarGeneric subtracts both borders even for hidden panes.
+        // Its text update passes this rectangle straight to GDK for repaint.
+        rect.width = std::max(0, rect.width);
+        rect.height = std::max(0, rect.height);
+        return true;
+    }
+
 protected:
     void DrawField(wxDC& dc, int field, int textHeight) override {
         if (field == 0) MeasureLine(dc, textHeight);
