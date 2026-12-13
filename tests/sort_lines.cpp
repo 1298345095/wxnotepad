@@ -278,6 +278,10 @@ void SelectionAndHistory(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "PRE\na\nb\nTAIL",
                 "partial selection expands to lines and excludes a next-line-start endpoint");
         TestEditor::RequireSelection(editor, reverse ? 8 : 4, reverse ? 4 : 8, "sorting restores stream direction");
+        editor->Send(Undo);
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, reverse ? 8 : 4, reverse ? 4 : 8,
+                                     "Redo restores sorted lines and direction");
     }
     for (const unsigned flags : {0u, unsigned(SortOption::Descending), unsigned(SortOption::DontSort),
                                  unsigned(SortOption::Shuffle), unsigned(SortOption::RemoveUnique)}) {

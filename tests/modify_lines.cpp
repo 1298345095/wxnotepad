@@ -33,6 +33,7 @@ void NumberedLines(EditorControl* editor) {
             "prefix and suffix undo together to save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "zero\n2:one:1\n\n4:three:2\nfour", "redo restores numbered lines");
+    TestEditor::RequireSelection(editor, 5, 24, "Redo restores the expanded line selection");
 }
 void Substitutions(EditorControl* editor) {
     struct Fixture {

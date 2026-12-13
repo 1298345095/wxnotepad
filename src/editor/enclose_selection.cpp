@@ -33,7 +33,6 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
         Send(Message::SetTargetEnd, end + length);
         Send(Message::ReplaceTarget, suffix.size(), reinterpret_cast<intptr_t>(suffix.c_str()));
     }
-    Send(Message::EndUndoAction);
     if (start == end) {
         Send(Message::SetSel, start + length, start + length);
     } else if (Send(Message::GetCurrentPos) < Send(Message::GetAnchor)) {
@@ -41,5 +40,6 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     } else {
         Send(Message::SetSel, start + length, end + length);
     }
+    Send(Message::EndUndoAction);
     return true;
 }

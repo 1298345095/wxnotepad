@@ -300,6 +300,7 @@ void OriginalEdges(EditorControl* editor) {
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "      😀 中\r\n      a b\n  LONGEST\r        x",
             "mixed-EOL Redo restores literal bytes");
+    TestEditor::RequireSelection(editor, 45, 0, "Redo restores the expanded reverse selection");
     TestEditor::ResetStream(editor, "😀 😀\n123", 0, 13);
     editor->AlignLines(AlignmentMode::Justify);
     Require(TestEditor::Text(editor) == "😀 😀\n123", "justification keeps the separator between supplementary words");

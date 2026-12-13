@@ -145,10 +145,10 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
         Send(Message::BeginUndoAction);
         for (auto line = first; line <= last; ++line)
             AlignLine(*this, line, mode, columns, first == last);
-        Send(Message::EndUndoAction);
     }
     const auto selectionStart = Send(Message::PositionFromLine, first);
     const auto selectionEnd = Send(Message::PositionFromLine, last + 1);
     Send(Message::SetSel, reversed ? selectionEnd : selectionStart, reversed ? selectionStart : selectionEnd);
+    if (result == Complete) Send(Message::EndUndoAction);
     return result;
 }

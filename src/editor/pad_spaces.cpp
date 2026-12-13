@@ -87,7 +87,7 @@ void EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
         Send(Message::SetTargetEnd, end);
         Send(Message::ReplaceTarget, length, reinterpret_cast<intptr_t>(padding.data()));
     }
-    if (!noUndoGroup) Send(Message::EndUndoAction);
 
     selection.Restore(*this);
+    if (!noUndoGroup) Send(Message::EndUndoAction);
 }

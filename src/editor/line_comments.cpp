@@ -102,11 +102,11 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     for (auto line = firstLine; line <= lastLine; ++line)
         ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
                           spaceAfterComment, requireBoundary, action);
-    Send(Message::EndUndoAction);
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
         const auto end = Send(Message::PositionFromLine, lastLine + 1);
         Send(Message::SetSel, current == selectionStart ? end : start, current == selectionStart ? start : end);
     }
+    Send(Message::EndUndoAction);
     return true;
 }

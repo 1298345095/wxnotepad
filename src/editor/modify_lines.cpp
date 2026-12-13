@@ -87,7 +87,6 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
             insert(suffix, line, lineEnd);
         }
     }
-    Send(Message::EndUndoAction);
     if (start != end) {
         const auto anchor = Send(Message::PositionFromLine, firstLine);
         const auto caret = Send(Message::PositionFromLine, lastLine + 1);
@@ -96,5 +95,6 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         else
             Send(Message::SetSel, anchor, caret);
     }
+    Send(Message::EndUndoAction);
     return true;
 }

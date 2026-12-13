@@ -240,11 +240,11 @@ void EditorControl::SortLines(unsigned options) {
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    Send(Message::EndUndoAction);
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
         RestoreSortRectangle(*this, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
     }
+    Send(Message::EndUndoAction);
 }

@@ -180,6 +180,7 @@ void Selections(EditorFrame* frame) {
             "one Undo restores exact mixed EOL bytes and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == commented, "one Redo restores whole comment group");
+    Range(editor, 0, editor->Send(PositionFromLine, 4));
     editor->Send(SetSel, editor->Send(PositionFromLine, 4), 3);
     Toggle(frame);
     Require(TestEditor::Text(editor) == original, "uncomment reverses whole original multiline edit");
