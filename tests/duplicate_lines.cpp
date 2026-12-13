@@ -96,7 +96,8 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal results from EditSortLines(DontSort | MergeDuplicate/RemoveDuplicate), 89b8b36.
-    const std::array<Fixture, 22> fixtures = {{
+    const std::array<Fixture, 23> fixtures = {{
+        {false, "A\rx\nx\n\nB", 6, 2, "A\r\nB", 3, 3},
         {true, "A\nB\nA\nC\nA", 0, 9, "A\nB\nC", 0, 5},
         {false, "A\nB\nA\nC\nA", 9, 0, "B\nC", 3, 0},
         {true, "PRE\nA\nB\nA\nTAIL", 5, 10, "PRE\nA\nB\nTAIL", 4, 8},
@@ -132,6 +133,7 @@ void StreamFixtures(EditorFrame* frame) {
         Require(editor->Send(Message::GetEOLMode) == static_cast<intptr_t>(std::to_underlying(fixture.mode)),
                 "current EOL mode survives");
         History(editor, fixture.before, fixture.after);
+        Range(editor, fixture.resultAnchor, fixture.resultCaret);
     }
     std::puts("PASS: case-sensitive nonadjacent groups, empty/Unicode lines, partial/reversed endpoints, current EOL "
               "construction, final termination and identical replacement history");

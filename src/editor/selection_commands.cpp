@@ -32,9 +32,8 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
     }
 }
 
-void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount) {
+void RepairJoinedLineEndings(EditorControl& editor) {
     using enum Scintilla::Message;
-    if (editor.Send(GetLineCount) >= previousLineCount) return;
     if (editor.Send(SelectionIsRectangle)) {
         const auto anchor = editor.Send(GetRectangularSelectionAnchor);
         const auto caret = editor.Send(GetRectangularSelectionCaret);

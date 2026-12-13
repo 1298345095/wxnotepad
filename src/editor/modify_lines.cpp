@@ -69,13 +69,13 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
     const TargetEditGroup group(*this);
+    const bool multiline = prefix.lineCount || suffix.lineCount;
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);
         if (skipEmpty && lineStart == lineEnd) continue;
         // A field's leading LF or trailing CR can join a document separator.
         // Use the actual byte and line deltas, including rejected insertions.
-        const bool multiline = prefix.lineCount || suffix.lineCount;
         const auto lines = multiline ? Send(Message::GetLineCount) : 0;
         if (!before.empty()) {
             if (!group.Insert(lineStart, prefix.InsertText(line))) return true;
@@ -91,6 +91,8 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
             Send(Message::SetSel, caret, anchor);
         else
             Send(Message::SetSel, anchor, caret);
+    } else if (multiline) {
+        RepairJoinedLineEndings(*this);
     }
     return true;
 }
