@@ -51,6 +51,24 @@ DocumentHistoryOptions PauseDocumentHistory(EditorControl& editor) {
     return options;
 }
 
+std::optional<DocumentHistoryOptions> ClearForReplacement(EditorControl& editor, bool cancel = false) {
+    using enum Scintilla::Message;
+    const auto readOnly = editor.Send(GetReadOnly);
+    const auto collecting = editor.Send(GetUndoCollection);
+    editor.Send(SetReadOnly, 0);
+    if (cancel) editor.Send(Cancel);
+    const auto history = PauseDocumentHistory(editor);
+    editor.Send(ClearAll);
+    if (!editor.Send(GetLength)) return history;
+
+    // A failed pre-edit allocation leaves the original text in place.
+    // Keep its undo buffer and never append the incoming file to it.
+    editor.Send(SetUndoCollection, collecting);
+    history.Restore(editor);
+    editor.Send(SetReadOnly, readOnly);
+    return std::nullopt;
+}
+
 void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     using enum Scintilla::Message;
     // Original EditReplaceDocument plus fvCurFile.Apply: these preferences
@@ -539,9 +557,12 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
         replacement = editor_.Send(CreateDocument, bytes.size() + 1, options | largeMask);
         if (!replacement) return {OpenStatus::Failed, _("Could not create large-file storage.")};
     }
-    editor_.Send(SetReadOnly, 0);
-    const auto history = PauseDocumentHistory(editor_);
-    editor_.Send(ClearAll);
+    const auto history = ClearForReplacement(editor_);
+    if (!history) {
+        if (replacement) editor_.Send(ReleaseDocument, 0, replacement);
+        // TRANSLATORS: The editor could not clear the previous document for Open or New.
+        return {OpenStatus::Failed, _("Could not replace the current document.")};
+    }
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
     if (replacement) ReplaceEditorDocument(editor_, replacement);
     if (raw.empty())
@@ -557,7 +578,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     editor_.Send(GotoPos, 0);
     editor_.Send(SetXOffset, 0);
     editor_.Send(SetSavePoint);
-    history.Restore(editor_);
+    history->Restore(editor_);
     path_ = path;
     fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
@@ -573,14 +594,16 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     return {OpenStatus::Opened, {}, lineEndings, unknownLanguage};
 }
 
-void DocumentSession::New() {
+OpenResult DocumentSession::New() {
     const auto encoding =
         DefaultEncodingChoice(encodingOptions_.defaultEncoding).value_or(EncodingChoice(FileEncoding::Utf8));
-    Replace({}, {}, encoding);
+    auto result = Replace({}, {}, encoding);
+    if (result.status != OpenStatus::Opened) return result;
     backups_.Reset(BackupSchedule::Retention::KeepFiles);
     originalEncoding_ = CurrentEncoding();
     fileVariables_ = {};
     diskSourceEncoding_.reset();
+    return result;
 }
 
 bool DocumentSession::IsModified() const {
@@ -604,11 +627,11 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const auto scrollWidth = editor_.Send(GetScrollWidth);
     const auto document = editor_.Send(CreateDocument, static_cast<uintptr_t>(length + 1), options);
     if (!document) return false;
-    editor_.Send(SetReadOnly, 0);
-    editor_.Send(Cancel);
-    const auto history = PauseDocumentHistory(editor_);
-    editor_.Send(EmptyUndoBuffer);
-    editor_.Send(ClearAll);
+    const auto history = ClearForReplacement(editor_, true);
+    if (!history) {
+        editor_.Send(ReleaseDocument, 0, document);
+        return false;
+    }
     ReplaceEditorDocument(editor_, document);
     if (raw->empty())
         editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
@@ -627,7 +650,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
         constexpr int UnreachableSavePoint = -1;
         editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
     }
-    history.Restore(editor_);
+    history->Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
     // its horizontal view while clearing the vertical view and selection.
@@ -682,17 +705,14 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
             if (!converted) return false;
             text = std::move(*converted);
         }
-        editor_.Send(SetReadOnly, 0);
-        editor_.Send(Cancel);
-        const auto history = PauseDocumentHistory(editor_);
-        editor_.Send(EmptyUndoBuffer);
-        editor_.Send(ClearAll);
+        const auto history = ClearForReplacement(editor_, true);
+        if (!history) return false;
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
         editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
-        history.Restore(editor_);
+        history->Restore(editor_);
     }
     // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
     // Untitled document adopts the format; a named one compares BOM presence.

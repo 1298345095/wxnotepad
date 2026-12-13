@@ -2202,6 +2202,11 @@ msgstr ""
 msgid "Could not reload file"
 msgstr ""
 
+#. TRANSLATORS: The editor could not clear the previous document for Open or New.
+#: src/document/document_session.cpp
+msgid "Could not replace the current document."
+msgstr ""
+
 #: src/document/document_file.cpp
 #, c-format
 msgid "Could not replace the destination: %s"

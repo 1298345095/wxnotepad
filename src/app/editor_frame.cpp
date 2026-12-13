@@ -1181,7 +1181,11 @@ OpenResult EditorFrame::OpenAs(FileEncoding encoding) {
 bool EditorFrame::NewDocument() {
     if (!ConfirmDiscardChanges(_("Save changes to %s before creating a new document?"))) return false;
     wordWrap_.RememberBeforeLoad(document_.FileVariables().wordWrap);
-    document_.New();
+    const auto result = document_.New();
+    if (result.status != OpenStatus::Opened) {
+        wxMessageBox(result.error, GetTitle(), wxOK | wxICON_ERROR, this);
+        return false;
+    }
     titleExcerpt_.clear();
     wordWrap_.ApplyFileOverride(std::nullopt);
     if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;

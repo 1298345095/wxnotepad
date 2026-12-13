@@ -130,7 +130,7 @@ public:
     // Original /ro is consumed by the next successful file load, even when the
     // command starts without a file. New and unsuccessful loads do not consume it.
     void SetReadOnlyOnNextLoad(bool readOnly) { pendingReadOnly_ = readOnly; }
-    void New();
+    OpenResult New();
     void SetEncodingOptions(EncodingOptions options) { encodingOptions_ = options; }
     SaveCleanupOptions SaveCleanup() const { return saveCleanup_; }
     void SetSaveCleanup(SaveCleanupOptions options) { saveCleanup_ = options; }

@@ -2423,6 +2423,11 @@ msgstr "無法讀取程式目錄。"
 msgid "Could not reload file"
 msgstr "無法重新載入檔案"
 
+#. TRANSLATORS: The editor could not clear the previous document for Open or New.
+#: src/document/document_session.cpp
+msgid "Could not replace the current document."
+msgstr "無法取代目前的文件。"
+
 #: src/document/document_file.cpp
 #, c-format
 msgid "Could not replace the destination: %s"

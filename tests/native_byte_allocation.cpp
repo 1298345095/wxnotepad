@@ -321,14 +321,19 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     Require(retained, "failed replacement insertion reservation keeps the original target");
 }
 
-void CheckRejectedCommands(EditorControl& editor) {
-    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n";
+NativeByteRanges AppendRawRuns(std::string& original) {
     NativeByteRanges raw;
     for (int i = 0; i < 22; ++i) {
         const auto start = static_cast<intptr_t>(original.size());
         original += "é ";
         raw.push_back({start, start + 2});
     }
+    return raw;
+}
+
+void CheckRejectedCommands(EditorControl& editor) {
+    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n";
+    const auto raw = AppendRawRuns(original);
     bool retained = true;
     const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke,
                            bool rectangle = false) {
@@ -370,16 +375,66 @@ void CheckRejectedCommands(EditorControl& editor) {
     Require(retained, "rejected edits stop before applying later text or moving the selection");
 }
 
+void CheckRejectedDocumentChanges(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("before-clear.txt");
+    const auto other = TestFiles::TemporaryDirectory("after-clear.txt");
+    TestFiles::WriteBytes(path, "seed");
+    TestFiles::WriteBytes(other, "new file");
+    std::string original = "edited ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const std::string_view operation : {"open", "new", "encoding", "large"}) {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), FileEncoding::Utf8}).status ==
+                    OpenStatus::Opened,
+                "open the original document before replacing it");
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(SetSel, 4, 1);
+        editor.Send(SetReadOnly, 1);
+        const auto source = document.Path();
+        const auto encoding = document.CurrentEncoding();
+        const auto disk = document.DiskSourceEncoding();
+        bool accepted = false;
+        // ClearAll must reserve space for both the old and the removed native ranges.
+        RejectAllocation(&editor, 2 * raw.size() + 1, [&] {
+            if (operation == "open") {
+                const auto result = document.Load(DocumentLoad::Open{TestFiles::Filename(other), FileEncoding::Utf8});
+                accepted = result.status != OpenStatus::Failed || result.error.empty();
+            } else if (operation == "new")
+                accepted = document.New().status != OpenStatus::Failed;
+            else if (operation == "encoding")
+                accepted = document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true));
+            else
+                accepted = document.ConvertToLargeFileMode();
+        });
+        const bool readOnly = editor.Send(GetReadOnly);
+        editor.Send(SetReadOnly, 0);
+        if (accepted || document.Path() != source || document.CurrentEncoding() != encoding ||
+            document.DiskSourceEncoding() != disk || document.IsLargeFileMode() || !document.IsModified() ||
+            TestEditor::Text(&editor) != original || *editor.RawNativeBytes() != raw || !readOnly ||
+            !editor.Send(GetUndoCollection) || !editor.Send(CanUndo) || editor.Send(GetAnchor) != 4 ||
+            editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected %s: accepted=%d length=%lld modified=%d undo=%d\n", operation.data(),
+                         accepted, static_cast<long long>(editor.Send(GetLength)), document.IsModified(),
+                         int(editor.Send(CanUndo)));
+            retained = false;
+            continue;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "seed" && editor.RawNativeBytes()->empty() && !document.IsModified(),
+                "undo still restores the old file after a failed document change");
+    }
+    std::filesystem::remove(path);
+    std::filesystem::remove(other);
+    Require(retained, "failed document clear preserves the previous session and history");
+}
+
 void CheckRejectedSaveCleanup(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("failed-cleanup.txt");
     const auto destination = TestFiles::Filename(path);
     std::string original = "first \nsecond \n";
-    NativeByteRanges raw;
-    for (int i = 0; i < 22; ++i) {
-        const auto start = static_cast<intptr_t>(original.size());
-        original += "é ";
-        raw.push_back({start, start + 2});
-    }
+    const auto raw = AppendRawRuns(original);
     bool retained = true;
     for (const std::string_view command : {"save", "save as", "copy"}) {
         for (const bool convert : {false, true}) {
@@ -429,6 +484,7 @@ public:
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSaveCleanup(frame);
+                CheckRejectedDocumentChanges(frame);
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {
