@@ -34,6 +34,32 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
     return editor.EncloseSelection(prefix, suffix);
 }
 
+intptr_t FindDelimiter(EditorControl& editor, Scintilla::TextToFindFull& search, bool newLine) {
+    using enum Scintilla::Message;
+    auto& range = search.chrg;
+    const bool forward = range.cpMin < range.cpMax;
+    while (forward ? range.cpMin < range.cpMax : range.cpMin > range.cpMax) {
+        const auto position = editor.Send(FindTextFull, 0, reinterpret_cast<intptr_t>(&search));
+        if (position < 0 || !newLine) return position;
+
+        // Whole-line removal requires a standalone marker. An inline example
+        // or a longer word such as AutoIt's "#ceiling" is still comment text.
+        const auto line = editor.Send(LineFromPosition, position);
+        const auto lineEnd = editor.Send(GetLineEndPosition, line);
+        if (editor.Send(GetLineIndentPosition, line) == position) {
+            auto after = search.chrgText.cpMax;
+            while (after < lineEnd) {
+                const auto ch = editor.Send(GetCharAt, after);
+                if (ch != ' ' && ch != '\t') break;
+                ++after;
+            }
+            if (after == lineEnd) return position;
+        }
+        range.cpMin = forward ? lineEnd : editor.Send(PositionFromLine, line);
+    }
+    return -1;
+}
+
 bool IsBlockCommentStyle(intptr_t style, intptr_t lexer, int commentStyleLast) {
     const bool javaScriptComment = style == js_style(SCE_JS_COMMENTLINE) || style == js_style(SCE_JS_COMMENTBLOCK) ||
                                    style == js_style(SCE_JS_COMMENTBLOCKDOC) ||
@@ -84,18 +110,16 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     } while (commentAt(start));
     Scintilla::TextToFindFull closing{
         {selectionStart, end}, close, static_cast<Scintilla::Position>(std::strlen(close)), {0, 0}};
-    end = Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&closing));
+    end = FindDelimiter(*this, closing, newLine);
     if (end < 0) return enclose();
     Scintilla::TextToFindFull opening{
         {selectionEnd, start + 1}, open, static_cast<Scintilla::Position>(std::strlen(open)), {0, 0}};
-    start = Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&opening));
+    start = FindDelimiter(*this, opening, newLine);
     if (start >= 0 && opening.chrgText.cpMax <= end) {
         if (newLine) {
             const auto firstLine = Send(Message::LineFromPosition, start);
             const auto lastLine = Send(Message::LineFromPosition, end);
-            if (firstLine == lastLine || Send(Message::GetLineIndentPosition, firstLine) != start ||
-                Send(Message::GetLineIndentPosition, lastLine) != end)
-                return enclose();
+            if (firstLine == lastLine) return enclose();
             start = Send(Message::PositionFromLine, firstLine);
             end = Send(Message::PositionFromLine, lastLine);
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);

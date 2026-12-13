@@ -6,6 +6,8 @@
 #include <wx/app.h>
 #include <wx/menu.h>
 #include <memory>
+#include <print>
+#include <string>
 
 namespace {
 void Require(bool value, const char* message) {
@@ -109,6 +111,29 @@ void ContextComments(EditorFrame* frame) {
                 "context comment is one undo restoring original source and save point");
     }
 }
+void MarkerLikeText(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Choose(frame, 39);
+    const auto check = [&](const std::string& body) {
+        const std::string original = "#cs\r\n" + body + "#ce\r\nnext";
+        const auto start = static_cast<intptr_t>(original.find("alpha"));
+        TestEditor::ResetStream(editor, original.c_str(), start + 5, start, Scintilla::EndOfLine::CrLf);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        const bool retained = TestEditor::Text(editor) == body + "next";
+        if (!retained) std::println(stderr, "Uncommented text: <{}>", TestEditor::Text(editor));
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one Undo restores the original delimiter lines and body");
+        return retained;
+    };
+    const bool opening = check("#csharp\r\nalpha\r\n");
+    const bool closing = check("alpha\r\n#ceiling\r\n");
+    const bool inlineText = check("about #cs\r\nalpha\r\nabout #ce\r\n");
+    Require(opening && closing && inlineText, "only complete standalone delimiters can remove whole lines");
+}
+
 void NewlineBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -189,6 +214,7 @@ public:
                 NewlineComments(frame);
                 ContextComments(frame);
                 NewlineBoundaries(frame);
+                MarkerLikeText(frame);
                 LineMarkerBoundaries(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
