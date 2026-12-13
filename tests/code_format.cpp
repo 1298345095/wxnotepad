@@ -130,6 +130,15 @@ void CapturedCommands(EditorFrame* frame) {
     std::ifstream source{std::filesystem::path(CODE_FORMAT_REFERENCE)};
     Require(source.is_open(), "open independent original formatter observations");
     auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const bool pretty : {false, true}) {
+        constexpr auto input = "let x = 1;\n\nif(x){x++;}";
+        TestEditor::ResetStream(editor, input, 11, 11);
+        editor->SelectLines();
+        NativeSearch::Command(frame, Command(frame, pretty));
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+                "formatting a selected empty line preserves the surrounding code");
+    }
     std::string line, current;
     std::getline(source, line);
     unsigned cases = 0;

@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/default_word_character.h"
 #include "editor/native_byte_runs.h"
+#include "editor/selection_scope.h"
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
@@ -676,6 +677,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
     auto end = Send(GetSelectionEnd);
     const bool wholeDocument = start == end;
     if (wholeDocument) {
+        if (IsWholeLineSelection(*this)) return;
         start = 0;
         end = Send(GetLength);
         if (!end) return;
