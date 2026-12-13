@@ -458,7 +458,7 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     // point alone for Save Copy; optional cleanup above remains in its history.
     if (!copy) CommitSaveState(destination, fileType);
     DiscardBackups();
-    return {SaveStatus::Saved, {}, std::move(destination)};
+    return {SaveStatus::Saved, {}, std::move(destination), transaction.CommittedVersion()};
 }
 
 void DocumentSession::CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType) {

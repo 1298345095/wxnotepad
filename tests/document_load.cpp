@@ -95,10 +95,11 @@ void RelativeSaveDestinations(EditorControl& editor) {
         !std::filesystem::exists(second / "loss.txt") && TestFiles::Bytes(first / "loss.txt") == "original!??";
     enter(first);
     const auto copied = document.SaveCopy("copy.txt", changeDirectory);
-    const bool copy = copied.status == SaveStatus::Saved &&
-                      copied.savedPath == TestFiles::Filename(first / "copy.txt") &&
-                      document.Path() == saved.savedPath && !std::filesystem::exists(second / "copy.txt") &&
-                      TestFiles::Bytes(first / "copy.txt") == "original!??";
+    const bool copy =
+        copied.status == SaveStatus::Saved && copied.savedPath == TestFiles::Filename(first / "copy.txt") &&
+        copied.savedVersion == DocumentFiles::ReadVersion(copied.savedPath) &&
+        saved.savedVersion == DocumentFiles::ReadVersion(saved.savedPath) && document.Path() == saved.savedPath &&
+        !std::filesystem::exists(second / "copy.txt") && TestFiles::Bytes(first / "copy.txt") == "original!??";
     if (!retained || !saveAs || !copy)
         std::fprintf(stderr, "relative targets: save=%d saveAs=%d copy=%d\n", retained, saveAs, copy);
     Require(retained && saveAs && copy, "a working directory change must not redirect a save");

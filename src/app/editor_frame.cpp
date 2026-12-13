@@ -921,7 +921,7 @@ SaveResult EditorFrame::FinishSave(SaveResult result, SaveAction action) {
         if (action != SaveAction::Current) indentation_.Apply(*editor_, document_.Language());
         if (action == SaveAction::As && fileWatchingOptions_.resetOnNewFile)
             fileWatchingOptions_.mode = FileWatchingMode::None;
-        RefreshFileWatching();
+        fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.savedVersion);
     }
     if (action != SaveAction::Current) UpdateWindowUI(wxUPDATE_UI_RECURSE);
     UpdateDocumentState();
@@ -947,7 +947,7 @@ SaveResult EditorFrame::SaveCopy(const std::optional<wxString>& destination, con
         document_.SaveCopy(destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); });
     if (result.status == SaveStatus::Saved) {
         lastSaveCopyDirectory_ = wxFileName(result.savedPath).GetPath();
-        fileChangeMonitor_.AcknowledgeCopy(result.savedPath);
+        fileChangeMonitor_.AcknowledgeCopy(result.savedPath, result.savedVersion);
     }
     return FinishSave(result, SaveAction::Copy);
 }

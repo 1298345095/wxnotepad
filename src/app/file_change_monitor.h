@@ -21,7 +21,7 @@ public:
     void Refresh(const wxString& path, const FileWatchingOptions& options,
                  std::optional<DocumentFiles::FileVersion> sourceVersion = std::nullopt);
     void Reconfigure(const wxString& path, const FileWatchingOptions& options);
-    void AcknowledgeCopy(const wxString& destination);
+    void AcknowledgeCopy(const wxString& destination, const DocumentFiles::FileVersion& saved);
     void Stop();
 
 private:

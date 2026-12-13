@@ -118,6 +118,34 @@ void CheckTransientChanges(wxFrame& owner) {
     Wait([&] { return decisions == 1; });
 }
 
+void CheckSaveBaseline(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "after-save.txt";
+    const auto name = TestFiles::Filename(path);
+    const FileWatchingOptions options{FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs,
+                                      FileWatchingOption_LogFile};
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        ++decisions;
+        return FileChangeMonitor::Decision::Continue;
+    });
+    for (const bool copy : {false, true}) {
+        TestFiles::WriteBytes(path, "original");
+        monitor.Refresh(name, options);
+        DocumentFiles::SaveTransaction save;
+        Require(save.Commit(name, "saved").empty(), "write the watched file");
+        // Another editor can finish between publication and the frame's
+        // post-save handling, before any timer has been dispatched.
+        TestFiles::WriteBytes(path, "another writer after save");
+        if (copy)
+            monitor.AcknowledgeCopy(name, save.CommittedVersion());
+        else
+            monitor.Refresh(name, options, save.CommittedVersion());
+        Wait([&] { return decisions == (copy ? 2 : 1); });
+    }
+    Require(decisions == 2, "Save and Save Copy only acknowledge the version they published");
+}
+
 void CheckDecisionBaseline(wxFrame& owner) {
     TestFiles::TemporaryRoot root;
     const auto path = root.Path() / "during-decision.txt";
@@ -142,6 +170,7 @@ public:
             try {
                 CheckMonitorLifetime(*owner);
                 CheckDecisionBaseline(*owner);
+                CheckSaveBaseline(*owner);
                 CheckTransientChanges(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {

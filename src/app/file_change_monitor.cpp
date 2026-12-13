@@ -59,13 +59,11 @@ void FileChangeMonitor::Reconfigure(const wxString& path, const FileWatchingOpti
     Resume(baseline_);
 }
 
-void FileChangeMonitor::AcknowledgeCopy(const wxString& destination) {
-    if (path_.empty()) return;
+void FileChangeMonitor::AcknowledgeCopy(const wxString& destination, const DocumentFiles::FileVersion& saved) {
+    if (path_.empty() || !saved.exists) return;
     // Compare after the safe write. Replacing one hard link may have
     // separated it from the watched file, while a symbolic link still follows it.
-    const auto saved = DocumentFiles::ReadVersion(destination);
-    if (saved && saved->exists && (destination == path_ || saved == DocumentFiles::ReadVersion(path_)))
-        baseline_ = *saved;
+    if (destination == path_ || saved == DocumentFiles::ReadVersion(path_)) baseline_ = saved;
 }
 
 void FileChangeMonitor::Resume(Identity baseline) {

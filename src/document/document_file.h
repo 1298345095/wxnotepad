@@ -56,6 +56,7 @@ public:
     wxString Commit(const wxString& destination, std::string_view bytes,
                     SaveDisposition disposition = SaveDisposition::Replace,
                     std::optional<FileVersion> expected = std::nullopt);
+    FileVersion CommittedVersion() const;
 
 private:
     struct State;

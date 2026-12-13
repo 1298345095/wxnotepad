@@ -36,6 +36,7 @@ struct SaveResult {
     SaveStatus status;
     wxString error;
     wxString savedPath{};
+    DocumentFiles::FileVersion savedVersion{};
 };
 enum class OpenStatus { Opened, Cancelled, Failed };
 namespace DocumentLoad {

@@ -65,10 +65,18 @@ void CommitSavedBytes(const std::filesystem::path& root) {
     const std::string bytes("x\0y", 3);
     DocumentFiles::SaveTransaction save;
     Require(save.Commit(TestFiles::Filename(destination), bytes).empty() && TestFiles::Bytes(destination) == bytes &&
+                save.CommittedVersion() == DocumentFiles::ReadVersion(TestFiles::Filename(destination)) &&
                 DirectoryEntries(root) == before,
             "implicit preparation commits complete binary bytes without an old tail or pending sibling");
 #ifdef __WXMSW__
     Require(TestFiles::Bytes(stream) == "annotation", "saving existing NTFS content preserves its named streams");
+    const auto time = std::filesystem::last_write_time(destination);
+    DocumentFiles::SaveTransaction preserve(true);
+    Require(preserve.Commit(TestFiles::Filename(destination), "new").empty() &&
+                std::filesystem::last_write_time(destination) == time &&
+                preserve.CommittedVersion() == DocumentFiles::ReadVersion(TestFiles::Filename(destination)) &&
+                TestFiles::Bytes(stream) == "annotation",
+            "restoring the original timestamp accounts for merging named streams");
 #endif
     std::puts("PASS: safe file commit replaces complete binary content");
 }
@@ -90,8 +98,11 @@ void ExclusiveRecreation(const std::filesystem::path& root) {
     std::filesystem::remove(path);
     DocumentFiles::SaveTransaction save;
     Require(save.Commit(destination, "live", SaveDisposition::CreateNew).empty() && TestFiles::Bytes(path) == "live" &&
+                save.CommittedVersion() == DocumentFiles::ReadVersion(destination) &&
                 DirectoryEntries(root).size() == before.size() + 1,
             "exclusive recreation publishes the complete file without leaving a sibling");
+    Require(!save.Commit(destination, "again", SaveDisposition::CreateNew).empty() && !save.CommittedVersion().exists,
+            "a failed retry does not report a previous commit");
 }
 
 void FailedReplacement(const std::filesystem::path& root) {
@@ -260,6 +271,7 @@ void PreservePreparedTimestamp(const std::filesystem::path& root) {
                 save.Commit(TestFiles::Filename(destination), "new contents").empty(),
             "prepared original-time save commits");
     Require(std::filesystem::last_write_time(destination) == captured &&
+                save.CommittedVersion() == DocumentFiles::ReadVersion(TestFiles::Filename(destination)) &&
                 TestFiles::Bytes(destination) == "new contents",
             "repeated preparation retains the first captured timestamp through replacement");
     std::puts("PASS: original-time saves restore the timestamp captured at preparation");

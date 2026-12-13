@@ -20,62 +20,10 @@
 #endif
 
 namespace {
-struct PendingSave {
-    wxString path;
-    wxFile file;
-    std::optional<DocumentFiles::FileVersion> identity;
-
-    // Only our own incomplete writes can leave an indeterminate length.
-    std::optional<uintmax_t> expectedSize = 0;
-    bool OwnsPath() const {
-        if (path.empty() || !identity) return false;
-        const auto entry = DocumentFiles::ReadEntryVersion(path);
-        return entry && entry->exists && entry->device == identity->device && entry->file == identity->file &&
-               (!expectedSize || entry->size == *expectedSize);
-    }
-    ~PendingSave() {
-        file.Close();
-        if (OwnsPath()) wxRemoveFile(path);
-    }
-};
-
 // The original ignores query/restore failures: a successful content save stays
 // successful. Preserve every settable time around the existing safe-write path.
 #ifdef __WXMSW__
 using FileTimes = FILE_BASIC_INFO;
-bool ReplaceDestination(const PendingSave& temporary, const wxString& destination,
-                        const std::optional<DocumentFiles::FileVersion>& expected) {
-    constexpr auto SharingRetryBudget = std::chrono::seconds(1);
-    constexpr DWORD SharingRetryIntervalMilliseconds = 10;
-    const auto deadline = std::chrono::steady_clock::now() + SharingRetryBudget;
-    for (;;) {
-        if (!temporary.OwnsPath()) {
-            SetLastError(ERROR_FILE_NOT_FOUND);
-            return false;
-        }
-        if (expected && DocumentFiles::ReadEntryVersion(destination) != expected) {
-            SetLastError(ERROR_FILE_INVALID);
-            return false;
-        }
-        // Replacing an existing file merges its named streams into the prepared file.
-        if (ReplaceFileW(destination.wc_str(), temporary.path.wc_str(), nullptr, 0, nullptr, nullptr)) return true;
-        auto error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND && !expected) {
-            if (MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH)) return true;
-            error = GetLastError();
-        }
-        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_ALREADY_EXISTS &&
-             error != ERROR_FILE_EXISTS) ||
-            std::chrono::steady_clock::now() >= deadline) {
-            SetLastError(error);
-            return false;
-        }
-        // A reader can allow writes while briefly denying atomic replacement.
-        // Keep the prepared bytes intact and do not enter a nested UI loop.
-        Sleep(SharingRetryIntervalMilliseconds);
-    }
-}
-
 std::optional<FILETIME> ReadAccessTime(const wxString& path) {
     WIN32_FILE_ATTRIBUTE_DATA attributes{};
     if (!GetFileAttributesExW(path.wc_str(), GetFileExInfoStandard, &attributes)) return std::nullopt;
@@ -97,14 +45,6 @@ std::optional<FileTimes> ReadFileTimes(const wxString& path) {
     CloseHandle(file);
     return read ? std::optional<FileTimes>(times) : std::nullopt;
 }
-bool SetFileTimes(const wxString& path, FileTimes times) {
-    const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-    const bool set = SetFileInformationByHandle(file, FileBasicInfo, &times, sizeof(times)) != 0;
-    CloseHandle(file);
-    return set;
-}
 #else
 struct FileTimes {
     timespec access;
@@ -114,10 +54,6 @@ std::optional<FileTimes> ReadFileTimes(const wxString& path) {
     struct stat info{};
     if (::stat(path.utf8_str(), &info) != 0) return std::nullopt;
     return FileTimes{info.st_atim, info.st_mtim};
-}
-bool SetFileTimes(const wxString& path, const FileTimes& times) {
-    const std::array fields{times.access, times.modified};
-    return ::utimensat(AT_FDCWD, path.utf8_str(), fields.data(), 0) == 0;
 }
 #endif
 
@@ -162,6 +98,65 @@ std::optional<wxString> DocumentFiles::ResolveSaveDestination(const wxString& de
 }
 
 namespace {
+struct PendingSave {
+    wxString path;
+    wxFile file;
+    std::optional<DocumentFiles::FileVersion> identity;
+
+    // Only our own incomplete writes can leave an indeterminate length.
+    std::optional<uintmax_t> expectedSize = 0;
+    std::optional<FileTimes> originalTimes;
+
+    std::optional<DocumentFiles::FileVersion> OwnedVersion() const {
+        if (path.empty() || !identity) return std::nullopt;
+        const auto entry = DocumentFiles::ReadEntryVersion(path);
+        if (!entry || !entry->exists || entry->device != identity->device || entry->file != identity->file ||
+            (expectedSize && entry->size != *expectedSize))
+            return std::nullopt;
+        return entry;
+    }
+    ~PendingSave() {
+        file.Close();
+        if (OwnedVersion()) wxRemoveFile(path);
+    }
+};
+
+#ifdef __WXMSW__
+bool ReplaceDestination(const PendingSave& temporary, const wxString& destination,
+                        const std::optional<DocumentFiles::FileVersion>& expected) {
+    constexpr auto SharingRetryBudget = std::chrono::seconds(1);
+    constexpr DWORD SharingRetryIntervalMilliseconds = 10;
+    const auto deadline = std::chrono::steady_clock::now() + SharingRetryBudget;
+    for (;;) {
+        if (temporary.OwnedVersion() != temporary.identity) {
+            SetLastError(ERROR_FILE_NOT_FOUND);
+            return false;
+        }
+        if (expected && DocumentFiles::ReadEntryVersion(destination) != expected) {
+            SetLastError(ERROR_FILE_INVALID);
+            return false;
+        }
+        // Replacing an existing file merges its named streams into the prepared file.
+        if (ReplaceFileW(destination.wc_str(), temporary.path.wc_str(), nullptr, 0, nullptr, nullptr)) return true;
+        auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND && !expected) {
+            if (MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH)) return true;
+            error = GetLastError();
+        }
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_ALREADY_EXISTS &&
+             error != ERROR_FILE_EXISTS) ||
+            std::chrono::steady_clock::now() >= deadline) {
+            SetLastError(error);
+            return false;
+        }
+        // A reader can allow writes while briefly denying atomic replacement.
+        // Keep the prepared bytes intact and do not enter a nested UI loop.
+        Sleep(SharingRetryIntervalMilliseconds);
+    }
+}
+
+#endif
+
 wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
     // Errors are returned to the application instead of opening wx log dialogs.
     wxLogNull quiet;
@@ -186,7 +181,7 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     wxLogNull quiet;
     // A modal decision can outlive the original directory entry. Never write
     // through a displaced handle or leave an unexpected tail in the saved bytes.
-    if (!temporary.OwnsPath()) return _("Could not open the destination for writing.");
+    if (!temporary.OwnedVersion()) return _("Could not open the destination for writing.");
     temporary.expectedSize.reset();
     if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
@@ -202,10 +197,18 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     } else if (errno != ENOENT) {
         return _("Could not open the destination for writing.");
     }
+    if (temporary.originalTimes) {
+        const std::array fields{temporary.originalTimes->access, temporary.originalTimes->modified};
+        ::futimens(temporary.file.fd(), fields.data());
+    }
 #endif
     if (!temporary.file.Close()) return _("Could not close the completed temporary file.");
     temporary.expectedSize = bytes.size();
-    if (!temporary.OwnsPath()) return _("Could not open the destination for writing.");
+    // Capture the closed sibling before publication. A later lookup by the
+    // destination name could acknowledge another writer's changes.
+    const auto completed = temporary.OwnedVersion();
+    if (!completed) return _("Could not open the destination for writing.");
+    temporary.identity = completed;
     // External editors do not participate in our INI directory lock. Check
     // after flushing the sibling, as close as possible to publication.
     if (expected && DocumentFiles::ReadEntryVersion(destination) != expected)
@@ -247,6 +250,40 @@ std::optional<FileVersion> VersionFromHandle(HANDLE handle, bool rejectLinks = f
     return FileVersion{true, info.dwVolumeSerialNumber, combine(info.nFileIndexHigh, info.nFileIndexLow),
                        combine(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
                        combine(info.nFileSizeHigh, info.nFileSizeLow)};
+}
+
+// ReplaceFile can advance the write time while merging named streams. Only
+// accept that timestamp if the same file still contains the bytes we wrote.
+void CheckMergedStreams(const wxString& path, std::string_view bytes, FileVersion& saved) {
+    const auto current = ReadEntryVersion(path);
+    if (!current || current->lastWrite == saved.lastWrite) return;
+    auto candidate = saved;
+    candidate.lastWrite = current->lastWrite;
+    if (candidate != *current) return;
+
+    wxLogNull quiet;
+    wxFile file(path, wxFile::read);
+    if (ReadVersion(file) != candidate) return;
+    constexpr size_t CompareBlockSize = 64 * 1024;
+    std::array<char, CompareBlockSize> buffer;
+    while (!bytes.empty()) {
+        const auto block = bytes.substr(0, buffer.size());
+        if (file.Read(buffer.data(), block.size()) != static_cast<wxFileOffset>(block.size()) ||
+            block != std::string_view(buffer.data(), block.size()))
+            return;
+        bytes.remove_prefix(block.size());
+    }
+    if (ReadVersion(file) == candidate) saved = candidate;
+}
+
+bool SetFileTimes(const wxString& path, FileTimes times, const FileVersion& saved) {
+    const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                  nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const bool set = VersionFromHandle(file, true) == saved &&
+                     SetFileInformationByHandle(file, FileBasicInfo, &times, sizeof(times)) != 0;
+    CloseHandle(file);
+    return set;
 }
 #else
 std::optional<FileVersion> VersionFromStat(const struct stat& info) {
@@ -306,7 +343,7 @@ struct SaveTransaction::State {
     bool preserveTimes;
     wxString destination;
     std::unique_ptr<PendingSave> temporary;
-    std::optional<FileTimes> originalTimes;
+    FileVersion committed;
 };
 
 SaveTransaction::SaveTransaction(bool preserveTimes) : state_(std::make_unique<State>(preserveTimes)) {
@@ -322,13 +359,11 @@ wxString SaveTransaction::Prepare(const wxString& destination) {
     auto temporary = std::make_unique<PendingSave>();
     const auto error = PrepareSave(*target, *temporary);
     if (!error.empty()) return error;
-    std::optional<FileTimes> originalTimes;
     if (state.preserveTimes) {
         // OPEN_ALWAYS in the original captures a new file's initial timestamps.
         // Our new file is the safe-write sibling until replacement commits it.
-        originalTimes = ReadFileTimes(wxFileExists(*target) ? *target : temporary->path);
+        temporary->originalTimes = ReadFileTimes(wxFileExists(*target) ? *target : temporary->path);
     }
-    state.originalTimes = originalTimes;
     state.destination = *target;
     state.temporary = std::move(temporary);
     return {};
@@ -336,14 +371,26 @@ wxString SaveTransaction::Prepare(const wxString& destination) {
 
 wxString SaveTransaction::Commit(const wxString& destination, std::string_view bytes, SaveDisposition disposition,
                                  std::optional<FileVersion> expected) {
+    state_->committed = {};
     const auto prepared = Prepare(destination);
     if (!prepared.empty()) return prepared;
     auto& state = *state_;
     const auto error = WriteSafely(state.destination, bytes, *state.temporary, disposition, expected);
-    state.temporary.reset();
+    auto temporary = std::move(state.temporary);
     if (!error.empty()) return error;
-    if (state.originalTimes) SetFileTimes(state.destination, *state.originalTimes);
+    state.committed = *temporary->identity;
+#ifdef __WXMSW__
+    if (disposition == SaveDisposition::Replace) CheckMergedStreams(state.destination, bytes, state.committed);
+    // ReplaceFile merges metadata, so restore times on the published file
+    // only if the opened handle still identifies our version.
+    if (temporary->originalTimes && SetFileTimes(state.destination, *temporary->originalTimes, state.committed))
+        state.committed.lastWrite = static_cast<uint64_t>(temporary->originalTimes->LastWriteTime.QuadPart);
+#endif
     return {};
+}
+
+FileVersion SaveTransaction::CommittedVersion() const {
+    return state_->committed;
 }
 
 wxString PrepareSaveCopy(const wxString& destination) {
