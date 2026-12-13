@@ -132,6 +132,31 @@ void CheckDamagedSettings() {
     }
 }
 
+void CheckUtf16Bounds(const wxString& path) {
+    const auto emoji = wxString::FromUTF8("😀");
+    const auto replacement = wxString(wxUniChar(0xfffd));
+    const wxString format('d', 254);
+    const wxString directory('x', 258);
+    const wxString action('y', 518);
+    const wxString fits('a', 253);
+    WriteSettings(path, "[Settings2]\nDateTimeShort=" + format + emoji + "\nDateTimeLong=" + fits + emoji +
+                            "z\nDefaultDirectory=" + directory + emoji + "\nTimeStamp=" + format + emoji +
+                            "\nCustomAction1=" + action + emoji + "\n");
+    SettingsStore settings(path);
+    Require(settings.values.dateTimeLong == fits + emoji, "a complete surrogate pair fits at the date format limit");
+    bool correct = true;
+    const auto check = [&](const char* key, const wxString& actual, const wxString& prefix) {
+        if (actual == prefix + replacement) return;
+        std::println(stderr, "{} did not replace the partial surrogate pair", key);
+        correct = false;
+    };
+    check("DateTimeShort", settings.values.dateTimeShort, format);
+    check("DefaultDirectory", settings.values.defaultDirectory, directory);
+    check("TimeStamp", settings.TimestampTemplate(), format);
+    check("CustomAction1", settings.SelectionActionTemplate(SelectionAction::Custom1), action);
+    Require(correct, "fixed-width INI reads yield valid Unicode at a split UTF-16 pair");
+}
+
 void CheckScalarSettings(const wxString& path) {
     WriteSettings(path, " [sEtTiNgS] \n"
                         "wordwrap=0\nShowLineNumbers= 0suffix\nAutoIndent=\"0\"\n"
@@ -360,6 +385,7 @@ public:
             CheckSettingsReplacement();
             CheckExternalChanges();
             CheckDamagedSettings();
+            CheckUtf16Bounds(path);
             CheckScalarSettings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);

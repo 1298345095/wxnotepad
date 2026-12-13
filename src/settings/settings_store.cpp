@@ -293,7 +293,7 @@ wxString SettingsStore::TimestampTemplate() {
     std::array<wchar_t, TemplateUtf16Capacity> value{};
     GetPrivateProfileStringW(L"Settings2", L"TimeStamp", DefaultTimestampTemplate, value.data(),
                              static_cast<DWORD>(value.size()), document_.Path().wc_str());
-    return wxString(value.data());
+    return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
     if (!document_.Load()) return DefaultTimestampTemplate;
@@ -311,7 +311,7 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
     std::array<wchar_t, TemplateUtf16Capacity> value{};
     GetPrivateProfileStringW(L"Settings2", key.wc_str(), L"", value.data(), static_cast<DWORD>(value.size()),
                              document_.Path().wc_str());
-    return wxString(value.data());
+    return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
     if (!document_.Load()) return {};

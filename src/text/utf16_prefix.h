@@ -11,8 +11,12 @@ inline wxString Prefix(const wxString& text, size_t maxUnits) {
     size_t units = 0;
     for (const wxUniChar character : text) {
         if (units == maxUnits) return prefix;
-        const size_t count = character.GetValue() >= 0x10000 ? 2 : 1;
-        if (units + count > maxUnits) {
+        const auto value = character.GetValue();
+        const size_t count = character.IsSupplementary() ? 2 : 1;
+        // wxString iterates UTF-16 units on Windows. A native profile read
+        // may already have stopped after the high surrogate.
+        const bool highSurrogate = value >= 0xd800 && value <= 0xdbff;
+        if (count > maxUnits - units || (highSurrogate && maxUnits - units == 1)) {
             prefix += wxUniChar(0xfffd);
             break;
         }
