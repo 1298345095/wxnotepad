@@ -268,8 +268,15 @@ void OccurrenceMarking::Continue() {
         limit = editor_.Send(Message::PositionFromLine, editor_.Send(Message::LineFromPosition, limit) + 1);
         if (limit + MeasuredSize >= length) limit = length;
     }
-    if (!fullContext && (flags_ & Multiline))
-        position = std::max(position - static_cast<intptr_t>(text_.size()) + 1, lastMatch_);
+    if (!fullContext && (flags_ & Multiline) && position > lastMatch_) {
+        // A slice ends at a line boundary. Case folding can make the matching
+        // document bytes longer than the query, but preserves its line breaks.
+        // Counting both halves of CRLF only rescans one extra line per pair.
+        const auto breaks = std::ranges::count(text_, '\n') + std::ranges::count(text_, '\r');
+        const auto line = editor_.Send(Message::LineFromPosition, position);
+        const auto first = editor_.Send(Message::PositionFromLine, std::max<intptr_t>(0, line - breaks));
+        position = std::max(first, lastMatch_);
+    }
     auto stop = position;
     std::array<Range, 240> ranges{};
     size_t index = 0;

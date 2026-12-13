@@ -101,6 +101,33 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
     const auto line = editor->Send(Message::LineFromPosition, crossing);
     Require((editor->Send(Message::MarkerGet, line) & 1) && (editor->Send(Message::MarkerGet, line + 1) & 1),
             "literal newlines bookmark the same lines as transformed escapes");
+
+    // Each Kelvin sign folds to one ASCII k. The matched prefix extends
+    // farther back from the slice boundary than the entire query length.
+    constexpr intptr_t foldedStart = boundary - 8;
+    slicedText.replace(foldedStart, 10, "\u212a\u212a\r\nCD");
+    slicedText.replace(end, 6, "kk\r\nCD");
+    Load(editor, slicedText);
+    search.Configure({"kk\r\nCD", "", {}, true, true});
+    for (const bool select : {false, true}) {
+        search.FindAll(select);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        Require(!editor->Occurrences().Pending() && search.MatchCount() == 2,
+                "folded multiline matches across a search slice count once each");
+        if (select)
+            Require(editor->Send(Message::GetSelections) == 2 &&
+                        editor->Send(Message::GetSelectionNAnchor, 0) == foldedStart &&
+                        editor->Send(Message::GetSelectionNCaret, 0) == boundary + 2,
+                    "Select All keeps the full folded range across slices");
+        else
+            Require(editor->Send(Message::IndicatorValueAt, 8, foldedStart) &&
+                        editor->Send(Message::IndicatorValueAt, 8, boundary + 1),
+                    "Find All highlights the full folded range across slices");
+    }
 }
 class FindAllApp final : public wxApp {
 public:
