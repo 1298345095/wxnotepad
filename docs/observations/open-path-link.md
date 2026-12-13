@@ -7,8 +7,9 @@ The reference is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 
 A selection stops at its first CR, LF or tab. Without a selection, the original
 regular-expression delimiters, hotspot span and Markdown URL extraction apply.
-A filename containing spaces needs an explicit selection or a hotspot. Leading
-and trailing original punctuation is trimmed; unrecognized targets are a no-op.
+A filename containing spaces needs an explicit selection or a hotspot. Existing
+filenames and exact local fragments take precedence over trimming leading and
+trailing punctuation. Unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
 attribute. Attribute names are case-insensitive and fragment values are
 case-sensitive. After checking for an existing file, a leading `#` keeps the

@@ -166,10 +166,17 @@ void FileTarget(EditorFrame* frame) {
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
+    for (const std::string filename : {",log42", "log42;"}) {
+        std::ofstream(folder / filename, std::ios::binary) << contents;
+        run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
+        run(wxString::FromUTF8(filename + ":2"), 0, filename.size() + 2, filename, 6);
+    }
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
     std::ofstream(folder / "note.", std::ios::binary) << contents;
     run("note.", 0, 5, "note.", 0);
+    std::ofstream(folder / "note ", std::ios::binary) << contents;
+    run("note ", 0, 5, "note ", 0);
     FavoriteTargets(folder);
     const auto real = folder / "actual";
     std::filesystem::create_directories(real / "child");
@@ -245,7 +252,7 @@ void Anchor(EditorFrame* frame) {
     const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
     TestEditor::RequireSelection(editor, attribute, attribute + 9,
                                  "anchor navigation selects the exact attribute and ID");
-    for (const std::string name : {"part:two", "part@two"}) {
+    for (const std::string name : {"part:two", "part@two", "part:", "part;", "part."}) {
         const auto fragment = "#" + name + "\n<i id='" + name + "'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
         const auto start = static_cast<intptr_t>(fragment.find("id="));

@@ -301,12 +301,19 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
     }
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
-    auto target = TrimTarget(wxString::FromUTF8(SelectedTarget(*editor_)));
-    if (target.empty() || target == ".") return true;
-    // A selected filename with spaces can end in a location suffix. Resolve
-    // that existing file before interpreting its final word as a URI scheme.
+    auto target = wxString::FromUTF8(SelectedTarget(*editor_));
+    const auto trimmed = TrimTarget(target);
+    if (trimmed.empty() || trimmed == ".") return true;
+    // Prefer a literal file or fragment before stripping punctuation that
+    // could turn it into a different target. Keep location suffixes intact.
     auto resolved = ResolvePath(target, document_.Path());
+    if (!resolved.path && trimmed != target) {
+        if (FindAnchor(*editor_, target)) return true;
+        target = trimmed;
+        resolved = ResolvePath(target, document_.Path());
+    }
     if (!resolved.path && target.EndsWith(".")) {
+        if (FindAnchor(*editor_, target)) return true;
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
     }
