@@ -37,6 +37,8 @@ bool UpdateWriteTime(const wxString& path);
 // Save Copy deliberately creates its destination before cleanup or an encoding
 // decision. A cancelled copy leaves a new empty file and retains existing bytes.
 wxString PrepareSaveCopy(const wxString& destination);
+// Resolve the directory entry used by a save, including a final symbolic link.
+std::optional<wxString> ResolveSaveDestination(const wxString& destination);
 
 // One save owns its safe-write sibling and optional original timestamps.
 // Prepare checks write access before any cleanup changes editor text; Commit

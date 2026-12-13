@@ -1,6 +1,7 @@
 #include "settings/ini_update.h"
 #include "settings/ini_document.h"
-#include <wx/file.h>
+#include "document/document_file.h"
+#include "document/encoding/wx_conversion.h"
 #include <wx/filename.h>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -12,7 +13,11 @@
 #endif
 
 IniDirectoryUpdate::IniDirectoryUpdate(const wxString& file) {
-    wxFileName name(file);
+    // Lock the directory where replacement happens, including when the
+    // configured name is a symlink into a different directory.
+    const auto target = DocumentFiles::ResolveSaveDestination(file);
+    if (!target) return;
+    wxFileName name(*target);
     if (!name.MakeAbsolute()) return;
     const auto parent = name.GetPath();
 #ifdef __WXMSW__
@@ -72,6 +77,6 @@ bool IniDirectoryUpdate::Commit(const IniDocument& document) const {
     wxString text(wxUniChar(0xFEFF));
     for (const auto& line : document.lines_)
         text += line + "\r\n";
-    wxTempFile output(document.Path());
-    return output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Commit();
+    const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), text.ToStdWstring());
+    return bytes && DocumentFiles::SaveTransaction().Commit(document.Path(), *bytes).empty();
 }

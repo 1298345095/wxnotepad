@@ -7,6 +7,11 @@
 #include <cstdio>
 #include <print>
 #include <stdexcept>
+#ifdef __WXMSW__
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 
 namespace {
 void Require(bool condition, const char* message) {
@@ -24,6 +29,46 @@ wxString ReadSettings(const wxString& path) {
     wxString text;
     Require(input.IsOpened() && input.ReadAll(&text, wxMBConvUTF16LE()), "read saved settings");
     return text;
+}
+
+void CheckSettingsReplacement() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("replace");
+    fs::create_directory(folder);
+    const auto target = folder / "settings.ini";
+    const auto path = TestFiles::Filename(target);
+    WriteSettings(path, "[Unrelated]\nKeep=original\n");
+    const wxLogNull quiet;
+#ifdef __WXMSW__
+    SettingsStore settings(path);
+    const auto before = TestFiles::Bytes(target);
+    const auto reader = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(reader != INVALID_HANDLE_VALUE, "hold INI open without delete sharing");
+    const bool saved = settings.SuppressMessage("Test");
+    CloseHandle(reader);
+    Require(!saved && TestFiles::Bytes(target) == before &&
+                std::distance(fs::directory_iterator(folder), fs::directory_iterator{}) == 1,
+            "a blocked INI replacement leaves the original intact and no temporary files");
+    Require(settings.SuppressMessage("Test") && ReadSettings(path).Contains("Keep=original"),
+            "retry succeeds after the reader releases the INI");
+#else
+    const auto link = folder / "linked.ini";
+    fs::create_symlink(target.filename(), link);
+    const bool linked = SettingsStore(TestFiles::Filename(link)).SuppressMessage("Test");
+    Require(linked && fs::is_symlink(link) && ReadSettings(path).Contains("Test=") &&
+                ReadSettings(path).Contains("Keep=original"),
+            "saving through an INI symlink updates its target and preserves the link");
+    const auto file = folder / std::string(255, 's');
+    WriteSettings(TestFiles::Filename(file), "[Unrelated]\nKeep=long\n");
+    const bool longSaved = SettingsStore(TestFiles::Filename(file)).SuppressMessage("Test");
+    Require(longSaved && ReadSettings(TestFiles::Filename(file)).Contains("Keep=long"),
+            "an INI at the component length limit does not need a longer sibling name");
+    const auto fifo = folder / "pipe.ini";
+    Require(::mkfifo(fifo.c_str(), S_IRUSR | S_IWUSR) == 0, "prepare a non-regular INI destination");
+    Require(!SettingsStore(TestFiles::Filename(fifo)).SuppressMessage("Test") && fs::is_fifo(fifo),
+            "settings updates reject a named pipe without replacing it");
+#endif
 }
 
 void CheckDamagedSettings() {
@@ -273,6 +318,7 @@ public:
     int OnRun() override {
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
+            CheckSettingsReplacement();
             CheckDamagedSettings();
             CheckScalarSettings(path);
             CheckIndexedValues(path);

@@ -116,7 +116,9 @@ bool SetFileTimes(const wxString& path, const FileTimes& times) {
 }
 #endif
 
-std::optional<wxString> SaveDestination(const wxString& destination) {
+} // namespace
+
+std::optional<wxString> DocumentFiles::ResolveSaveDestination(const wxString& destination) {
 #ifdef __WXMSW__
     const auto attributes = GetFileAttributesW(destination.wc_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return destination;
@@ -154,6 +156,7 @@ std::optional<wxString> SaveDestination(const wxString& destination) {
     return std::nullopt;
 }
 
+namespace {
 wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
     // Errors are returned to the application instead of opening wx log dialogs.
     wxLogNull quiet;
@@ -183,7 +186,7 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
         return _("Could not write the complete file. Check free space and access permissions.");
 #ifndef __WXMSW__
     if (struct stat existing{}; ::lstat(destination.utf8_str(), &existing) == 0) {
-        // SaveDestination already resolved links. Check the entry that
+        // ResolveSaveDestination already resolved links. Check the entry that
         // rename would replace again after the potentially long write.
         if (!S_ISREG(existing.st_mode)) return _("Could not open the destination for writing.");
         constexpr mode_t AccessPermissions = S_IRWXU | S_IRWXG | S_IRWXO;
@@ -303,7 +306,7 @@ SaveTransaction::~SaveTransaction() = default;
 
 wxString SaveTransaction::Prepare(const wxString& destination) {
     auto& state = *state_;
-    const auto target = SaveDestination(destination);
+    const auto target = ResolveSaveDestination(destination);
     if (!target) return _("Could not open the destination for writing.");
     if (state.temporary && !state.temporary->path.empty() && state.destination == *target) return {};
     auto temporary = std::make_unique<PendingSave>();
@@ -339,7 +342,7 @@ wxString PrepareSaveCopy(const wxString& destination) {
     wxLogNull quiet;
     wxFile file;
     if (wxDirExists(destination)) return _("Choose a file as the save destination.");
-    const auto target = SaveDestination(destination);
+    const auto target = ResolveSaveDestination(destination);
     if (!target) return _("Could not open the destination for writing.");
     const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write) : file.Create(*target, false);
     if (!opened || !file.Close()) return _("Could not open the destination for writing.");

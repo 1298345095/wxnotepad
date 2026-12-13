@@ -75,7 +75,7 @@ public:
                               FILE_ATTRIBUTE_NORMAL, nullptr);
         Require(handle_ != INVALID_HANDLE_VALUE, "restrict INI access with the real Windows sharing mode");
 #else
-        // wxTempFile creates the replacement alongside the readable INI.
+        // The replacement is created alongside the readable INI.
         path_ = operation == Operation::Read ? path : wxFileName(path).GetPath();
         Require(stat(path_.fn_str(), &before_) == 0 &&
                     chmod(path_.fn_str(), operation == Operation::Read ? S_IWUSR : S_IRUSR | S_IXUSR) == 0,
