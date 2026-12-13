@@ -99,12 +99,16 @@ std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
             // Only a missing final name can be created. Erasing a missing
             // directory before ".." could open an unrelated document.
             const bool missing = status.type() == std::filesystem::file_type::not_found;
+            if (!missing && !std::filesystem::is_regular_file(status) && !std::filesystem::is_directory(status))
+                return {};
             auto resolved = std::filesystem::canonical(missing ? path.parent_path() : path, error);
             if (error) return {};
             if (missing) resolved /= path.filename();
             // A native symlink's label may end in .lnk. Check the actual
             // target so an imported Windows shortcut never opens as text.
             const auto target = wxString::FromUTF8(resolved.native());
+            // An undecodable link must not offer to create an empty filename.
+            if (target.empty()) return {};
             if (!std::filesystem::is_directory(status) && wxFileName(target).GetExt().CmpNoCase("lnk") == 0) return {};
             return target;
         }

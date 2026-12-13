@@ -25,6 +25,8 @@
 #ifdef __WXMSW__
 #include <objbase.h>
 #include "native_published_file.h"
+#else
+#include <sys/stat.h>
 #endif
 #ifdef __WXGTK__
 #include <gio/gio.h>
@@ -78,6 +80,16 @@ void FavoriteTargets(const std::filesystem::path& folder) {
     const auto imported = FileFavorites::Resolve(TestFiles::Filename(folder / "indirect"));
     std::filesystem::create_symlink("missing/../parent.txt", folder / "invalid");
     const auto invalid = FileFavorites::Resolve(TestFiles::Filename(folder / "invalid"));
+    const auto pipe = folder / "named-pipe";
+    Require(mkfifo(pipe.c_str(), 0600) == 0, "create a named pipe without opening it");
+    std::filesystem::create_symlink(pipe, folder / "pipe-favorite");
+    std::filesystem::create_symlink(std::string("invalid-\xff"), folder / "encoding-favorite");
+    const auto special = FileFavorites::Resolve(TestFiles::Filename(folder / "pipe-favorite"));
+    const auto malformed = FileFavorites::Resolve(TestFiles::Filename(folder / "encoding-favorite"));
+    if (special || malformed)
+        std::println(stderr, "Unsupported favorites: pipe={} invalid encoding={}", special.has_value(),
+                     malformed.has_value());
+    Require(!special && !malformed, "unsupported favorites must not reach file opening or missing-file creation");
     if (restored != document || imported || invalid)
         std::println(stderr, "Favorite: restored={} imported={} invalid={}", restored == document, imported.has_value(),
                      invalid.has_value());
