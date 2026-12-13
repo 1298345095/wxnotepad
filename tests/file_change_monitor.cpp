@@ -80,6 +80,21 @@ void CheckMonitorLifetime(wxFrame& owner) {
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");
 }
 
+void CheckDecisionBaseline(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "during-decision.txt";
+    TestFiles::WriteBytes(path, "original");
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        if (++decisions == 1) TestFiles::WriteBytes(path, "second change while declining the first");
+        return FileChangeMonitor::Decision::Continue;
+    });
+    monitor.Refresh(TestFiles::Filename(path),
+                    {FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+    TestFiles::WriteBytes(path, "first");
+    Wait([&] { return decisions == 2; });
+}
+
 class MonitorLifetimeApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -88,6 +103,7 @@ public:
             auto* owner = new wxFrame(nullptr, wxID_ANY, "Native watch lifetime");
             try {
                 CheckMonitorLifetime(*owner);
+                CheckDecisionBaseline(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

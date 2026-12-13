@@ -72,6 +72,27 @@ void CommitSavedBytes(const std::filesystem::path& root) {
     std::puts("PASS: safe file commit replaces complete binary content");
 }
 
+void ExclusiveRecreation(const std::filesystem::path& root) {
+    const auto path = root / "recreate.txt";
+    const auto destination = TestFiles::Filename(path);
+    const auto before = DirectoryEntries(root);
+    using DocumentFiles::SaveDisposition;
+    {
+        DocumentFiles::SaveTransaction save;
+        Require(save.Prepare(destination).empty(), "prepare creation while the file is absent");
+        TestFiles::WriteBytes(path, "external");
+        Require(!save.Commit(destination, "live", SaveDisposition::CreateNew).empty(),
+                "creation fails when another writer wins the race");
+    }
+    Require(TestFiles::Bytes(path) == "external" && DirectoryEntries(root).size() == before.size() + 1,
+            "the external file survives and no pending sibling remains");
+    std::filesystem::remove(path);
+    DocumentFiles::SaveTransaction save;
+    Require(save.Commit(destination, "live", SaveDisposition::CreateNew).empty() && TestFiles::Bytes(path) == "live" &&
+                DirectoryEntries(root).size() == before.size() + 1,
+            "exclusive recreation publishes the complete file without leaving a sibling");
+}
+
 void FailedReplacement(const std::filesystem::path& root) {
     const auto destination = root / "changed-destination";
     TestFiles::WriteBytes(destination, "old destination");
@@ -199,6 +220,7 @@ void CheckDocumentFileTransactions() {
     const TestFiles::TemporaryRoot root;
     CancelPreparedSave(root.Path());
     CommitSavedBytes(root.Path());
+    ExclusiveRecreation(root.Path());
     FailedReplacement(root.Path());
 #ifdef __WXMSW__
     WindowsReplacementSharing(root.Path());

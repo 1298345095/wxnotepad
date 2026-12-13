@@ -2,6 +2,7 @@
 
 #include <wx/string.h>
 #include "document/backup_schedule.h"
+#include "document/document_file.h"
 #include <cstdint>
 #include "ScintillaTypes.h"
 #include "syntax/syntax_detection.h"
@@ -111,7 +112,8 @@ public:
     SaveResult SaveFirst(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                          SaveFileType fileType = SaveType::CurrentScheme,
                          SaveTimeMode timeMode = SaveTimeMode::Current);
-    SaveResult Save(const EncodingLossDecision& decideLoss = {}, SaveTimeMode timeMode = SaveTimeMode::Current);
+    SaveResult Save(const EncodingLossDecision& decideLoss = {}, SaveTimeMode timeMode = SaveTimeMode::Current,
+                    DocumentFiles::SaveDisposition disposition = DocumentFiles::SaveDisposition::Replace);
     SaveResult SaveAs(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {},
                       SaveFileType fileType = SaveType::CurrentScheme, SaveTimeMode timeMode = SaveTimeMode::Current);
     SaveResult SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss = {});
@@ -190,7 +192,8 @@ private:
     void CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType);
     SaveResult SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                       std::optional<SaveFileType> fileType = std::nullopt, bool copy = false,
-                      SaveTimeMode timeMode = SaveTimeMode::Current);
+                      SaveTimeMode timeMode = SaveTimeMode::Current,
+                      DocumentFiles::SaveDisposition disposition = DocumentFiles::SaveDisposition::Replace);
     OpenResult Replace(const std::string& bytes, const wxString& path, EncodingChoice encoding,
                        bool keepLanguage = false, NativeByteRanges raw = {}, bool largeFileMode = false,
                        OriginalFileVariables variables = {});

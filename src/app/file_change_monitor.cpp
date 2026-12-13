@@ -38,7 +38,10 @@ void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions&
     path_ = path;
     directory_ = wxFileName(path).GetPath();
     // A load or save inside the decision can update the target. Decide resumes it once the UI returns.
-    if (!deciding_) Resume(ReadIdentity());
+    if (deciding_)
+        baseline_ = ReadIdentity();
+    else
+        Resume(ReadIdentity());
 }
 
 void FileChangeMonitor::Resume(Identity baseline) {
@@ -95,12 +98,15 @@ void FileChangeMonitor::Decide() {
         return;
     }
     const auto previousPath = path_;
-    const auto versionBeforeReload = ReadIdentity();
+    // A declined prompt only acknowledges the version that triggered it. A
+    // successful save can explicitly refresh this baseline inside the dialog.
+    baseline_ = ReadIdentity();
+    const auto versionBeforeReload = baseline_;
     deciding_ = true;
     wxON_BLOCK_EXIT_SET(deciding_, false);
     const auto decision = decide_();
     if (decision == Decision::Stop) path_.clear();
     if (path_.empty() || owner_.IsBeingDeleted()) return;
     // A later write during reload must still be observed by the next check.
-    Resume(decision == Decision::Reloaded && path_ == previousPath ? versionBeforeReload : ReadIdentity());
+    Resume(decision == Decision::Reloaded && path_ == previousPath ? versionBeforeReload : baseline_);
 }

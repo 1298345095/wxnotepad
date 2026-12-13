@@ -7,6 +7,8 @@
 #include <wx/string.h>
 
 namespace DocumentFiles {
+enum class SaveDisposition { Replace, CreateNew };
+
 struct FileVersion {
     bool exists = false;
     uintmax_t device = 0;
@@ -44,7 +46,8 @@ public:
     SaveTransaction(const SaveTransaction&) = delete;
     SaveTransaction& operator=(const SaveTransaction&) = delete;
     wxString Prepare(const wxString& destination);
-    wxString Commit(const wxString& destination, std::string_view bytes);
+    wxString Commit(const wxString& destination, std::string_view bytes,
+                    SaveDisposition disposition = SaveDisposition::Replace);
 
 private:
     struct State;

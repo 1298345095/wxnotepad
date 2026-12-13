@@ -579,6 +579,22 @@ void CheckContinuousLogAndShutdown(EditorFrame*& frame, const std::filesystem::p
     std::puts("PASS: first save installs monitoring; disable and close cancel delayed changes");
 }
 
+void CheckRecreatedDuringPrompt(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "recreated.txt";
+    TestFiles::WriteBytes(path, "previous\n");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50});
+    Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened, "open recreation fixture");
+    const auto prompts = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [&] { Peer(TestFiles::Filename(path), "independent recreation\n"); };
+    Peer(TestFiles::Filename(path), "", "remove");
+    Wait([&] { return decision.prompts >= prompts + 1; });
+    Require(TestFiles::Bytes(path) == "independent recreation\n",
+            "accepting a deletion prompt must not overwrite a file recreated during the prompt");
+    Wait([&] { return TestEditor::Text(frame->Editor()) == "independent recreation\n"; });
+    Require(decision.prompts == prompts + 2, "the recreated file gets its own reload decision");
+}
+
 void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& directory) {
     Require(frame->FileWatching().mode == FileWatchingMode::AutoReload && frame->FileWatching().checkInterval == 1000 &&
                 frame->FileWatching().autoReloadDelay == 1000,
@@ -601,6 +617,7 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckNativeOptionsAndReloadFailures(frame, savedAs, decision, options);
     const auto firstSave = CheckFirstSaveAndLogTail(frame, directory, options);
     CheckResetTransitions(frame, directory, firstSave, decision, options);
+    CheckRecreatedDuringPrompt(frame, directory, decision);
     CheckWriteDuringReload(frame, directory);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
 }

@@ -311,9 +311,10 @@ SaveResult DocumentSession::SaveFirst(const std::optional<wxString>& destination
     return SaveTo(*destination, decideLoss, fileType, false, timeMode);
 }
 
-SaveResult DocumentSession::Save(const EncodingLossDecision& decideLoss, SaveTimeMode timeMode) {
+SaveResult DocumentSession::Save(const EncodingLossDecision& decideLoss, SaveTimeMode timeMode,
+                                 DocumentFiles::SaveDisposition disposition) {
     if (path_.empty()) return {SaveStatus::Failed, _("Choose a file name before saving.")};
-    return SaveTo(path_, decideLoss, std::nullopt, false, timeMode);
+    return SaveTo(path_, decideLoss, std::nullopt, false, timeMode, disposition);
 }
 
 SaveResult DocumentSession::SaveAs(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss,
@@ -346,7 +347,8 @@ wxString DocumentSession::WriteBackup(bool automatic) {
 }
 
 SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
-                                   std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode) {
+                                   std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode,
+                                   DocumentFiles::SaveDisposition disposition) {
     if (copy) {
         const auto error = DocumentFiles::PrepareSaveCopy(destination);
         if (!error.empty()) return {SaveStatus::Failed, error};
@@ -379,7 +381,7 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
             target != DocumentFiles::ReadVersion(destination))
             return {SaveStatus::Failed, _("The document changed during save confirmation. Please save again.")};
     }
-    const auto error = transaction.Commit(destination, encoded->bytes);
+    const auto error = transaction.Commit(destination, encoded->bytes, disposition);
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.

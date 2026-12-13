@@ -40,7 +40,13 @@ FileChangeMonitor::Decision EditorFrame::HandleFileChange() {
                                         _("File Change Notification"), wxYES_NO | wxCANCEL | wxICON_WARNING, this);
         if (choice == wxCANCEL) return Stop;
         if (choice == wxYES) {
-            const auto result = Save();
+            // A restored file needs a separate reload decision. The final commit
+            // also enforces creation only, including across a loss confirmation.
+            if (wxFileName::FileExists(document_.Path())) return Continue;
+            const auto result =
+                FinishSave(document_.Save([this] { return ConfirmEncodingLoss(); }, SaveTimeMode::Current,
+                                          DocumentFiles::SaveDisposition::CreateNew),
+                           SaveAction::Current);
             if (result.status == SaveStatus::Failed)
                 wxMessageBox(result.error, _("Could not save file"), wxOK | wxICON_ERROR, this);
         }

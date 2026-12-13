@@ -150,7 +150,8 @@ wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
     return {};
 }
 
-wxString WriteSafely(const wxString& destination, std::string_view bytes, PendingSave& temporary) {
+wxString WriteSafely(const wxString& destination, std::string_view bytes, PendingSave& temporary,
+                     DocumentFiles::SaveDisposition disposition) {
     wxLogNull quiet;
     if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
@@ -165,9 +166,18 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     }
 #endif
     if (!temporary.file.Close()) return _("Could not close the completed temporary file.");
+    // Recovery after a deletion prompt must never replace a concurrent writer's file.
+    const bool createNew = disposition == DocumentFiles::SaveDisposition::CreateNew;
 #ifdef __WXMSW__
-    const bool replaced = ReplaceDestination(temporary.path, destination);
+    const bool replaced = createNew
+                              ? MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH) != 0
+                              : ReplaceDestination(temporary.path, destination);
 #else
+    if (createNew) {
+        // Publish the completed sibling exclusively. PendingSave removes the temporary name.
+        if (::link(temporary.path.utf8_str(), destination.utf8_str()) == 0) return {};
+        return _("Could not open the destination for writing.");
+    }
     const bool replaced = ::rename(temporary.path.utf8_str(), destination.utf8_str()) == 0;
 #endif
     if (!replaced) {
@@ -243,12 +253,13 @@ wxString SaveTransaction::Prepare(const wxString& destination) {
     return {};
 }
 
-wxString SaveTransaction::Commit(const wxString& destination, std::string_view bytes) {
+wxString SaveTransaction::Commit(const wxString& destination, std::string_view bytes, SaveDisposition disposition) {
     const auto prepared = Prepare(destination);
     if (!prepared.empty()) return prepared;
     auto& state = *state_;
-    const auto error = WriteSafely(state.destination, bytes, *state.temporary);
+    const auto error = WriteSafely(state.destination, bytes, *state.temporary, disposition);
     if (!error.empty()) return error;
+    state.temporary.reset();
     if (state.originalTimes) SetFileTimes(state.destination, *state.originalTimes);
     return {};
 }
