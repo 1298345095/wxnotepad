@@ -76,10 +76,12 @@ void EditorControl::MoveLines(bool upwards) {
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const bool singleLine = caretLine == anchorLine;
-    const bool wholeLines = Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines);
+    // Only a stream selection excludes a final endpoint at column zero.
+    // Rectangular and thin selections include every row they span.
+    const bool includeLastRow = Send(Message::GetSelectionMode) != std::to_underlying(Scintilla::SelectionMode::Stream);
     auto first = std::min(caretLine, anchorLine);
     auto last = std::max(caretLine, anchorLine);
-    if (!singleLine && !wholeLines && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
+    if (!singleLine && !includeLastRow && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
     const CommandUndoGroup group(*core_);
@@ -92,12 +94,12 @@ void EditorControl::MoveLines(bool upwards) {
         SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
-        const bool finalBlank = wholeLines && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
+        const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
         // Line mode would expand the core's exclusive end to include the
         // following line. Select the exact block once, including empty lines.
-        if (wholeLines) {
+        if (includeLastRow) {
             Send(Message::SetSel, Send(Message::PositionFromLine, first), Send(Message::PositionFromLine, last + 1));
-        } else if (Send(Message::GetSelections) > 1 && !Send(Message::SelectionIsRectangle)) {
+        } else if (Send(Message::GetSelections) > 1) {
             // ClearSelection would delete all ranges while copying only the main block.
             Send(Message::SetSel, anchor, caret);
         }
