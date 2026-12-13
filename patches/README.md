@@ -8,8 +8,10 @@ Pinned commit: `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`.
 the archive against `source.sha256`, extracts into the build directory, normalizes
 CRLF to LF in the existing patch targets, then checks/applies
 `original-core.patch`. Its stamp records the archive, patch and preparation-script
-digests; preparation changes rebuild that generated source. Original checkout
-files are never modified. The archive includes the original vendored Boost regex;
+digests. A missing, incomplete or outdated stamp triggers a rebuild in a temporary
+directory. The previous prepared tree stays in place until the new patch applies
+successfully. A patch conflict stops the build and preserves the previous tree.
+Original checkout files are never modified. The archive includes the original vendored Boost regex;
 no separate Boost package is needed.
 
 The patch has these narrowly scoped purposes:

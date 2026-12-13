@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 REVISION = "89b8b36e0ee2c23f73be922315f17261ccfbbe1a"
@@ -68,11 +69,36 @@ def prepare(build, source, archive):
     }
     staged = build / "original-core"
     stamp = staged / "wxnotepad-source.json"
-    if stamp.exists() and json.loads(stamp.read_text(encoding="utf-8")) == record:
+    stamp_bytes = (json.dumps(record, indent=2) + "\n").encode("utf-8")
+    if stamp.is_file() and stamp.read_bytes() == stamp_bytes:
         return staged
-    if staged.exists():
-        shutil.rmtree(staged)
-    staged.mkdir()
+
+    # Keep the last usable tree in place until the new patch has applied.
+    work = Path(tempfile.mkdtemp(dir=build, prefix=".core-"))
+    candidate = work / "new"
+    previous = work / "old"
+    try:
+        candidate.mkdir()
+        extract_and_patch(archive, patch, candidate)
+        (candidate / stamp.name).write_bytes(stamp_bytes)
+        if staged.exists():
+            staged.rename(previous)
+        try:
+            candidate.rename(staged)
+        except OSError:
+            if previous.exists():
+                previous.rename(staged)
+            raise
+        if previous.exists():
+            shutil.rmtree(previous)
+    finally:
+        # If even rollback failed, leave the old tree available for recovery.
+        if not previous.exists():
+            shutil.rmtree(work)
+    return staged
+
+
+def extract_and_patch(archive, patch, staged):
     with tarfile.open(archive) as bundle:
         # This tree replaces the previous prepared sources. Restoring Git's
         # old archive times can hide changed bytes from Ninja when a patch is
@@ -85,8 +111,6 @@ def prepare(build, source, archive):
         target.write_bytes(target.read_bytes().replace(b"\r\n", b"\n"))
     run([*LF_GIT, "apply", "--check", patch], cwd=staged)
     run([*LF_GIT, "apply", patch], cwd=staged)
-    stamp.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    return staged
 
 
 def main():

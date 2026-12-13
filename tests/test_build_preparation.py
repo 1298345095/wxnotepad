@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -80,6 +81,53 @@ class PreparationTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "SHA-256 does not match"):
             BUILD.prepare(self.root / "bad-build", None, corrupt)
 
+    def test_interrupted_stamp_is_rebuilt_from_verified_archive(self):
+        staged = BUILD.prepare(self.root, None, self.reference)
+        stamp = staged / "wxnotepad-source.json"
+        expected = stamp.read_bytes()
+        for broken in (b'{"revision":', b"\xff"):
+            with self.subTest(broken=broken):
+                stamp.write_bytes(broken)
+                (staged / "scintilla/fixture.txt").write_bytes(b"incomplete\n")
+                self.assertEqual(BUILD.prepare(self.root, None, self.reference), staged)
+                self.assertEqual(stamp.read_bytes(), expected)
+                self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"after\n")
+
+    def test_patch_conflict_preserves_last_prepared_core(self):
+        staged = BUILD.prepare(self.root, None, self.reference)
+        stamp = staged / "wxnotepad-source.json"
+        expected = stamp.read_bytes()
+        patch_path = self.root / "patches/original-core.patch"
+        original = patch_path.read_bytes()
+        patch_path.write_bytes(original.replace(b"-before", b"-obsolete"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            BUILD.prepare(self.root, None, self.reference)
+        self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"after\n")
+        self.assertEqual(stamp.read_bytes(), expected)
+        patch_path.write_bytes(original.replace(b"+after", b"+updated"))
+        self.assertEqual(BUILD.prepare(self.root, None, self.reference), staged)
+        self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"updated\n")
+
+    def test_failed_publish_restores_previous_core(self):
+        staged = BUILD.prepare(self.root, None, self.reference)
+        patch_path = self.root / "patches/original-core.patch"
+        patch_path.write_bytes(patch_path.read_bytes().replace(b"+after", b"+updated"))
+        rename = Path.rename
+        refused = False
+
+        def refuse_once(source, destination):
+            nonlocal refused
+            if destination == staged and not refused:
+                refused = True
+                raise PermissionError("busy directory")
+            return rename(source, destination)
+
+        with patch.object(Path, "rename", refuse_once), self.assertRaisesRegex(PermissionError, "busy directory"):
+            BUILD.prepare(self.root, None, self.reference)
+        self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"after\n")
+        self.assertEqual(BUILD.prepare(self.root, None, self.reference), staged)
+        self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"updated\n")
+
     def test_removed_patch_rebuilds_ninja_lexer_and_unchanged_stamp_stays_incremental(self):
         # A removed catalogue restriction must restore the enabled original
         # engine in the executable, even though Git's archive timestamp is old.
@@ -138,18 +186,19 @@ class PreparationTest(unittest.TestCase):
 
     def test_process_line_ending_settings_preserve_patched_source(self):
         for index, (autocrlf, eol) in enumerate([("true", "lf"), ("false", "crlf")]):
+            # Keep the config local to Git. Clearing process-wide environment
+            # variables on Windows can leave a partial config for the next test.
+            env = {
+                **os.environ,
+                "GIT_CONFIG_COUNT": "2",
+                "GIT_CONFIG_KEY_0": "core.autocrlf",
+                "GIT_CONFIG_VALUE_0": autocrlf,
+                "GIT_CONFIG_KEY_1": "core.eol",
+                "GIT_CONFIG_VALUE_1": eol,
+            }
             with (
                 self.subTest(autocrlf=autocrlf, eol=eol),
-                patch.dict(
-                    os.environ,
-                    {
-                        "GIT_CONFIG_COUNT": "2",
-                        "GIT_CONFIG_KEY_0": "core.autocrlf",
-                        "GIT_CONFIG_VALUE_0": autocrlf,
-                        "GIT_CONFIG_KEY_1": "core.eol",
-                        "GIT_CONFIG_VALUE_1": eol,
-                    },
-                ),
+                patch.object(subprocess, "run", partial(subprocess.run, env=env)),
             ):
                 destination = self.root / f"global-build-{index}"
                 destination.mkdir()
