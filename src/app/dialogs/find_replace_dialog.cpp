@@ -340,27 +340,23 @@ void FindReplaceDialog::UpdateFindAllCount(size_t count) {
 void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle) {
     const bool opening = !IsShown();
     selectionOptions_ = selectionOptions;
-    const bool firstTime = !IsShown() || replace_ != replace;
-    if (IsShown() && replace_ != replace) {
-        // Ctrl+F/Ctrl+H retain edited text across the dialog switch. Options
-        // are committed only by a search/replace command in the original.
-        auto request = search_.Request();
-        request.query = query_->GetValue();
-        if (replace_) request.replacement = replacement_->GetValue();
-        search_.Configure(std::move(request));
-    }
+    const bool firstTime = opening || replace_ != replace;
     if (firstTime) {
         RefreshHistory();
         const auto& request = search_.Request();
         // The original recreates a switched mode with the source mode's
         // committed close bit, discarding any unchecked draft checkbox edit.
-        const bool sourceReplace = IsShown() ? replace_ : replace;
+        const bool sourceReplace = opening ? replace : replace_;
         closeAfterAction_->SetValue(sourceReplace ? request.closeAfterReplace : request.closeAfterFind);
-        query_->ChangeValue(request.query);
-        replacement_->ChangeValue(request.replacement);
-        if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
-        if (replacement_->IsEmpty() && !search_.LastReplaceEmpty() && !search_.RecentReplace().empty())
-            replacement_->ChangeValue(search_.RecentReplace().front());
+        // Both controls survive mode switches. Keep even empty drafts here
+        // without changing the last submitted F3/F4 request.
+        if (opening) {
+            query_->ChangeValue(request.query);
+            replacement_->ChangeValue(request.replacement);
+            if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
+            if (replacement_->IsEmpty() && !search_.LastReplaceEmpty() && !search_.RecentReplace().empty())
+                replacement_->ChangeValue(search_.RecentReplace().front());
+        }
         matchCase_->SetValue(request.options.matchCase);
         wholeWord_->SetValue(request.options.wholeWord);
         wordStart_->SetValue(request.options.wordStart);
