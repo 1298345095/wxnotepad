@@ -457,7 +457,13 @@ public:
         auto options = ParseStartupOptions(argc, argv, false);
         if (options.configuration) {
             wxFileName configuration(*options.configuration);
+#ifdef __WXMSW__
             configuration.MakeAbsolute();
+#else
+            configuration.Normalize(wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE);
+            configuration.Assign(DocumentFiles::AbsoluteDocumentPath(configuration.GetFullPath()));
+            if (!configuration.IsAbsolute()) return false;
+#endif
             settings_ = std::make_unique<SettingsStore>(configuration.GetFullPath());
         } else
             settings_ = std::make_unique<SettingsStore>();

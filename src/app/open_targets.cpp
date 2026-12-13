@@ -2,6 +2,7 @@
 #include "editor/editor_control.h"
 #include "ScintillaStructures.h"
 #include "app/native_launch.h"
+#include "document/document_file.h"
 #include "app/desktop_launch.h"
 #include "syntax/syntax_detection.h"
 #include "settings/environment_expansion.h"
@@ -135,9 +136,9 @@ std::optional<wxString> ExistingPath(const wxString& target, const wxString& doc
         return candidate;
 #else
         if (!wxFileExists(candidate) && !wxDirExists(candidate)) return {};
-        wxFileName path(candidate);
-        path.MakeAbsolute();
-        return path.GetFullPath();
+        const auto path = DocumentFiles::AbsoluteDocumentPath(candidate);
+        if (path.empty()) return {};
+        return path;
 #endif
     };
     if (const auto path = existing(target)) return path;
@@ -149,7 +150,7 @@ std::optional<wxString> ExistingPath(const wxString& target, const wxString& doc
 #else
     if (target.StartsWith("$") || target.StartsWith("~")) {
         wxFileName expanded(target);
-        expanded.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE | wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE);
+        expanded.Normalize(wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE);
         if (const auto path = existing(expanded.GetFullPath())) return path;
     }
 #endif

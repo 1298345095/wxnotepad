@@ -34,6 +34,22 @@ def custom_configuration(source, folder):
     finally:
         app.stop()
     print("PASS: --config resolves a relative selected file and explicit saving preserves the decoy INI")
+    if os.name != "nt":
+        selected = folder / "real" / portable.name
+        (selected.parent / "child").mkdir(parents=True)
+        alias = folder / "alias"
+        alias.symlink_to(selected.parent / "child", target_is_directory=True)
+        selected.write_text(english_settings("[Settings]\nSaveSettings=0\nTabWidth=6\n"), encoding="utf-16")
+        app = Process(executable, folder / "linked", environment, arguments=("--config", alias / ".." / portable.name))
+        try:
+            assert app.state["tab_width"] == "6", "--config must follow the directory link before '..'"
+            app.choose(menu_id(app.state, "Word Wrap"))
+            app.choose(menu_id(app.state, "Save Settings Now"))
+            assert not read_settings(selected).getboolean("Settings", "WordWrap")
+            assert portable.read_bytes() == decoy, "the other INI must not receive the settings"
+            app.close()
+        finally:
+            app.stop()
 
 
 def open_configuration(source, folder):

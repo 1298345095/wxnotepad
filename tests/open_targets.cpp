@@ -138,6 +138,16 @@ void FileTarget(EditorFrame* frame) {
     std::ofstream(folder / "note", std::ios::binary) << contents;
     std::ofstream(folder / "note.", std::ios::binary) << contents;
     run("note.", 0, 5, "note.", 0);
+    const auto real = folder / "actual";
+    std::filesystem::create_directories(real / "child");
+    std::filesystem::create_directory_symlink(real / "child", folder / "alias");
+    std::ofstream(real / "through-link.txt", std::ios::binary) << contents;
+    std::ofstream(folder / "through-link.txt", std::ios::binary) << "wrong file";
+    const wxString linked = "alias/../through-link.txt";
+    run(linked, 0, linked.size(), "through-link.txt", 0);
+    wxSetEnv("WXNOTEPAD_OPEN_ALIAS", TestFiles::Filename(folder / "alias"));
+    const wxString expanded = "$WXNOTEPAD_OPEN_ALIAS/../through-link.txt";
+    run(expanded, 0, expanded.size(), "through-link.txt", 0);
 #endif
     run("target.cpp", 0, 10, "target.cpp", 0);
     run("name)", 0, 5, "name)", 0);

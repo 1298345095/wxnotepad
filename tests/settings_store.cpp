@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "settings/settings_store.h"
+#include "settings/recent_files.h"
 #include "file_helpers.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
@@ -295,6 +296,14 @@ void CheckHistorySections(const wxString& path) {
 void CheckLiteralPaths() {
     const auto root = TestFiles::TemporaryDirectory();
     const auto file = root / "报告 #1%20\nsecond line.txt";
+    const auto real = root / "actual";
+    std::filesystem::create_directories(real / "child");
+    std::filesystem::create_directory_symlink(real / "child", root / "alias");
+    const auto linked = TestFiles::Filename(root / "alias" / ".." / "item.txt");
+    const auto selected = TestFiles::Filename(real / "item.txt");
+    Require(RecentFiles::ExpandPath(linked) == selected &&
+                RecentFiles::ExpandPath(RecentFiles::PortablePath(linked, true, false)) == selected,
+            "a recent file with a linked parent keeps the filesystem target when loaded and stored");
     const auto programs = root / "open with ";
     const auto quoted = root / R"("quoted")";
     const auto multiline = root / "line\r\nbreak";

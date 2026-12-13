@@ -1,4 +1,5 @@
 #include "settings/recent_files.h"
+#include "document/document_file.h"
 #include "settings/environment_expansion.h"
 #include <wx/config.h>
 #include <wx/filename.h>
@@ -68,7 +69,7 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
     if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
 #endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
-    int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
+    int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
     if (path.StartsWith(documentsToken)) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
@@ -84,8 +85,13 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
         if (separator != wxString::npos) path = wxExpandEnvVars(path.Left(separator)) + path.Mid(separator);
     }
     wxFileName filename(path);
-    filename.Normalize(flags, ApplicationDirectory());
+#ifdef __WXMSW__
+    filename.Normalize(flags | wxPATH_NORM_DOTS, ApplicationDirectory());
     return filename.GetFullPath();
+#else
+    filename.Normalize(flags, ApplicationDirectory());
+    return DocumentFiles::AbsoluteDocumentPath(filename.GetFullPath());
+#endif
 }
 
 wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind) {
@@ -123,11 +129,15 @@ wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool por
     if (PathUnExpandEnvStringsW(result.wc_str(), converted, MAX_PATH)) result = converted;
     return result;
 #else
-    wxFileName filename(path);
+    // MakeRelativeTo collapses parent components lexically. Keep an
+    // unresolved name literal if its parent directory does not yet exist.
+    const auto resolved = DocumentFiles::AbsoluteDocumentPath(path);
+    if (resolved.empty() || resolved.Contains("/../")) return path;
+    wxFileName filename(resolved);
     const wxString prefix = documents + wxFileName::GetPathSeparator();
     if (portableDocuments && !documents.empty() && application != documents && !application.StartsWith(prefix)) {
-        if (kind == PathKind::Directory && path == documents) return "%CSIDL:MYDOCUMENTS%";
-        if (path.StartsWith(prefix)) return "%CSIDL:MYDOCUMENTS%/" + path.Mid(prefix.length());
+        if (kind == PathKind::Directory && resolved == documents) return "%CSIDL:MYDOCUMENTS%";
+        if (resolved.StartsWith(prefix)) return "%CSIDL:MYDOCUMENTS%/" + resolved.Mid(prefix.length());
     }
     if (filename.MakeRelativeTo(application)) {
         const wxString relativePath = filename.GetFullPath();
