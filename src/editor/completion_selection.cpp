@@ -1,11 +1,12 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
 #include <LaTeXInput.h>
 #include <array>
-namespace {
 using Scintilla::Message;
+
 bool CompleteLatex(EditorControl& editor) {
     using enum Scintilla::Message;
     if (editor.Send(AutoCActive) || editor.Send(GetSelections) > 1 || !editor.Send(GetSelectionEmpty) ||
@@ -40,6 +41,8 @@ bool CompleteLatex(EditorControl& editor) {
     editor.Send(SetSel, position + text.size(), position + text.size());
     return true;
 }
+
+namespace {
 struct CompletionText {
     std::string text;
     intptr_t offset;

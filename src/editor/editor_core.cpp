@@ -6,6 +6,7 @@
 #endif
 #include "editor/display_units.h"
 #include "editor/editor_ids.h"
+#include "editor/latex_input.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/native_drawing_error.h"
@@ -840,6 +841,10 @@ void EditorControl::Core::ClearDropFeedback() {
 
 bool EditorControl::Core::HandleApplicationKey(const wxKeyEvent& event) {
     if (HandleClipboardKey(window_, event)) return true;
+    // CMD_TAB_COMPLETION also handles pasted sequences and dismissed popups.
+    if (event.GetKeyCode() == WXK_TAB && !event.HasAnyModifiers() && window_.GetCompletionSettings().latexInputMethod &&
+        CompleteLatex(window_))
+        return true;
     if (event.GetKeyCode() == WXK_ESCAPE && !event.HasAnyModifiers()) {
         // CMD_ESCAPE cancels completion UI, not the core's selection modes.
         if (window_.Send(Message::AutoCActive))

@@ -3,6 +3,7 @@
 #include "native_completion_helpers.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
+#include <cstring>
 #include <print>
 
 namespace {
@@ -95,6 +96,44 @@ void Check(EditorFrame* frame, bool enabled) {
     editor->Send(Message::Undo);
     Require(TestEditor::Text(editor) == "alpha alpine al", "ordinary completion remains one undo action");
 }
+void CheckWithoutPopup(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    auto settings = editor->GetCompletionSettings();
+    Reset(editor, "\\i", 2);
+    Character(frame, 'n');
+    Require(editor->Send(Message::AutoCActive), "LaTeX candidates appear before dismissal");
+    editor->Send(Message::AutoCCancel);
+    Tab(frame);
+    Require(TestEditor::Text(editor) == "\u{2208}", "Tab converts a sequence after dismissing candidates");
+
+    const auto saved = settings;
+    settings.completeOption &= ~WordCompletionOption::CompleteWord;
+    editor->SetCompletionSettings(settings);
+    struct Sequence {
+        const char* input;
+        const char* output;
+    };
+    constexpr Sequence sequences[] = {
+        {"x \\alpha", "x \u{03B1}"},
+        {"\\:smile:", "\u{1F604}"},
+        {"\\gvertneqq", "\u{2269}\u{FE00}"},
+        {"\\unknowncommand", "\\unknowncommand\t"},
+    };
+    for (const auto& sequence : sequences) {
+        const auto caret = std::strlen(sequence.input);
+        Reset(editor, sequence.input, caret);
+        Tab(frame);
+        Require(TestEditor::Text(editor) == sequence.output, "Tab resolves pasted sequences without automatic words");
+        const auto end = std::strlen(sequence.output);
+        TestEditor::RequireSelection(editor, end, end, "Tab places the caret after the complete UTF-8 output");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == sequence.input && !editor->Send(Message::CanUndo),
+                "one Undo restores the pasted sequence");
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores the pasted sequence caret");
+    }
+    editor->SetCompletionSettings(saved);
+}
+
 void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();
     Reset(editor, "selected command", 16);
@@ -145,6 +184,7 @@ public:
                 Check(frame, false);
                 Toggle(frame, id, true);
                 Check(frame, true);
+                CheckWithoutPopup(frame);
                 Require(TestFiles::Bytes(config) == OriginalSettings,
                         "opening Settings and toggling input do not write configuration");
                 Reset(frame->Editor(), "\\i", 2);
