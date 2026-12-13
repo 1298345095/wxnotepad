@@ -1,6 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/fold_levels.h"
-#include "editor/native_byte_runs.h"
+#include "editor/character_boundary.h"
 #include "editor/target_edit.h"
 #include <utility>
 
@@ -8,17 +8,8 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
     using enum Scintilla::Message;
     if (editor.Send(GetReadOnly)) {
         // Offsets computed for the proposed edit can split characters in the unchanged text.
-        const auto length = editor.Send(GetLength);
-        const auto boundary = [&](intptr_t position) {
-            if (position <= 0 || position >= length) return position;
-            // Adjacent native pairs can look like a single UTF-8 character.
-            if (NativeByteRuns::Intersects(*editor.RawNativeBytes(), position, position + 1) &&
-                editor.Send(GetCharAt, position) != '\n')
-                return editor.IsNativeTrailByte(position) ? position - 1 : position;
-            return editor.Send(PositionBefore, position + 1);
-        };
-        anchor = boundary(anchor);
-        caret = boundary(caret);
+        anchor = SnapToCharacterBoundary(editor, anchor, BoundaryDirection::Backward);
+        caret = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Backward);
     }
     editor.Send(SetSel, anchor, caret);
 }
