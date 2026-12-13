@@ -583,6 +583,20 @@ void LineCommandModes(EditorControl* editor, Peer& peer) {
 }
 void LineCommandSelections(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    for (const bool line : {true, false}) {
+        TestEditor::ResetStream(editor, line ? "a\rB\n\nq" : "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+        Gesture(editor);
+        if (line)
+            editor->CutLine();
+        else
+            editor->Cut();
+        Require(Text(editor) == "a\r\nq", "Cut removes only the requested bytes between CR and LF");
+        TestEditor::RequireSelection(editor, 3, 3, "Cut leaves caret at the start of the remaining line");
+        editor->Send(Message::Undo);
+        TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original Cut range");
+        editor->Send(Message::Redo);
+        TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
+    }
     struct Fixture {
         const char* before;
         intptr_t anchor;

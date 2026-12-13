@@ -392,7 +392,7 @@ void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));
-    if (status == CutStatus::Ready) ClearSelection();
+    if (status == CutStatus::Ready) ClearCutSelection();
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
