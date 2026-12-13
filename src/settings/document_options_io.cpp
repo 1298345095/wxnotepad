@@ -50,6 +50,8 @@ void WriteFileWatching(IniDocument& document, const FileWatchingOptions& values,
     const FileWatchingOptions defaults;
     if (previous) document.IndexValues();
     const auto stored = previous ? ReadFileWatching(document) : defaults;
-    FileWatchingFields(IniPreferenceWriter{document, values, defaults, previous, stored});
+    auto merged = values;
+    if (previous) merged.flags = MergePreferenceFlags(values.flags, previous->flags, stored.flags);
+    FileWatchingFields(IniPreferenceWriter{document, merged, defaults, previous, stored});
 }
 } // namespace DocumentOptionsIO

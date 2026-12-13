@@ -558,6 +558,47 @@ void ConcurrentDisplayOptions(const std::filesystem::path& directory) {
     Require(second.Save(true) && !SettingsStore(path).values.windowLayoutRTL, "explicit save writes the local layout");
 }
 
+void ConcurrentCheckboxes(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-checkboxes.ini";
+    TestFiles::WriteBytes(file, "[Settings]\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    const auto changeFirst = [](OriginalSettings& values) {
+        values.autoSave.flags ^= AutoSaveOption::Periodic;
+        values.fileWatching.flags ^= FileWatchingOption_LogFile;
+        values.completion.completeOption ^= WordCompletionOption::CloseTags;
+        values.completion.completeScope ^= WordCompletionScope::Comment;
+        values.completion.scanWordScope ^= WordCompletionScope::PlainText;
+        values.completion.fillUpMask ^= CompletionFillUp::Tab;
+    };
+    changeFirst(first.values);
+    Require(first.Save(false), "save the first window's checkbox changes");
+    second.values.autoSave.flags ^= AutoSaveOption::ManuallyDelete;
+    second.values.fileWatching.flags ^= FileWatchingOption_KeepAtEnd;
+    second.values.completion.completeOption ^= WordCompletionOption::EnglishIMEModeOnly;
+    second.values.completion.completeScope ^= WordCompletionScope::String;
+    second.values.completion.scanWordScope ^= WordCompletionScope::Comment;
+    second.values.completion.fillUpMask ^= CompletionFillUp::Enter;
+    Require(second.Save(false), "save independent checkbox changes from another window");
+    auto expected = second.values;
+    changeFirst(expected);
+    const SettingsStore merged(path);
+    const auto matches = [](const OriginalSettings& actual, const OriginalSettings& wanted) {
+        return actual.autoSave == wanted.autoSave && actual.completion == wanted.completion &&
+               actual.fileWatching == wanted.fileWatching;
+    };
+    Require(matches(merged.values, expected),
+            "independent backup, file watching and completion checkboxes survive automatic saves to shared keys");
+
+    changeFirst(first.values);
+    Require(first.Save(false), "revert the first window's checkboxes");
+    Require(matches(SettingsStore(path).values, second.values),
+            "resetting individual checkboxes keeps the second window's changes");
+    Require(first.Save(true) && matches(SettingsStore(path).values, first.values),
+            "explicit save still replaces all checkbox values");
+}
+
 void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-auto-save.ini";
     TestFiles::WriteBytes(file, "[Settings]\nAutoSavePeriod=60000\n");
@@ -1063,6 +1104,7 @@ public:
             ConcurrentToolOptions(file.parent_path());
             ConcurrentDisplayOptions(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
+            ConcurrentCheckboxes(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
             ConcurrentHistoryCleanup(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());

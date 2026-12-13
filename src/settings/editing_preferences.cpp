@@ -20,8 +20,7 @@ void MergeChanges(EditingPreferences& values, const EditingPreferences& previous
     // Independent commands share these masks. Only locally changed bits win.
     for (const auto field : {&EditingPreferences::selectOption, &EditingPreferences::autoInsertMask,
                              &EditingPreferences::markOccurrences}) {
-        const int changed = values.*field ^ previous.*field;
-        values.*field = (values.*field & changed) | (stored.*field & ~changed);
+        values.*field = MergePreferenceFlags(values.*field, previous.*field, stored.*field);
     }
     const auto mergeCaret = [&](auto field) {
         if (values.caret.*field == previous.caret.*field) values.caret.*field = stored.caret.*field;
