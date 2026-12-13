@@ -498,7 +498,7 @@ void DocumentSession::CommitSaveState(const wxString& destination, std::optional
     }
 }
 
-bool DocumentSession::UpdateFileTime() {
+std::optional<DocumentFiles::WriteTimeUpdate> DocumentSession::UpdateFileTime() {
     return DocumentFiles::UpdateWriteTime(path_);
 }
 

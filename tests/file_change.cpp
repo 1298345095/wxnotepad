@@ -662,6 +662,23 @@ void CheckWatchBaseline(EditorFrame* frame, const std::filesystem::path& directo
     Wait([&] { return decision.prompts > initial + 1; });
     Require(decision.prompts == initial + 2, "an unrelated copy preserves the pending external notification");
     Require(frame->Save().status == SaveStatus::Saved, "finish the watch baseline fixture");
+
+    // Write without pumping events. Updating metadata must not acknowledge
+    // contents that the editor has never read.
+    TestFiles::WriteBytes(path, "new external contents before timestamp update");
+    Require(frame->UpdateFileTime(), "timestamp update after an independent write");
+    Wait([&] { return decision.prompts > initial + 2; });
+    Require(decision.prompts == initial + 3 &&
+                TestFiles::Bytes(path) == "new external contents before timestamp update",
+            "timestamp updates keep an unseen content change pending");
+    Require(frame->UpdateFileTime(), "repeat timestamp update after declining the reload");
+    Pause(NoChangeObservationMs);
+    Require(decision.prompts == initial + 3, "only the external write requires a decision");
+    std::filesystem::remove(path);
+    Require(frame->UpdateFileTime(), "timestamp command recreates the missing file");
+    Pause(NoChangeObservationMs);
+    Require(decision.prompts == initial + 3 && TestFiles::Bytes(path).empty(),
+            "the command's own recreation is not an external reload");
 }
 
 void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& directory) {

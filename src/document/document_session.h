@@ -125,7 +125,7 @@ public:
     void DocumentChanged() { backups_.DocumentChanged(); }
     [[nodiscard]] auto ProtectLoadSource(const wxString& path) { return backups_.ProtectLoadSource(path); }
     void DiscardBackups() { backups_.Reset(BackupSchedule::Retention::CleanManaged); }
-    bool UpdateFileTime();
+    std::optional<DocumentFiles::WriteTimeUpdate> UpdateFileTime();
     // Reload intents obtain their path and any current-encoding hint from this
     // session. Loaded settings are applied before restoring the same-path view.
     OpenResult Load(const DocumentLoad::Intent& intent, const std::function<void()>& configureLoadedDocument = {});

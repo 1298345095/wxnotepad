@@ -33,7 +33,11 @@ struct ReadOnlyState {
 
 ReadOnlyState ReadReadOnlyState(const wxString& path);
 wxString ToggleReadOnly(const wxString& path);
-bool UpdateWriteTime(const wxString& path);
+struct WriteTimeUpdate {
+    FileVersion before;
+    std::optional<FileVersion> after;
+};
+std::optional<WriteTimeUpdate> UpdateWriteTime(const wxString& path);
 // Save Copy deliberately creates its destination before cleanup or an encoding
 // decision. A cancelled copy leaves a new empty file and retains existing bytes.
 wxString PrepareSaveCopy(const wxString& destination);

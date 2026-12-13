@@ -473,17 +473,20 @@ wxString ToggleReadOnly(const wxString& path) {
     return {};
 }
 
-bool UpdateWriteTime(const wxString& path) {
-    if (path.empty()) return false;
+std::optional<WriteTimeUpdate> UpdateWriteTime(const wxString& path) {
+    if (path.empty()) return std::nullopt;
+    WriteTimeUpdate result;
 #ifdef __WXMSW__
     // Opening the update handle can expose a newer access time than the
     // pre-operation path attributes. Preserve that observed value separately.
     const auto originalAccess = ReadAccessTime(path);
     const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
+    if (file == INVALID_HANDLE_VALUE) return std::nullopt;
+    const bool created = GetLastError() != ERROR_ALREADY_EXISTS;
+    const auto before = VersionFromHandle(file);
     FILE_BASIC_INFO times{};
-    bool updated = GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times)) != 0;
+    bool updated = before && GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times)) != 0;
     if (updated) {
         if (originalAccess) {
             times.LastAccessTime.LowPart = originalAccess->dwLowDateTime;
@@ -492,16 +495,31 @@ bool UpdateWriteTime(const wxString& path) {
         GetSystemTimePreciseAsFileTime(reinterpret_cast<FILETIME*>(&times.LastWriteTime));
         updated = SetFileInformationByHandle(file, FileBasicInfo, &times, sizeof(times)) != 0;
     }
+    if (updated) result.after = VersionFromHandle(file);
     CloseHandle(file);
 #else
-    const int file = ::open(path.utf8_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR);
-    if (file < 0) return false;
+    // Avoid opening special entries and verify the actual descriptor too.
+    const auto entry = ReadVersion(path);
+    if (!entry) return std::nullopt;
+    const bool created = !entry->exists;
+    // Exclusive creation distinguishes our empty file from a concurrent
+    // replacement, including when the document name is a dangling link.
+    const auto target = created ? ResolveSaveDestination(path) : std::optional(path);
+    if (!target) return std::nullopt;
+    const int flags = O_RDWR | O_NONBLOCK | (created ? O_CREAT | O_EXCL : 0);
+    const int file = ::open(target->utf8_str(), flags, S_IRUSR | S_IWUSR);
+    if (file < 0) return std::nullopt;
+    struct stat info{};
+    const auto before = ::fstat(file, &info) == 0 ? VersionFromStat(info) : std::nullopt;
     // Preserve access time; ctime follows the filesystem's metadata-update rules.
     const std::array<timespec, 2> times{{{0, UTIME_OMIT}, {0, UTIME_NOW}}};
-    const bool updated = ::futimens(file, times.data()) == 0;
+    const bool updated = before && ::futimens(file, times.data()) == 0;
+    if (updated && ::fstat(file, &info) == 0) result.after = VersionFromStat(info);
     ::close(file);
 #endif
-    return updated;
+    if (!updated) return std::nullopt;
+    if (!created) result.before = *before;
+    return result;
 }
 
 } // namespace DocumentFiles

@@ -66,6 +66,16 @@ void FileChangeMonitor::AcknowledgeCopy(const wxString& destination, const Docum
     if (destination == path_ || saved == DocumentFiles::ReadVersion(path_)) baseline_ = saved;
 }
 
+void FileChangeMonitor::AcknowledgeWriteTime(const DocumentFiles::WriteTimeUpdate& update) {
+    if (path_.empty() || !update.after) return;
+    // OPEN_ALWAYS may recreate the backing file. Otherwise a metadata-only
+    // operation must leave any previously unseen contents pending.
+    if (!update.before.exists && !update.after->size)
+        baseline_ = *update.after;
+    else if (baseline_ == update.before)
+        baseline_.lastWrite = update.after->lastWrite;
+}
+
 void FileChangeMonitor::Resume(Identity baseline) {
     baseline_ = baseline;
     lastIdentityCheck_ = std::chrono::steady_clock::now();

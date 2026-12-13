@@ -929,9 +929,9 @@ SaveResult EditorFrame::FinishSave(SaveResult result, SaveAction action) {
 }
 
 bool EditorFrame::UpdateFileTime() {
-    const bool updated = document_.UpdateFileTime();
-    if (updated) RefreshFileWatching();
-    return updated;
+    const auto update = document_.UpdateFileTime();
+    if (update) fileChangeMonitor_.AcknowledgeWriteTime(*update);
+    return update.has_value();
 }
 
 SaveResult EditorFrame::SaveAs() {
