@@ -306,8 +306,10 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
     const auto length = Send(Message::GetSelText);
     if (!length) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    NativeTextCopy source{SelectedBytes(std::nullopt, SelectionFormat::Text), core_->SelectedNativeRanges()};
+    NativeTextCopy source{SelectedBytes(std::nullopt, SelectionFormat::Text), {}};
     if (source.bytes.empty()) return true;
+    source.raw =
+        command == UrlConversion::Decode ? core_->SelectedNativeRanges(source.bytes) : core_->SelectedNativeRanges();
     NativeByteRanges decoded;
     std::string unicode;
     std::string_view selection = source.bytes;
