@@ -80,7 +80,13 @@ size_t BracedIdentifierEscapeLength(std::string_view text) {
     return end + 1;
 }
 
-bool KeepCssSpace(int previous, int next, int style) {
+bool IsCssMathSign(int ch, int style) {
+    return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
+}
+
+bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // Either side of a binary + or - may be outside a partial selection.
+    if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
     // Joining a condition keyword or container name with '(' creates a function token.
     if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     // Whitespace between simple selectors is itself a combinator. A comment
@@ -119,7 +125,7 @@ public:
             const bool onlyGap = first == std::string_view::npos;
             const int next = onlyGap ? edges.after : static_cast<uint8_t>(textBuffer[first]);
             const int style = onlyGap ? edges.afterStyle : styledText[first];
-            if (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(edges.before, next, style))
+            if (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(edges.before, edges.beforeStyle, next, style))
                 CopyGap(0, std::min(first, textLength));
             if (onlyGap) return;
         }
@@ -151,7 +157,7 @@ public:
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
             if (cssSpace && style > syntax.original.commentStyleMarker) {
-                if (KeepCssSpace(chPrevNonWhite, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
+                if (KeepCssSpace(chPrevNonWhite, stylePrev, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
                 cssSpace = false;
             }
             if (pendingBreak) {
@@ -165,8 +171,8 @@ public:
             styleBefore = style;
         }
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
-        if (edges.after >= 0 &&
-            (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(chPrevNonWhite, edges.after, edges.afterStyle))) {
+        if (edges.after >= 0 && (syntax.lexer == SCLEX_JAVASCRIPT ||
+                                 KeepCssSpace(chPrevNonWhite, stylePrev, edges.after, edges.afterStyle))) {
             const auto last = styles.find_last_not_of('\0');
             size_t start = last == std::string_view::npos ? 0 : last + 1;
             // A semicolon or closing brace already emitted a newline. Keep
@@ -541,6 +547,10 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     int chPrev = 0;
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     int tokenStyle = SCE_JS_DEFAULT;
+    const auto needsCssSpace = [&](int next, int style) {
+        return cssSpace &&
+               KeepCssSpace(index ? chPrev : edges.before, index ? tokenStyle : edges.beforeStyle, next, style);
+    };
     const auto needsSeparator = [&](int next, bool atEdge) {
         const auto previous = index ? chPrev : edges.before;
         // Inside the range AddStyleSeparator owns the original prefix/postfix
@@ -573,8 +583,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
         if (!pendingBreak.empty()) {
             emitBreak();
-        } else if ((spaceOption & SpaceOption_SpaceBefore) ||
-                   (cssSpace && KeepCssSpace(index ? chPrev : edges.before, ch, style)) ||
+        } else if ((spaceOption & SpaceOption_SpaceBefore) || needsCssSpace(ch, style) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
                     needsSeparator(ch, index == 0))) {
             styledText[index++] = ' ';
@@ -593,7 +602,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
     } else if (edges.after >= 0 &&
-               ((cssSpace && KeepCssSpace(index ? chPrev : edges.before, edges.after, edges.afterStyle)) ||
+               (needsCssSpace(edges.after, edges.afterStyle) ||
                 (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
                  needsSeparator(edges.after, true)))) {
         styledText[index++] = ' ';

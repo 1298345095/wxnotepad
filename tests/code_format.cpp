@@ -75,6 +75,31 @@ void Check(EditorControl* editor, State state) {
                 editor->Send(GetSelectionMode) == state.mode,
             "original selection shape, count and main selection");
 }
+void CheckCssSpacing(EditorFrame* frame, const std::string& input, const auto& valid) {
+    auto* editor = frame->Editor();
+    const auto check = [&](intptr_t first, intptr_t last) {
+        for (const bool pretty : {false, true}) {
+            TestEditor::ResetStream(editor, input.c_str(), last, first);
+            NativeSearch::Command(frame, Command(frame, pretty));
+            const auto actual = TestEditor::Text(frame);
+            if (!valid(actual))
+                std::println(stderr, "CSS {} {}..{} produced <{}>", pretty ? "Pretty" : "Compress", first, last,
+                             actual);
+            Require(valid(actual), "CSS formatting preserves required token separators");
+            if (actual != input) editor->Send(Undo);
+            Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "one Undo restores the CSS input");
+        }
+    };
+    check(0, 0);
+    constexpr std::string_view gap = "   ";
+    for (auto pos = input.find(gap); pos != input.npos; pos = input.find(gap, pos + gap.size())) {
+        const auto start = static_cast<intptr_t>(pos);
+        const auto end = static_cast<intptr_t>(pos + gap.size());
+        check(start, end);
+        check(0, end);
+        check(start, static_cast<intptr_t>(input.size()));
+    }
+}
 void Availability(EditorFrame* frame) {
     auto* bar = frame->GetMenuBar();
     const int parent = bar->FindMenuItem("Tools", "Web Tools");
@@ -261,35 +286,20 @@ public:
                 Require(TestEditor::Text(frame) == "{\n  \"a\": 1\n}\n", "original JSON pretty bytes");
                 Availability(frame);
                 Choose(frame, SyntaxLanguage::Css);
-                bool conditionsCorrect = true;
-                for (const auto& [directive, keyword] : {
-                         std::pair{"@media screen and", "and"},
-                         std::pair{"@supports not", "not"},
-                         std::pair{"@container card", "card"},
-                     }) {
+                for (const auto* directive : {"@media screen and", "@supports not", "@container card"}) {
                     const auto input = std::string(directive) + "   (width: 40em) { .test { color: red; } }";
-                    const auto start = static_cast<intptr_t>(std::string_view(directive).size());
-                    for (const auto& [first, last] : {std::pair<intptr_t, intptr_t>{0, 0},
-                                                      {start, start + 3},
-                                                      {0, start + 3},
-                                                      {start, static_cast<intptr_t>(input.size())}}) {
-                        for (const auto id : {command, pretty}) {
-                            TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
-                            NativeSearch::Command(frame, id);
-                            const auto actual = TestEditor::Text(frame);
-                            if (!actual.contains(std::string(keyword) + " (") &&
-                                !actual.contains(std::string(keyword) + "   (")) {
-                                std::println(stderr, "CSS {} {}..{} changed condition to <{}>",
-                                             id == pretty ? "Pretty" : "Compress", first, last, actual);
-                                conditionsCorrect = false;
-                            }
-                            if (actual != input) frame->Editor()->Send(Undo);
-                            Require(TestEditor::Text(frame) == input, "one Undo restores the CSS condition");
-                        }
-                    }
+                    CheckCssSpacing(frame, input, [directive](const std::string& text) {
+                        return text.starts_with(std::string(directive) + " (") ||
+                               text.starts_with(std::string(directive) + "   (");
+                    });
                 }
-                Require(conditionsCorrect,
-                        "CSS condition keywords and container names must not become function tokens");
+                for (const char sign : {'+', '-'}) {
+                    const auto expression = std::string("100%   ") + sign + "   2px";
+                    const auto input = "a { width: calc(" + expression + "); color: red; }";
+                    CheckCssSpacing(frame, input, [sign](const std::string& text) {
+                        return text.contains(std::string(" ") + sign + " ");
+                    });
+                }
                 bool selectorsCorrect = true;
                 for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
                                             "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {
