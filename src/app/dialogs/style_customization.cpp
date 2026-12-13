@@ -5,6 +5,7 @@
 #include "app/dialogs/scheme_tree_images.h"
 #include "app/localization.h"
 #include "settings/settings_store.h"
+#include "text/utf16_prefix.h"
 #include <wx/colordlg.h>
 #include <wx/fontdlg.h>
 #include <wx/filedlg.h>
@@ -247,9 +248,9 @@ private:
         const auto* data = Selected();
         if (!data) return;
         if (data->style)
-            Value(*data) = edit_->GetValue().Left(StyleProfileLimits::StyleCharacters);
+            Value(*data) = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::StyleCharacters);
         else if (!data->global) {
-            const auto value = edit_->GetValue();
+            const auto value = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::ExtensionCharacters);
             settings_.schemeExtensions[data->language] = value.empty() ? SyntaxExtensionsFor(data->language) : value;
         }
     }
@@ -330,7 +331,7 @@ private:
             !source || !source->style)
             return;
         tree_->SelectItem(event.GetItem());
-        copiedStyle_ = edit_->GetValue().Left(StyleProfileLimits::StyleCharacters);
+        copiedStyle_ = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::StyleCharacters);
         event.Allow();
     }
     void EndCopy(wxTreeEvent& event) {

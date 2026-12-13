@@ -365,6 +365,33 @@ void CheckBulkFields(const wxString& path) {
             "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
 }
 
+void CheckStyleBounds() {
+    const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-styles.ini"));
+    const auto source = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-import.ini"));
+    const auto target = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-export.ini"));
+    const auto emoji = wxString::FromUTF8("😀");
+    const auto replacement = wxString(wxUniChar(0xfffd));
+    const wxString style('a', 126);
+    const wxString fits('b', 125);
+    const wxString extensions('c', 254);
+    WriteSettings(source, "[Global Styles]\nDefault Code Style=" + style + emoji + "x\nDefault Text Style=" + fits +
+                              emoji + "x\n[Python Script]\nDefault=" + style + emoji +
+                              "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
+    SettingsStore settings(path);
+    Require(settings.ImportStyles(source), "import styles near the original UTF-16 limits");
+    const auto check = [&](const SettingsStore& store) {
+        const auto& fonts = store.values.fonts;
+        Require(fonts.codeStyle == style + replacement && fonts.textStyle == fits + emoji &&
+                    fonts.Scheme(SyntaxLanguage::Python).defaultStyle == style + replacement &&
+                    store.values.schemeExtensions.at(SyntaxLanguage::Python) == extensions + replacement,
+                "style and extension limits count UTF-16 units and replace only split pairs");
+    };
+    Require(settings.Save(false) && settings.ExportStyles(target), "persist and export valid bounded styles");
+    check(settings);
+    check(SettingsStore(path));
+    check(SettingsStore(target));
+}
+
 void CheckStyleFileIsolation(const wxString& path) {
     WriteSettings(path, "[Settings]\nWordWrap=1\n[Main Only]\nKeep=main\n"
                         "[Window Position 1024x768]\nRunDlgSizeX=321\n");
@@ -451,6 +478,7 @@ public:
             CheckLiteralPaths();
 #endif
             CheckBulkFields(path);
+            CheckStyleBounds();
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");
             return 0;

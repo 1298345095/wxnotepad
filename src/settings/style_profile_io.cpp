@@ -1,4 +1,5 @@
 #include "settings/style_profile_io.h"
+#include "text/utf16_prefix.h"
 #include <wx/filefn.h>
 #include <wx/log.h>
 #include <vector>
@@ -98,28 +99,27 @@ bool StyleProfileIO::Import(const wxString& path, FontSettings& fonts, SyntaxExt
         const auto key = wxString::FromUTF8(definition.key);
         const auto value = profile.FindValue(key, "Global Styles");
         if (!value) continue;
+        const auto style = Utf16::Prefix(*value, StyleProfileLimits::StyleCharacters);
         if (key == "Default Code Style")
-            fonts.codeStyle = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.codeStyle = style;
         else if (key == "Default Text Style")
-            fonts.textStyle = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.textStyle = style;
         else
-            fonts.globalStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
+            fonts.globalStyles[key] = style;
     }
     for (const auto& scheme : SyntaxCatalog()) {
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         const auto* section = SyntaxSettingsSection(scheme.language);
         if (const auto extension = profile.FindValue(section, "File Extensions"); extension && !extension->empty())
-            extensions[scheme.language] = extension->Left(StyleProfileLimits::ExtensionCharacters);
+            extensions[scheme.language] = Utf16::Prefix(*extension, StyleProfileLimits::ExtensionCharacters);
         auto& styles = fonts.Scheme(scheme.language);
         styles.useCode = profile.ReadBool("UseDefaultCodeStyle", styles.useCode, section);
         for (const auto& definition : SyntaxStyleDefinitions(scheme.language)) {
             const auto key = wxString::FromUTF8(definition.key);
             const auto value = profile.FindValue(key, section);
             if (!value) continue;
-            if (key == "Default")
-                styles.defaultStyle = value->Left(StyleProfileLimits::StyleCharacters);
-            else
-                styles.tokenStyles[key] = value->Left(StyleProfileLimits::StyleCharacters);
+            auto& style = key == "Default" ? styles.defaultStyle : styles.tokenStyles[key];
+            style = Utf16::Prefix(*value, StyleProfileLimits::StyleCharacters);
         }
     }
     return true;

@@ -216,6 +216,18 @@ void Transaction(EditorFrame* frame, const SettingsStore& settings) {
         Require(!wxWindow::FindWindowByName("Style font", &dialog)->IsEnabled(),
                 "font chooser disabled for scheme extensions");
         Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style"), "global code font exists");
+        const wxString style('a', 126);
+        edit.SetValue(style + wxString::FromUTF8("😀"));
+        Require(NativeDialogs::SelectTreeLabel(tree, "C/C++ Source"), "commit the bounded style");
+        const wxString extensions('b', 253);
+        edit.SetValue(extensions + wxString::FromUTF8("😀x"));
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style") &&
+                    edit.GetValue() == style + wxUniChar(0xfffd),
+                "a manual style edit replaces a split UTF-16 pair");
+        Require(NativeDialogs::SelectTreeLabel(tree, "C/C++ Source") &&
+                    edit.GetValue() == extensions + wxString::FromUTF8("😀"),
+                "extension editing retains exactly 255 UTF-16 units");
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Code Style"), "reselect the code style");
         edit.SetValue("font:$(Code); size:19");
         NativeSearch::Click(&dialog, wxID_APPLY);
         Require(editor->Send(Message::StyleGetSizeFractional, DefaultStyle) == 1900 && size != 1900,
