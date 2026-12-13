@@ -1564,11 +1564,13 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         insert();
         if (!pdoc->IsReadOnly()) {
             RepairJoinedLineEndings(window_);
-            if (pasteEachRow) {
-                // InsertPaste moves the individual carets. History stores only
-                // the corners of a rectangle. A multiline paste leaves gaps
-                // between the carets, so record those positions separately.
-                if (text.text.find_first_of("\r\n") == std::string::npos) {
+            if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) {
+                // History stores only the corners of a rectangle. Pasting
+                // multiple lines, or one tagged line above the main caret,
+                // can leave gaps. Record those positions separately.
+                const auto first = pdoc->SciLineFromPosition(sel.Range(0).caret.Position());
+                const auto last = pdoc->SciLineFromPosition(sel.Range(sel.Count() - 1).caret.Position());
+                if (std::abs(last - first) + 1 == static_cast<Sci::Line>(sel.Count())) {
                     ThinRectangularRange();
                 } else {
                     sel.selType = core::Selection::SelTypes::stream;
