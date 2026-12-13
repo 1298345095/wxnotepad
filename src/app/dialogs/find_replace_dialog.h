@@ -30,7 +30,7 @@ public:
     void Find(SearchDirection direction, bool extendSelection = false, FindOrigin origin = FindOrigin::Standard);
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void UpdateEditorFont(bool useCodeStyle);
-    void UpdateFindAllResult();
+    void UpdateSearchResults();
     void UpdateButtons();
     void CaptureAppearanceWidth();
 
@@ -87,6 +87,7 @@ private:
     int selectionOptions_;
     std::optional<bool> seededTransform_;
     std::optional<uint64_t> findAllErrorRevision_;
+    std::optional<uint64_t> replacementResultRevision_;
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
     bool HandleSearchKey(const wxKeyEvent& event);

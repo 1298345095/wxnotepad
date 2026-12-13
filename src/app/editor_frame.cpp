@@ -310,7 +310,7 @@ void EditorFrame::BindDocumentEvents() {
             return;
         }
         if (findDialog_ && (change == EditorStateChange::Text || change == EditorStateChange::Matches))
-            findDialog_->UpdateFindAllResult();
+            findDialog_->UpdateSearchResults();
         UpdatePositionStatus(change);
     });
     editor_->Bind(wxEVT_DROP_FILES, &EditorFrame::OnDropFiles, this);
