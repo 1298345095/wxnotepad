@@ -62,7 +62,7 @@ bool TransformEscape(std::string_view input, size_t& index, std::string& output,
     if (value < 0) return false;
     index += digits + 1;
     if (next == 'x') {
-        if (raw && value > 0x7f) {
+        if (raw) {
             const auto position = static_cast<intptr_t>(output.size());
             if (!raw->empty() && raw->back().end == position)
                 ++raw->back().end;
@@ -208,8 +208,8 @@ std::string SearchSession::QueryBytes() const {
 
 NativeTextCopy SearchSession::ReplacementBytes() const {
     NativeTextCopy result;
-    result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes,
-                                        editor_.UsesLegacyBuffer() ? &result.raw : nullptr);
+    result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes, &result.raw);
+    editor_.PrepareHexReplacement(result);
     return result;
 }
 

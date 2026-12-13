@@ -155,6 +155,37 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const auto identical = search.ReplaceAll();
     Require(identical.count == 1 && !identical.changed && !editor.Send(CanUndo) && !editor.Send(GetModify),
             "replacing raw hex escapes with themselves preserves native bytes and history");
+    for (const bool wildcard : {false, true}) {
+        Load(editor, "X");
+        search.Configure(
+            {"X", R"(\x81\x40\x81\x5Cn)", {.transformBackslashes = true, .wildcardSearch = wildcard}, false});
+        Require(search.ReplaceAll().changed, "insert GBK byte pairs with ASCII-range trail bytes");
+        const std::string pairs = "\x81@\x81\x5cn";
+        Require(Text(editor) == pairs && *editor.RawNativeBytes() == NativeByteRanges{{0, 4}},
+                "a byte pair stays together and a trail backslash cannot escape the following n");
+        saved(pairs);
+#ifdef __WXMSW__
+        editor.Send(SelectAll);
+        Require(editor.SelectionUtf8() == "丂乗n", "copy decodes both complete GBK pairs");
+#endif
+        editor.Send(Undo);
+        saved("X");
+        editor.Send(Redo);
+        saved(pairs);
+    }
+    Load(editor, "X");
+    search.Configure({"X", R"(\x81@\x81\\n)", {.transformBackslashes = true, .wildcardSearch = true}, false});
+    Require(search.ReplaceAll().changed && *editor.RawNativeBytes() == NativeByteRanges{{0, 4}},
+            "literal ASCII and escaped backslashes can complete GBK pairs");
+    saved("\x81@\x81\x5cn");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
+            "open a single-byte ANSI session");
+    Load(editor, "X");
+    search.Configure({"X", R"(\xE9\x5Cn)", {.transformBackslashes = true, .wildcardSearch = true}, false});
+    Require(search.ReplaceAll().changed && *editor.RawNativeBytes() == NativeByteRanges{{0, 1}},
+            "a single-byte page leaves the following backslash available to the formatter");
+    saved("\xe9\n");
     std::filesystem::remove(path);
 }
 

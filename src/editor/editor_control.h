@@ -198,7 +198,8 @@ public:
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
     void FlushPendingUIUpdate();
-    bool UsesLegacyBuffer() const { return nativeBufferCodePage_ && *nativeBufferCodePage_ != Scintilla::CpUtf8; }
+    // Retain only native bytes and their DBCS trail bytes from hex escape spans.
+    void PrepareHexReplacement(NativeTextCopy& replacement) const;
     // Requires a freshly revalidated match. Keep native bytes from both
     // captured text and high-byte hex escapes in the replacement.
     std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
