@@ -278,6 +278,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
+        if ((message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) &&
+            (sel.Count() > 1 || sel.selType != core::Selection::SelTypes::stream)) {
+            // The core copies one block but clears every range. MoveLines sends back
+            // a single stream range for the rotation, or transposes a single row.
+            window_.MoveLines(message == Message::MoveSelectedLinesUp);
+            return 0;
+        }
         if (message == Message::LineCut) {
             CutLines(wParam != 0);
             return 0;
