@@ -3,6 +3,7 @@
 #include "settings/recent_files.h"
 #include "search/search_limits.h"
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -137,20 +138,29 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
         const HistoryEntries empty;
         const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
         if (section.removed.empty() && local == previous && merged != local) return merged;
-        const int capacity = section.IsFileHistory() ? StoredCapacity(document_) : 0;
+        const int capacity =
+            section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);
+        const auto equal = [&](const wxString& left, const wxString& right) {
+            return section.IsFileHistory() ? RecentFiles::Equal(left, right) : left == right;
+        };
+        const auto stored = [&](const wxString& item) {
+            return std::ranges::any_of(merged, [&](const auto& old) { return equal(old, item); });
+        };
+        // Additions and promotions form a prefix. The untouched tail remains
+        // in its original relative order, possibly with gaps.
         auto prior = previous.rbegin();
-        for (auto item = local.rbegin(); item != local.rend(); ++item) {
-            // MRU additions and promotions move to the front. The untouched
-            // tail remains in its original relative order, possibly with gaps.
-            // Keep its merge order, but do not revive a peer's removals.
-            const auto same = [&](const wxString& old) {
-                return section.IsFileHistory() ? RecentFiles::Equal(old, *item) : old == *item;
-            };
-            prior = std::find_if(prior, previous.rend(), same);
-            if (prior != previous.rend()) {
-                ++prior;
-                if (!section.IsRemoved(*item) && !std::ranges::any_of(merged, same)) continue;
-            }
+        auto changed = local.rbegin();
+        for (; changed != local.rend(); ++changed) {
+            prior = std::find_if(prior, previous.rend(), [&](const auto& old) { return equal(old, *changed); });
+            if (prior == previous.rend() || section.IsRemoved(*changed)) break;
+            ++prior;
+        }
+        // Keep MergeSave order when everything fits. Otherwise replay only
+        // local changes so shared old entries cannot evict a peer's new ones.
+        const auto additions = std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
+        const auto start = std::ssize(merged) + additions > capacity ? changed : local.rbegin();
+        for (auto item = start; item != local.rend(); ++item) {
+            if (item < changed && !stored(*item)) continue;
             if (section.IsFileHistory()) {
                 RecentFiles::Add(merged, *item, capacity);
             } else {
@@ -158,8 +168,7 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
                 merged.insert(merged.begin(), *item);
             }
         }
-        if (!section.IsFileHistory() && merged.size() > SearchLimits::HistoryEntries)
-            merged.resize(SearchLimits::HistoryEntries);
+        if (merged.size() > static_cast<size_t>(capacity)) merged.resize(capacity);
     }
     WriteHistory(section, merged);
     return merged;

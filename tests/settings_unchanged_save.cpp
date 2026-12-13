@@ -1,5 +1,6 @@
 #include "settings/settings_store.h"
 #include "file_helpers.h"
+#include "search/search_limits.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
 #include <chrono>
@@ -743,6 +744,34 @@ void ConcurrentHistoryCleanup(const std::filesystem::path& directory) {
             "locally promoted entries survive without restoring the rest of the old list");
 }
 
+void ConcurrentFullHistory(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "full-histories.ini");
+    SettingsStore seed(path);
+    seed.values.saveRecentFiles = seed.values.saveFindReplace = true;
+    const auto add = [&](SettingsStore& settings, const wxString& name) {
+        settings.AddRecentFile(TestFiles::Filename(directory / (name.ToStdString() + ".txt")));
+        for (auto list : {&settings.values.recentFind, &settings.values.recentReplace}) {
+            list->insert(list->begin(), name);
+            if (list->size() > SearchLimits::HistoryEntries) list->pop_back();
+        }
+    };
+    for (int index = 0; index < seed.values.maxRecentFiles; ++index)
+        add(seed, wxString::Format("old%d", index));
+    Require(seed.Save(false), "fill all three histories");
+    SettingsStore first(path);
+    SettingsStore second(path);
+    add(first, "peer");
+    add(second, "local");
+    Require(first.Save(false) && second.Save(false), "merge simultaneous additions at capacity");
+    add(first, "local");
+    const SettingsStore merged(path);
+    Require(merged.values.recentFiles == first.values.recentFiles,
+            "a full file list evicts the oldest shared item before either window's new file");
+    Require(merged.values.recentFind == first.values.recentFind &&
+                merged.values.recentReplace == first.values.recentReplace,
+            "full search histories evict the oldest shared items before either window's new text");
+}
+
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-history-options.ini";
     const auto path = TestFiles::Filename(file);
@@ -1142,6 +1171,7 @@ public:
             ConcurrentCheckboxes(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
             ConcurrentHistoryCleanup(file.parent_path());
+            ConcurrentFullHistory(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
