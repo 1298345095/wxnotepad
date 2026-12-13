@@ -1,4 +1,5 @@
 #include "app/window_request.h"
+#include "settings/original_settings_constants.h"
 #include <wx/arrstr.h>
 #include <wx/base64.h>
 #include <wx/filename.h>
@@ -59,13 +60,22 @@ bool DecodeRequestLocation(const wxArrayString& parts, WindowRequest& request) {
     request.ordinaryFile = parts[RequestField::OrdinaryFile] == "1";
     wxLongLong_t line = 0, column = 0;
     if (!parts[RequestField::Line].ToLongLong(&line) || !parts[RequestField::Column].ToLongLong(&column)) return false;
+    // A restart caret is either absent (0, 0) or a pair of one-based values.
+    if (line < 0 || column < 0 || (line == 0) != (column == 0) || !std::in_range<Scintilla::Position>(line) ||
+        !std::in_range<Scintilla::Position>(column))
+        return false;
     request.line = static_cast<Scintilla::Position>(line);
     request.column = static_cast<Scintilla::Position>(column);
     if (!parts[RequestField::InitialLine].empty()) {
         unsigned long type = 0;
         if (!parts[RequestField::InitialLine].ToLongLong(&line) ||
             !parts[RequestField::InitialColumn].ToLongLong(&column) ||
-            !parts[RequestField::InitialColumnType].ToULong(&type) || type > std::numeric_limits<unsigned>::max())
+            !parts[RequestField::InitialColumnType].ToULong(&type) || !std::in_range<intptr_t>(line) ||
+            !std::in_range<intptr_t>(column))
+            return false;
+        constexpr unsigned tabUnit = 1U << InitialLocation::TabWidthShift;
+        if (type > std::to_underlying(Scintilla::ColumnType::Byte) &&
+            (type % tabUnit != 0 || type / tabUnit > OriginalSettingLimits::MaxTabWidth))
             return false;
         request.initialLocation =
             InitialLocation{static_cast<intptr_t>(line), static_cast<intptr_t>(column), static_cast<unsigned>(type)};

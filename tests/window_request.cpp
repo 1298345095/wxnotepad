@@ -52,6 +52,30 @@ bool FileRequest() {
            decoded->quietCreate && decoded->changeNotify == false && decoded->titleExcerpt == request.titleExcerpt;
 }
 
+bool LocationFields() {
+    WindowRequest request;
+    request.search = StartupSearch{"find"};
+    const auto accepted = [&] {
+        return WindowRequestProtocol::Decode(WindowRequestProtocol::Encode(request)).has_value();
+    };
+    for (unsigned type : {0U, 1U, 2U, 16U, 4096U}) {
+        request.initialLocation = InitialLocation{0, -1, type};
+        if (!accepted()) return false;
+    }
+    for (unsigned type : {3U, 17U, 4112U, 0xffffffffU}) {
+        request.initialLocation = InitialLocation{1, 2, type};
+        if (accepted()) return false;
+    }
+    request.initialLocation.reset();
+    request.line = 1;
+    if (accepted()) return false;
+    request.line = 0;
+    request.column = 1;
+    if (accepted()) return false;
+    request.line = -1;
+    return !accepted();
+}
+
 bool InvalidTextFields() {
     WindowRequest request;
     request.search = StartupSearch{"find"};
@@ -89,6 +113,10 @@ int main() {
     }
     if (!FileRequest()) {
         std::fputs("File request differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    if (!LocationFields()) {
+        std::fputs("Invalid jump mode or partial restart caret accepted by the window protocol\n", stderr);
         return 1;
     }
     if (!InvalidTextFields()) {

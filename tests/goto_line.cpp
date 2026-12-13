@@ -2,6 +2,8 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/go_to_location.h"
+#include <limits>
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
@@ -197,6 +199,11 @@ void ColumnAndPositionNavigation(EditorFrame* frame) {
         const char* column;
         intptr_t position;
     };
+    const auto maximum = std::numeric_limits<intptr_t>::max();
+    GoToInitialLocation(*editor, {2, maximum, std::to_underlying(Scintilla::ColumnType::Byte)});
+    NativeSearch::Selection(editor, 16, 16, "a saturated byte column on the second line clamps to its end");
+    GoToInitialLocation(*editor, {2, -maximum - 1, std::to_underlying(Scintilla::ColumnType::Default)});
+    NativeSearch::Selection(editor, 16, 16, "a saturated negative column counts characters without overflow");
     for (const Destination target : {Destination{"1", "", 0},
                                      {"1", "0", 0},
                                      {"1", "2", 0},

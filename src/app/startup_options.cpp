@@ -1,6 +1,7 @@
 #include "app/startup_options.h"
 #include "app/new_window.h"
 #include "settings/original_settings.h"
+#include "settings/original_settings_constants.h"
 #include "editor/title_excerpt.h"
 #include <wx/app.h>
 #include <array>
@@ -61,12 +62,11 @@ struct StartupParser {
             current = *end == L',' ? end + 1 : end;
         }
         if (!count) return false;
-        constexpr unsigned MaximumJumpTabWidth = 256; // Pinned EditLexer.h::TAB_WIDTH_MAX.
-        constexpr unsigned JumpTabWidthShift = 4;
-        const auto type = displayColumns
-                              ? std::min(static_cast<unsigned>(values[2]), MaximumJumpTabWidth) << JumpTabWidthShift
-                              : static_cast<unsigned>(std::to_underlying(Scintilla::ColumnType::Character)) +
-                                    static_cast<unsigned>(values[2] & 1);
+        constexpr unsigned MaximumJumpTabWidth = OriginalSettingLimits::MaxTabWidth;
+        const auto type = displayColumns ? std::min(static_cast<unsigned>(values[2]), MaximumJumpTabWidth)
+                                               << InitialLocation::TabWidthShift
+                                         : static_cast<unsigned>(std::to_underlying(Scintilla::ColumnType::Character)) +
+                                               static_cast<unsigned>(values[2] & 1);
         options.request.initialLocation = InitialLocation{values[0], values[1], type};
         return true;
     }
