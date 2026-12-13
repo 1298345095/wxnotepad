@@ -1,4 +1,5 @@
 #include "settings/style_profile_io.h"
+#include "syntax/style_numbers.h"
 #include "text/utf16_prefix.h"
 #include <wx/filefn.h>
 #include <wx/log.h>
@@ -15,9 +16,7 @@ void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
     for (size_t index = 0; index < profile.customColours.size(); ++index) {
         const auto value = document.FindValue(wxString::Format("%02zu", index + 1), "Custom Colors");
         const auto colour = value ? value->Strip(wxString::both) : wxString{};
-        unsigned long rgb;
-        if (colour.StartsWith('#') && colour.Mid(1).ToULong(&rgb, 16))
-            profile.customColours[index] = static_cast<unsigned>(rgb) & 0xffffffU;
+        if (const auto rgb = StyleNumbers::RGBValue(colour)) profile.customColours[index] = *rgb;
     }
 }
 

@@ -247,7 +247,8 @@ void RtfBackground(EditorControl& editor) {
 }
 void CustomColours() {
     const auto path = TestFiles::TemporaryDirectory("spaced-colours.ini");
-    TestFiles::WriteBytes(path, "[Custom Colors]\n01= \t#112233 \t\n02=#445566\n");
+    TestFiles::WriteBytes(
+        path, "[Custom Colors]\n01= \t#112233 \t\n02=#445566\n03=#12AB34 ; note\n04=#80123456\n05=#-80000001\n");
     FontSettings fonts;
     SyntaxExtensions extensions;
     Require(StyleProfileIO::Import(TestFiles::Filename(path), fonts, extensions), "import the real style profile");
@@ -256,6 +257,9 @@ void CustomColours() {
     const auto loaded = StyleProfileIO::Load(TestFiles::Filename(path), StyleTheme::Default, fonts);
     Require(loaded.customColours[0] == 0x112233 && loaded.customColours[1] == 0x445566,
             "theme loading and explicit import use the same whitespace-tolerant colour parser");
+    Require(fonts.customColours[2] == 0x12ab34 && fonts.customColours[3] == 0xffffff && fonts.customColours[4] == 0 &&
+                fonts.customColours == loaded.customColours,
+            "palette entries accept the original signed hex prefix on import and theme load");
 }
 class EditingBugFixture {
 public:

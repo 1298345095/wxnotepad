@@ -217,11 +217,22 @@ private:
             const auto rounded = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
             ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:+-2", 1800);
             const auto malformed = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:50000", 1800);
+            const auto oversized = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:+42940", 1800);
+            const auto excessiveOffset = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            // Restore a normal size before any paint, including on failure.
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
             customized.codeStyle = "font:$(Code); size:+2";
             const auto chooser = StyleFont(customized, customized.codeStyle, true, true).GetFractionalPointSize();
             const auto rendered = DefaultStyleFont(customized, true).GetFractionalPointSize();
             Require(rounded == 1787, "round a negative half hundredth away from zero before adding the base");
             Require(malformed == rounded, "a second sign invalidates the size and preserves the inherited value");
+            Require(StyleColour("fore:#80123456", "fore") == 0xffffff && StyleColour("back:#-80000001", "back") == 0,
+                    "out-of-range hexadecimal colours saturate like the original signed 32-bit parser");
+            Require(oversized == rounded && excessiveOffset == rounded,
+                    "ignore absolute and relative sizes that overflow at maximum zoom");
             Require(chooser == rendered, "a global relative size is applied once in both preview and chooser");
             PhpEmbeddedStyles(frame);
             TextArtAndRebolStyles(frame);

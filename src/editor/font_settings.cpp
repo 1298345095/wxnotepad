@@ -1,5 +1,7 @@
 #include "editor/font_settings.h"
 #include "editor/editor_control.h"
+#include "editor/display_units.h"
+#include "syntax/style_numbers.h"
 #include <wx/display.h>
 #include <wx/fontenum.h>
 #include <wx/settings.h>
@@ -9,7 +11,6 @@
 #include <cmath>
 #include <limits>
 #include <charconv>
-#include <cstdlib>
 #include <optional>
 #ifdef __WXGTK__
 #include <gtk/gtk.h>
@@ -28,14 +29,6 @@ wxString Value(const wxString& style, const wxString& key) {
     const auto position = style.find(key + ':');
     return position == wxString::npos ? wxString{}
                                       : style.Mid(position + key.length() + 1).BeforeFirst(';').Strip(wxString::both);
-}
-std::optional<int> Integer(const wxString& text) {
-    const auto bytes = text.utf8_string();
-    char* end = nullptr;
-    const long value = std::strtol(bytes.c_str(), &end, 10);
-    if (end == bytes.c_str()) return std::nullopt;
-    return static_cast<int>(std::clamp(value, static_cast<long>(std::numeric_limits<int>::min()),
-                                       static_cast<long>(std::numeric_limits<int>::max())));
 }
 wxString FontLocale(const wxString& style) {
     auto locale = Value(style, "locale");
@@ -65,11 +58,9 @@ wxString FontLocale(const wxString& style) {
     return locale;
 }
 std::optional<unsigned> Colour(const wxString& text) {
-    if (!text.StartsWith('#')) return std::nullopt;
-    const auto bytes = text.Mid(1).utf8_string();
-    char* end = nullptr;
-    const auto rgb = std::strtoul(bytes.c_str(), &end, 16);
-    if (end == bytes.c_str()) return std::nullopt;
+    const auto value = StyleNumbers::RGBValue(text);
+    if (!value) return std::nullopt;
+    const auto rgb = *value;
     return static_cast<unsigned>(((rgb & 0xffU) << 16U) | (rgb & 0xff00U) | ((rgb >> 16U) & 0xffU));
 }
 bool Attribute(const wxString& style, const wxString& name) {
@@ -112,12 +103,15 @@ std::optional<int> Size(const wxString& style, int base) {
     // Style_StrGetFontSize rounds the signed offset before adding the base.
     const double offset = std::round(points * Scintilla::FontSizeMultiplier);
     const double scaled = offset + (relative ? base : 0);
-    return static_cast<int>(
-        std::clamp(scaled, static_cast<double>(MinimumFontSize), static_cast<double>(std::numeric_limits<int>::max())));
+    // ViewStyle::GetFontSizeZoomed multiplies in int before rounding to the nearest percent.
+    constexpr int maximum =
+        (std::numeric_limits<int>::max() - DisplayUnits::ZoomPercentScale / 2) / Scintilla::MaxZoomLevel;
+    if (scaled > maximum) return std::nullopt;
+    return static_cast<int>(std::max(scaled, static_cast<double>(MinimumFontSize)));
 }
 int Weight(const wxString& style, int fallback) {
     if (Attribute(style, "bold")) return BoldWeight;
-    const auto weight = Integer(Value(style, "weight"));
+    const auto weight = StyleNumbers::Integer(Value(style, "weight"));
     return weight && *weight > 0 && *weight < 1000 ? *weight : fallback;
 }
 wxString Family(const wxString& style, const FontSettings& settings, bool global) {
@@ -149,7 +143,7 @@ void ApplyStyle(EditorControl& editor, const FontSettings& settings, const wxStr
         if (const auto colour = Colour(Value(style, attribute)); colour.has_value())
             editor.Send(message, target, *colour);
     }
-    if (const auto charset = Integer(Value(style, "charset")); charset.has_value())
+    if (const auto charset = StyleNumbers::Integer(Value(style, "charset")); charset.has_value())
         editor.Send(Message::StyleSetCharacterSet, target, *charset);
 }
 } // namespace
@@ -161,7 +155,7 @@ bool StyleAttribute(const wxString& style, const wxString& attribute) {
     return Attribute(style, attribute);
 }
 int StyleInteger(const wxString& style, const wxString& key, int fallback) {
-    return Integer(Value(style, key)).value_or(fallback);
+    return StyleNumbers::Integer(Value(style, key)).value_or(fallback);
 }
 unsigned StyleColour(const wxString& style, const wxString& key, unsigned fallback) {
     return StyleColour(style, key).value_or(fallback);
