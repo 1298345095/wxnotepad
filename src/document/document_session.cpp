@@ -102,7 +102,7 @@ Scintilla::EndOfLine SelectEol(const LineEndingCounts& counts, Scintilla::EndOfL
     return counts.lf == maximum ? Lf : Cr;
 }
 
-void FixPositionsAfterEolConversion(EditorControl& editor) {
+void FixSelectionBoundaries(EditorControl& editor) {
     using Scintilla::Message;
     const auto length = editor.Send(Message::GetLength);
     auto caret = editor.Send(Message::GetCurrentPos);
@@ -135,7 +135,7 @@ void EnsureConsistentLineEndings(EditorControl& editor) {
         (mode != static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)) || large ||
          static_cast<uintptr_t>(editor.Send(GetLength)) + lines < maxSmallFileSize)) {
         editor.Send(ConvertEOLs, mode);
-        FixPositionsAfterEolConversion(editor);
+        FixSelectionBoundaries(editor);
     }
 }
 
@@ -253,6 +253,8 @@ void RestoreReloadView(EditorControl& editor, const ReloadView& view) {
     // before its view, so native layout cannot clamp the saved offset before paint.
     editor.Send(SetScrollWidth, static_cast<uintptr_t>(view.scrollWidth));
     editor.Send(SetSel, view.anchor, view.caret);
+    // Saved byte offsets can bisect a new UTF-8 character or CRLF pair.
+    FixSelectionBoundaries(editor);
     // Original FileLoad compares the saved one-based line against the restored
     // zero-based line, then uses EditJumpTo/EditSelectEx.
     constexpr intptr_t ReloadLineDisplacementTolerance = 5;

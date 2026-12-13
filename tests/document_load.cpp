@@ -258,6 +258,29 @@ void Utf8CapturesBeforeDecision(EditorControl& editor) {
         "PASS: document-load UTF-8 confirmation freezes path, view and read-only state while language stays live");
 }
 
+void ReloadCharacterBoundaries(EditorControl& editor) {
+    using enum Scintilla::Message;
+    DocumentSession document(editor);
+    const auto path = TestFiles::TemporaryDirectory("reload-boundaries.txt");
+    OpenFixture(document, path, "abcdefghij");
+    editor.Send(SetSel, 6, 2);
+    TestFiles::WriteBytes(path, "a中😀b");
+    Require(document.Load(DocumentLoad::ReloadAsUtf8{}).status == OpenStatus::Opened && editor.Send(GetAnchor) == 8 &&
+                editor.Send(GetCurrentPos) == 4,
+            "reloading retains a reversed selection on complete UTF-8 boundaries");
+    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+    Require(Text(editor) == "a中Xb", "editing the restored selection cannot split UTF-8 characters");
+    editor.Send(Undo);
+    Require(Text(editor) == "a中😀b" && !document.IsModified(), "undo restores the clean reloaded text");
+    editor.Send(SetSel, 1, 1);
+    TestFiles::WriteBytes(path, "\r\nnext");
+    Require(document.Load(DocumentLoad::Reload{}).status == OpenStatus::Opened && editor.Send(GetAnchor) == 2 &&
+                editor.Send(GetCurrentPos) == 2,
+            "a reloaded caret cannot land inside CRLF");
+    editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+    Require(Text(editor) == "\r\nXnext", "typing after reload preserves the complete line ending");
+}
+
 void ConfigureBeforeRestore(EditorControl& editor) {
     using enum Scintilla::Message;
     DocumentSession document(editor);
@@ -309,5 +332,6 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
     RereadWithLiveOptions(editor);
     RereadFailureRetainsSaveAs(editor);
     Utf8CapturesBeforeDecision(editor);
+    ReloadCharacterBoundaries(editor);
     ConfigureBeforeRestore(editor);
 }
