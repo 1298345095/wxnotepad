@@ -375,7 +375,9 @@ void EditorControl::Cut() {
         Send(Message::Cut);
         return;
     }
-    core_->CutLines(Send(Message::GetColumn, Send(Message::GetCurrentPos), -1));
+    // Whole-line cuts bypass WndProc's resource failure handling.
+    const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
+    core_->RunNativeOperation([&] { core_->CutLines(column); });
 }
 
 void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
@@ -409,7 +411,7 @@ void EditorControl::CopyLine() {
 
 void EditorControl::CutLine() {
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
-    core_->CutLines(std::nullopt);
+    core_->RunNativeOperation([&] { core_->CutLines(std::nullopt); });
 }
 
 void EditorControl::DeleteLine() {

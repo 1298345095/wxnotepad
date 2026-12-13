@@ -639,6 +639,40 @@ void CheckPasteAllocation(EditorFrame* frame) {
     Require(preserved, "failed paste preparation retains text, selection, history and indentation");
 }
 
+void CheckLineCutAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    editor.Occurrences().SetOptions(0);
+    const std::string line(2047, 'x');
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(line.capacity() + 1);
+    bool preserved = true;
+    for (const bool explicitLine : {false, true}) {
+        TestEditor::ResetStream(&editor, line.c_str(), 15, explicitLine ? 4 : 15);
+        editor.Send(SetStatus, Ok);
+        bool injected = false;
+        bool escaped = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                if (explicitLine)
+                    editor.CutLine();
+                else
+                    editor.Cut();
+            } catch (const std::bad_alloc&) {
+                escaped = true;
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || escaped || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != line ||
+            editor.Send(GetModify) || editor.Send(CanUndo)) {
+            std::println(stderr, "Cut Line explicit={} injected={} escaped={}", explicitLine, injected, escaped);
+            preserved = false;
+        }
+    }
+    Require(preserved, "a rejected whole-line copy reports the error before deleting any bytes");
+}
+
 void CheckSelectionAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -791,6 +825,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckBufferGrowth(*frame->Editor());
     CheckDocumentAllocation(frame);
     CheckSelectionAllocation(frame);
+    CheckLineCutAllocation(frame);
     CheckPasteAllocation(frame);
     CheckAppendFailure(frame);
 }
