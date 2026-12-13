@@ -305,7 +305,11 @@ bool FindReplaceDialog::HandleSearchKey(const wxKeyEvent& event) {
     return true;
 }
 
-void FindReplaceDialog::UpdateFindAllResult() {
+void FindReplaceDialog::UpdateSearchResults() {
+    if (replacementResultRevision_ && *replacementResultRevision_ != editor_.DocumentRevision()) {
+        replacementResult_->SetLabel({});
+        replacementResultRevision_.reset();
+    }
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {
@@ -517,10 +521,12 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
     }
     if (result.status == EditFailed) {
         replacementResult_->SetLabel({});
+        replacementResultRevision_.reset();
         ShowReplacementFailure(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed || result.status == ReadOnly) return;
+    replacementResultRevision_ = editor_.DocumentRevision();
     replacementResult_->SetLabel(
         result.status == InvalidPattern
             ? _("Invalid regular expression")

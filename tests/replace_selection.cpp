@@ -3,6 +3,7 @@
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "native_search_helpers.h"
+#include "native_paint_helpers.h"
 #include <wx/wx.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
@@ -195,6 +196,11 @@ public:
                 editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb\nc"));
                 editor->Send(EmptyUndoBuffer);
                 editor->Send(SetSavePoint);
+                NativePaint::Complete(editor);
+                Require(result->GetLabel().empty(), "changing text clears the previous selection replacement error");
+                query->SetValue("missing");
+                NativeSearch::Click(dialog, button->GetId());
+                Require(result->GetLabel() == "0 replacements", "establish a count for the current document");
                 editor->Send(SetSelectionMode,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
                 editor->Send(SetRectangularSelectionAnchor, 0);
