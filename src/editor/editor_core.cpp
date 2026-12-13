@@ -948,9 +948,18 @@ void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const
     EditorClipboard::Write(window_, text);
 }
 
+bool EditorControl::Core::ClipboardSelectionProtected() const noexcept {
+    // ClearSelection expands a single line selection through the final EOL.
+    if (sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1 && !sel.Empty()) {
+        const auto& range = sel.RangeMain();
+        return RangeContainsProtected(LineSelectionRange(range.caret, range.anchor, true));
+    }
+    return SelectionContainsProtected();
+}
+
 EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     pdoc->CheckReadOnly();
-    if (pdoc->IsReadOnly() || SelectionContainsProtected()) return CutStatus::Blocked;
+    if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     const auto target = CaptureEditTarget();
@@ -962,7 +971,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
         ClipboardSelection(text);
     // Releasing the previous offer can synchronously change the editor.
     const bool written = EditorClipboard::Write(window_, text);
-    if (!IsCurrent(target) || pdoc->IsReadOnly() || SelectionContainsProtected()) return CutStatus::Stale;
+    if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
 
@@ -986,15 +995,15 @@ void EditorControl::Core::ClipboardAllowLine(bool cut) {
     }
     const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
     const auto start = pdoc->LineStart(line);
-    const auto end = pdoc->LineEnd(line);
-    if (cut && RangeContainsProtected(start, end)) return;
+    const auto deleteEnd = pdoc->LineStart(line + 1);
+    if (cut && RangeContainsProtected(start, deleteEnd)) return;
     const auto target = CaptureEditTarget();
-    auto bytes = ClipboardRange(start, end);
+    auto bytes = ClipboardRange(start, pdoc->LineEnd(line));
     bytes += pdoc->EOLString();
     core::SelectionText text;
     text.Copy(bytes, pdoc->dbcsCodePage, false, true);
     if (!EditorClipboard::Write(window_, text) || !cut || !IsCurrent(target) || pdoc->IsReadOnly() ||
-        RangeContainsProtected(start, end))
+        RangeContainsProtected(start, deleteEnd))
         return;
     LineDelete();
     SetLastXChosen();
@@ -1025,11 +1034,11 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
-    return core::Editor::CanPaste() && EditorClipboard::HasText();
+    return !pdoc->IsReadOnly() && !ClipboardSelectionProtected() && EditorClipboard::HasText();
 }
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    return core::Editor::CanPaste() && clipboardHasText;
+    return clipboardHasText && !pdoc->IsReadOnly() && !ClipboardSelectionProtected();
 }
 
 void EditorControl::Core::Paste(bool) {
@@ -1053,12 +1062,11 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
-    std::optional<EditorClipboard::ReadResult> text;
-    if (pdoc->IsReadOnly() || core::Editor::CanPaste()) {
-        const auto target = CaptureEditTarget();
-        text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
-        if (!IsCurrent(target)) return false;
-    }
+    if (!pdoc->IsReadOnly() && ClipboardSelectionProtected()) return false;
+    const auto target = CaptureEditTarget();
+    auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
+    // Applying a protected style does not change the document revision.
+    if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected())) return false;
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);

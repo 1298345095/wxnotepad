@@ -134,6 +134,7 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
+    bool ClipboardSelectionProtected() const noexcept;
     CutStatus PrepareCut(bool lineCopy);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;

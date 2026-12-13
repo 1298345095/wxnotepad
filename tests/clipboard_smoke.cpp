@@ -2554,6 +2554,79 @@ void CheckAllowLine(EditorControl* editor, Peer& peer) {
     Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo), "one Undo restores the last line");
 }
 
+void CheckProtectedClipboardRanges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    constexpr int protectedStyle = 60;
+    bool applied = true;
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    const auto protect = [&](int start, int length) {
+        editor->Send(StartStyling, start);
+        editor->Send(SetStyling, length, protectedStyle);
+        applied &= editor->Send(GetStyleIndexAt, start) == protectedStyle;
+    };
+    bool retained = true;
+    for (const bool onRelease : {false, true}) {
+        TestEditor::ResetStream(editor, "one\r\ntwo", 1, 1, Scintilla::EndOfLine::CrLf);
+        auto callback = OfferWithReleaseCallback();
+        bool released = false;
+        *callback = [&] {
+            released = true;
+            if (onRelease) protect(4, 1);
+        };
+        if (!onRelease) protect(3, 1);
+        editor->Send(CutAllowLine);
+        *callback = {};
+        if (released != onRelease || Text(editor) != "one\r\ntwo" || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            editor->Send(GetCurrentPos) != 1) {
+            std::println(stderr, "CutAllowLine ignored protected CRLF: onRelease={}, text={}", onRelease, Text(editor));
+            retained = false;
+        }
+    }
+    for (const bool paste : {false, true}) {
+        TestEditor::ResetStream(editor, "one\r\ntwo", 1, 1, Scintilla::EndOfLine::CrLf);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        OfferWithReleaseCallback();
+        protect(4, 1);
+        const bool canPaste = editor->CanPasteText(true) || editor->Send(CanPaste);
+        editor->Send(paste ? Paste : Cut);
+        if (canPaste || Text(editor) != "one\r\ntwo" || editor->Send(GetModify) || editor->Send(CanUndo) ||
+            EditorClipboard::ReadPlainText(*editor) != "offer") {
+            std::println(stderr, "Line selection {} ignored protected LF: {}", paste ? "Paste" : "Cut", Text(editor));
+            retained = false;
+        }
+    }
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    const auto mode = editor->Send(GetMultiPaste);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    auto callback = std::make_shared<std::function<void()>>();
+    {
+        wxClipboardLocker lock;
+        Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed paste");
+    }
+    bool rendered = false;
+    *callback = [&] {
+        rendered = true;
+        protect(1, 1);
+    };
+    editor->Send(Paste);
+    *callback = {};
+    Require(rendered, "Paste read the delayed offer");
+    if (Text(editor) != "one two" || editor->Send(GetModify) || editor->Send(CanUndo) || editor->Send(GetAnchor) != 0 ||
+        editor->Send(GetCurrentPos) != 3) {
+        std::println(stderr, "Paste ignored newly protected selection: {}", Text(editor));
+        retained = false;
+    }
+    editor->Send(SetMultiPaste, mode);
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(TextHeight);
+    editor->Send(SetLexer, lexer);
+    Require(applied, "protected style applied");
+    Require(retained, "clipboard edits respect protected ranges before and after native callbacks");
+}
+
 void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
     SettleClipboard();
@@ -3013,6 +3086,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckClipboardRelease(editor);
             CheckLineCutRelease(editor);
             CheckAllowLine(editor, peer);
+            CheckProtectedClipboardRanges(editor);
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
 #ifdef __WXMSW__
