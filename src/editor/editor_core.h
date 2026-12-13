@@ -105,6 +105,7 @@ private:
     std::unique_ptr<GtkTextDragDrop> gtkDragDrop_;
 #endif
     bool HandleApplicationKey(const wxKeyEvent& event);
+    void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
 
     EditorControl& window_;

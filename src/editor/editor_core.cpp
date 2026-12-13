@@ -609,21 +609,28 @@ void EditorControl::Core::DpiChanged() {
     ChangeSize();
 }
 
-void EditorControl::Core::Character(std::string_view text) {
+void EditorControl::Core::StyleBeforeInput(int ch) {
     // A paste or rapid typing may leave the surrounding token unstyled.
     // CharAdded needs the styles from before this keystroke, just as it
     // would see them if a paint had already run.
-    if (text.size() == 1 && sel.Count() == 1 && window_.typing_.NeedsStylesBeforeInput(text.front()) &&
-        !pdoc->IsReadOnly() && !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone)) {
+    if (sel.Count() == 1 && window_.typing_.NeedsStylesBeforeInput(ch) && !pdoc->IsReadOnly() &&
+        !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone)) {
         const auto line = pdoc->SciLineFromPosition(sel.RangeMain().End().Position());
-        pdoc->EnsureStyledTo(pdoc->LineStart(line + 1));
+        // Keyword indentation also checks whether this line already has a folded body.
+        const auto lastLine = ch == '\n' ? line + 1 : line;
+        pdoc->EnsureStyledTo(pdoc->LineStart(lastLine + 1));
     }
+}
+
+void EditorControl::Core::Character(std::string_view text) {
+    if (text.size() == 1) StyleBeforeInput(text.front());
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
+    if (message == Message::NewLine) StyleBeforeInput('\n');
     const bool mapped = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                         (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower));
     const auto result = mapped ? 0 : ScintillaBase::KeyCommand(message);

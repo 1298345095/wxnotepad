@@ -71,6 +71,7 @@ std::optional<AutoInsertCharacter> AutoInsertIndex(int ch) {
 } // namespace
 
 bool TypingAssistance::NeedsStylesBeforeInput(int ch) const {
+    if (ch == '\n') return autoIndent_ && styles_.autoIndentWordStyle != 0;
     if (ch == '>') return completionSettings_.completeOption & WordCompletionOption::CloseTags;
     const auto index = AutoInsertIndex(ch);
     return index && (autoInsertMask_ & (1U << *index));

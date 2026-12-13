@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include <wx/wx.h>
@@ -36,6 +37,22 @@ void Case(EditorControl* editor, const char* before, intptr_t anchor, intptr_t c
     Require(NativeSearch::Text(editor) == after && !editor->Send(CanRedo), "one Redo restores edit");
     NativeSearch::Selection(editor, expectedCaret, expectedCaret, "Redo restores Enter caret");
 }
+void KeywordIndentBeforePaint(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabIndents, 1);
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Makefile);
+    // Pinned build_patch_operations_reference.tsv, without a paint after SetText.
+    Case(editor, "define run\n\tbody\nendef\n", 10, 10, "define run\n\t\n\tbody\nendef\n", 12);
+    Case(editor, "define run", 10, 10, "define run\n", 11);
+    for (const auto language : {SyntaxLanguage::Matlab, SyntaxLanguage::Octave}) {
+        ApplySyntaxLanguage(*editor, language);
+        Case(editor, "function test()", 15, 15, "function test()\n\t", 17);
+        Case(editor, "% function test()", 17, 17, "% function test()\n", 18);
+    }
+}
+
 class AutoindentApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -101,6 +118,7 @@ public:
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Auto Indent"));
                 Require(editor->AutoIndentEnabled(), "Auto Indent menu enables the original option");
                 std::puts("PASS: JSON defaults, CRLF/LF/CR, independent widths and enabled/disabled options");
+                KeywordIndentBeforePaint(editor);
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
                 result_ = 1;
