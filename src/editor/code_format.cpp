@@ -56,6 +56,17 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
     return SpaceOption_None;
 }
 
+std::string_view JavaScriptLineTerminator(std::string_view text) {
+    if (text.starts_with("\r\n")) return text.substr(0, 2);
+    if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
+    if (text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9")) return text.substr(0, 3);
+    return {};
+}
+
+bool CanEndJavaScriptStatement(int previous) {
+    return std::string_view(";{([,:").find(static_cast<char>(previous)) == std::string_view::npos;
+}
+
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
@@ -68,10 +79,16 @@ public:
     }
 
     void Run() {
+        bool pendingBreak = false;
         for (size_t offset = 0; offset < textLength; ++offset) {
             FlushFullBuffer();
             const uint8_t style = styledText[offset];
             if (style == 0) {
+                // A line break can terminate return/yield or separate a prefix
+                // operator from the preceding statement even without a semicolon.
+                if (syntax.lexer == SCLEX_JAVASCRIPT && chPrev > ' ' && CanEndJavaScriptStatement(chPrev) &&
+                    !JavaScriptLineTerminator({textBuffer + offset, textLength - offset}).empty())
+                    pendingBreak = true;
                 styleBefore = 0;
                 continue;
             }
@@ -81,6 +98,10 @@ public:
             unsigned operatorLen = 0;
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
+            if (pendingBreak) {
+                spaceOption |= SpaceOption_NewLineBefore;
+                pendingBreak = false;
+            }
             EmitBefore(spaceOption);
             EmitCharacter(style, ch, offset, operatorLen, spaceOption);
             EmitAfter(style, spaceOption);
@@ -396,13 +417,6 @@ private:
     }
 };
 
-std::string_view JavaScriptLineTerminator(std::string_view text) {
-    if (text.starts_with("\r\n")) return text.substr(0, 2);
-    if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
-    if (text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9")) return text.substr(0, 3);
-    return {};
-}
-
 bool EndsInJavaScriptEscape(std::string_view left) {
     // The lexer styles the closing brace of \u{...} as an operator. A
     // selection can start inside the escape, cutting off part of its prefix.
@@ -465,7 +479,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
             if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || edges.before >= 0) &&
-                (!index || std::string_view(";{([,:").find(static_cast<char>(chPrev)) == std::string_view::npos))
+                (!index || CanEndJavaScriptStatement(chPrev)))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             stylePrev = style;
             continue;

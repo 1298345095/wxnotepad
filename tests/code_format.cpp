@@ -8,6 +8,7 @@
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <utility>
 #include <wx/menu.h>
 #include <stdexcept>
 
@@ -267,6 +268,28 @@ public:
                     Require(TestEditor::Text(frame) == std::string("let a=1") + separator + "++b;",
                             "a Unicode line separator in a block comment keeps prefix increment on the next line");
                 }
+                bool prettyCorrect = true;
+                for (const auto& [source, expected] : {
+                         std::pair{"function f(){return\n42;}", "return\n  42;"},
+                         std::pair{"function f(){return\r\n(x);}", "return\n  (x);"},
+                         std::pair{"let x=1\n++x;", "1\n++x;"},
+                         std::pair{"const x=1\rconst y=2;", "1\nconst y"},
+                         std::pair{"function* f(){yield\nvalue;}", "yield\n  value;"},
+                         std::pair{"function f(){return /*note*/\nvalue;}", "/*note*/\n  value;"},
+                     }) {
+                    TestEditor::ResetStream(frame->Editor(), source, 0, 0, Scintilla::EndOfLine::Lf);
+                    frame->Editor()->Send(SetUseTabs, 0);
+                    frame->Editor()->Send(SetTabWidth, 2);
+                    NativeSearch::Command(frame, pretty);
+                    const auto actual = TestEditor::Text(frame);
+                    if (!actual.contains(expected)) {
+                        std::println(stderr, "Pretty <{}> lost <{}>", actual, expected);
+                        prettyCorrect = false;
+                    }
+                    frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == source, "one Undo restores the unformatted JavaScript");
+                }
+                Require(prettyCorrect, "Pretty retains JavaScript statement boundaries");
                 struct Compression {
                     const char* source;
                     const char* expected;
