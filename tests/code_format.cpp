@@ -8,6 +8,7 @@
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 #include <utility>
 #include <wx/menu.h>
 #include <stdexcept>
@@ -309,6 +310,15 @@ public:
                     CheckCssSpacing(frame, input, [directive](const std::string& text) {
                         return text.starts_with(std::string(directive) + " (") ||
                                text.starts_with(std::string(directive) + "   (");
+                    });
+                }
+                for (const auto& [property, left, right] :
+                     {std::tuple{"border", "1px", "solid"}, std::tuple{"margin", "10px", "-2px"},
+                      std::tuple{"font-family", "Open", "Sans"}, std::tuple{"padding", "0", "12px"}}) {
+                    const auto input = std::string("a { ") + property + ": " + left + "   " + right + "; }";
+                    CheckCssSpacing(frame, input, [=](const std::string& text) {
+                        return text.contains(std::string(left) + " " + right) ||
+                               text.contains(std::string(left) + "   " + right);
                     });
                 }
                 for (const char sign : {'+', '-'}) {
