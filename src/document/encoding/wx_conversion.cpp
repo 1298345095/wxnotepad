@@ -1,6 +1,7 @@
 #include "document/encoding/wx_conversion.h"
 #include <wx/strconv.h>
 #ifdef __WXMSW__
+#include <climits>
 #include <windows.h>
 #include <utility>
 #endif
@@ -31,28 +32,50 @@ std::optional<std::string> EncodingConversion::FromWide(const wxMBConv& converte
 std::optional<std::string> EncodingConversion::DecodeWindowsCodePage(std::string_view bytes, unsigned codePage,
                                                                      bool strict) {
     if (bytes.empty()) return std::string{};
+    if (bytes.size() > INT_MAX) return std::nullopt;
     const int count = static_cast<int>(bytes.size());
     const DWORD flags = strict ? MB_ERR_INVALID_CHARS : 0;
     const int size = MultiByteToWideChar(codePage, flags, bytes.data(), count, nullptr, 0);
     if (!size) return std::nullopt;
     std::wstring text(static_cast<size_t>(size), L'\0');
-    if (!MultiByteToWideChar(codePage, flags, bytes.data(), count, text.data(), size)) return std::nullopt;
+    if (MultiByteToWideChar(codePage, flags, bytes.data(), count, text.data(), size) != size) return std::nullopt;
     return FromWide(wxMBConvUTF8(), text);
 }
 
+namespace {
+// CP950's sizing query may underestimate the space needed to write a
+// substituted pair. Saturate the original double allocation before narrowing.
+constexpr int DbcsCapacity(size_t utf8Bytes) {
+    constexpr size_t maxBytesPerUtf8Byte = 2;
+    return utf8Bytes > INT_MAX / maxBytesPerUtf8Byte ? INT_MAX : static_cast<int>(utf8Bytes * maxBytesPerUtf8Byte);
+}
+static_assert(DbcsCapacity(INT_MAX / 2) == INT_MAX - 1);
+static_assert(DbcsCapacity(INT_MAX / 2 + 1) == INT_MAX);
+
+std::wstring WindowsInput(std::string_view utf8) {
+    auto text = EncodingConversion::ToWide(wxMBConvUTF8(), utf8);
+    if (!text || text->size() > INT_MAX || (!utf8.empty() && text->empty()))
+        throw EncodingConversion::ConversionFailure{};
+    return std::move(*text);
+}
+} // namespace
+
 LegacyEncoded EncodingConversion::EncodeWindowsNoBestFit(std::string_view utf8, unsigned codePage) {
-    const auto text = ToWide(wxMBConvUTF8(), utf8).value();
+    const auto text = WindowsInput(utf8);
     if (text.empty()) return {{}, false};
     BOOL loss = FALSE;
     // Like the original, retain the no-best-fit output when substitution occurs;
     // only a lossless pass is followed by the zero-flags conversion.
-    constexpr size_t MaximumEncodedBytesPerUtf8Byte = 2;
-    std::string bytes(utf8.size() * MaximumEncodedBytesPerUtf8Byte, '\0');
-    const int capacity = static_cast<int>(bytes.size());
+    const int capacity = DbcsCapacity(utf8.size());
+    std::string bytes(static_cast<size_t>(capacity), '\0');
     const int count = static_cast<int>(text.size());
     int written =
         WideCharToMultiByte(codePage, WC_NO_BEST_FIT_CHARS, text.data(), count, bytes.data(), capacity, nullptr, &loss);
-    if (!loss) written = WideCharToMultiByte(codePage, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
+    if (!written) throw ConversionFailure{};
+    if (!loss) {
+        written = WideCharToMultiByte(codePage, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
+        if (!written) throw ConversionFailure{};
+    }
     bytes.resize(static_cast<size_t>(written));
     return {std::move(bytes), loss != FALSE};
 }
@@ -60,11 +83,14 @@ LegacyEncoded EncodingConversion::EncodeWindowsNoBestFit(std::string_view utf8, 
 // Original Notepad4 89b8b36 EditSaveFile/IsZeroFlagsCodePage.
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 std::string EncodingConversion::EncodeWindowsZeroFlags(std::string_view utf8, unsigned codePage) {
-    const auto text = ToWide(wxMBConvUTF8(), utf8).value();
+    const auto text = WindowsInput(utf8);
+    if (text.empty()) return {};
     const auto count = static_cast<int>(text.size());
     const int capacity = WideCharToMultiByte(codePage, 0, text.data(), count, nullptr, 0, nullptr, nullptr);
+    if (!capacity) throw ConversionFailure{};
     std::string bytes(static_cast<size_t>(capacity), '\0');
-    WideCharToMultiByte(codePage, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr);
+    if (WideCharToMultiByte(codePage, 0, text.data(), count, bytes.data(), capacity, nullptr, nullptr) != capacity)
+        throw ConversionFailure{};
     return bytes;
 }
 #endif

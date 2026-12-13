@@ -4,6 +4,7 @@
 #ifdef __WXMSW__
 #include "document/encoding/legacy_encoded.h"
 #endif
+#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,8 @@
 class wxMBConv;
 
 namespace EncodingConversion {
+// Propagate a failed native conversion through all text runs to EncodeDocument.
+struct ConversionFailure : std::exception {};
 // Explicit lengths retain embedded NULs; a failed conversion has no value.
 std::optional<std::wstring> ToWide(const wxMBConv& converter, std::string_view bytes);
 std::optional<std::string> FromWide(const wxMBConv& converter, std::wstring_view text);

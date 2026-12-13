@@ -2018,7 +2018,7 @@ msgid "Could not apply system integration settings: %s"
 msgstr ""
 
 #. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
-#: src/app/new_window.cpp
+#: src/app/new_window.cpp src/document/encoding/document_codec.cpp
 msgid "Could not apply the requested document encoding."
 msgstr ""
 
