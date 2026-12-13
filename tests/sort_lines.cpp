@@ -336,6 +336,26 @@ void SelectionAndHistory(EditorFrame* frame) {
             "sort and duplicate comparison preserve bytes after an embedded NUL");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == embedded, "Undo restores embedded NUL bytes");
+    const auto binarySort = [&](unsigned options, const std::string& before, const std::string& after) {
+        TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(AddText, before.size(), reinterpret_cast<intptr_t>(before.data()));
+        editor->Send(SelectAll);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->SortLines(options);
+        const bool sorted = TestEditor::Text(editor) == after;
+        if (!sorted) std::println(stderr, "embedded NUL sort failed for options {}", options);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(GetModify), "Undo restores binary sort input");
+        editor->Send(Redo);
+        return sorted && TestEditor::Text(editor) == after;
+    };
+    using namespace std::string_literals;
+    const bool numeric = binarySort(SortOption::LogicalNumber, "a\0x10\na\0x2"s, "a\0x2\na\0x10"s);
+    const bool extension = binarySort(SortOption::FileType, "a\0a.z\nb\0b.a"s, "b\0b.a\na\0a.z"s);
+    const bool repeated = binarySort(SortOption::LogicalNumber | SortOption::MergeDuplicate,
+                                     "a\0\0x10\na\0\0x2\na\0\0x10"s, "a\0\0x2\na\0\0x10"s);
+    Require(numeric && extension && repeated, "numeric and file-type sort keys include text after embedded NULs");
     TestEditor::ResetStream(editor, "b\nA\xff!\na\n", 0, 8, Scintilla::EndOfLine::Lf);
     editor->SortLines();
     Require(TestEditor::Text(editor) == "A\xff!\na\nb\n", "sort moves each original byte without recoding it");
