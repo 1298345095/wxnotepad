@@ -244,6 +244,17 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
                     editor->Send(GetSelectionNCaretVirtualSpace, 0) == 0,
                 "original virtual columns become positions within inserted text");
         History(editor, "AB\nCD", "AB\nAB\nCD");
+        for (const auto spaces : {1, 3, 4}) {
+            TestEditor::ResetStream(editor, "中\nx", 3, 3, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, spaces);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, spaces);
+            Menu(frame, label);
+            const auto expected = spaces == 1 ? 5 : 8;
+            TestEditor::RequireSelection(editor, expected, expected,
+                                         "duplicating a line from virtual space keeps CRLF and UTF-8 intact");
+            History(editor, "中\nx", "中\r\n中\nx");
+            TestEditor::RequireSelection(editor, expected, expected, "redo restores a complete character boundary");
+        }
     }
     TestEditor::ResetStream(editor, "AB\nCD", 2, 2);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
