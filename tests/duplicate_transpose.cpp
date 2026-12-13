@@ -192,6 +192,37 @@ void RectangleDuplication(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, 4, 4, "transpose rectangle ends at logical line start");
     History(editor, "ABC\nDEF", "DEF\nABC");
 }
+void ThinDuplication(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        for (const auto label : {"Duplicate Line", "Duplicate"}) {
+            TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+            Rectangle(editor, reverse ? 9 : 0, reverse ? 0 : 9);
+            editor->Send(SetRectangularSelectionAnchorVirtualSpace, 1);
+            editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelections) == 4,
+                    "clearing a column leaves four carets including two empty rows");
+            Menu(frame, label);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "\n\nb1\nb1\na2\na2\n\n\nTAIL",
+                        "each row with a thin caret is duplicated once");
+                Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(GetSelections) == 8 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionNCaret, reverse ? 5 : 2) == 3,
+                        "duplicated column carets stay in their original column and exclude TAIL");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelections) == 4,
+                    "one Undo restores the original four carets");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
 void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -302,6 +333,7 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
 }
 void ShapedSelections(EditorFrame* frame) {
     RectangleDuplication(frame);
+    ThinDuplication(frame);
     MultipleSelectionDuplication(frame);
     VirtualSpaceDuplication(frame);
     std::puts("PASS: rectangle/multiple/virtual selections, exact endpoints and grouped history");
