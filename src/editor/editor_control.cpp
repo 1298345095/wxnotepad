@@ -564,12 +564,8 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     if (switchDocument || replaceText) {
         core_->WndProc(Message::AutoCCancel, 0, 0);
         typing_.ResetCompletionState();
-        // A detached document can be reattached later. For text replacement,
-        // Scintilla removes the indicators with the old text.
-        if (switchDocument)
-            occurrences_.Clear();
-        else
-            occurrences_.Stop();
+        // A detached document can be reattached later.
+        if (switchDocument) occurrences_.Clear();
     }
     core_->SelectionRevision();
     const auto result = core_->WndProc(message, wParam, lParam);
@@ -579,7 +575,10 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
         ApplyEditLayoutDirection();
 #endif
     }
-    if ((switchDocument || replaceText) && documentRevision_ == revision) {
+    // A rejected deletion leaves the original text and its indicators intact.
+    const bool replaced = replaceText && (documentRevision_ != revision || !core_->pdoc->LengthNoExcept());
+    if (replaced) occurrences_.Stop();
+    if ((switchDocument || replaced) && documentRevision_ == revision) {
         // Switching buffers or replacing an empty document may emit no
         // insertion or deletion notification. Invalidate revision-based state.
         ++documentRevision_;

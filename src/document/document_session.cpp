@@ -47,8 +47,6 @@ DocumentHistoryOptions PauseDocumentHistory(EditorControl& editor) {
                                          static_cast<uintptr_t>(editor.Send(GetUndoSelectionHistory))};
     editor.Send(SetChangeHistory, 0);
     editor.Send(SetUndoSelectionHistory, 0);
-    editor.Send(SetUndoCollection, 0);
-    // Each operation resumes undo collection at its own save-point boundary.
     return options;
 }
 
@@ -58,14 +56,16 @@ std::optional<DocumentHistoryOptions> ClearForReplacement(EditorControl& editor,
     const auto collecting = editor.Send(GetUndoCollection);
     editor.Send(SetReadOnly, 0);
     if (cancel) editor.Send(Cancel);
-    const auto history = PauseDocumentHistory(editor);
+    // Each operation resumes undo collection at its own save-point boundary.
+    editor.Send(SetUndoCollection, 0);
     editor.Send(ClearAll);
-    if (!editor.Send(GetLength)) return history;
+    // Disabling either history destroys its records. Wait until the old text
+    // is gone so a rejected deletion retains markers and undo selections.
+    if (!editor.Send(GetLength)) return PauseDocumentHistory(editor);
 
     // A failed pre-edit allocation leaves the original text in place.
     // Keep its undo buffer and never append the incoming file to it.
     editor.Send(SetUndoCollection, collecting);
-    history.Restore(editor);
     editor.Send(SetReadOnly, readOnly);
     return std::nullopt;
 }

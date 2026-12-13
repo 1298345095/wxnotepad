@@ -411,8 +411,17 @@ void CheckRejectedDocumentChanges(EditorFrame* frame) {
         Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), FileEncoding::Utf8}).status ==
                     OpenStatus::Opened,
                 "open the original document before replacing it");
+        using History = Scintilla::ChangeHistoryOption;
+        editor.SetChangeHistoryOptions(std::to_underlying(History::Enabled) | std::to_underlying(History::Markers));
+        editor.Send(SetUndoSelectionHistory, std::to_underlying(Scintilla::UndoSelectionHistoryOption::Enabled));
+        editor.Send(SetSel, 3, 1);
         EditorCoreObservation::SetNativeText(editor, original, raw);
+        const auto markers = editor.Send(MarkerGet, 0);
+        Require(markers != 0, "replacement records a visible change history marker");
         editor.Send(SetSel, 4, 1);
+        editor.Occurrences().FindAll("edited", Scintilla::FindOption::MatchCase, false, false);
+        Require(editor.Occurrences().FindAllCount() == 1, "find the edit before replacing the document");
+        const auto revision = editor.DocumentRevision();
         editor.Send(SetReadOnly, 1);
         const auto source = document.Path();
         const auto encoding = document.CurrentEncoding();
@@ -443,7 +452,18 @@ void CheckRejectedDocumentChanges(EditorFrame* frame) {
             retained = false;
             continue;
         }
+        if (editor.DocumentRevision() != revision || editor.Occurrences().FindAllCount() != 1) {
+            std::fprintf(stderr, "Rejected %s invalidated the previous search results\n", operation.data());
+            retained = false;
+        }
+        const bool keptMarkers = editor.Send(MarkerGet, 0) == markers;
         editor.Send(Undo);
+        if (!keptMarkers || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected %s: markers retained=%d, undo selection=%lld..%lld\n", operation.data(),
+                         keptMarkers, static_cast<long long>(editor.Send(GetAnchor)),
+                         static_cast<long long>(editor.Send(GetCurrentPos)));
+            retained = false;
+        }
         Require(TestEditor::Text(&editor) == "seed" && editor.RawNativeBytes()->empty() && !document.IsModified(),
                 "undo still restores the old file after a failed document change");
     }
