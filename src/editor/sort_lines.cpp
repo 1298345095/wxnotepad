@@ -2,6 +2,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "UniConversion.h"
 #include <ScintillaTypes.h>
@@ -229,10 +230,7 @@ void EditorControl::SortLines(unsigned options) {
     const auto anchorColumn = Send(Message::GetColumn, anchor, anchorLine);
     const auto firstLine = std::min(caretLine, anchorLine);
     auto lastLine = std::max(caretLine, anchorLine);
-    if (!rectangular) {
-        const auto end = Send(Message::GetSelectionEnd);
-        if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
-    }
+    if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
     if (lastLine - firstLine + 1 < 2) return;
 
     const TargetEditGroup group(*this);

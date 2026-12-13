@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <algorithm>
@@ -161,7 +162,7 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     const auto first = Send(Message::LineFromPosition, Send(Message::GetSelectionStart));
     const auto end = Send(Message::GetSelectionEnd);
     auto last = Send(Message::LineFromPosition, end);
-    if (end <= Send(Message::PositionFromLine, last) && last - first >= 1) --last;
+    if (last > first && IsExclusiveLineStart(*this, end, last)) --last;
     const auto columns = MeasureLines(*this, first, last);
     // Clearing a whitespace-only line can join CR and LF. The number of
     // lines after the selection stays fixed even when its last line shifts.

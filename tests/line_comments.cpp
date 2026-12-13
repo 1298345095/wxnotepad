@@ -168,6 +168,12 @@ void SavedBytes(EditorFrame* frame) {
 void BlankLineComments(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "b\n\nq", 0, 2);
+    editor->SelectLines();
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "// b\n//\nq", "comment includes the last selected empty line");
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "b\n\nq", "uncomment restores both selected lines");
     editor->Send(SetTabWidth, 4);
     bool aligned = true;
     const auto check = [&](const char* original, std::string_view expected, bool tabs) {

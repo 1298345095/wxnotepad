@@ -107,17 +107,14 @@ bool EditorControl::RemoveBlankLines(bool merge) {
 
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
-    const bool wholeLines = IsWholeLineSelection(*this);
-    if (!wholeLines && selectionStart == selectionEnd) {
+    if (selectionStart == selectionEnd && !IsWholeLineSelection(*this)) {
         selectionStart = 0;
         selectionEnd = Send(Message::GetLength);
     }
     auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
     if (selectionStart > Send(Message::PositionFromLine, firstLine)) ++firstLine;
-    if (!wholeLines && selectionEnd <= Send(Message::PositionFromLine, lastLine) &&
-        lastLine != Send(Message::GetLineCount) - 1)
-        --lastLine;
+    if (lastLine != Send(Message::GetLineCount) - 1 && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
     const auto lines = Send(Message::GetLineCount);
     Send(Message::BeginUndoAction);

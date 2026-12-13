@@ -272,6 +272,13 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "b\n\nq", 2, 0, Scintilla::EndOfLine::Lf);
+    editor->SortLines();
+    Require(!editor->Send(CanUndo), "stream selection excludes the empty line at its endpoint");
+    editor->SelectLines();
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == "\nb\nq", "whole-line sort includes the last empty line");
+    TestEditor::RequireSelection(editor, 3, 0, "sorted lines retain the reverse selection");
     TestEditor::ResetStream(editor, "p\rb\n\nq", 5, 2, Scintilla::EndOfLine::Lf);
     editor->SortLines();
     Require(TestEditor::Text(editor) == "p\r\r\nb\nq", "sorted empty line stays separate from the preceding CR");

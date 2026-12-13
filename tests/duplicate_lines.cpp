@@ -94,6 +94,15 @@ void NativeDuplicates(EditorFrame* frame) {
 }
 
 void StreamFixtures(EditorFrame* frame) {
+    for (const bool merge : {true, false}) {
+        auto* editor = frame->Editor();
+        Reset(editor, "p\n\n\nq", 2, 3);
+        editor->SelectLines();
+        Command(frame, merge);
+        const auto expected = merge ? "p\n\nq" : "p\nq";
+        Require(TestEditor::Text(editor) == expected, "both selected empty lines participate in duplicate filtering");
+        History(editor, "p\n\n\nq", expected);
+    }
     struct Fixture {
         bool merge;
         const char* before;

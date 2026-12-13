@@ -9,3 +9,8 @@
 inline bool IsWholeLineSelection(EditorControl& editor) {
     return editor.Send(Scintilla::Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines);
 }
+
+inline bool IsExclusiveLineStart(EditorControl& editor, intptr_t end, intptr_t line) {
+    return end <= editor.Send(Scintilla::Message::PositionFromLine, line) &&
+           editor.Send(Scintilla::Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+}

@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
 #include <string>
@@ -25,10 +26,10 @@ struct PaddingSelection {
             selectionEnd = editor.Send(GetSelectionEnd);
             firstLine = editor.Send(LineFromPosition, selectionStart);
             lastLine = editor.Send(LineFromPosition, selectionEnd);
-            if (firstLine == lastLine) {
+            if (firstLine == lastLine && !IsWholeLineSelection(editor)) {
                 firstLine = 0;
                 lastLine = editor.Send(GetLineCount) - 1;
-            } else if (selectionEnd <= editor.Send(PositionFromLine, lastLine)) {
+            } else if (IsExclusiveLineStart(editor, selectionEnd, lastLine)) {
                 --lastLine;
                 reducedSelection = true;
             }
