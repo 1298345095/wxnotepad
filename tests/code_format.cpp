@@ -252,6 +252,36 @@ public:
                 NativeSearch::Command(frame, pretty);
                 Require(TestEditor::Text(frame) == "{\n  \"a\": 1\n}\n", "original JSON pretty bytes");
                 Availability(frame);
+                Choose(frame, SyntaxLanguage::Css);
+                bool selectorsCorrect = true;
+                for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
+                                            "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {
+                    const auto input = std::string(selector) + " { color : red; }";
+                    for (const auto id : {command, pretty}) {
+                        TestEditor::ResetStream(frame->Editor(), input.c_str());
+                        NativeSearch::Command(frame, id);
+                        const auto actual = TestEditor::Text(frame);
+                        const auto expected = std::string(selector) + (id == pretty ? " {" : "{");
+                        if (!actual.starts_with(expected)) {
+                            std::println(stderr, "{} changed selector <{}> to <{}>",
+                                         id == pretty ? "Pretty" : "Compress", selector, actual);
+                            selectorsCorrect = false;
+                        }
+                        frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "one Undo restores CSS selection and rule");
+                    }
+                }
+                for (const auto& [input, expected] : {
+                         std::pair{"a/**/.b { color:red; }", "a.b{"},
+                         std::pair{"a /**/.b { color:red; }", "a .b{"},
+                         std::pair{"a/**/\n.b { color:red; }", "a .b{"},
+                         std::pair{"a > .b { color:red; }", "a>.b{"},
+                     }) {
+                    TestEditor::ResetStream(frame->Editor(), input);
+                    NativeSearch::Command(frame, command);
+                    Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
+                }
+                Require(selectorsCorrect, "CSS formatting distinguishes descendants from compound selectors");
                 Choose(frame, SyntaxLanguage::JavaScript);
                 for (const char* newline : {"\n", "\r\n", "\r", "/*\n*/"}) {
                     const auto input = std::string("function f() { return") + newline + " 42; }";

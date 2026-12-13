@@ -80,6 +80,16 @@ size_t BracedIdentifierEscapeLength(std::string_view text) {
     return end + 1;
 }
 
+bool CssDescendantSpace(int previous, int next, int style) {
+    // Whitespace between simple selectors is itself a combinator. A comment
+    // without surrounding whitespace does not introduce one.
+    if (!(IsDefaultWordCharacter(previous) || previous == ')' || previous == ']' || previous == '*' ||
+          previous == '&' || previous == '-'))
+        return false;
+    return next == '.' || next == '#' || next == '[' || next == '&' || (next == '*' && style == SCE_CSS_OPERATOR) ||
+           (next == ':' && style != SCE_CSS_OPERATOR) || style == SCE_CSS_TAG;
+}
+
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
@@ -101,6 +111,7 @@ public:
             if (first == std::string_view::npos) return;
         }
         bool pendingBreak = false;
+        bool cssSpace = false;
         size_t escapeEnd = 0;
         for (size_t offset = 0; offset < textLength; ++offset) {
             FlushFullBuffer();
@@ -116,6 +127,7 @@ public:
                 if (syntax.lexer == SCLEX_JAVASCRIPT && chPrev > ' ' && CanEndJavaScriptStatement(chPrev) &&
                     !JavaScriptLineTerminator({textBuffer + offset, textLength - offset}).empty())
                     pendingBreak = true;
+                if (syntax.lexer == SCLEX_CSS) cssSpace = true;
                 styleBefore = 0;
                 continue;
             }
@@ -125,6 +137,10 @@ public:
             unsigned operatorLen = 0;
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
+            if (cssSpace && style > syntax.original.commentStyleMarker) {
+                if (CssDescendantSpace(chPrevNonWhite, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
+                cssSpace = false;
+            }
             if (pendingBreak) {
                 spaceOption |= SpaceOption_NewLineBefore;
                 pendingBreak = false;
@@ -506,6 +522,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
     std::string_view pendingBreak;
+    bool cssSpace = false;
     size_t index = 0;
     const auto emitBreak = [&] {
         copied.Copy(pendingBreak.data() - text.data(), index, pendingBreak.size());
@@ -532,6 +549,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || edges.before >= 0) &&
                 (!index || CanEndJavaScriptStatement(chPrev)))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
+            if (syntax.lexer == SCLEX_CSS && style == SCE_CSS_DEFAULT) cssSpace = true;
             stylePrev = style;
             continue;
         }
@@ -547,11 +565,12 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
         if (!pendingBreak.empty()) {
             emitBreak();
-        } else if ((spaceOption & SpaceOption_SpaceBefore) ||
+        } else if ((spaceOption & SpaceOption_SpaceBefore) || (cssSpace && CssDescendantSpace(chPrev, ch, style)) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
                     needsSeparator(ch, index == 0))) {
             styledText[index++] = ' ';
         }
+        cssSpace = false;
         tokenStyle = style;
         copied.Copy(offset, index);
         chPrev = ch;
