@@ -594,12 +594,15 @@ void ConcurrentDisplayControls(const std::filesystem::path& directory) {
 }
 
 void ConcurrentCheckboxes(const std::filesystem::path& directory) {
+    constexpr int backspaceUnindent = 1;
+    constexpr int smartBackspace = 2;
     const auto file = directory / "shared-checkboxes.ini";
     TestFiles::WriteBytes(file, "[Settings]\n");
     const auto path = TestFiles::Filename(file);
     SettingsStore first(path);
     SettingsStore second(path);
     const auto changeFirst = [](OriginalSettings& values) {
+        values.indentation.backspaceUnindents ^= backspaceUnindent;
         values.autoSave.flags ^= AutoSaveOption::Periodic;
         values.fileWatching.flags ^= FileWatchingOption_LogFile;
         values.completion.completeOption ^= WordCompletionOption::CloseTags;
@@ -609,6 +612,7 @@ void ConcurrentCheckboxes(const std::filesystem::path& directory) {
     };
     changeFirst(first.values);
     Require(first.Save(false), "save the first window's checkbox changes");
+    second.values.indentation.backspaceUnindents ^= smartBackspace;
     second.values.autoSave.flags ^= AutoSaveOption::ManuallyDelete;
     second.values.fileWatching.flags ^= FileWatchingOption_KeepAtEnd;
     second.values.completion.completeOption ^= WordCompletionOption::EnglishIMEModeOnly;
@@ -621,10 +625,11 @@ void ConcurrentCheckboxes(const std::filesystem::path& directory) {
     const SettingsStore merged(path);
     const auto matches = [](const OriginalSettings& actual, const OriginalSettings& wanted) {
         return actual.autoSave == wanted.autoSave && actual.completion == wanted.completion &&
-               actual.fileWatching == wanted.fileWatching;
+               actual.fileWatching == wanted.fileWatching &&
+               actual.indentation.backspaceUnindents == wanted.indentation.backspaceUnindents;
     };
     Require(matches(merged.values, expected),
-            "independent backup, file watching and completion checkboxes survive automatic saves to shared keys");
+            "independent backup, file watching, completion and Backspace checkboxes survive automatic saves");
 
     changeFirst(first.values);
     Require(first.Save(false), "revert the first window's checkboxes");
