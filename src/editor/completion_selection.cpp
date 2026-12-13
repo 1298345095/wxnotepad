@@ -93,13 +93,23 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto completion = PrepareCompletionText(editor, notification.text, caret);
     const auto newPosition = notification.position + completion.offset;
+    const auto anchor = editor.Send(Message::GetAnchor);
+    const auto revision = editor.DocumentRevision();
     editor.Send(Message::BeginUndoAction);
     editor.Send(Message::SetSel, notification.position, caret);
     editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
-    editor.Send(Message::SetSel, newPosition, newPosition);
-    if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
-        editor.Send(Message::Clear);
+    // A rejected replacement must not remove a brace at the proposed caret
+    // or run another completion on the unchanged input.
+    const bool rejected =
+        editor.DocumentRevision() == revision && !completion.text.empty() && !editor.Send(Message::GetReadOnly);
+    if (rejected) {
+        editor.Send(Message::SetSel, anchor, caret);
+    } else {
+        editor.Send(Message::SetSel, newPosition, newPosition);
+        if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))
+            editor.Send(Message::Clear);
+    }
     editor.Send(Message::EndUndoAction);
     editor.Send(Message::AutoCCancel);
-    if (method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
+    if (!rejected && method == CompletionMethods::Tab && settings.latexInputMethod) CompleteLatex(editor);
 }

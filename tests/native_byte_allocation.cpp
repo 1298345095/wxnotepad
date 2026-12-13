@@ -5,6 +5,7 @@
 #include "file_helpers.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/latex_input.h"
+#include "editor/character_information.h"
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
 #include <cstdio>
@@ -283,7 +284,8 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
     bool retained = true;
-    for (const bool native : {false, true}) {
+    for (const std::string_view operation : {"target", "native", "selection"}) {
+        const bool native = operation == "native";
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
@@ -295,14 +297,16 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         const auto replace = [&] {
             if (native)
                 EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
+            else if (operation == "selection")
+                editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
             else
                 editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X"));
         };
         RejectAllocation(&editor, raw.size() + (native ? 1 : 0), replace);
         if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
             *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) != 0) {
-            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n",
-                         native ? "native" : "plain", static_cast<long long>(editor.Send(GetLength)));
+            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n", operation.data(),
+                         static_cast<long long>(editor.Send(GetLength)));
             retained = false;
             continue;
         }
@@ -334,6 +338,7 @@ NativeByteRanges AppendRawRuns(std::string& original) {
 
 void CheckRejectedCommands(EditorControl& editor) {
     std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
+    original += ",word\n{\n";
     const auto raw = AppendRawRuns(original);
     bool retained = true;
     const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke,
@@ -363,6 +368,24 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("line modification", 10, 0, [&] { editor.ModifyLines("[", "]", false); });
     check("number conversion", 1, 0, [&] { editor.ConvertNumberRadix(16); });
     check("LaTeX completion", 8, 8, [&] { CompleteLatex(editor); });
+    check("show hex", 1, 0, [&] { ShowHexCode(editor, std::nullopt); });
+    const auto typed = [&](int ch) {
+        Scintilla::NotificationData notification{};
+        notification.nmhdr.code = Scintilla::Notification::CharAdded;
+        notification.ch = ch;
+        TypingAssistance(editor).HandleNotification(notification);
+    };
+    const auto comma = static_cast<intptr_t>(original.find(',')) + 1;
+    const auto newline = static_cast<intptr_t>(original.find('{')) + 2;
+    check("comma spacing", comma, comma, [&] { typed(','); });
+    check("auto indentation", newline, newline, [&] { typed('\r'); });
+    check("word completion", 8, 8, [&] {
+        Scintilla::NotificationData notification{};
+        notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+        notification.position = 3;
+        notification.text = "alphabet()";
+        AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
+    });
     const auto first = static_cast<intptr_t>(original.find("  b"));
     const auto last = static_cast<intptr_t>(original.find("d\n"));
     check("Base64", first + 4, first, [&] { editor.ConvertBase64(Base64Conversion::Encode); });

@@ -279,11 +279,20 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             RememberCurrentSelectionForRedoOntoStack();
             return 0;
         }
-        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
+        const auto replace = [&](Sci::Position start, Sci::Position end) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
-                                            pdoc->IsCollectingUndo());
+            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
+        };
+        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly())
+            return replace(targetRange.start.Position(), targetRange.end.Position());
+        if (message == Message::ReplaceSel && lParam && *reinterpret_cast<const char*>(lParam) && !pdoc->IsReadOnly() &&
+            sel.Count() == 1 && !sel.IsRectangular() && !sel.Empty()) {
+            // Mirror ClearSelection's single deletion before inserting the replacement.
+            auto range = sel.RangeMain();
+            if (sel.selType == core::Selection::SelTypes::lines)
+                range = LineSelectionRange(range.caret, range.anchor, true);
+            return replace(range.Start().Position(), range.End().Position());
         }
         switch (message) {
         case Message::SetSelectionNCaret:

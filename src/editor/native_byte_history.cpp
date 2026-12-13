@@ -23,7 +23,7 @@ void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, Nati
 
 void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool collecting) {
     if (end <= start || (!expected_ && (current_->empty() || end >= current_->back().end))) return;
-    // ReplaceTarget deletes before it inserts. Reserve the insertion's byte
+    // ReplaceTarget and ReplaceSel delete first. Reserve the insertion's byte
     // ranges and undo node while the original target is still intact.
     const auto first = std::ranges::lower_bound(*current_, start, {}, &NativeByteRange::start);
     const auto last = std::ranges::upper_bound(first, current_->end(), end, {}, &NativeByteRange::end);

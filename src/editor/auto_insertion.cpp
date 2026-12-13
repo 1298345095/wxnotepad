@@ -120,7 +120,9 @@ bool TypingAssistance::InsertMatchingCharacter(int ch) {
     }
     if (index < AngleBracket && editor_.IsOpenBraceMatched(position - 1, position)) return true;
     const char insertion[] = {static_cast<char>(ch), '\0'};
+    const auto revision = editor_.DocumentRevision();
     editor_.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(insertion));
+    if (editor_.DocumentRevision() == revision) return true;
     const auto caret = index == Comma ? position + 1 : position;
     editor_.Send(Message::SetSel, caret, caret);
     if (index < AngleBracket) editor_.Send(Message::Colourise, 0, position + 1);

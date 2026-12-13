@@ -126,7 +126,8 @@ void TypingAssistance::IndentNewLine() {
                           keywordEnd, insertion);
     }
     if (!insertion.empty()) {
+        const auto revision = editor_.DocumentRevision();
         editor_.Send(Message::AddText, insertion.size(), reinterpret_cast<intptr_t>(insertion.data()));
-        if (indent) editor_.Send(Message::SetSel, caret, caret);
+        if (indent && editor_.DocumentRevision() != revision) editor_.Send(Message::SetSel, caret, caret);
     }
 }

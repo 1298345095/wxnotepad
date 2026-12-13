@@ -79,7 +79,10 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
     }
     output.back() = ']';
     const auto end = editor.Send(GetSelectionEnd);
+    const auto revision = editor.DocumentRevision();
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
+    // Read-only Show Hex retains the original clamped selection movement.
+    if (editor.DocumentRevision() == revision && !editor.Send(GetReadOnly)) return true;
     editor.Send(SetSel, end, end + static_cast<intptr_t>(output.size()));
     return true;
 }
