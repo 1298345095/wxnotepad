@@ -3,6 +3,7 @@
 #include "app/status_fields.h"
 #include "editor/editor_control.h"
 #include "editor/occurrence_marking.h"
+#include "editor/selection_scope.h"
 #include "syntax/syntax_scheme.h"
 #include <ScintillaStructures.h>
 #include <wx/statusbr.h>
@@ -250,8 +251,9 @@ void EditorFrame::UpdateCaretStatus() {
     SetField(status, StatusField::Selection, wxString::Format(_("Sel %s / %s"), characters, bytes));
     const auto first = editor_->Send(LineFromPosition, selectionStart);
     const auto last = editor_->Send(LineFromPosition, selectionEnd);
-    const auto lines =
-        selected ? last - first + static_cast<intptr_t>(editor_->Send(PositionFromLine, last) != selectionEnd) : 0;
+    const bool includeLast =
+        selected ? !IsExclusiveLineStart(*editor_, selectionEnd, last) : IsWholeLineSelection(*editor_);
+    const auto lines = last - first + static_cast<intptr_t>(includeLast);
     // TRANSLATORS: IDS_STATUSITEM_FORMAT; %s is the formatted number of selected logical lines.
     SetField(status, StatusField::SelectedLines, wxString::Format(_("SelLn %s"), Number(lines)));
     // Scintilla reports an overtype toggle as a selection update.
