@@ -5,6 +5,7 @@
 #include "editor/platform/windows_els.h"
 #endif
 #include "editor/display_units.h"
+#include "editor/character_boundary.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/latex_input.h"
@@ -1093,8 +1094,8 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     const bool readOnly = pdoc->IsReadOnly();
     // Rectangular endpoints span all rows, including when the main
     // selection is only the last row.
-    auto caret = window_.Send(Message::GetCurrentPos);
-    auto anchor = window_.Send(Message::GetAnchor);
+    const auto caret = window_.Send(Message::GetCurrentPos);
+    const auto anchor = window_.Send(Message::GetAnchor);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     if (!text.empty()) ReserveSelectionReplacement();
     const core::UndoGroup group(pdoc);
@@ -1103,11 +1104,18 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     // Let the outer RunNativeOperation stop the swap before selecting
     // unrelated bytes if insertion fails after the cut.
     ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
-    if (caret > anchor)
-        caret = anchor + replacementLength;
-    else
-        anchor = caret + replacementLength;
-    window_.Send(Message::SetSel, anchor, caret);
+    const auto start = std::min(anchor, caret);
+    const auto end = start + replacementLength;
+    auto safeStart = SnapToCharacterBoundary(window_, start, BoundaryDirection::Backward);
+    auto safeEnd = SnapToCharacterBoundary(window_, end, BoundaryDirection::Backward);
+    // Cutting earlier rows or ranges can shift the insertion site. If the
+    // original offsets split characters, select the actual replacement.
+    if (!readOnly && (safeStart != start || safeEnd != end)) {
+        const auto insertedEnd = sel.MainCaret();
+        safeStart = SnapToCharacterBoundary(window_, insertedEnd - replacementLength, BoundaryDirection::Backward);
+        safeEnd = SnapToCharacterBoundary(window_, insertedEnd, BoundaryDirection::Backward);
+    }
+    window_.Send(Message::SetSel, caret > anchor ? safeStart : safeEnd, caret > anchor ? safeEnd : safeStart);
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
@@ -1160,7 +1168,12 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
     if (text && !RunNativeOperation([&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); })) return false;
-    if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
+    if (selectFrom) {
+        const auto anchor = SnapToCharacterBoundary(window_, *selectFrom, BoundaryDirection::Backward);
+        const auto caret =
+            SnapToCharacterBoundary(window_, window_.Send(Message::GetCurrentPos), BoundaryDirection::Backward);
+        window_.Send(Message::SetSel, anchor, caret);
+    }
     return true;
 }
 
