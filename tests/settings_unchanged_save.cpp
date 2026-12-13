@@ -333,6 +333,51 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentSavePolicy(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-save-policy.ini";
+    const auto path = TestFiles::Filename(file);
+    TestFiles::WriteBytes(file, "[Settings]");
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.saveSettings = false;
+    Require(first.Save(false), "first window disables exit saving");
+    second.values.showToolbar = false;
+    Require(second.Save(false), "second window exits with an older policy");
+    const SettingsStore disabled(path);
+    Require(!disabled.values.saveSettings && disabled.values.showToolbar,
+            "a stale window cannot re-enable automatic saving or persist its view after a peer disabled it");
+    Require(second.Save(true) && SettingsStore(path).values.saveSettings && !SettingsStore(path).values.showToolbar,
+            "explicit save restores the current window's policy and preferences");
+    first.values.wordWrap = false;
+    Require(first.Save(false) && SettingsStore(path).values.saveSettings && SettingsStore(path).values.wordWrap,
+            "an older disabled window cannot turn off a peer's restored policy or save local changes");
+}
+
+void ConcurrentStickyPosition(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "shared-sticky.ini");
+    const wxSize screen(1920, 1080);
+    SettingsStore first(path);
+    first.CaptureWindowPosition({{20, 30, 640, 480}, false, true, screen});
+    first.SetFindReplaceOffset(screen, {50, 60});
+    Require(first.Save(true), "seed shared window positions");
+    SettingsStore second(path);
+    Require(first.SaveStickyWindowPosition(true), "pin the first window's saved position");
+    second.CaptureWindowPosition({{100, 150, 800, 600}, false, true, screen});
+    second.SetFindReplaceOffset(screen, {90, 100});
+    second.values.showStatusbar = false;
+    Require(second.Save(false), "save unrelated settings in a window opened before pinning");
+    const SettingsStore pinned(path);
+    const auto position = pinned.LoadWindowPosition(screen, true);
+    Require(position && position->normal == wxRect(20, 30, 640, 480) &&
+                pinned.LoadFindReplacePosition(screen).offset == wxPoint(50, 60) && !pinned.values.showStatusbar,
+            "a stale window must not move a pinned window or its search dialog");
+    Require(!second.ClearWindowPositionHistory() && SettingsStore(path).LoadWindowPosition(screen, true),
+            "a stale clear command cannot erase pinned positions");
+    Require(first.SaveStickyWindowPosition(false) && second.ClearWindowPositionHistory() &&
+                !SettingsStore(path).LoadWindowPosition(screen, true),
+            "unpinning permits a later clear");
+}
+
 void ConcurrentStyleOptions(const std::filesystem::path& directory) {
     const auto folder = directory / "shared-styles";
     std::filesystem::create_directory(folder);
@@ -944,6 +989,8 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentSavePolicy(file.parent_path());
+            ConcurrentStickyPosition(file.parent_path());
             ConcurrentStyleOptions(file.parent_path());
             ConcurrentToolOptions(file.parent_path());
             ConcurrentDisplayOptions(file.parent_path());

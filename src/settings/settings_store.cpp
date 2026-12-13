@@ -321,10 +321,10 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 }
 
 bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll) {
-    if (!values.stickyWindowPosition) {
+    if (!values.stickyWindowPosition && !document_.ReadBool("StickyWindowPosition", false, "Settings2")) {
         WriteWindowPosition();
         WriteFindReplacePositions();
-    } else if (windowPosition_ && windowPosition_->coordinates) {
+    } else if (values.stickyWindowPosition && windowPosition_ && windowPosition_->coordinates) {
         // Original SaveSettings rebuilds Settings without the generic monitor
         // hint while sticky is active; the resolution record stays fixed.
         document_.WriteString("WindowPosX", {}, {});
@@ -420,11 +420,17 @@ bool SettingsStore::Save(bool explicitSave) {
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
     if (!update.Load(document_)) return false;
-    document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
+    // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
+    const bool localPolicy =
+        explicitSave || !existing || !savedValues_ || values.saveSettings != savedValues_->saveSettings;
+    const bool saveOnExit =
+        localPolicy ? values.saveSettings : document_.ReadBool("SaveSettings", defaults.saveSettings);
+    const bool writePreferences = explicitSave || (saveOnExit && values.saveSettings);
+    document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
     HistoryOptions history(values);
     if (!explicitSave && existing && persistedPreferences_)
         history.MergeStored(document_, persistedPreferences_->history);
-    if (values.saveSettings || explicitSave) {
+    if (writePreferences) {
         if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
         history.Write(document_, defaults);
     }
@@ -438,8 +444,9 @@ bool SettingsStore::Save(bool explicitSave) {
         mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
     }
     const bool saved = update.Commit(document_);
-    if (saved && (values.saveSettings || explicitSave)) {
-        if (!values.stickyWindowPosition) findReplaceEdits_.clear();
+    if (saved && writePreferences) {
+        if (!values.stickyWindowPosition && !document_.ReadBool("StickyWindowPosition", false, "Settings2"))
+            findReplaceEdits_.clear();
         persistedPreferences_.emplace(values);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;
@@ -576,14 +583,16 @@ void SettingsStore::WriteFindReplacePositions() {
 bool SettingsStore::ClearWindowPositionHistory() {
     if (values.stickyWindowPosition) return false;
     const wxLogNull noGuiLog;
-    const bool saved = document_.Update([&] {
-        for (const auto& section : document_.SectionNames())
-            if (IsResolutionSection(section) || section.CmpNoCase("wxnotepad Wayland Window") == 0)
-                document_.ReplaceHistorySection(section, {});
-        // Run's port-specific DIP width is outside the shared original resolution records.
-        document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
-    });
-    if (!saved) return false;
+    IniDirectoryUpdate update(Path());
+    IniDocument latest(Path());
+    if (!update.Load(latest) || latest.ReadBool("StickyWindowPosition", false, "Settings2")) return false;
+    for (const auto& section : latest.SectionNames())
+        if (IsResolutionSection(section) || section.CmpNoCase("wxnotepad Wayland Window") == 0)
+            latest.ReplaceHistorySection(section, {});
+    // Run's port-specific DIP width is outside the shared original resolution records.
+    latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
+    if (!update.Commit(latest)) return false;
+    document_ = std::move(latest);
     RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
     if (persistedPreferences_) persistedPreferences_->tools.runWidth = 0;
     windowPosition_.reset();
