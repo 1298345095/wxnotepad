@@ -308,11 +308,17 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                                             pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
-        if (message == Message::ReplaceSel && lParam && *reinterpret_cast<const char*>(lParam) &&
-            !nativeBytes_.Snapshot()->empty()) {
+        if (message == Message::ReplaceSel && lParam && !pdoc->IsReadOnly()) {
+            // The core collapses to the inserted byte end. A trailing CR
+            // or an empty replacement can put that caret before a joined LF.
+            const bool beforeLF = pdoc->CharAt(SelectionEnd().Position()) == '\n';
+            const core::UndoGroup group(pdoc, beforeLF);
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            ReserveSelectionReplacement();
-            return ScintillaBase::WndProc(message, wParam, lParam);
+            if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
+                ReserveSelectionReplacement();
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (beforeLF) RepairJoinedLineEndings(window_);
+            return result;
         }
         switch (message) {
         case Message::SetSelectionNCaret:

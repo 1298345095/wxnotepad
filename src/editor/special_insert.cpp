@@ -52,7 +52,12 @@ void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
         text += syntax.scriptInterpreter;
         if (Send(Message::GetCurrentPos) == 0) {
             const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
-            text += mode == Scintilla::EndOfLine::Cr ? "\r" : mode == Scintilla::EndOfLine::Lf ? "\n" : "\r\n";
+            // Keep the generated header on its own line even if a leading
+            // LF survives the replacement of a backward selection.
+            const bool followedByLF = Send(Message::GetCharAt, Send(Message::GetSelectionEnd)) == '\n';
+            text += mode == Scintilla::EndOfLine::Cr && !followedByLF ? "\r"
+                    : mode == Scintilla::EndOfLine::Lf                ? "\n"
+                                                                      : "\r\n";
         }
     }
     Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
