@@ -778,8 +778,13 @@ bool EditorControl::Core::DeletionMayJoinLines(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     if (message == Message::NewLine) StyleBeforeInput('\n');
-    wxON_BLOCK_EXIT_SET(duplicatingLines_, duplicatingLines_);
-    duplicatingLines_ = message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty());
+    wxON_BLOCK_EXIT_SET(lineBreakInsertion_, lineBreakInsertion_);
+    if (message == Message::NewLine)
+        lineBreakInsertion_ = LineBreakInsertion::NewLine;
+    else if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
+        lineBreakInsertion_ = LineBreakInsertion::DuplicateLine;
+    else
+        lineBreakInsertion_ = LineBreakInsertion::None;
     const bool deleting = DeletionMayJoinLines(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const core::UndoGroup group(pdoc, deleting);
@@ -1321,13 +1326,15 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     const auto flags = std::to_underlying(modification.modificationType);
     const auto has = [flags](Scintilla::ModificationFlags mask) { return (flags & std::to_underlying(mask)) != 0; };
     if (document == pdoc) {
-        // Duplicate inserts the separator before copying the line content.
-        // Only an empty line leaves that separator against both neighbors.
-        if (duplicatingLines_ && has(InsertCheck) && modification.length == 1) {
+        // Keep Enter and Duplicate Line from consuming an adjacent line break.
+        // Duplicate inserts the copied content after the new separator, so
+        // only an empty duplicate leaves it touching the following LF.
+        if (lineBreakInsertion_ != LineBreakInsertion::None && has(InsertCheck) && modification.length == 1) {
             const auto pos = modification.position;
             const auto ch = modification.text[0];
             if ((ch == '\n' && pos > 0 && pdoc->CharAt(pos - 1) == '\r') ||
-                (ch == '\r' && pdoc->CharAt(pos) == '\n' && pdoc->LineStart(pdoc->SciLineFromPosition(pos)) == pos))
+                (ch == '\r' && pdoc->CharAt(pos) == '\n' &&
+                 (lineBreakInsertion_ == LineBreakInsertion::NewLine || pdoc->IsLineStartPosition(pos))))
                 pdoc->ChangeInsertion("\r\n", 2);
         }
         if (has(BeforeInsert | BeforeDelete))
