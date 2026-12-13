@@ -196,6 +196,14 @@ void Rectangles(EditorFrame* frame, const char* label) {
 
 void State(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "a\r%0Ax%0D\nb", 9, 2);
+    Menu(frame, "URL Decode");
+    Require(TestEditor::Text(editor) == "a\r\nx\r\nb", "decoded newlines join both adjacent separators");
+    TestEditor::RequireSelection(editor, 4, 3, "decoded selection excludes both joined CRLFs");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 9, 2, "Undo restores the reverse encoded selection");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 4, 3, "Redo keeps the decoded selection outside the joined CRLFs");
     for (const char* label : {"URL Encode", "URL Component Encode", "URL Decode"}) {
         using enum Scintilla::Message;
         const bool decode = std::string_view(label) == "URL Decode";

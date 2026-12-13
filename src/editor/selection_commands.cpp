@@ -4,32 +4,41 @@
 #include "editor/target_edit.h"
 #include <utility>
 
+namespace {
+std::pair<intptr_t, intptr_t> OutsideJoinedLineEndings(EditorControl& editor, intptr_t anchor, intptr_t caret) {
+    using enum Scintilla::Message;
+    // An insertion or deletion can join CR and LF across an edit boundary.
+    // Move a caret to the next line start. Shrink a nonempty selection
+    // to avoid including an unselected newline.
+    const auto boundary = [&](intptr_t position, intptr_t other) {
+        if (position > 0 && editor.Send(GetCharAt, position - 1) == '\r' && editor.Send(GetCharAt, position) == '\n')
+            return position <= other ? position + 1 : position - 1;
+        return position;
+    };
+    return {boundary(anchor, caret), boundary(caret, anchor)};
+}
+} // namespace
+
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret) {
     using enum Scintilla::Message;
     if (editor.Send(GetReadOnly)) {
         // Offsets computed for the proposed edit can split characters in the unchanged text.
         anchor = SnapToCharacterBoundary(editor, anchor, BoundaryDirection::Backward);
         caret = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Backward);
+        editor.Send(SetSel, anchor, caret);
+    } else {
+        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
+        editor.Send(SetSel, fixedAnchor, fixedCaret);
     }
-    editor.Send(SetSel, anchor, caret);
 }
 
 void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount) {
     using enum Scintilla::Message;
     if (editor.Send(GetLineCount) >= previousLineCount) return;
-    // Removing the last character between CR and LF can leave an endpoint
-    // inside the new separator. Keep a caret at the next line start and
-    // shrink nonempty selections to avoid including an unselected newline.
-    const auto boundary = [&](intptr_t position, intptr_t other) {
-        if (position > 0 && editor.Send(GetCharAt, position - 1) == '\r' && editor.Send(GetCharAt, position) == '\n')
-            return position <= other ? position + 1 : position - 1;
-        return position;
-    };
     if (editor.Send(SelectionIsRectangle)) {
         const auto anchor = editor.Send(GetRectangularSelectionAnchor);
         const auto caret = editor.Send(GetRectangularSelectionCaret);
-        const auto fixedAnchor = boundary(anchor, caret);
-        const auto fixedCaret = boundary(caret, anchor);
+        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
         if (fixedAnchor != anchor) editor.Send(SetRectangularSelectionAnchor, fixedAnchor);
         if (fixedCaret != caret) editor.Send(SetRectangularSelectionCaret, fixedCaret);
         return;
@@ -38,8 +47,7 @@ void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount) 
     for (intptr_t i = 0; i < count; ++i) {
         const auto anchor = editor.Send(GetSelectionNAnchor, i);
         const auto caret = editor.Send(GetSelectionNCaret, i);
-        const auto fixedAnchor = boundary(anchor, caret);
-        const auto fixedCaret = boundary(caret, anchor);
+        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
         if (fixedAnchor != anchor) editor.Send(SetSelectionNAnchor, i, fixedAnchor);
         if (fixedCaret != caret) editor.Send(SetSelectionNCaret, i, fixedCaret);
     }
@@ -50,6 +58,11 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
                                           NativeByteRanges ranges) {
     using enum Scintilla::Message;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
+    // ReplaceTarget normally records Redo at start. If that byte would be
+    // inside a new CRLF, record the corrected selection with the replacement.
+    const bool joinsAtStart = start > 0 && Send(GetCharAt, start - 1) == '\r' &&
+                              (replacement.empty() ? Send(GetCharAt, end) == '\n' : replacement.front() == '\n');
+    const TargetEditGroup group(*this, joinsAtStart);
     Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     Send(SetTargetRange, start, end);
     if (ranges.empty())

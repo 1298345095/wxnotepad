@@ -306,6 +306,13 @@ void PublicBehavior(EditorFrame* frame) {
     editor->EncloseSelection("", ")");
     Require(TestEditor::Text(editor) == "a)b", "suffix-only enclosure inserts at empty selection");
     Range(editor, 1, 1);
+    TestEditor::ResetStream(editor, "ab", 1, 1);
+    editor->EncloseSelection("\r", "\n");
+    Require(TestEditor::Text(editor) == "a\r\nb", "two delimiters form one CRLF");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "ab", 0, 2);
     editor->EncloseSelection("(", "");
     Require(TestEditor::Text(editor) == "(ab", "prefix-only enclosure preserves selected content");
