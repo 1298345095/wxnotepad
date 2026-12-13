@@ -82,6 +82,8 @@ void CheckDocumentTransitions(EditorFrame* frame) {
         Ranges(&editor, {{4, 7}}, "rejected edits do not orphan the previous search indicators");
     }
     editor.Send(SetReadOnly, 0);
+    editor.SetLineNumbersVisible(true);
+    const auto narrow = editor.Send(GetMarginWidthN, 0);
     const auto original = editor.Send(GetDocPointer);
     editor.Send(AddRefDocument, 0, original);
     const auto replacement = editor.Send(CreateDocument);
@@ -93,9 +95,19 @@ void CheckDocumentTransitions(EditorFrame* frame) {
     const auto empty = editor.DocumentRevision();
     editor.Send(SetText, 0, reinterpret_cast<intptr_t>(""));
     Require(editor.DocumentRevision() != empty, "empty replacements invalidate results without a text notification");
+    editor.Send(SetCodePage, Scintilla::CpUtf8);
+    const auto manyLines = "中" + std::string(100, '\n');
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>(manyLines.c_str()));
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 1 && editor.Send(GetMarginWidthN, 0) > narrow,
+            "cache a three-byte selection and the three-digit line number margin");
     editor.Send(SetDocPointer, 0, original);
     editor.Send(ReleaseDocument, 0, original);
     Ranges(&editor, {}, "reattaching the original document does not revive stale search indicators");
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 3,
+            "selection character count uses the reattached document at identical byte offsets");
+    Require(editor.Send(GetMarginWidthN, 0) == narrow, "a document switch remeasures the line number margin");
 }
 
 void CheckPendingSelection(EditorControl* editor) {

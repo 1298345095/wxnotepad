@@ -264,9 +264,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-        if (pdoc != previousDocument)
+        if (pdoc != previousDocument) {
+            // Attaching an existing document emits no text or line changes.
             nativeBytes_.Reset();
-        else if (message == Message::EmptyUndoBuffer)
+            selectionCountDirty_ = true;
+            window_.lineNumberWidthDirty_ = true;
+        } else if (message == Message::EmptyUndoBuffer)
             nativeBytes_.ClearHistory();
         if ((message == Message::SetText || message == Message::ClearAll) && !pdoc->IsReadOnly())
             ScintillaBase::WndProc(Message::SetScrollWidth, 1, 0);
