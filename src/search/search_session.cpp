@@ -122,6 +122,24 @@ struct MatchRange {
     intptr_t end;
 };
 
+size_t CharacterClassEnd(std::string_view query, size_t start) {
+    auto i = start + 1;
+    if (i < query.size() && query[i] == '^') ++i;
+    if (i < query.size() && query[i] == ']') ++i; // Initial literal ].
+    for (; i < query.size(); ++i) {
+        if (query[i] == ']') return i;
+        if (query[i] == '\\') {
+            ++i;
+        } else if (query[i] == '[' && i + 1 < query.size() && std::string_view(":.=").contains(query[i + 1])) {
+            // POSIX character classes, collating elements and equivalence classes.
+            const char delimiter = query[i + 1];
+            i = query.find(']', i + 2);
+            if (i == std::string_view::npos || query[i - 1] != delimiter) return std::string_view::npos;
+        }
+    }
+    return std::string_view::npos;
+}
+
 // A replacement may join the next original line to the current one.
 // Boost's \G also accepts the target start. Keep ^ for later lines and
 // preserve capture numbers with a noncapturing group.
@@ -136,20 +154,24 @@ std::string JoinedLinePattern(std::string_view query) {
             pattern += R"((?:^|\G))";
             copied = i + 1;
         }
-        // Skip simple character classes, including an initial literal ].
-        // Stop before syntax whose quoting rules we cannot infer here.
+        // Skip quoted text and classes so a literal |^ stays literal.
         const auto rest = query.substr(i);
         if (ch == '[') {
-            auto first = i + (rest.starts_with("[^") ? 2 : 1);
-            if (first < query.size() && query[first] == ']') ++first;
-            i = query.find_first_of("[]\\", first);
-            if (i == std::string_view::npos || query[i] != ']') break;
+            i = CharacterClassEnd(query, i);
+            if (i == std::string_view::npos) break;
         } else if (ch == '\\') {
-            if (rest.starts_with(R"(\Q)")) break;
+            if (rest.starts_with(R"(\Q)")) {
+                i = query.find(R"(\E)", i + 2);
+                if (i == std::string_view::npos) break;
+            }
             ++i;
         } else if (rest.starts_with("(?")) {
-            if (!rest.starts_with("(?:")) break;
-            i += 2;
+            if (rest.starts_with("(?:") || rest.starts_with("(?=") || rest.starts_with("(?!"))
+                i += 2;
+            else if (rest.starts_with("(?<=") || rest.starts_with("(?<!"))
+                i += 3;
+            else
+                break;
         }
         branchStart = ch == '(' || ch == '|';
     }

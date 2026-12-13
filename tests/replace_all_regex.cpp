@@ -117,6 +117,10 @@ public:
                 example("a\nb\nc\nend", "((^.)\\n)", "[$2]", "[a][b][c]end", "3 replacements");
                 example("x\ny\nx\nend", "^x\\n|^y\\n", "Y", "YYYend", "3 replacements");
                 example("1\nx\n2\nend", "^[0-9]\\n|^x\\n", "Y", "YYYend", "3 replacements");
+                example("1\nx\n2\nend", "^[\\d]\\n|^x\\n", "Y", "YYYend", "3 replacements");
+                example("1\nx\n2\nend", "^[[:digit:]]\\n|^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\ny\nx\nend", "^\\Qx\\E\\n|^y\\n", "Y", "YYYend", "3 replacements");
+                example("x\ny\nx\nend", "^(?=x)x\\n|^y\\n", "Y", "YYYend", "3 replacements");
                 example("x\nx\n^|end", "^x\\n|[|^]", "Y", "YYYYend", "4 replacements");
                 example("x\nx\n|^end", "^x\\n|\\Q|^\\E", "Y", "YYYend", "3 replacements");
                 example("x\nxx\nx\nend", "^x\\n", "Y", "Yxx\nYend", "2 replacements");
