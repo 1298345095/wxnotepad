@@ -234,6 +234,18 @@ public:
                 editor->Send(Message::SetSel, 0, 500);
                 TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 Status(frame, "Ln 1, Col 501 | Sel 500");
+#ifdef __WXGTK__
+                for (int field = 0; field < StatusField::Count; ++field) {
+                    auto* bar = frame->GetStatusBar();
+                    wxRect bounds;
+                    Require(bar->GetFieldRect(field, bounds) && bounds.width >= 0 && bounds.height >= 0,
+                            "narrow status fields must supply valid GTK repaint rectangles");
+                    if (bar->GetStatusWidth(field) == 0)
+                        Require(bounds.width == 0, "hidden status fields have no clickable or painted width");
+                }
+                Require(frame->GetStatusBar()->GetStatusText(StatusField::Scheme).Contains("Python"),
+                        "narrow layouts retain the current scheme caption");
+#endif
                 for (int field : {StatusField::Line, StatusField::Column}) {
                     auto* status = frame->GetStatusBar();
                     wxRect rectangle;
