@@ -415,10 +415,11 @@ private:
 
     int CssOperatorSpacing(uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) const {
         const uint8_t chNext = textBuffer[offset + 1];
-        if (style == SCE_CSS_OPERATOR2 || ch == '>'                           // child combinator
-            || (ch == '&' && chNext != ':' && chNext != '.' && chNext != ')') // nesting selector
-            || (ch == '~' && chNext != '=')                                   // subsequent-sibling combinator
-            || (ch == '|' && chNext == '|')                                   // column combinator
+        // KeepCssSpace preserves explicit descendant combinators around
+        // the nesting selector. Adding spaces here would split &[attr] or &&.
+        if (style == SCE_CSS_OPERATOR2 || ch == '>' // child combinator
+            || (ch == '~' && chNext != '=')         // subsequent-sibling combinator
+            || (ch == '|' && chNext == '|')         // column combinator
             || (ch == '+' && styledText[offset + 1] != SCE_CSS_NUMBER &&
                 styledText[offset + 1] != SCE_CSS_DIMENSION)) { // next-sibling combinator
             if (ch == '|') operatorLen = 2;
