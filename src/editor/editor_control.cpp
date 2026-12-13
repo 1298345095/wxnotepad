@@ -12,6 +12,7 @@
 #include <wx/wupdlock.h>
 #include <wx/settings.h>
 #include <cmath>
+#include <limits>
 #include <algorithm>
 #include <type_traits>
 #include <utility>
@@ -24,6 +25,13 @@ namespace core = Scintilla::Internal;
 wxDEFINE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 
 namespace {
+// Like Styles.cpp::ScaleStylePixel, round once and apply the minimum after
+// scaling. MulDiv returns -1 when the result cannot fit in a signed int.
+int ScaleStylePixel(double value, int dpi, intptr_t zoom) {
+    const double pixels = std::round(value * dpi * zoom / (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale));
+    if (pixels < std::numeric_limits<int>::min() || pixels > std::numeric_limits<int>::max()) return -1;
+    return static_cast<int>(pixels);
+}
 bool HandleControlDelete(EditorControl& editor, const wxKeyEvent& event) {
     if (!event.ControlDown() || event.ShiftDown() || event.AltDown() || event.MetaDown() ||
         (event.GetKeyCode() != WXK_BACK && event.GetKeyCode() != WXK_DELETE))
@@ -244,21 +252,18 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     // One rounding step preserves ScaleStylePixel's DPI * zoom scaling.
     const bool outline = mode == LineHighlightMode::OutlineFrame;
     const auto style = Fonts().GlobalStyle("Current Line");
-    if (StyleProperty(style, outline ? "fore" : "back").empty()) {
+    constexpr auto noColour = std::numeric_limits<unsigned>::max();
+    const auto colour = StyleColour(style, outline ? "fore" : "back", noColour);
+    if (colour == noColour) {
         Send(Message::ResetElementColour, element);
         return;
     }
-    const int frameSize = std::max(1, StyleInteger(style, "size", 2));
-    const int width = outline ? std::max(1, static_cast<int>(std::lround(
-                                                static_cast<double>(frameSize) * GetDPI().y * Send(Message::GetZoom) /
-                                                (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale))))
-                              : 0;
+    const int width =
+        outline ? std::max(1, ScaleStylePixel(StyleInteger(style, "size", 0), GetDPI().y, Send(Message::GetZoom))) : 0;
     Send(Message::SetCaretLineFrame, width);
     Send(Message::SetCaretLineLayer, static_cast<uintptr_t>(std::to_underlying(Scintilla::Layer::UnderText)));
     const auto alpha = std::clamp(StyleInteger(style, outline ? "outline" : "alpha", 255), 0, 255);
-    Send(Message::SetElementColour, element,
-         StyleColour(style, outline ? "fore" : "back", outline ? 0x00C3C0C2 : 0x0000FFFF) |
-             (static_cast<unsigned>(alpha) << 24U));
+    Send(Message::SetElementColour, element, colour | (static_cast<unsigned>(alpha) << 24U));
 }
 
 void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> language) {
@@ -267,25 +272,25 @@ void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> langua
         QueueStateChange(EditorStateChange::Font);
     }
     constexpr int StrokeWidthHundredthsPerPixel = 100;
-    const double scale = static_cast<double>(GetDPI().y * Send(Message::GetZoom)) /
-                         (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale);
+    const auto scale = [dpi = GetDPI().y, zoom = Send(Message::GetZoom)](double value) {
+        return ScaleStylePixel(value, dpi, zoom);
+    };
     const auto whitespace = Fonts().GlobalStyle("Whitespace");
-    Send(Message::SetWhitespaceSize,
-         std::max(1, static_cast<int>(std::lround(StyleInteger(whitespace, "size", 0) * scale))));
+    Send(Message::SetWhitespaceSize, std::max(1, scale(StyleInteger(whitespace, "size", 0))));
     auto lineSpacing = Fonts().GlobalStyle("Extra Line Spacing");
     if (styleLanguage_ == SyntaxLanguage::AnsiArt) {
         for (const auto& style : SyntaxStyleDefinitions(SyntaxLanguage::AnsiArt))
             if (wxString::FromUTF8(style.key) == "Extra Line Spacing")
                 lineSpacing = Fonts().TokenStyle(SyntaxLanguage::AnsiArt, style);
     }
-    const int spacing = static_cast<int>(std::lround(std::abs(StyleInteger(lineSpacing, "size", 0)) * scale));
+    const double spacingSize = StyleInteger(lineSpacing, "size", 0);
+    const int spacing = std::max(0, scale(std::abs(spacingSize)));
     Send(Message::SetExtraAscent, spacing - spacing / 2);
     Send(Message::SetExtraDescent, spacing / 2);
     for (auto id = std::to_underlying(Scintilla::MarkerOutline::FolderEnd);
          id <= std::to_underlying(Scintilla::MarkerOutline::FolderOpen); ++id)
         Send(Message::MarkerSetStrokeWidth, id,
-             std::max(StrokeWidthHundredthsPerPixel,
-                      static_cast<int>(std::lround(StrokeWidthHundredthsPerPixel * scale))));
+             std::max(StrokeWidthHundredthsPerPixel, scale(StrokeWidthHundredthsPerPixel)));
     SetCurrentLineHighlightMode(lineHighlightMode_);
     ApplyCaretAppearance();
 }
@@ -713,13 +718,16 @@ void EditorControl::FinishBatchFold() {
 void EditorControl::UpdateFoldMargin() {
     if (deferStyleMetrics_ || !foldMarginWidthDirty_) return;
     foldMarginWidthDirty_ = false;
-    // Original Styles.cpp::UpdateFoldMarginWidth, default CodeFolding size 0.
-    const auto width =
-        codeFoldingVisible_
-            ? core_->WndProc(Message::TextWidth,
-                             static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::LineNumber)),
-                             reinterpret_cast<intptr_t>("+_"))
-            : 0;
+    // Styles.cpp::UpdateFoldMarginWidth adds signed padding to the measured label.
+    intptr_t width = 0;
+    if (codeFoldingVisible_) {
+        width = core_->WndProc(Message::TextWidth,
+                               static_cast<uintptr_t>(std::to_underlying(Scintilla::StylesCommon::LineNumber)),
+                               reinterpret_cast<intptr_t>("+_"));
+        const int size = StyleInteger(Fonts().GlobalStyle("Code Folding"), "size", 0);
+        const int padding = ScaleStylePixel(size, GetDPI().y, core_->WndProc(Message::GetZoom, 0, 0));
+        if (padding <= std::numeric_limits<int>::max() - width) width = std::max<intptr_t>(0, width + padding);
+    }
     if (core_->WndProc(Message::GetMarginWidthN, EditorMargin::Folding, 0) != width) {
         core_->WndProc(Message::SetMarginWidthN, EditorMargin::Folding, width);
         core_->UpdateWrapLayout();

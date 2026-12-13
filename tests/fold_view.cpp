@@ -1,4 +1,9 @@
 #include "syntax_menu_helpers.h"
+#include "editor/display_units.h"
+#include "editor/editor_ids.h"
+#include "editor/font_settings.h"
+#include "syntax/syntax_scheme.h"
+#include <cmath>
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include <print>
@@ -144,6 +149,28 @@ void ReadOnlyLanguageFolds(EditorFrame* frame, int show) {
                 "Redo after visibility changes must restore the exact dirty fixture bytes");
     }
 }
+void CustomMargin(EditorControl* editor) {
+    using enum Scintilla::Message;
+    auto fonts = editor->Fonts();
+    editor->SetCodeFoldingVisible(true);
+    for (const int adjustment : {5, -3, 0}) {
+        fonts.globalStyles["Code Folding"] = wxString::Format("size:%d", adjustment);
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        for (const int zoom : {100, 150}) {
+            editor->Send(SetZoom, zoom);
+            const auto label = editor->Send(TextWidth, std::to_underlying(Scintilla::StylesCommon::LineNumber),
+                                            reinterpret_cast<intptr_t>("+_"));
+            const auto scaled = std::lround(static_cast<double>(adjustment * editor->GetDPI().y * zoom) /
+                                            (DisplayUnits::DefaultDpi * DisplayUnits::ZoomPercentScale));
+            Require(editor->Send(GetMarginWidthN, EditorMargin::Folding) == label + scaled,
+                    "Code Folding size adjusts the measured margin at each DPI and zoom");
+        }
+        editor->SetCodeFoldingVisible(false);
+        Require(editor->Send(GetMarginWidthN, EditorMargin::Folding) == 0, "hidden folding ignores custom padding");
+        editor->SetCodeFoldingVisible(true);
+    }
+}
 class FoldViewApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -225,6 +252,7 @@ public:
                 std::println("fold geometry: dpi={:d} zoom={:d} width={:d}", editor->GetDPI().y,
                              static_cast<long long>(editor->Send(GetZoom)),
                              static_cast<long long>(editor->Send(GetMarginWidthN, 2)));
+                CustomMargin(editor);
                 std::puts("PASS: native folding toggles preserve document and expand hidden content");
                 result_ = 0;
             } catch (const std::exception& error) {

@@ -352,6 +352,16 @@ private:
         TestEditor::ResetStream(editor, "a b");
         editor->Send(Message::SetViewWS, std::to_underlying(Scintilla::WhiteSpace::VisibleAlways));
         NativePaint::Complete(editor);
+        editor->Send(Message::SetZoom, 200);
+        fonts.globalStyles["Whitespace"] = "size:1500000000";
+        for (const auto* spacing : {"size:-1300000000", "size:-2147483648"}) {
+            fonts.globalStyles["Extra Line Spacing"] = spacing;
+            editor->SetFontSettings(fonts);
+            ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+            Require(editor->Send(Message::GetWhitespaceSize) == 1 && !editor->Send(Message::GetExtraAscent) &&
+                        !editor->Send(Message::GetExtraDescent),
+                    "overflowing scaled whitespace and line spacing fall back to their pixel minima");
+        }
     }
     void Caret(EditorFrame* frame) {
         auto* editor = frame->Editor();
