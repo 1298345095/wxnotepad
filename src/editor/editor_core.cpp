@@ -275,12 +275,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             pdoc->IsReadOnly())
             return 0;
         if (message == Message::ConvertEOLs) {
-            // Inserting LF after a lone CR can leave line-start endpoints
-            // inside CRLF. Align every range before recording Redo.
-            const core::UndoGroup group(pdoc);
-            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            if (errorStatus == Scintilla::Status::Ok) FixSelectionBoundaries(window_);
-            return result;
+            ConvertLineEndings(wParam);
+            return 0;
         }
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
@@ -527,6 +523,50 @@ EditorControl::Core::~Core() {
     gtkDragDrop_.reset();
 #endif
     Finalise();
+}
+
+void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
+    // Inserting at the start of a selection moves that endpoint past the
+    // insertion. A selected newline must still start at the same line end.
+    struct LineEnd {
+        size_t index;
+        bool caret;
+        Sci::Line line;
+        Sci::Position virtualSpace;
+    };
+    std::vector<LineEnd> ends;
+    const bool rectangle = sel.IsRectangular();
+    const size_t count = rectangle ? 1 : sel.Count();
+    for (size_t i = 0; i < count; ++i) {
+        const auto& range = rectangle ? sel.Rectangular() : sel.Range(i);
+        if (range.Empty() && !range.caret.VirtualSpace()) continue;
+        for (const bool caret : {false, true}) {
+            const auto endpoint = caret ? range.caret : range.anchor;
+            const auto position = endpoint.Position();
+            const auto ch = pdoc->CharAt(position);
+            if (ch != '\r' && ch != '\n') continue;
+            const auto line = pdoc->SciLineFromPosition(position);
+            if (position == pdoc->LineEnd(line)) ends.push_back({i, caret, line, endpoint.VirtualSpace()});
+        }
+    }
+    const core::UndoGroup group(pdoc);
+    ScintillaBase::WndProc(Message::ConvertEOLs, mode, 0);
+    if (errorStatus != Scintilla::Status::Ok) return;
+    bool changed = false;
+    for (const auto& end : ends) {
+        auto& range = rectangle ? sel.Rectangular() : sel.Range(end.index);
+        auto& endpoint = end.caret ? range.caret : range.anchor;
+        const core::SelectionPosition restored(pdoc->LineEnd(end.line), end.virtualSpace);
+        if (endpoint == restored) continue;
+        endpoint = restored;
+        changed = true;
+    }
+    if (changed) {
+        if (rectangle) SetRectangularRange();
+        ContainerNeedsUpdate(Scintilla::Update::Selection);
+    }
+    // Inserting LF after a lone CR can leave line-start endpoints inside CRLF.
+    FixSelectionBoundaries(window_);
 }
 
 uint64_t EditorControl::Core::SelectionRevision() const noexcept {

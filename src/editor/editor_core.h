@@ -97,6 +97,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    void ConvertLineEndings(uintptr_t mode);
     bool TransposeAcrossMixedEndings();
     bool DeletionMayJoinLines(Scintilla::Message message);
     bool DeleteNativeWord(bool left);
