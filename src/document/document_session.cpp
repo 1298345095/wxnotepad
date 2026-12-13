@@ -139,14 +139,23 @@ void EnsureConsistentLineEndings(EditorControl& editor) {
     }
 }
 
+struct ReadCandidate {
+    LoadedDocument document;
+    std::optional<DocumentFiles::FileVersion> version;
+};
+
 // Preparing a candidate never changes the live document. The caller can repeat
 // this read if the discard/save decision rewrites the selected source.
-std::variant<LoadedDocument, wxString>
-ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decoding, const EncodingOptions& options,
-             std::optional<EncodingChoice> weakEncoding, std::optional<unsigned> currentNativeCodePage) {
+std::variant<ReadCandidate, wxString> ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decoding,
+                                                   const EncodingOptions& options,
+                                                   std::optional<EncodingChoice> weakEncoding,
+                                                   std::optional<unsigned> currentNativeCodePage) {
     if (!path.FileExists()) return wxString(_("Choose an existing file to open."));
     wxFile file(path.GetFullPath(), wxFile::read);
     if (!file.IsOpened()) return wxString(_("Could not open the file for reading."));
+    // The path may be replaced while decoding or waiting for a discard
+    // decision. Keep the identity of the file supplying these bytes.
+    const auto version = DocumentFiles::ReadVersion(file);
     const auto length = file.Length();
     if (length < 0) return wxString(_("Could not determine the file size."));
     LoadedDocument loaded;
@@ -177,7 +186,7 @@ ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decodin
         loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage,
         detected.utf8Validated);
     if (!error.empty()) return error;
-    return loaded;
+    return ReadCandidate{std::move(loaded), version};
 }
 
 enum class LoadDecisionTiming { AfterRead, BeforeRead };
@@ -488,11 +497,12 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
         candidate = readDocument();
         if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
     }
-    auto& loaded = std::get<LoadedDocument>(candidate);
-    const auto result = Replace(loaded.text, loadPath.GetFullPath(),
-                                EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem),
-                                samePath, std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
+    auto& [loaded, version] = std::get<ReadCandidate>(candidate);
+    auto result = Replace(loaded.text, loadPath.GetFullPath(),
+                          EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem), samePath,
+                          std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
     if (result.status != OpenStatus::Opened) return result;
+    result.sourceVersion = version;
     originalEncoding_ = CurrentEncoding();
     diskSourceEncoding_ = EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem);
     // FileLoad applies the loaded file's indentation before restoring its view

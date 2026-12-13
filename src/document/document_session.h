@@ -90,6 +90,7 @@ struct OpenResult {
     wxString error;
     LineEndingCounts lineEndings;
     bool unknownLanguage = false;
+    std::optional<DocumentFiles::FileVersion> sourceVersion;
 };
 
 // File identity belongs to the session; the original core owns text and history.

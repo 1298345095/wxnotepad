@@ -10,6 +10,7 @@
 #include <wx/utils.h>
 #include <cstdio>
 #ifdef __WXMSW__
+#include <io.h>
 #include <windows.h>
 #else
 #include <cerrno>
@@ -199,6 +200,38 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
 } // namespace
 
 namespace DocumentFiles {
+namespace {
+#ifdef __WXMSW__
+std::optional<FileVersion> VersionFromHandle(HANDLE handle) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool read = GetFileInformationByHandle(handle, &info) != 0;
+    if (!read || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    const auto combine = [](DWORD high, DWORD low) { return (static_cast<uint64_t>(high) << 32) | low; };
+    return FileVersion{true, info.dwVolumeSerialNumber, combine(info.nFileIndexHigh, info.nFileIndexLow),
+                       combine(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
+                       combine(info.nFileSizeHigh, info.nFileSizeLow)};
+}
+#else
+std::optional<FileVersion> VersionFromStat(const struct stat& info) {
+    if (!S_ISREG(info.st_mode)) return std::nullopt;
+    const auto modified = std::chrono::seconds(info.st_mtim.tv_sec) + std::chrono::nanoseconds(info.st_mtim.tv_nsec);
+    return FileVersion{true, info.st_dev, info.st_ino, static_cast<uint64_t>(modified.count()),
+                       static_cast<uintmax_t>(info.st_size)};
+}
+#endif
+} // namespace
+
+std::optional<FileVersion> ReadVersion(const wxFile& file) {
+    if (!file.IsOpened()) return std::nullopt;
+#ifdef __WXMSW__
+    return VersionFromHandle(reinterpret_cast<HANDLE>(_get_osfhandle(file.fd())));
+#else
+    struct stat info{};
+    if (::fstat(file.fd(), &info) != 0) return std::nullopt;
+    return VersionFromStat(info);
+#endif
+}
+
 std::optional<FileVersion> ReadVersion(const wxString& path) {
 #ifdef __WXMSW__
     const auto handle =
@@ -209,24 +242,16 @@ std::optional<FileVersion> ReadVersion(const wxString& path) {
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return FileVersion{};
         return std::nullopt;
     }
-    BY_HANDLE_FILE_INFORMATION info{};
-    const bool read = GetFileInformationByHandle(handle, &info) != 0;
+    const auto version = VersionFromHandle(handle);
     CloseHandle(handle);
-    if (!read || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
-    const auto combine = [](DWORD high, DWORD low) { return (static_cast<uint64_t>(high) << 32) | low; };
-    return FileVersion{true, info.dwVolumeSerialNumber, combine(info.nFileIndexHigh, info.nFileIndexLow),
-                       combine(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime),
-                       combine(info.nFileSizeHigh, info.nFileSizeLow)};
+    return version;
 #else
     struct stat info{};
     if (::stat(path.utf8_str(), &info) != 0) {
         if (errno == ENOENT) return FileVersion{};
         return std::nullopt;
     }
-    if (!S_ISREG(info.st_mode)) return std::nullopt;
-    const auto modified = std::chrono::seconds(info.st_mtim.tv_sec) + std::chrono::nanoseconds(info.st_mtim.tv_nsec);
-    return FileVersion{true, info.st_dev, info.st_ino, static_cast<uint64_t>(modified.count()),
-                       static_cast<uintmax_t>(info.st_size)};
+    return VersionFromStat(info);
 #endif
 }
 

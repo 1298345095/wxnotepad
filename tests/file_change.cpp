@@ -5,6 +5,7 @@
 #include "editor/editor_control.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
+#include "file_command_driver.h"
 #include "settings/settings_store.h"
 #include "native_dialog_helpers.h"
 #include "native_search_helpers.h"
@@ -595,6 +596,35 @@ void CheckRecreatedDuringPrompt(EditorFrame* frame, const std::filesystem::path&
     Require(decision.prompts == prompts + 2, "the recreated file gets its own reload decision");
 }
 
+void CheckReadVersion(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "confirmation-write.txt";
+    TestFiles::WriteBytes(path, "before prompt");
+    frame->SetFileWatchingOptions({FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile});
+    TestEditor::Append(frame, " unsaved");
+    decision.choice = wxID_NO;
+    const auto initial = decision.prompts;
+    {
+        NativeDialogs::FileCommandDriver discard(NativeDialogs::FileDialogProfile::Open, wxID_NO, {},
+                                                 [&](std::string_view phase) {
+                                                     if (phase == "confirmation response begin")
+                                                         TestFiles::WriteBytes(path, "during discard confirmation");
+                                                 });
+        Require(frame->Open(TestFiles::Filename(path)).status == OpenStatus::Opened && discard.prompts == 1 &&
+                    TestEditor::Text(frame) == "before prompt" &&
+                    TestFiles::Bytes(path) == "during discard confirmation",
+                "Open keeps its pre-read candidate when the user discards the prior document");
+    }
+    Wait([&] { return decision.prompts > initial; });
+    const auto afterOpen = decision.prompts;
+    decision.choice = wxID_YES;
+    decision.beforeChoice = [&] { TestFiles::WriteBytes(path, "latest version during reload prompt"); };
+    TestFiles::WriteBytes(path, "trigger reload");
+    Wait([&] { return TestEditor::Text(frame) == "latest version during reload prompt"; });
+    Pause(NoChangeObservationMs);
+    Require(afterOpen == initial + 1, "a write during discard confirmation still needs a notification after Open");
+    Require(decision.prompts == afterOpen + 1, "accepting the latest version must not trigger a duplicate prompt");
+}
+
 void CheckWatchBaseline(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
     const auto path = directory / "watch-copy.txt";
     const auto name = TestFiles::Filename(path);
@@ -659,6 +689,7 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckRecreatedDuringPrompt(frame, directory, decision);
     CheckWriteDuringReload(frame, directory);
     CheckWatchBaseline(frame, directory, decision);
+    CheckReadVersion(frame, directory, decision);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
 }
 

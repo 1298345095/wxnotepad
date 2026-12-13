@@ -997,7 +997,7 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
         if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile)
             fileWatchingOptions_.mode = FileWatchingMode::None;
-        RefreshFileWatching();
+        fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.sourceVersion);
         RecordRecentFile();
         wrapColumn_ = 0;
         if (result.lineEndings.Mixed() && warnLineEndings_)

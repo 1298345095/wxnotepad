@@ -6,6 +6,8 @@
 #include <string_view>
 #include <wx/string.h>
 
+class wxFile;
+
 namespace DocumentFiles {
 enum class SaveDisposition { Replace, CreateNew };
 
@@ -19,6 +21,7 @@ struct FileVersion {
 };
 // A missing destination is distinct from a failed metadata query.
 std::optional<FileVersion> ReadVersion(const wxString& path);
+std::optional<FileVersion> ReadVersion(const wxFile& file);
 
 struct ReadOnlyState {
     bool readOnly = false;

@@ -28,7 +28,8 @@ void FileChangeMonitor::Pause() {
     notified_ = false;
 }
 
-void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions& options) {
+void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions& options,
+                                std::optional<Identity> sourceVersion) {
     if (!deciding_) Pause();
     options_ = options;
     if (path.empty() || options.mode == FileWatchingMode::None) {
@@ -38,7 +39,7 @@ void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions&
     path_ = path;
     directory_ = wxFileName(path).GetPath();
     // A load or save inside the decision can update the target. Decide resumes it once the UI returns.
-    const auto current = DocumentFiles::ReadVersion(path_).value_or(Identity{});
+    const auto current = sourceVersion ? *sourceVersion : DocumentFiles::ReadVersion(path_).value_or(Identity{});
     if (deciding_)
         baseline_ = current;
     else
@@ -126,7 +127,6 @@ void FileChangeMonitor::Decide() {
         Resume(baseline_);
         return;
     }
-    const auto previousPath = path_;
     // A declined prompt only acknowledges the version that triggered it. A
     // successful save can explicitly refresh this baseline inside the dialog.
     baseline_ = *current;
@@ -135,6 +135,7 @@ void FileChangeMonitor::Decide() {
     const auto decision = decide_();
     if (decision == Decision::Stop) path_.clear();
     if (path_.empty() || owner_.IsBeingDeleted()) return;
-    // A later write during reload must still be observed by the next check.
-    Resume(decision == Decision::Reloaded && path_ == previousPath ? *current : baseline_);
+    // Reload refreshes the baseline from the handle that supplied the text.
+    // This includes writes before the read and leaves later writes pending.
+    Resume(baseline_);
 }

@@ -18,7 +18,8 @@ public:
     enum class Decision { Reloaded, Continue, Stop };
     FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide);
     ~FileChangeMonitor() override;
-    void Refresh(const wxString& path, const FileWatchingOptions& options);
+    void Refresh(const wxString& path, const FileWatchingOptions& options,
+                 std::optional<DocumentFiles::FileVersion> sourceVersion = std::nullopt);
     void Reconfigure(const wxString& path, const FileWatchingOptions& options);
     void AcknowledgeCopy(const wxString& destination);
     void Stop();
