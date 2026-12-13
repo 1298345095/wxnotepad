@@ -3,6 +3,8 @@
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
 #include "Scintilla.h"
+#include "ILexer.h"
+#include "CharClassify.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -128,6 +130,43 @@ std::string EncodeFont(const std::string& font, unsigned codePage) {
 #endif
 }
 
+bool IsRtfDelimiter(char ch) {
+    return ch == '\\' || ch == '{' || ch == '}';
+}
+
+bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
+    using namespace Scintilla::Internal;
+    return bytes.size() >= 2 && IsDBCSCodePage(page) && DBCSIsLeadByte(page, static_cast<uint8_t>(bytes[0])) &&
+           DBCSIsTrailByte(page, static_cast<uint8_t>(bytes[1]));
+}
+
+void AppendAnsiPair(std::string& output, std::string_view bytes) {
+    if (!IsRtfDelimiter(bytes[1])) {
+        output.append(bytes.substr(0, 2));
+        return;
+    }
+    // Hex-escape both bytes together so a trail byte cannot start a control.
+    constexpr char hex[] = "0123456789abcdef";
+    for (const unsigned char byte : bytes.substr(0, 2)) {
+        output += R"(\')";
+        output += hex[byte >> 4];
+        output += hex[byte & 15];
+    }
+}
+
+void AppendFontName(std::string& output, std::string_view name, unsigned page) {
+    while (!name.empty()) {
+        if (StartsWithDbcsPair(name, page)) {
+            AppendAnsiPair(output, name);
+            name.remove_prefix(2);
+        } else {
+            if (IsRtfDelimiter(name.front())) output += '\\';
+            output += name.front();
+            name.remove_prefix(1);
+        }
+    }
+}
+
 struct Style {
     std::string font;
     unsigned foreground;
@@ -191,6 +230,9 @@ unsigned ColorIndex(std::vector<unsigned>& colors, unsigned value, size_t first)
     return index;
 }
 std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>& styles, unsigned codePage) {
+    // RichEdit can use the system ANSI page for a default font even when
+    // the RTF header names a different page. Bind that font to the text.
+    const bool specifyPage = codePage != RtfAnsiCodePage();
     std::vector<wxString> fonts;
     std::vector<unsigned> colors;
     std::vector<RtfStyle> records;
@@ -205,7 +247,11 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
             output += R"({\f)" + index + R"(\fnil)";
             if (style.charset != Scintilla::CharacterSet::Ansi && style.charset != Scintilla::CharacterSet::Default)
                 output += R"(\fcharset)" + std::to_string(static_cast<int>(style.charset));
-            output += ' ' + EncodeFont(style.font, codePage) + ";}";
+            else if (specifyPage)
+                output += R"(\cpg)" + std::to_string(codePage);
+            output += ' ';
+            AppendFontName(output, EncodeFont(style.font, codePage), codePage);
+            output += ";}";
         }
         const auto foreground = ColorIndex(colors, style.foreground, 0);
         const auto background = ColorIndex(colors, style.background, 1);
@@ -335,6 +381,9 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         } else if (character == '\0') {
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
+        } else if (!unicode && StartsWithDbcsPair(text.substr(offset), codePage)) {
+            AppendAnsiPair(output, text.substr(offset));
+            ++offset;
         } else if (unicode && static_cast<unsigned char>(character) >= 0x80) {
             // Decode only the selected bytes. A partial or malformed scalar
             // must not borrow the next character or emit an unpaired surrogate.
@@ -342,7 +391,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
             AppendUnicode(output, scalar.value);
             offset += scalar.consumed - 1;
         } else {
-            if (character == '\\' || character == '{' || character == '}') output += '\\';
+            if (IsRtfDelimiter(character)) output += '\\';
             output += character;
         }
     }

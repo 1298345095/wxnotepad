@@ -13,19 +13,23 @@
 #include <wx/dataobj.h>
 #include <wx/wx.h>
 #include <memory>
+#include <optional>
 #include <chrono>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#ifdef __WXMSW__
+#include <richedit.h>
+#endif
 
 namespace {
 using enum Scintilla::Message;
 void Require(bool condition, const char* message) {
     if (!condition) throw NativeFixture::Failure(message);
 }
-std::string RichText(EditorControl& editor) {
-    editor.CopyAsRtf(std::nullopt);
+std::string RichText(EditorControl& editor, std::optional<unsigned> nativeCodePage = std::nullopt) {
+    editor.CopyAsRtf(nativeCodePage);
     wxTheClipboard->UsePrimarySelection(false);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     do {
@@ -103,6 +107,50 @@ void RtfText(EditorControl& editor) {
     Require(partial.contains(R"(e\u-3?\par)") && !partial.contains(R"(\u-10179?)"),
             "RTF does not decode a character using bytes beyond the selected range");
     Require(correct, "RTF uses complete UTF-16 units and carries text past embedded NULs");
+}
+
+void RtfEscaping(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "text", 0, 4);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                reinterpret_cast<intptr_t>(R"(Test{Family}\Face)"));
+    editor.Send(StyleClearAll);
+    bool correct = RichText(editor).contains(R"(Test\{Family\}\\Face;)");
+    if (!correct) DiagnosticPrint::Print(stderr, "RTF font contains unescaped controls\n");
+#ifdef __WXMSW__
+    editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                reinterpret_cast<intptr_t>("Consolas"));
+    editor.Send(StyleClearAll);
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetUseTabs, 0);
+    // Second bytes of 表, 府 and 扶 are respectively a backslash,
+    // opening brace and closing brace in Shift-JIS.
+    constexpr unsigned shiftJis = 932;
+    for (const auto& [input, expected] : {
+             std::pair{"A表B", "A表B"},
+             std::pair{"A府扶B", "A府扶B"},
+             std::pair{"A日\tB", "A日  B"},
+             std::pair{"A表\tB", "A表  B"},
+         }) {
+        TestEditor::ResetStream(&editor, input);
+        editor.Send(SelectAll);
+        const auto rtf = RichText(editor, shiftJis);
+        Require(rtf.contains(R"(\ansicpg932)"), "RTF names the document code page");
+        wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                        wxTE_MULTILINE | wxTE_RICH2);
+        const auto hwnd = static_cast<HWND>(rich.GetHandle());
+        const auto format = ::RegisterClipboardFormatW(L"Rich Text Format");
+        Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
+        ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
+        auto actual = rich.GetValue().utf8_string();
+        if (actual.ends_with('\n')) actual.pop_back();
+        if (actual != expected) {
+            DiagnosticPrint::Print(stderr, "RTF pasted <{}> instead of <{}>\n", actual, expected);
+            correct = false;
+        }
+    }
+#endif
+    Require(correct, "RTF escapes font controls and preserves DBCS characters and tab stops");
 }
 
 void RtfTabs(EditorControl& editor) {
@@ -183,9 +231,10 @@ private:
             if (const auto mode = wxTheApp->argc > 1 ? wxString(wxTheApp->argv[1]).utf8_string() : std::string("case");
                 mode == "case")
                 InvalidCase(frame);
-            else if (mode == "rtf-text")
+            else if (mode == "rtf-text") {
                 RtfText(*frame.Editor());
-            else if (mode == "rtf-tabs")
+                RtfEscaping(*frame.Editor());
+            } else if (mode == "rtf-tabs")
                 RtfTabs(*frame.Editor());
             else if (mode == "rtf-background")
                 RtfBackground(*frame.Editor());
