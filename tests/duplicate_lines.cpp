@@ -4,6 +4,7 @@
 #include <array>
 #include "file_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
 #include <wx/menu.h>
@@ -55,6 +56,34 @@ void History(EditorControl* editor, std::string_view before, std::string_view af
     Require(TestEditor::Text(editor) == after && !editor->Send(CanRedo) && editor->Send(GetModify),
             "one Redo restores complete replacement");
 }
+void NativeDuplicates(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const auto check = [&](const std::string& input, const NativeByteRanges& ranges, unsigned options,
+                           const std::string& expected, const NativeByteRanges& output) {
+        EditorCoreObservation::SetNativeText(editor, input, ranges);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SelectAll);
+        editor.SortLines(SortOption::DontSort | options);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == output,
+                "duplicate filtering keeps native bytes distinct from Unicode text");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == ranges && !editor.Send(CanUndo),
+                "Undo restores the original lines and native ranges");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == output,
+                "Redo restores the filtered lines and native ranges");
+    };
+    // Only the middle line is raw C3 A9. The other two encode Unicode U+00E9.
+    check("é\né\né", {{3, 5}}, SortOption::MergeDuplicate, "é\né", {{3, 5}});
+    check("é\né\né", {{3, 5}}, SortOption::RemoveDuplicate, "é", {{0, 2}});
+    check("é\né\né", {{3, 5}}, SortOption::RemoveUnique, "é\né", {});
+    check("é\nÉ\né", {{0, 2}, {3, 5}, {6, 8}}, SortOption::IgnoreCase | SortOption::MergeDuplicate, "é\nÉ",
+          {{0, 2}, {3, 5}});
+}
+
 void StreamFixtures(EditorFrame* frame) {
     struct Fixture {
         bool merge;
@@ -218,6 +247,22 @@ void Rectangles(EditorFrame* frame) {
 void SavedBytes(EditorFrame* frame) {
     const auto directory = TestFiles::TemporaryDirectory("duplicate-lines");
     std::filesystem::create_directory(directory);
+    {
+        using enum Scintilla::Message;
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        const auto path = directory / "native.txt";
+        TestFiles::WriteBytes(path, "seed");
+        const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+                "open a native GBK document");
+        EditorCoreObservation::SetNativeText(editor, "é\né\né", {{3, 5}});
+        editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+        editor.Send(SelectAll);
+        editor.MergeDuplicateLines();
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\xa8\xa6\n\xc3\xa9",
+                "merge saves Unicode e-acute as GBK A8 A6 and the distinct native line as C3 A9");
+    }
     struct Fixture {
         const char* name;
         FileEncoding encoding;
@@ -278,6 +323,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NonadjacentGroups(frame);
+                NativeDuplicates(frame);
                 StreamFixtures(frame);
                 AvailabilityAndNoChange(frame);
                 Rectangles(frame);

@@ -6,7 +6,6 @@
 #include <format>
 #include <utility>
 
-#ifdef __WXMSW__
 struct EditorCoreObservation {
     static void SetNativeText(EditorControl& editor, std::string_view bytes, NativeByteRanges ranges) {
         editor.Send(Scintilla::Message::TargetWholeDocument);
@@ -14,6 +13,7 @@ struct EditorCoreObservation {
     }
 };
 
+#ifdef __WXMSW__
 namespace TestFiles {
 // Two isolated GBK lead bytes become valid UTF-8 when joined. Save must
 // still use the original bytes after a command rebuilds the surrounding text.
