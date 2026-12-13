@@ -71,6 +71,45 @@ void CheckSettingsReplacement() {
 #endif
 }
 
+void CheckExternalChanges() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("external");
+    fs::create_directory(folder);
+    enum class Change { Replace, Create, Remove, Edit };
+    for (const auto change : {Change::Replace, Change::Create, Change::Remove, Change::Edit}) {
+        const auto file = folder / (std::to_string(static_cast<int>(change)) + ".ini");
+        const auto path = TestFiles::Filename(file);
+        if (change != Change::Create) WriteSettings(path, "[Other]\nKey=old\n");
+        IniDocument document(path);
+        Require(document.Load(), "read initial INI snapshot");
+        const bool saved = document.Update([&] {
+            document.WriteInt("Local", 1, 0);
+            if (change == Change::Remove) {
+                fs::remove(file);
+            } else if (change == Change::Replace) {
+                const auto moved = folder / "moved.ini";
+                fs::rename(file, moved);
+                WriteSettings(path, "[Other]\nKey=new\n");
+                fs::last_write_time(file, fs::last_write_time(moved));
+            } else {
+                WriteSettings(path, "[Other]\nKey=external\n");
+            }
+        });
+        Require(!saved && !document.FindValue("Local", "Settings"),
+                "a stale INI update fails and rolls back its in-memory edit");
+        if (change == Change::Remove) {
+            Require(!fs::exists(file), "an external deletion is not silently undone");
+        } else {
+            const auto expected = change == Change::Replace ? "Key=new" : "Key=external";
+            Require(ReadSettings(path).Contains(expected) && !ReadSettings(path).Contains("Local="),
+                    "the external INI contents survive a stale commit");
+            Require(document.Update([&] { document.WriteInt("Local", 1, 0); }) &&
+                        ReadSettings(path).Contains(expected) && ReadSettings(path).Contains("Local=1"),
+                    "retry merges the local edit into the latest INI");
+        }
+    }
+}
+
 void CheckDamagedSettings() {
     const auto file = TestFiles::TemporaryDirectory("damaged.ini");
     const auto path = TestFiles::Filename(file);
@@ -319,6 +358,7 @@ public:
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
             CheckSettingsReplacement();
+            CheckExternalChanges();
             CheckDamagedSettings();
             CheckScalarSettings(path);
             CheckIndexedValues(path);

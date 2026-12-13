@@ -1,5 +1,7 @@
 #pragma once
 
+#include "document/document_file.h"
+#include <map>
 #include <wx/string.h>
 
 class IniDocument;
@@ -13,10 +15,12 @@ public:
     IniDirectoryUpdate(const IniDirectoryUpdate&) = delete;
     IniDirectoryUpdate& operator=(const IniDirectoryUpdate&) = delete;
     explicit operator bool() const;
-    bool Load(IniDocument& document, const wxString& defaultText = {}) const;
+    bool Load(IniDocument& document, const wxString& defaultText = {});
     bool Commit(const IniDocument& document) const;
 
 private:
+    // Main settings and the dark profile can both be loaded before either commit.
+    std::map<wxString, DocumentFiles::FileVersion> versions_;
 #ifdef __WXMSW__
     void* mutex_ = nullptr;
 #else

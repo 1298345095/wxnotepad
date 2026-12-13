@@ -269,7 +269,7 @@ bool SettingsStore::ExportStyles(const wxString& path) {
     return StyleProfileIO::Export(path, values.fonts, values.schemeExtensions);
 }
 
-bool SettingsStore::SaveStyleProfile(const IniDirectoryUpdate& update) {
+bool SettingsStore::SaveStyleProfile(IniDirectoryUpdate& update) {
     if (values.fonts == loadedFonts_) return true;
     if (values.fonts.theme == StyleTheme::Default) {
         StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
@@ -290,7 +290,7 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         // SaveSettingsNow(true, true) calls Style_Save only. Ordinary view/tool
         // preferences remain unsaved when Save Settings On Exit is disabled.
         const wxLogNull noGuiLog;
-        const IniDirectoryUpdate update(Path());
+        IniDirectoryUpdate update(Path());
         saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
         if (saved) {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
@@ -347,8 +347,7 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 #endif
 }
 
-bool SettingsStore::WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults,
-                                     bool writeAll) {
+bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll) {
     if (!values.stickyWindowPosition) {
         WriteWindowPosition();
         WriteFindReplacePositions();
@@ -480,7 +479,7 @@ bool SettingsStore::Save(bool explicitSave) {
     if (!explicitSave && !HasPendingChanges()) return true;
     savePending_ = true;
     const OriginalSettings defaults;
-    const IniDirectoryUpdate update(Path());
+    IniDirectoryUpdate update(Path());
     const bool existing = wxFileExists(document_.Path());
     if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields

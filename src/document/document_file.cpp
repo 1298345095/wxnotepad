@@ -43,7 +43,8 @@ struct PendingSave {
 // successful. Preserve every settable time around the existing safe-write path.
 #ifdef __WXMSW__
 using FileTimes = FILE_BASIC_INFO;
-bool ReplaceDestination(const PendingSave& temporary, const wxString& destination) {
+bool ReplaceDestination(const PendingSave& temporary, const wxString& destination,
+                        const std::optional<DocumentFiles::FileVersion>& expected) {
     constexpr auto SharingRetryBudget = std::chrono::seconds(1);
     constexpr DWORD SharingRetryIntervalMilliseconds = 10;
     const auto deadline = std::chrono::steady_clock::now() + SharingRetryBudget;
@@ -52,10 +53,14 @@ bool ReplaceDestination(const PendingSave& temporary, const wxString& destinatio
             SetLastError(ERROR_FILE_NOT_FOUND);
             return false;
         }
+        if (expected && DocumentFiles::ReadEntryVersion(destination) != expected) {
+            SetLastError(ERROR_FILE_INVALID);
+            return false;
+        }
         // Replacing an existing file merges its named streams into the prepared file.
         if (ReplaceFileW(destination.wc_str(), temporary.path.wc_str(), nullptr, 0, nullptr, nullptr)) return true;
         auto error = GetLastError();
-        if (error == ERROR_FILE_NOT_FOUND) {
+        if (error == ERROR_FILE_NOT_FOUND && !expected) {
             if (MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH)) return true;
             error = GetLastError();
         }
@@ -176,7 +181,8 @@ wxString PrepareSave(const wxString& destination, PendingSave& temporary) {
 }
 
 wxString WriteSafely(const wxString& destination, std::string_view bytes, PendingSave& temporary,
-                     DocumentFiles::SaveDisposition disposition) {
+                     DocumentFiles::SaveDisposition disposition,
+                     const std::optional<DocumentFiles::FileVersion>& expected) {
     wxLogNull quiet;
     // A modal decision can outlive the original directory entry. Never write
     // through a displaced handle or leave an unexpected tail in the saved bytes.
@@ -200,12 +206,16 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     if (!temporary.file.Close()) return _("Could not close the completed temporary file.");
     temporary.expectedSize = bytes.size();
     if (!temporary.OwnsPath()) return _("Could not open the destination for writing.");
+    // External editors do not participate in our INI directory lock. Check
+    // after flushing the sibling, as close as possible to publication.
+    if (expected && DocumentFiles::ReadEntryVersion(destination) != expected)
+        return _("Could not open the destination for writing.");
     // Recovery after a deletion prompt must never replace a concurrent writer's file.
     const bool createNew = disposition == DocumentFiles::SaveDisposition::CreateNew;
 #ifdef __WXMSW__
     const bool replaced = createNew
                               ? MoveFileExW(temporary.path.wc_str(), destination.wc_str(), MOVEFILE_WRITE_THROUGH) != 0
-                              : ReplaceDestination(temporary, destination);
+                              : ReplaceDestination(temporary, destination, expected);
 #else
     if (createNew) {
         // Publish the completed sibling exclusively. PendingSave removes the temporary name.
@@ -324,11 +334,12 @@ wxString SaveTransaction::Prepare(const wxString& destination) {
     return {};
 }
 
-wxString SaveTransaction::Commit(const wxString& destination, std::string_view bytes, SaveDisposition disposition) {
+wxString SaveTransaction::Commit(const wxString& destination, std::string_view bytes, SaveDisposition disposition,
+                                 std::optional<FileVersion> expected) {
     const auto prepared = Prepare(destination);
     if (!prepared.empty()) return prepared;
     auto& state = *state_;
-    const auto error = WriteSafely(state.destination, bytes, *state.temporary, disposition);
+    const auto error = WriteSafely(state.destination, bytes, *state.temporary, disposition, expected);
     state.temporary.reset();
     if (!error.empty()) return error;
     if (state.originalTimes) SetFileTimes(state.destination, *state.originalTimes);

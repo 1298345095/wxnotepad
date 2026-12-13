@@ -253,7 +253,7 @@ wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, 
 }
 
 bool IniDocument::Update(const std::function<void()>& edit) {
-    const IniDirectoryUpdate update(path_);
+    IniDirectoryUpdate update(path_);
     if (!update) return false;
     auto previous = std::move(lines_);
     if (update.Load(*this)) {

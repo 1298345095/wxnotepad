@@ -68,15 +68,25 @@ IniDirectoryUpdate::~IniDirectoryUpdate() {
 #endif
 }
 
-bool IniDirectoryUpdate::Load(IniDocument& document, const wxString& defaultText) const {
-    return *this && document.Load(defaultText);
+bool IniDirectoryUpdate::Load(IniDocument& document, const wxString& defaultText) {
+    if (!*this) return false;
+    const auto& path = document.Path();
+    versions_.erase(path);
+    const auto before = DocumentFiles::ReadVersion(path);
+    if (!before || !document.Load(defaultText) || DocumentFiles::ReadVersion(path) != before) return false;
+    versions_.emplace(path, *before);
+    return true;
 }
 
 bool IniDirectoryUpdate::Commit(const IniDocument& document) const {
-    if (!*this) return false;
+    const auto loaded = versions_.find(document.Path());
+    if (!*this || loaded == versions_.end()) return false;
     wxString text(wxUniChar(0xFEFF));
     for (const auto& line : document.lines_)
         text += line + "\r\n";
     const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), text.ToStdWstring());
-    return bytes && DocumentFiles::SaveTransaction().Commit(document.Path(), *bytes).empty();
+    if (!bytes) return false;
+    using DocumentFiles::SaveDisposition;
+    const auto disposition = loaded->second.exists ? SaveDisposition::Replace : SaveDisposition::CreateNew;
+    return DocumentFiles::SaveTransaction().Commit(document.Path(), *bytes, disposition, loaded->second).empty();
 }

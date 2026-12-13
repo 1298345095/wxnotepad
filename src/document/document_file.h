@@ -54,7 +54,8 @@ public:
     SaveTransaction& operator=(const SaveTransaction&) = delete;
     wxString Prepare(const wxString& destination);
     wxString Commit(const wxString& destination, std::string_view bytes,
-                    SaveDisposition disposition = SaveDisposition::Replace);
+                    SaveDisposition disposition = SaveDisposition::Replace,
+                    std::optional<FileVersion> expected = std::nullopt);
 
 private:
     struct State;

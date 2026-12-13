@@ -62,7 +62,7 @@ void SettingsStore::RemoveRecentFile(size_t index) {
 
 void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString* singleFile) {
     IniDocument latest(Path());
-    const IniDirectoryUpdate update(Path());
+    IniDirectoryUpdate update(Path());
     const bool loaded = update.Load(latest);
     if (loaded) document_ = std::move(latest);
     auto stored = ReadHistory(section);

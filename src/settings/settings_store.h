@@ -81,8 +81,8 @@ private:
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
-    bool SaveStyleProfile(const IniDirectoryUpdate& update);
-    bool WritePreferences(const IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
+    bool SaveStyleProfile(IniDirectoryUpdate& update);
+    bool WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
     wxString ReadDateTimeFormat(const wxString& key) const;
     using HistoryEntries = std::vector<wxString>;
