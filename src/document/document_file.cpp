@@ -120,6 +120,11 @@ std::optional<wxString> SaveDestination(const wxString& destination) {
         const auto status = std::filesystem::symlink_status(target, error);
         if (error && error != std::errc::no_such_file_or_directory) return std::nullopt;
         if (!std::filesystem::is_symlink(status)) {
+            // wxFileExists excludes pipes and other special entries. Treating
+            // them as absent would let the final rename destroy the entry.
+            if (status.type() != std::filesystem::file_type::not_found && !std::filesystem::is_regular_file(status) &&
+                !std::filesystem::is_directory(status))
+                return std::nullopt;
 #ifdef __WXMSW__
             return wxString(target.native());
 #else
@@ -156,7 +161,10 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
 #ifndef __WXMSW__
-    if (struct stat existing{}; ::stat(destination.utf8_str(), &existing) == 0) {
+    if (struct stat existing{}; ::lstat(destination.utf8_str(), &existing) == 0) {
+        // SaveDestination already resolved links. Check the entry that
+        // rename would replace again after the potentially long write.
+        if (!S_ISREG(existing.st_mode)) return _("Could not open the destination for writing.");
         constexpr mode_t AccessPermissions = S_IRWXU | S_IRWXG | S_IRWXO;
         if (::fchmod(temporary.file.fd(), existing.st_mode & AccessPermissions) != 0)
             // TRANSLATORS: New wxnotepad save error when retaining an existing POSIX file's access permissions fails.
@@ -272,8 +280,9 @@ wxString PrepareSaveCopy(const wxString& destination) {
     wxLogNull quiet;
     wxFile file;
     if (wxDirExists(destination)) return _("Choose a file as the save destination.");
-    const bool opened =
-        wxFileExists(destination) ? file.Open(destination, wxFile::read_write) : file.Create(destination, false);
+    const auto target = SaveDestination(destination);
+    if (!target) return _("Could not open the destination for writing.");
+    const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write) : file.Create(*target, false);
     if (!opened || !file.Close()) return _("Could not open the destination for writing.");
     return {};
 }

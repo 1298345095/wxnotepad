@@ -13,6 +13,7 @@
 #include <memory>
 #include <thread>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -112,6 +113,23 @@ void FailedReplacement(const std::filesystem::path& root) {
 }
 
 #ifndef __WXMSW__
+void NonRegularDestination(const std::filesystem::path& root) {
+    const auto path = root / "pipe";
+    const auto filename = TestFiles::Filename(path);
+    const auto before = DirectoryEntries(root);
+    {
+        DocumentFiles::SaveTransaction prepared;
+        Require(prepared.Prepare(filename).empty(), "prepare a new regular destination");
+        Require(::mkfifo(path.c_str(), S_IRUSR | S_IWUSR) == 0, "create a named pipe in the test directory");
+        Require(!DocumentFiles::PrepareSaveCopy(filename).empty(), "Save Copy rejects a named pipe");
+        DocumentFiles::SaveTransaction direct;
+        Require(!direct.Prepare(filename).empty(), "ordinary save rejects a named pipe before cleanup");
+        Require(!prepared.Commit(filename, "new text").empty() && std::filesystem::is_fifo(path),
+                "a named pipe appearing after preparation must survive the commit");
+    }
+    Require(DirectoryEntries(root).size() == before.size() + 1, "failed saves leave only the named pipe");
+}
+
 void LongDestinationName(const std::filesystem::path& root) {
     const long limit = ::pathconf(root.c_str(), _PC_NAME_MAX);
     constexpr size_t TypicalNameLimit = 255;
@@ -226,6 +244,7 @@ void CheckDocumentFileTransactions() {
     WindowsReplacementSharing(root.Path());
 #else
     LongDestinationName(root.Path());
+    NonRegularDestination(root.Path());
 #endif
     PreservePreparedTimestamp(root.Path());
     DestinationAfterDecision(root.Path());
