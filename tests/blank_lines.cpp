@@ -159,6 +159,12 @@ void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const bool merge : {true, false}) {
         using enum Scintilla::Message;
+        {
+            RectangleFeedback feedback;
+            TestEditor::RequireThinRectangleUnchanged(
+                editor, [&] { Menu(frame, merge); }, "blank-line deletion cannot span a cleared column");
+            Require(feedback.count == 1, "blank-line commands warn for a thin rectangle");
+        }
         TestEditor::ResetStream(editor, "A\n\n\nB", 4, 1);
         editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);

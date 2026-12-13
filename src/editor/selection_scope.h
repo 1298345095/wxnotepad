@@ -4,6 +4,13 @@
 #include <ScintillaTypes.h>
 #include <utility>
 
+// SelectionIsRectangle only reports Rectangle. After a column edit the
+// core switches to Thin, whose limits still span multiple separate carets.
+inline bool IsRectangularSelection(EditorControl& editor) {
+    const auto mode = static_cast<Scintilla::SelectionMode>(editor.Send(Scintilla::Message::GetSelectionMode));
+    return mode == Scintilla::SelectionMode::Rectangle || mode == Scintilla::SelectionMode::Thin;
+}
+
 // LineSelectionRange ends before the last line break. On an empty line
 // both endpoints can coincide even though the line is explicitly selected.
 inline bool IsWholeLineSelection(EditorControl& editor) {

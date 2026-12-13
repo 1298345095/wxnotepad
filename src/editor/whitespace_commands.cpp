@@ -103,7 +103,7 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
 bool EditorControl::RemoveBlankLines(bool merge) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditRemoveBlankLines.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
@@ -144,7 +144,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
 // Adapted from Notepad4 89b8b36 Edit.cpp::EditCompressSpaces and EditReplaceRange.
 bool EditorControl::CompressWhitespace() {
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     auto start = Send(Message::GetSelectionStart);
     auto end = Send(Message::GetSelectionEnd);
