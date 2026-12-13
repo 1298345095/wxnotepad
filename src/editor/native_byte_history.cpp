@@ -21,8 +21,26 @@ void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, Nati
     active_ = true;
 }
 
+void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool collecting) {
+    if (end <= start || (!expected_ && (current_->empty() || end >= current_->back().end))) return;
+    // ReplaceTarget deletes before it inserts. Reserve the insertion's byte
+    // ranges and undo node while the original target is still intact.
+    const auto first = std::ranges::lower_bound(*current_, start, {}, &NativeByteRange::start);
+    const auto last = std::ranges::upper_bound(first, current_->end(), end, {}, &NativeByteRange::end);
+    const auto remaining = current_->size() - static_cast<size_t>(last - first);
+    reservedInsertion_ = std::make_shared<NativeByteRanges>();
+    reservedInsertion_->reserve(remaining + (expected_ ? expected_->ranges->size() : 0) + 1);
+    if (collecting && expected_) {
+        Actions prepared;
+        prepared.emplace(0, expected_->ranges);
+        reservedAction_ = prepared.extract(prepared.begin());
+    }
+}
+
 void NativeByteHistory::FinishInsertion() {
     expected_.reset();
+    reservedInsertion_.reset();
+    reservedAction_ = {};
     next_.reset();
     changed_.reset();
     preparedAction_.reset();
@@ -53,7 +71,7 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
     // Allocate before the core mutates text. The post-edit hook only fills the
     // reserved vector and publishes it, before optional host callbacks run.
     if (affectsExistingRanges || (insertion && !changed_->empty())) {
-        next_ = std::make_shared<NativeByteRanges>();
+        next_ = insertion && reservedInsertion_ ? std::move(reservedInsertion_) : std::make_shared<NativeByteRanges>();
         next_->reserve(current_->size() + changed_->size() + 1);
     }
     if (!undo && !redo && collecting) PrepareAction(action);
@@ -61,7 +79,10 @@ void NativeByteHistory::BeforeChange(int action, bool collecting, bool undo, boo
 
 void NativeByteHistory::PrepareAction(int action) {
     PendingAction pending{action, {}};
-    if (!changed_->empty()) {
+    if (!reservedAction_.empty() && reservedAction_.mapped() == changed_) {
+        pending.node = std::move(reservedAction_);
+        pending.node.key() = action;
+    } else if (!changed_->empty()) {
         Actions prepared;
         prepared.emplace(action, changed_);
         pending.node = prepared.extract(prepared.begin());

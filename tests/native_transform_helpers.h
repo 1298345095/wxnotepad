@@ -7,9 +7,12 @@
 #include <utility>
 
 struct EditorCoreObservation {
+    static void ReplaceNativeTarget(EditorControl& editor, std::string_view bytes, NativeByteRanges ranges) {
+        editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
+    }
     static void SetNativeText(EditorControl& editor, std::string_view bytes, NativeByteRanges ranges) {
         editor.Send(Scintilla::Message::TargetWholeDocument);
-        editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
+        ReplaceNativeTarget(editor, bytes, std::move(ranges));
     }
 };
 

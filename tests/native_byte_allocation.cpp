@@ -277,6 +277,49 @@ void CheckRejectedReplacements(EditorControl& editor) {
             "one Undo restores the interrupted batch and its byte origins");
 }
 
+void CheckReplacementInsertionFailure(EditorControl& editor) {
+    const std::string original = "é é é é é é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    bool retained = true;
+    for (const bool native : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 2, 0);
+        editor.Send(SetTargetStart, 0);
+        editor.Send(SetTargetEnd, 2);
+        // Inserting after removal of the first run needs a spare slot plus
+        // the remaining runs and any native ranges in the inserted text.
+        const auto replace = [&] {
+            if (native)
+                EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
+            else
+                editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X"));
+        };
+        RejectAllocation(&editor, raw.size() + (native ? 1 : 0), replace);
+        if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) != 0) {
+            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n",
+                         native ? "native" : "plain", static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+            continue;
+        }
+        replace();
+        const auto changed = editor.RawNativeBytes();
+        Require(TestEditor::Text(&editor) == "X é é é é é" && changed->size() == raw.size() - (native ? 0 : 1) &&
+                    changed->front().start == (native ? 0 : 2),
+                "retry records the intended inserted byte origins");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "retry after allocation failure is one undoable replacement");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == "X é é é é é" && *editor.RawNativeBytes() == *changed,
+                "redo restores the insertion's prepared undo record");
+        editor.Send(Undo);
+    }
+    Require(retained, "failed replacement insertion reservation keeps the original target");
+}
+
 class NativeByteAllocationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -287,6 +330,7 @@ public:
                 Require(presented, "native compositor presents the provenance allocation fixture");
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
+                CheckReplacementInsertionFailure(*frame->Editor());
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {

@@ -11,6 +11,7 @@ public:
     NativeByteHistory();
     NativeByteSnapshot Snapshot() const { return current_; }
     void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges);
+    void ReserveReplacement(intptr_t start, intptr_t end, bool collecting);
     void FinishInsertion();
     void BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion, intptr_t position,
                       intptr_t length);
@@ -34,6 +35,8 @@ private:
     };
     std::optional<PendingAction> preparedAction_;
     std::unique_ptr<ExpectedInsertion> expected_;
+    std::shared_ptr<NativeByteRanges> reservedInsertion_;
+    Actions::node_type reservedAction_;
     NativeByteSnapshot changed_;
     std::shared_ptr<NativeByteRanges> next_;
     bool active_ = false;

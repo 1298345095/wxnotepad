@@ -279,6 +279,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             RememberCurrentSelectionForRedoOntoStack();
             return 0;
         }
+        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
+                                            pdoc->IsCollectingUndo());
+            return ScintillaBase::WndProc(message, wParam, lParam);
+        }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
         if (pdoc != previousDocument) {
@@ -1454,6 +1460,7 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
         nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         const auto removed = range.end - range.start;
+        if (length) nativeBytes_.ReserveReplacement(range.start, range.end, pdoc->IsCollectingUndo());
         pdoc->DeleteChars(range.start, removed);
         const auto inserted = pdoc->InsertString(range.start, replacement);
         if (current.anchor > current.caret)
