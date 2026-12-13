@@ -847,8 +847,9 @@ int EditorControl::Core::KeyCommand(Message message) {
         lineBreakInsertion_ = LineBreakInsertion::None;
     const bool deleting = DeletionMayJoinLines(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
-    const bool duplicateLine = lineBreakInsertion_ == LineBreakInsertion::DuplicateLine && !pdoc->IsReadOnly();
-    const core::UndoGroup group(pdoc, deleting || duplicateLine);
+    const bool duplicate =
+        (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
+    const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
@@ -857,7 +858,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
     if (deleting) RepairJoinedLineEndings(window_, lines);
     // Virtual columns consume inserted bytes, which may split CRLF or a character.
-    if (duplicateLine) FixSelectionBoundaries(window_);
+    if (duplicate) FixSelectionBoundaries(window_);
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();
