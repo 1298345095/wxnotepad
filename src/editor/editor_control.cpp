@@ -387,7 +387,13 @@ void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
     // and reversed endpoints. Clipboard callbacks must run outside our undo group.
     const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
     const auto last = pdoc->SciLineFromPosition(SelectionEnd().Position());
-    SetSelection(pdoc->LineStart(first), pdoc->LineStart(last + 1));
+    const auto start = pdoc->LineStart(first);
+    const auto end = pdoc->LineStart(last + 1);
+    // The exclusive end already includes the last EOL. Line mode would expand it into the next row.
+    if (sel.selType == core::Selection::SelTypes::lines)
+        window_.Send(Message::SetSel, end, start);
+    else
+        SetSelection(start, end);
     const auto status = PrepareCut((std::to_underlying(mode) & 1) != 0);
     if (status == CutStatus::Stale) return;
 

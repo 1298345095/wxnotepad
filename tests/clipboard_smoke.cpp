@@ -583,6 +583,26 @@ void LineCommandModes(EditorControl* editor, Peer& peer) {
 }
 void LineCommandSelections(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        TestEditor::ResetStream(editor, "aa\nbb\ncc\ndd", reverse ? 7 : 4, reverse ? 4 : 7, Scintilla::EndOfLine::Lf);
+        editor->Send(SetSelectionMode, lines);
+        Gesture(editor);
+        editor->CopyLine();
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "bb\ncc\n",
+                "copy line uses exactly the rows selected in whole-line mode");
+        Gesture(editor);
+        editor->CutLine();
+        Require(Text(editor) == "aa\ndd" && peer.Request("shape-read") == "line" && peer.SavedText() == "bb\ncc\n",
+                "cut line removes and publishes the same rows as copy line in whole-line mode");
+        editor->Send(Undo);
+        Require(Text(editor) == "aa\nbb\ncc\ndd" && editor->Send(GetSelectionMode) == lines && !editor->Send(CanUndo),
+                "one Undo restores the original whole-line selection");
+        editor->Send(Redo);
+        Require(Text(editor) == "aa\ndd", "redo does not cut an adjacent line");
+    }
     for (const bool line : {true, false}) {
         TestEditor::ResetStream(editor, line ? "a\rB\n\nq" : "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
         Gesture(editor);
