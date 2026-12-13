@@ -272,6 +272,55 @@ void EncodingWithRawBytes(EditorControl& editor, EncodingChoice native) {
             "switching from ANSI decodes unmarked native bytes into valid UTF-8");
 }
 
+#ifdef __WXMSW__
+void DocumentEncodingChanges(EditorControl& editor) {
+    using enum Scintilla::Message;
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    const EncodingChoice nativeUtf8(FileEncoding::Utf8, false, true);
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    DocumentSession document(editor);
+    document.New();
+    Load(editor, "中é");
+    Require(document.SelectEncoding(western) && Text(editor) == "?é",
+            "conversion to ANSI uses the selected page for unsupported text");
+    Load(editor, "A\x{e9}Z");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "AéZ" && editor.RawNativeBytes()->empty(),
+            "leaving ANSI decodes binary edits with the previous buffer code page");
+    Load(editor, "");
+    Require(document.SelectEncoding(western), "select a western ANSI buffer for raw byte edits");
+    editor.Send(SetTargetStart, 0);
+    editor.Send(SetTargetEnd, 0);
+    editor.ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    Require(document.SelectEncoding(utf8) && Text(editor) == "\x{c3}\x{83}\x{c2}\x{a9}" &&
+                editor.RawNativeBytes()->empty(),
+            "raw bytes spelling UTF-8 are decoded individually with the previous single-byte page");
+
+    Load(editor, "中");
+    editor.Send(InsertText, 3, reinterpret_cast<intptr_t>("!"));
+    editor.Send(SetSel, 0, 3);
+    Require(document.SelectEncoding(nativeUtf8) && Text(editor) == "中!" && editor.Send(CanUndo) &&
+                editor.Send(GetCurrentPos) == 3,
+            "a UTF-8 native buffer needs no conversion or history reset");
+    const EncodingState before(document, editor);
+    int decisions = 0;
+    Require(!document.SelectEncoding(gbk,
+                                     [&](EncodingChangeWarning warning) {
+                                         ++decisions;
+                                         Require(warning == EncodingChangeWarning::AnsiConversion,
+                                                 "switching native pages warns before conversion");
+                                         return false;
+                                     }) &&
+                decisions == 1 && EncodingState(document, editor) == before,
+            "declining a native page change preserves the text, selection and history");
+    Require(document.SelectEncoding(gbk) && Text(editor) == "中!" && !editor.Send(CanUndo),
+            "switching native pages performs the actual buffer conversion");
+    Load(editor, "A\x{d6}\x{d0}Z");
+    Require(document.SelectEncoding(nativeUtf8) && Text(editor) == "A中Z",
+            "changing the ANSI page decodes the previous page before adopting native UTF-8");
+}
+#endif
+
 void EncodingSelection(EditorControl& editor) {
     const auto native = NativeEncodingChoice();
     if (!native) {
@@ -285,6 +334,9 @@ void EncodingSelection(EditorControl& editor) {
     EncodingIdentityAfterDecision(editor, *native);
     RejectedEncodingDecisionEdits(editor, *native);
     EncodingWithRawBytes(editor, *native);
+#ifdef __WXMSW__
+    DocumentEncodingChanges(editor);
+#endif
     std::puts("PASS: session encoding confirmation, retained history and live state after decisions");
 }
 

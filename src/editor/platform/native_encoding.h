@@ -19,10 +19,10 @@ std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const N
 std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges& raw,
                                         std::optional<unsigned> codePage = std::nullopt);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
-// Original EditConvertText(CP_ACP, CP_UTF8) boundary after an accepted encoding change.
+// Original EditConvertText(cpSource, CP_UTF8) boundary after an accepted encoding change.
 std::string NativeDefaultEncodingUnicode(std::string_view bytes, std::optional<unsigned> codePage = {});
-// Convert UTF-8 through the system code page after an accepted ANSI warning.
-std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text);
+// Convert UTF-8 through the target buffer code page after an accepted ANSI warning.
+std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text, unsigned page);
 
 // Original WideCharToMultiByte(cpEdit, 0) insertion boundary.
 wxString NativeDefaultEncodingText(const wxString& text, unsigned codePage, size_t* nativeLength = nullptr);

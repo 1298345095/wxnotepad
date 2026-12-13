@@ -633,7 +633,13 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
     if (choice == CurrentEncoding()) return false;
-    if (decide && choice.systemDefault != currentEncoding_.systemDefault) {
+    // A legacy ANSI fallback and a native UTF-8 buffer both carry the
+    // default flag, but changing between them also converts the buffer.
+    const auto changesAnsi = [&] {
+        return choice.systemDefault != currentEncoding_.systemDefault ||
+               (choice.systemDefault && choice.encoding != currentEncoding_.encoding);
+    };
+    if (decide && changesAnsi()) {
         const auto length = editor_.Send(GetLength);
         if ((length || editor_.Send(GetUndoActions)) &&
             !decide(length ? EncodingChangeWarning::AnsiConversion : EncodingChangeWarning::EmptyAnsiHistory))
@@ -642,23 +648,27 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     // Confirmation can run a modal event loop. Apply the choice to the live
     // document, including changes to its encoding, text or history while waiting.
     if (choice == CurrentEncoding()) return false;
-    const bool crossesAnsi = choice.systemDefault != currentEncoding_.systemDefault;
+    const bool crossesAnsi = changesAnsi();
     const auto length = editor_.Send(GetLength);
-    // Pinned EditConvertText changes the native buffer, discarding its history.
-    // This adapter keeps the original core in UTF-8 and round-trips native text
-    // at that boundary. UTF-8 native locales need no buffer conversion, as in
-    // the original's cpSource == cpDest early return.
-    const auto native = NativeEncodingChoice();
-    if (crossesAnsi && native && native->encoding != FileEncoding::Utf8 && length < NativeConversionLimit) {
+    // Pinned EditConvertText preserves history when source and destination
+    // use the same buffer code page. Explicit formats always edit in UTF-8.
+    const auto source = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
+    const auto target = choice.systemDefault ? choice.encoding : FileEncoding::Utf8;
+    if (source != target && length < NativeConversionLimit) {
         auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
-        if (choice.systemDefault) {
-            auto converted = NativeDefaultEncodingRoundTrip(text);
+        if (source != FileEncoding::Utf8) {
+            const auto raw = editor_.RawNativeBytes();
+            if (!raw->empty() || !IsUtf8(text)) {
+                // Binary edits may also introduce unmarked native bytes.
+                const auto page = FindFileEncodingInfo(source).codePage;
+                text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw, page), page);
+                if (!IsUtf8(text)) return false;
+            }
+        }
+        if (target != FileEncoding::Utf8) {
+            auto converted = NativeDefaultEncodingRoundTrip(text, FindFileEncodingInfo(target).codePage);
             if (!converted) return false;
             text = std::move(*converted);
-        } else if (const auto raw = editor_.RawNativeBytes(); !raw->empty() || !IsUtf8(text)) {
-            // Binary edits may also introduce unmarked native bytes.
-            text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw));
-            if (!IsUtf8(text)) return false;
         }
         editor_.Send(SetReadOnly, 0);
         editor_.Send(Cancel);

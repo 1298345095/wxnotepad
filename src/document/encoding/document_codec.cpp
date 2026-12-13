@@ -92,7 +92,8 @@ wxString DecodeLoadedDocument(LoadedDocument& loaded, const EncodingOptions& opt
     if (loaded.systemDefault && (loaded.encoding != Utf8 || nativeAnsiCodePage.has_value())) {
         // Native ANSI keeps arbitrary bytes and aliases that cannot round-trip
         // through Unicode, just like the native Base64 Decode boundary.
-        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, nativeAnsiCodePage);
+        const auto page = nativeAnsiCodePage.value_or(FindFileEncodingInfo(loaded.encoding).codePage);
+        bytes = NativeDefaultEncodingBuffer(bytes, loaded.raw, page);
         return {};
     }
     const auto& info = FindFileEncodingInfo(loaded.encoding);
