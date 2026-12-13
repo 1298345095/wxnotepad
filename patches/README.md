@@ -39,6 +39,7 @@ no separate Boost package is needed.
 | `EditAutoC.cpp` block comments | Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
 | `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
 | `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
+| `Edit.cpp` Replace All and In Selection | Keep [consecutive line matches](../docs/observations/replace-selection-README.md) when a leading caret pattern consumes the line ending. | `replace_all_regular_expression`, `replace_in_selection` |
 | `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
 
 The wx adapter also interprets retained ANSI byte ranges in a UTF-8 document.
