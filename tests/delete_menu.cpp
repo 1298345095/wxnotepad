@@ -179,6 +179,29 @@ void RepeatedColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
     for (const bool reverse : {false, true}) {
+        for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+            TestEditor::ResetStream(editor, "a\rb\nc\nTAIL");
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 5);
+            Require(editor->Send(GetSelectionEmpty), "column carets at the ends of three rows");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                    "rectangular Backspace keeps the empty row between CR and LF");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\rb\nc\nTAIL" && editor->Send(SelectionIsRectangle) &&
+                        !editor->Send(CanUndo),
+                    "Undo restores all three zero-width carets");
+        }
+        TestEditor::ResetStream(editor, "abc1\n\nx\nabc2\nTAIL");
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 11 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 11);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "abc\n\nx\nabc\nTAIL" && editor->Send(GetSelections) == 4 &&
+                    editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionEmpty),
+                "zero-width Delete skips short rows without changing rectangle mode");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abc1\n\nx\nabc2\nTAIL" && !editor->Send(CanUndo),
+                "one Undo restores a zero-width column deletion");
         for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
             TestEditor::ResetStream(editor, "a\rb\nc\nTAIL");
             editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
