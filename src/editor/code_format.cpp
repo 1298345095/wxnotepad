@@ -403,20 +403,30 @@ std::string_view JavaScriptLineTerminator(std::string_view text) {
     return {};
 }
 
-bool KeepJavaScriptSpace(int previousStyle, int previous, int next) {
-    // Removing trivia must not start a comment, turn a property access into
-    // a decimal point, or attach a following keyword as regex flags.
-    if (previous == '/' && (next == '/' || next == '*')) return true;
-    if (previousStyle == SCE_JS_NUMBER && previous >= '0' && previous <= '9' && next == '.') return true;
-    return previousStyle == SCE_JS_REGEX && IsDefaultWordCharacter(next);
+bool EndsInJavaScriptEscape(std::string_view left) {
+    // The lexer styles the closing brace of \u{...} as an operator. A
+    // selection can start inside the escape, cutting off part of its prefix.
+    if (left.empty()) return true;
+    left.remove_suffix(1);
+    const auto brace = left.find_last_not_of("0123456789abcdefABCDEF");
+    if (brace == std::string_view::npos) return true;
+    if (left[brace] != '{' || brace + 1 == left.size()) return false;
+    constexpr auto prefix = std::string_view(R"(\u{)");
+    left = left.substr(0, brace + 1);
+    return left.size() < prefix.size() ? prefix.ends_with(left) : left.ends_with(prefix);
 }
 
-bool KeepJavaScriptEdgeSpace(int previousStyle, int previous, int next) {
-    // The tokens on either side of a selected comment can both be outside
-    // the range. Neither is available to the ordinary style-transition check.
+bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left) {
+    // Trivia also separates identifiers, prefix operators and the legacy
+    // HTML comment opener. Either token may be outside a partial selection.
     const auto word = [](int ch) { return ch == '$' || IsDefaultWordCharacter(ch); };
-    return (word(previous) && word(next)) || (previous == next && (next == '+' || next == '-')) ||
-           KeepJavaScriptSpace(previousStyle, previous, next);
+    if ((word(next) || next == '\\') && (word(previous) || (previous == '}' && EndsInJavaScriptEscape(left))))
+        return true;
+    if (previous == '<' && next == '!') return true;
+    if (previous == '!' && next == '-' && (left.size() < 2 || left.ends_with("<!"))) return true;
+    if (previous == '/' && (next == '/' || next == '*')) return true;
+    if (previousStyle == SCE_JS_NUMBER && previous >= '0' && previous <= '9' && next == '.') return true;
+    return previousStyle == SCE_JS_REGEX && word(next);
 }
 
 struct CompressionEdges {
@@ -441,6 +451,13 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     int chPrev = 0;
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     int tokenStyle = SCE_JS_DEFAULT;
+    const auto needsSeparator = [&](int next, bool atEdge) {
+        const auto previous = index ? chPrev : edges.before;
+        // Inside the range AddStyleSeparator owns the original prefix/postfix
+        // operator spacing. At a selection edge it cannot see both tokens.
+        if (atEdge && previous == next && (next == '+' || next == '-')) return true;
+        return KeepJavaScriptSpace(index ? tokenStyle : edges.beforeStyle, previous, next, {styledText, index});
+    };
     for (size_t offset = 0; offset < textLength; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
@@ -466,9 +483,8 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         if (!pendingBreak.empty()) {
             emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) ||
-                   (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
-                    (index ? KeepJavaScriptSpace(tokenStyle, chPrev, ch)
-                           : offset && KeepJavaScriptEdgeSpace(edges.beforeStyle, edges.before, ch)))) {
+                   (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
+                    needsSeparator(ch, index == 0))) {
             styledText[index++] = ' ';
         }
         tokenStyle = style;
@@ -484,9 +500,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
     } else if (syntax.lexer == SCLEX_JAVASCRIPT && edges.after >= 0 &&
-               stylePrev <= syntax.original.commentStyleMarker &&
-               KeepJavaScriptEdgeSpace(index ? tokenStyle : edges.beforeStyle, index ? chPrev : edges.before,
-                                       edges.after)) {
+               stylePrev <= syntax.original.commentStyleMarker && needsSeparator(edges.after, true)) {
         styledText[index++] = ' ';
     }
     return {styledText, index};

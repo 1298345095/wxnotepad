@@ -277,6 +277,12 @@ public:
                     Compression{"const n = a / /b/.test(s);", "const n=a/ /b/.test(s);"},
                     Compression{"const n = a / /* gap */ /b/.test(s);", "const n=a/ /b/.test(s);"},
                     Compression{"const ok = /a/ instanceof RegExp;", "const ok=/a/ instanceof RegExp;"},
+                    Compression{"const ok = value$ instanceof Object;", "const ok=value$ instanceof Object;"},
+                    Compression{"for (let $/**/of list) use($);", "for(let $ of list)use($);"},
+                    Compression{R"(const \u0061 = 1;)", R"(const \u0061=1;)"},
+                    Compression{R"(const ok = \u{61} instanceof Map;)", R"(const ok=\u{61} instanceof Map;)"},
+                    Compression{"const ok = a < !--b;", "const ok=a< !--b;"},
+                    Compression{"const ok = a <! --b;", "const ok=a<! --b;"},
                     Compression{"const x = 3.14 / 2;", "const x=3.14/2;"},
                     Compression{"const y = 1..toString();", "const y=1..toString();"},
                 };
@@ -290,10 +296,14 @@ public:
                         correct = false;
                     }
                 }
-                Require(correct, "JavaScript compression preserves numeric and regular expression token boundaries");
+                Require(correct, "JavaScript compression preserves token boundaries across whitespace and comments");
                 for (const auto& sample : {
                          Compression{"const[   value = 1 ];", "const value=1;"},
                          Compression{"const[/**/]value = 1;", "const value = 1;"},
+                         Compression{R"(const[/**/]\u0061 = 1;)", R"(const \u0061 = 1;)"},
+                         Compression{R"(\u{61}[/**/]instanceof Map;)", R"(\u{61} instanceof Map;)"},
+                         Compression{"a <[/**/]!--b;", "a < !--b;"},
+                         Compression{"a <![/**/]--b;", "a <! --b;"},
                          Compression{"a +[/**/]+b;", "a + +b;"},
                          Compression{"[const n = 12  ].toString();", "const n=12 .toString();"},
                          Compression{"const n = a /[   /b/.test(s) ];", "const n = a / /b/.test(s);"},
