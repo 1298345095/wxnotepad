@@ -1021,25 +1021,32 @@ bool EditorControl::Core::DeletionMayJoinLines(Message message) {
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
-    std::optional<CommandUndoGroup> columnEnter;
-    if (message == Message::NewLine && sel.IsRectangular()) {
-        if (pdoc->IsReadOnly()) {
-            pdoc->CheckReadOnly();
-            return 0;
-        }
-        // NewLine keeps only the main row. Drop the rectangle's corners
-        // too, so indentation and Redo see the new caret, not the old column.
-        columnEnter.emplace(*this);
-        const auto main = sel.RangeMain();
-        InvalidateWholeSelection();
-        sel.Clear();
-        sel.SetSelection(main);
-    }
-    if (message == Message::NewLine) StyleBeforeInput('\n');
     wxON_BLOCK_EXIT_SET(lineBreakInsertion_, lineBreakInsertion_);
-    if (message == Message::NewLine)
+    if (message == Message::NewLine) {
+        std::optional<CommandUndoGroup> columnEnter;
+        if (sel.IsRectangular()) {
+            if (pdoc->IsReadOnly()) {
+                pdoc->CheckReadOnly();
+                return 0;
+            }
+            // NewLine keeps only the main row. Drop the rectangle's corners
+            // too, so indentation and Redo see the new caret, not the old column.
+            columnEnter.emplace(*this);
+            const auto main = sel.RangeMain();
+            InvalidateWholeSelection();
+            sel.Clear();
+            sel.SetSelection(main);
+        }
+        // Multi-caret indentation uses the target for each insertion.
+        wxON_BLOCK_EXIT_SET(targetRange, targetRange);
+        window_.typing_.BeginNewLine();
+        StyleBeforeInput('\n');
         lineBreakInsertion_ = LineBreakInsertion::NewLine;
-    else if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
+        const auto result = ScintillaBase::KeyCommand(message);
+        RememberCurrentSelectionForRedoOntoStack();
+        return result;
+    }
+    if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
         lineBreakInsertion_ = LineBreakInsertion::DuplicateLine;
     else
         lineBreakInsertion_ = LineBreakInsertion::None;
