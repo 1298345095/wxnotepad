@@ -75,23 +75,41 @@ std::string ReadScheme(const std::string& text, size_t& prefixLength) {
     }
     return scheme;
 }
+std::string EncodeFilePath(std::string_view path) {
+    // UrlEscapeW accepts drive letters both directly and after a slash
+    // prefix. It also accepts UNC paths with extra leading separators.
+    const auto slashes = std::min(path.find_first_not_of('/'), path.size());
+    path.remove_prefix(slashes);
+    const bool drive = path.size() >= 2 && Ascii::Lower(path[0]) >= 'a' && Ascii::Lower(path[0]) <= 'z' &&
+                       (path[1] == ':' || path[1] == '|');
+    if (!slashes && !drive) return Escape(path, false);
+    constexpr size_t MaxDriveSlashes = 4;
+    constexpr size_t MaxNetworkSlashes = 6;
+    const bool network = slashes == 2 || (slashes >= 4 && slashes <= MaxNetworkSlashes);
+    if (network && !(drive && slashes <= MaxDriveSlashes)) {
+        const auto host = path.substr(0, path.find('/'));
+        path.remove_prefix(host.size());
+        if (wxString::FromUTF8(host.data(), host.size()).CmpNoCase("localhost") != 0)
+            return "//" + std::string(host) + (path.empty() ? "/" : Escape(path, false));
+        if (path.starts_with('/')) path.remove_prefix(1);
+        if (path.starts_with('/')) path.remove_prefix(1);
+    }
+    return "///" + Escape(path, false);
+}
 std::string EncodePath(std::string_view text, std::string_view scheme, size_t prefixLength, std::string path) {
     const bool normalize = scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" ||
                            scheme == "news" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
     if (normalize) std::replace(path.begin(), path.end(), '\\', '/');
     if (scheme.empty() && !path.empty() && path.front() == '\\') path.front() = '/';
     const bool authority = path.starts_with("//") && (prefixLength || !text.starts_with("\\"));
-    const bool drive = scheme == "file" && path.size() >= 4 && path[3] == ':';
+    if (scheme == "file") return EncodeFilePath(path);
     std::string result;
-    if (drive && authority) {
-        result += "///";
-        result += Escape(std::string_view(path).substr(2), false);
-    } else if (authority) {
+    if (authority) {
         const auto end = path.find('/', 2);
         result += path.substr(0, end);
         result += end == std::string::npos ? "/" : Escape(std::string_view(path).substr(end), false);
     } else {
-        const bool slash = !scheme.empty() && scheme != "file" && !path.starts_with('/');
+        const bool slash = !scheme.empty() && !path.starts_with('/');
         result += Escape(path, false, slash);
     }
     return result;

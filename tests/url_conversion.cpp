@@ -42,6 +42,31 @@ std::string Unhex(std::string_view text) {
     }
     return result;
 }
+void FileUrls(EditorFrame* frame) {
+    // Additional UrlEscapeW(URL_ESCAPE_AS_UTF8) results checked on Windows.
+    const auto check = [frame](const std::string& input, const std::string& expected) {
+        auto* editor = frame->Editor();
+        TestEditor::ResetStream(editor, input.c_str(), input.size(), 0);
+        Require(editor->UrlEncodedSelection() == expected, "selection actions normalize file URL paths");
+        Menu(frame, "URL Encode");
+        Require(TestEditor::Text(editor) == expected, "URL Encode uses the Windows file URL authority rules");
+        TestEditor::RequireSelection(editor, expected.size(), 0, "normalized URL keeps its reversed selection");
+        editor->Send(Message::Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(Message::GetModify),
+                "Undo restores the original file URL");
+    };
+    check("file:C:/a b", "file:///C:/a%20b");
+    check("file:/tmp/a b", "file:///tmp/a%20b");
+    check("FILE://Z|/a b", "file:///Z%7C/a%20b");
+    check("file://1:/a b", "file://1:/a%20b");
+    check("file://LOCALHOST/a b", "file:///a%20b");
+    check("file://localhost", "file:///");
+    check("file:///localhost/a b", "file:///localhost/a%20b");
+    check("file:////server/share a", "file://server/share%20a");
+    check("file://///server/share a", "file://server/share%20a");
+    check("file://host name/a b", "file://host name/a%20b");
+    check("file:relative/a b", "file:relative/a%20b");
+}
 void Fixtures(EditorFrame* frame) {
     struct Fixture {
         std::string name, input, expected;
@@ -313,6 +338,7 @@ public:
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Encoding(frame);
                 Fixtures(frame);
+                FileUrls(frame);
                 State(frame);
                 Shortcuts(frame);
                 DecodeNativeBytes(frame);
