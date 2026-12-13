@@ -489,10 +489,17 @@ void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection, Fi
     reportFind_(search_.Find(direction, extendSelection));
 }
 
-void FindReplaceDialog::ReplaceOne() {
-    if (query_->IsEmpty()) return;
+bool FindReplaceDialog::PrepareReplacement() {
+    // Accelerators can bypass the disabled buttons. Check before committing
+    // the draft or applying the close-after-replace preference.
+    if (!replace_ || query_->IsEmpty() || editor_.Send(Scintilla::Message::GetReadOnly)) return false;
     ConfigureSearch();
     CloseAfterAction();
+    return true;
+}
+
+void FindReplaceDialog::ReplaceOne() {
+    if (!PrepareReplacement()) return;
     const auto result = search_.ReplaceNext();
     if (result.editFailed)
         ShowReplacementFailure(IsShown() ? this : GetParent());
@@ -502,9 +509,7 @@ void FindReplaceDialog::ReplaceOne() {
 
 void FindReplaceDialog::ReplaceAll(bool inSelection) {
     using enum ReplaceAllStatus;
-    if (query_->IsEmpty()) return;
-    ConfigureSearch();
-    CloseAfterAction();
+    if (!PrepareReplacement()) return;
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());

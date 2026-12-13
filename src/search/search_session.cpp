@@ -461,7 +461,7 @@ ReplaceOneResult SearchSession::ReplaceNext() {
 
 ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     using enum Scintilla::Message;
-    if (applyReplacement && editor_.Send(GetReadOnly)) return {};
+    if (editor_.Send(GetReadOnly)) return {};
     const auto start = editor_.Send(GetSelectionStart);
     const auto end = editor_.Send(GetSelectionEnd);
     // Pinned EditReplace revalidates captures from selection start to EOF.
