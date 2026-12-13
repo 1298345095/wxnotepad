@@ -1,5 +1,6 @@
 #include "settings/ini_document.h"
 #include "settings/ini_update.h"
+#include "settings/ini_text.h"
 #include "document/encoding/wx_conversion.h"
 #include <wx/convauto.h>
 #include <wx/ffile.h>
@@ -44,7 +45,7 @@ bool IniDocument::Load(const wxString& defaultText) {
         std::string bytes(static_cast<size_t>(length), '\0');
         if (input.Read(bytes.data(), bytes.size()) != bytes.size() || input.Error() || !input.Close()) return false;
         const auto decoded = DecodeIni(bytes);
-        if (!decoded) return false;
+        if (!decoded || !IsValidIniText(*decoded)) return false;
         text = wxString(*decoded);
     }
     wxStringTokenizer lines(text, "\n", wxTOKEN_RET_EMPTY_ALL);

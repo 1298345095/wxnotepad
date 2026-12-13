@@ -117,7 +117,13 @@ void CheckDamagedSettings() {
     const auto valid = TestFiles::Bytes(file);
     const auto truncated = valid.substr(0, valid.size() - 1);
     const std::string invalidUtf8 = "\x{ef}\x{bb}\x{bf}[Unrelated]\nKeep=\x{ff}";
-    for (const auto& bytes : {truncated, invalidUtf8}) {
+    using namespace std::string_literals;
+    const auto lead = valid + "\0\xd8"s;
+    const auto trail = valid + "\0\xdc"s;
+    const auto bigEndianLead = "\xfe\xff\0A\xd8\0"s;
+    const auto embeddedNull = valid + "\0\0X\0"s;
+    const auto utf8Null = "\xef\xbb\xbf[Other]\nK=a\0b\n"s;
+    for (const auto& bytes : {truncated, invalidUtf8, lead, trail, bigEndianLead, embeddedNull, utf8Null}) {
         TestFiles::WriteBytes(file, bytes);
         SettingsStore settings(path);
         Require(!settings.Save(true) && !settings.SuppressMessage("Test") && TestFiles::Bytes(file) == bytes,
@@ -126,6 +132,13 @@ void CheckDamagedSettings() {
         Require(settings.Save(false) && ReadSettings(path).Contains("Keep=original"),
                 "a repaired file accepts the pending save and retains unrelated settings");
     }
+    IniDocument document(path);
+    Require(document.Load(), "reload the repaired settings before an invalid edit");
+    const auto before = TestFiles::Bytes(file);
+    const wxString withNull = "a" + wxString(wxUniChar(0)) + "b";
+    Require(withNull.size() == 3 && !document.Update([&] { document.WriteString("Invalid", withNull, {}); }) &&
+                TestFiles::Bytes(file) == before && !document.FindValue("Invalid", "Settings"),
+            "a new embedded NUL cannot create unreadable settings or change the loaded snapshot");
     for (const auto* bytes : {"", "\x{ff}\x{fe}", "\x{ef}\x{bb}\x{bf}"}) {
         TestFiles::WriteBytes(file, bytes);
         Require(SettingsStore(path).SuppressMessage("Test"), "empty and BOM-only files remain writable");

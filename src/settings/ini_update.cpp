@@ -1,5 +1,6 @@
 #include "settings/ini_update.h"
 #include "settings/ini_document.h"
+#include "settings/ini_text.h"
 #include "document/document_file.h"
 #include "document/encoding/wx_conversion.h"
 #include <wx/filename.h>
@@ -84,7 +85,9 @@ bool IniDirectoryUpdate::Commit(const IniDocument& document) const {
     wxString text(wxUniChar(0xFEFF));
     for (const auto& line : document.lines_)
         text += line + "\r\n";
-    const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), text.ToStdWstring());
+    const auto& wide = text.ToStdWstring();
+    if (!IsValidIniText(wide)) return false;
+    const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), wide);
     if (!bytes) return false;
     using DocumentFiles::SaveDisposition;
     const auto disposition = loaded->second.exists ? SaveDisposition::Replace : SaveDisposition::CreateNew;
