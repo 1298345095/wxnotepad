@@ -70,6 +70,7 @@ private:
     wxButton* saveDialogPosition_;
     wxButton* resetDialogPosition_;
     FindReplacePosition localAppearancePosition_;
+    int lastWidthDialogUnits_ = 0;
     OriginalSettings* appearanceSettings_ = nullptr;
     SettingsStore* appearanceStore_ = nullptr;
     bool appearanceUseCodeStyle_ = true;

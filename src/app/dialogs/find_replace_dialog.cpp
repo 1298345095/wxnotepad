@@ -388,7 +388,9 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     selectAllButton_->Show(!replace);
     replaceSelectionButton_->Show(replace);
     replacementResult_->Show(replace);
-    DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
+    // Reopening starts from the template when the stored width was reset.
+    // Switching modes in a visible dialog keeps the current resize.
+    DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, !opening);
     if (opening) RestoreAppearancePosition();
     Show();
     auto* focus = selected && replace ? replacement_ : query_;
