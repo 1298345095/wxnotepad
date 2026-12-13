@@ -537,15 +537,21 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
             const auto matchLength = match.end - match.start;
+            // Record the original boundary before the edit moves it. A match
+            // consuming the line ending already advances to the next line.
+            const bool consumedLineEnd =
+                regexStartOfLine && matchLength &&
+                editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, match.end)) == match.end;
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
             cursor.position = match.start + result->length;
             ++count;
             replacementEnd = cursor.position;
-            // An empty alternative in ^z|(?=a) can repeat mid-line. Advance one character
-            // for possible empty alternatives, keeping the original line rule for deletions.
-            const bool advanceByLine = regexStartOfLine && (matchLength != 0 || !mayHaveAlternatives);
+            // Keep ^x from repeatedly deleting the new first character on
+            // the same line. An empty alternative in ^z|(?=a) advances by character.
+            const bool advanceByLine =
+                regexStartOfLine && !consumedLineEnd && (matchLength != 0 || !mayHaveAlternatives);
             if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
         changed = undo.Started();

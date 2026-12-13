@@ -109,6 +109,10 @@ public:
                 example("中文\r\n测试\r\n", "$", "<", "中文<\r\n测试<\r\n<", "3 replacements");
                 example("a\n\nb\n", "^$", "X", "a\nX\nb\nX", "2 replacements");
                 example("ab\nba", "^(a|b)", "", "b\na", "2 replacements");
+                example("x\nx\nx\nend", "^x\\n", "", "end", "3 replacements");
+                example("x\r\nx\r\nend", "^x\\r\\n", "y\\r\\n", "y\r\ny\r\nend", "2 replacements");
+                example("x\rx\rend", "^x\\r", "", "end", "2 replacements");
+                example("xx\nxx", "^x", "", "x\nx", "2 replacements");
                 example("a\r\nb\nc\r", "^", ">", ">a\r\n>b\n>c\r>", "4 replacements");
                 example("", "^", "X", "X", "1 replacement");
                 example("", "$", "X", "X", "1 replacement");

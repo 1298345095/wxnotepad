@@ -15,8 +15,11 @@ match only if its end is at or before the live selection end, and stops at the
 first crossing match. Thus assertions retain document context, consuming matches
 cannot extend outside the selected range, and an empty match at the selection
 end can insert text there. Growth/shrinkage follows core byte-position updates.
-The original character/pattern-leading-caret progress rules remain shared with
-Replace All.
+Replace All and In Selection share the same progress rules. The wx adapter
+corrects a skip in the pinned commands when a pattern beginning with `^`
+consumes a complete line ending. The next original line remains eligible,
+even when deleting the match or replacing it with the same text. Deleting
+only a prefix still visits each original line once.
 
 Selection endpoints follow the original core: insertion at the beginning of a
 still-nonempty selection moves that endpoint past inserted bytes. After replacing
