@@ -86,7 +86,12 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow pinned EditMoveUp/EditMoveDown and the pinned
     // core's LineTranspose/MoveSelectedLines, including their EOL placement.
-    const std::array<Fixture, 14> fixtures = {{
+    const std::array<Fixture, 19> fixtures = {{
+        {"down past empty line stays before next content", "a\rB\n\nC\nD", 2, 4, false, "a\r\r\nB\nC\nD", 4, 6},
+        {"up past empty line keeps the following line", "p\n\rB\n\nq", 5, 3, true, "p\nB\n\r\n\nq", 4, 2},
+        {"moving an LF after a CR preserves both breaks", "p\n\nB\rq", 2, 3, false, "p\nB\r\n\nq", 5, 6},
+        {"moving multiple lines across an empty LF", "a\rB\nC\n\nD\nE", 6, 2, false, "a\r\r\nB\nC\nD\nE", 8, 4},
+        {"up leaves the following empty line in place", "p\nB\rX\n\nY", 4, 6, true, "p\nX\nB\r\n\nY", 2, 4},
         {"down across an empty line after CR", "a\rB\n\nq", 2, 3, false, "a\r\r\nB\nq", 4, 5},
         {"up across an empty line before LF", "a\n\rB\nq", 4, 3, true, "a\nB\r\n\nq", 3, 2},
         {"caret up from unterminated last line", "A\nlast", 4, 4, true, "last\nA", 2, 2},
