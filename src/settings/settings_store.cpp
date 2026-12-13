@@ -329,10 +329,11 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
 }
 
 bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll) {
-    if (!values.stickyWindowPosition && !document_.ReadBool("StickyWindowPosition", false, "Settings2")) {
+    const bool pinnedOnDisk = document_.ReadBool("StickyWindowPosition", false, "Settings2");
+    if (!values.stickyWindowPosition && !pinnedOnDisk) {
         WriteWindowPosition();
         WriteFindReplacePositions();
-    } else if (values.stickyWindowPosition && windowPosition_ && windowPosition_->coordinates) {
+    } else if (values.stickyWindowPosition && pinnedOnDisk && windowPosition_ && windowPosition_->coordinates) {
         // Original SaveSettings rebuilds Settings without the generic monitor
         // hint while sticky is active; the resolution record stays fixed.
         document_.WriteString("WindowPosX", {}, {});
@@ -453,8 +454,9 @@ bool SettingsStore::Save(bool explicitSave) {
     }
     const bool saved = update.Commit(document_);
     if (saved && writePreferences) {
-        if (!values.stickyWindowPosition && !document_.ReadBool("StickyWindowPosition", false, "Settings2"))
-            findReplaceEdits_.clear();
+        // Keep edits frozen locally until this window unpins. If a peer pinned
+        // instead, retire the skipped edits so a later save cannot replay them.
+        if (!values.stickyWindowPosition) findReplaceEdits_.clear();
         persistedPreferences_.emplace(values);
         loadedFonts_ = values.fonts;
         loadedExtensions_ = values.schemeExtensions;

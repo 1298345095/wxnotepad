@@ -364,6 +364,7 @@ void ConcurrentStickyPosition(const std::filesystem::path& directory) {
     Require(first.SaveStickyWindowPosition(true), "pin the first window's saved position");
     second.CaptureWindowPosition({{100, 150, 800, 600}, false, true, screen});
     second.SetFindReplaceOffset(screen, {90, 100});
+    second.CaptureFindReplaceWidth(screen, 310);
     second.values.showStatusbar = false;
     Require(second.Save(false), "save unrelated settings in a window opened before pinning");
     const SettingsStore pinned(path);
@@ -373,8 +374,33 @@ void ConcurrentStickyPosition(const std::filesystem::path& directory) {
             "a stale window must not move a pinned window or its search dialog");
     Require(!second.ClearWindowPositionHistory() && SettingsStore(path).LoadWindowPosition(screen, true),
             "a stale clear command cannot erase pinned positions");
-    Require(first.SaveStickyWindowPosition(false) && second.ClearWindowPositionHistory() &&
-                !SettingsStore(path).LoadWindowPosition(screen, true),
+    SettingsStore stalePinned(path);
+    stalePinned.CaptureWindowPosition(*position);
+    first.SetFindReplaceOffset(screen, {12, 23});
+    first.CaptureFindReplaceWidth(screen, 350);
+    Require(first.Save(true) && SettingsStore(path).LastWindowPosition() == wxPoint(0, 0) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{50, 60}, 0},
+            "a locally pinned save drops the monitor hint and freezes dialog geometry");
+    Require(first.SaveStickyWindowPosition(false), "unpin the first window");
+    const wxRect moved(2100, 70, 900, 540);
+    first.CaptureWindowPosition({moved, false, true, screen});
+    Require(first.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{12, 23}, 350},
+            "local edits remain available after unpinning");
+    for (const bool explicitSave : {false, true}) {
+        stalePinned.values.showToolbar = !stalePinned.values.showToolbar;
+        Require(stalePinned.Save(explicitSave), "save from the still-pinned window");
+        const SettingsStore latest(path);
+        const auto record = latest.LoadWindowPosition(screen, true);
+        Require(!latest.values.stickyWindowPosition && latest.LastWindowPosition() == moved.GetPosition() && record &&
+                    record->normal == moved,
+                "a still-pinned window cannot erase a peer's new monitor hint or position");
+    }
+    second.values.showToolbar = !second.values.showToolbar;
+    Require(second.Save(false) &&
+                SettingsStore(path).LoadFindReplacePosition(screen) == FindReplacePosition{{12, 23}, 350},
+            "a save blocked by a peer's pin cannot replay old dialog geometry after unpinning");
+    Require(second.ClearWindowPositionHistory() && !SettingsStore(path).LoadWindowPosition(screen, true),
             "unpinning permits a later clear");
 }
 
