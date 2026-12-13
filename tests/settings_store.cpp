@@ -365,6 +365,41 @@ void CheckBulkFields(const wxString& path) {
             "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
 }
 
+void CheckSharedStyleDestination() {
+    namespace fs = std::filesystem;
+    const auto folder = TestFiles::TemporaryDirectory("shared-theme");
+    fs::create_directory(folder);
+    const auto profile = folder / "Notepad4 DarkTheme.ini";
+    const auto check = [&](const fs::path& main, bool switchTheme) {
+        const auto path = TestFiles::Filename(main);
+        WriteSettings(path, "[Styles]\nStyleTheme=1\n[Unrelated]\nKeep=original\n");
+        SettingsStore settings(path);
+        Require(settings.values.fonts.theme == StyleTheme::Dark, "open the selected dark configuration");
+        const wxString style = "font:$(Code); size:16";
+        settings.values.fonts.codeStyle = style;
+        settings.values.schemeExtensions[SyntaxLanguage::Python] = "shared";
+        settings.values.showToolbar = false;
+        const bool saved = switchTheme ? settings.SwitchStyleTheme(StyleTheme::Default) : settings.Save(true);
+        const SettingsStore restarted(path);
+        const bool complete =
+            saved && restarted.values.fonts.codeStyle == style &&
+            SyntaxExtensionsFor(SyntaxLanguage::Python, restarted.values.schemeExtensions) == "shared" &&
+            (switchTheme || !restarted.values.showToolbar) && ReadSettings(path).Contains("Keep=original");
+        if (!complete) std::println(stderr, "shared theme switch {} saved {}", switchTheme, saved);
+        return complete;
+    };
+    bool complete = check(profile, false);
+    complete &= check(profile, true);
+#ifndef __WXMSW__
+    const auto alias = folder / "alias.ini";
+    fs::create_symlink(profile.filename(), alias);
+    complete &= check(alias, false);
+    complete &= check(alias, true);
+    Require(fs::is_symlink(alias), "a shared style save keeps the configuration symlink");
+#endif
+    Require(complete, "style and configuration edits sharing one destination are committed together");
+}
+
 void CheckStyleBounds() {
     const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-styles.ini"));
     const auto source = TestFiles::Filename(TestFiles::TemporaryDirectory("bounded-import.ini"));
@@ -478,6 +513,7 @@ public:
             CheckLiteralPaths();
 #endif
             CheckBulkFields(path);
+            CheckSharedStyleDestination();
             CheckStyleBounds();
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");

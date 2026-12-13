@@ -1,5 +1,6 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
+#include "document/document_file.h"
 #include "settings/document_options_io.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
@@ -243,6 +244,15 @@ bool SettingsStore::SaveStyleProfile(IniDirectoryUpdate& update) {
         return true;
     }
     IniDocument profile(DarkProfilePath());
+    // A custom configuration path can name the dark profile itself. Replacing
+    // that entry twice would invalidate the main snapshot after a partial save.
+    const auto mainTarget = DocumentFiles::ResolveSaveDestination(Path());
+    const auto profileTarget = DocumentFiles::ResolveSaveDestination(profile.Path());
+    if (!mainTarget || !profileTarget) return false;
+    if (RecentFiles::Equal(*mainTarget, *profileTarget)) {
+        StyleProfileIO::WriteChanges(document_, values.fonts, loadedFonts_);
+        return true;
+    }
     if (!update.Load(profile, wxString::FromUTF8(OriginalDarkProfile()))) return false;
     StyleProfileIO::WriteChanges(profile, values.fonts, loadedFonts_);
     return update.Commit(profile);
