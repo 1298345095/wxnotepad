@@ -122,6 +122,41 @@ struct MatchRange {
     intptr_t end;
 };
 
+// A replacement may join the next original line to the current one.
+// Boost's \G also accepts the target start. Keep ^ for later lines and
+// preserve capture numbers with a noncapturing group.
+std::string JoinedLinePattern(std::string_view query) {
+    std::string pattern;
+    size_t copied = 0;
+    bool branchStart = true;
+    for (size_t i = 0; i < query.size(); ++i) {
+        const char ch = query[i];
+        if (branchStart && ch == '^') {
+            pattern.append(query.substr(copied, i - copied));
+            pattern += R"((?:^|\G))";
+            copied = i + 1;
+        }
+        // Skip simple character classes, including an initial literal ].
+        // Stop before syntax whose quoting rules we cannot infer here.
+        const auto rest = query.substr(i);
+        if (ch == '[') {
+            auto first = i + (rest.starts_with("[^") ? 2 : 1);
+            if (first < query.size() && query[first] == ']') ++first;
+            i = query.find_first_of("[]\\", first);
+            if (i == std::string_view::npos || query[i] != ']') break;
+        } else if (ch == '\\') {
+            if (rest.starts_with(R"(\Q)")) break;
+            ++i;
+        } else if (rest.starts_with("(?")) {
+            if (!rest.starts_with("(?:")) break;
+            i += 2;
+        }
+        branchStart = ch == '(' || ch == '|';
+    }
+    if (copied) pattern.append(query.substr(copied));
+    return pattern;
+}
+
 bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine) {
     using enum Scintilla::Message;
     if (cursor.position == cursor.limit) return false;
@@ -532,17 +567,11 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     const auto flags = SearchFlags();
     const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
-    // A replacement may remove the break before the next original line.
-    // Boost's \G also accepts the current target start. Keep ^ for later
-    // lines and use a noncapturing group to preserve capture numbers.
     std::optional<std::string> joinedQuery;
-    if (boostAnchors && regexStartOfLine) {
-        joinedQuery = PrepareSearchText(editor_, [&] {
-            std::string pattern = R"((?:^|\G))";
-            pattern.append(*query, 1);
-            return pattern;
-        });
+    if (boostAnchors) {
+        joinedQuery = PrepareSearchText(editor_, [&] { return JoinedLinePattern(*query); });
         if (!joinedQuery) return {ReplaceAllStatus::EditFailed};
+        if (joinedQuery->empty()) joinedQuery.reset();
     }
     const auto atLineStart = [this](intptr_t position) {
         return editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, position)) == position;

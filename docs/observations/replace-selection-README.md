@@ -21,10 +21,13 @@ consumes a complete line ending. The next original line remains eligible,
 even when deleting the match or replacing it with the same text. Deleting
 only a prefix still visits each original line start once.
 
-When a Boost expression begins with `^` and the replacement joins two lines,
-the next search also accepts the original line start at the beginning of
-the remaining range. A temporary noncapturing `(?:^|\G)` replaces the leading
-anchor for that search, preserving the pattern's capture numbering.
+When a replacement joins two lines, the next Boost search also accepts the
+original line start at the beginning of the remaining range. For that search,
+`(?:^|\G)` replaces a leading `^` in ordinary branches and capturing or
+noncapturing groups, preserving capture numbers. The adapter skips simple
+character classes. It leaves the rest of the expression unchanged at quoted
+spans, complex character classes or special groups such as lookarounds. A
+later anchor in that suffix still requires a physical line start.
 
 For Boost patterns with alternatives, skipping to the next line would miss
 other matches on the same line. After a consuming match exposes a line start
