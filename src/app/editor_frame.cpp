@@ -1004,6 +1004,7 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
         if (preferences.readOnlyMode) editor_->Send(Scintilla::Message::SetReadOnly, 1);
     });
     if (result.status == OpenStatus::Opened) {
+        SetStatusText({}, StatusField::Feedback);
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
         if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile)
             fileWatchingOptions_.mode = FileWatchingMode::None;
@@ -1186,6 +1187,7 @@ bool EditorFrame::NewDocument() {
         wxMessageBox(result.error, GetTitle(), wxOK | wxICON_ERROR, this);
         return false;
     }
+    SetStatusText({}, StatusField::Feedback);
     titleExcerpt_.clear();
     wordWrap_.ApplyFileOverride(std::nullopt);
     if (fileWatchingOptions_.resetOnNewFile) fileWatchingOptions_.mode = FileWatchingMode::None;
