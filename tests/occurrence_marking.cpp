@@ -173,6 +173,42 @@ void CheckBookmarkReuse(EditorFrame* frame) {
             "a repeated Select All still restores a missing bookmark and selects every match");
 }
 
+void CheckFindAllBookmarkLifetime(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    marks.SetOptions(0);
+    const auto find = [&] { marks.FindAll("hit", Scintilla::FindOption::MatchCase, false, true); };
+    constexpr char text[] = "hit\nmanual";
+    const auto load = [&] { editor.Send(SetText, 0, reinterpret_cast<intptr_t>(text)); };
+    const auto checkManual = [&] {
+        const auto manual = editor.Send(MarkerAdd, 1, EditorMarker::Bookmark);
+        find();
+        return manual >= 0 && editor.Send(MarkerHandleFromLine, 1, 0) == manual;
+    };
+    load();
+    find();
+    editor.Send(MarkerDeleteAll, EditorMarker::Bookmark);
+    find();
+    const bool restored = editor.Send(MarkerGet, 0) & EditorMarker::BookmarkMask;
+    load();
+    const bool replaced = checkManual();
+    const auto original = editor.Send(GetDocPointer);
+    editor.Send(AddRefDocument, 0, original);
+    const auto other = editor.Send(CreateDocument);
+    Require(other != 0, "create a separate search document");
+    editor.Send(SetDocPointer, 0, other);
+    editor.Send(ReleaseDocument, 0, other);
+    editor.Send(AddText, sizeof(text) - 1, reinterpret_cast<intptr_t>(text));
+    const bool switched = checkManual();
+    editor.Send(SetDocPointer, 0, original);
+    editor.Send(ReleaseDocument, 0, original);
+    if (!restored || !replaced || !switched)
+        std::println(stderr, "Find All bookmarks: repeat={} replaced={} switched={}", restored, replaced, switched);
+    Require(restored, "repeating a bookmarked Find All after Clear All restores the missing markers");
+    Require(replaced && switched, "the first bookmarked search of a new document retains its manual bookmarks");
+}
+
 void CheckBatchChanges(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -499,6 +535,7 @@ public:
                 CheckDetachedDocuments(frame);
                 CheckBatchChanges(frame);
                 CheckBookmarkReuse(frame);
+                CheckFindAllBookmarkLifetime(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

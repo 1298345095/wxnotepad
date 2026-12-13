@@ -129,6 +129,7 @@ void OccurrenceMarking::Reset(unsigned flags, std::string text, KeepMarks keep) 
     if (keep != KeepMarks::All && (bookmarkLine_ >= 0 || bookmarkForFindAll_) && ((flags | flags_) & Bookmark) &&
         ((flags & (Bookmark | FromFindAll)) || !bookmarkForFindAll_))
         editor_.Send(Message::MarkerDeleteAll, EditorMarker::Bookmark);
+    bookmarksRemoved_ = false;
     flags_ = flags;
     text_ = std::move(text);
     documentRevision_ = editor_.DocumentRevision();
@@ -149,8 +150,10 @@ void OccurrenceMarking::Clear() {
 }
 
 void OccurrenceMarking::Stop() {
-    // EditMarkAll::Stop is called after the old document has been released.
-    Reset(0, {}, KeepMarks::Indicators);
+    // Find All bookmarks survive ordinary selection changes, but ownership
+    // must not follow the editor into a different document.
+    Clear();
+    bookmarkForFindAll_ = false;
 }
 
 void OccurrenceMarking::SetOptions(int options) {
@@ -217,8 +220,9 @@ void OccurrenceMarking::MarkSelection(bool changed) {
 void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     const bool same = !changed && documentRevision_ == editor_.DocumentRevision() &&
                       flags == (flags_ & ~SearchForLineEnd) && text == text_;
-    if (same && !(flags & SelectMatches)) return;
-    // Reapply explicit selections even when the user repeats the same query.
+    const bool restoreBookmarks = bookmarksRemoved_ && (flags & FromFindAll) && (flags & Bookmark);
+    if (same && !(flags & SelectMatches) && !restoreBookmarks) return;
+    // Reapply selections or missing bookmarks without discarding manual ones.
     Reset(flags, std::move(text), same ? KeepMarks::All : KeepMarks::None);
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() == 1 &&
         (text_[0] == '^' || text_[0] == '$')) {
