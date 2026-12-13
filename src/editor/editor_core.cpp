@@ -876,8 +876,23 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         } else if (carets) {
             // Backspace still runs through the core for indentation and
             // virtual space. Only a caret before LF can join two rows.
-            if (pdoc->CharAt(end) != '\n' || end == pdoc->LineStartPosition(end)) continue;
-            start = window_.Send(Message::PositionBefore, end);
+            if (pdoc->CharAt(end) != '\n') continue;
+            const auto line = pdoc->SciLineFromPosition(end);
+            start = pdoc->LineStart(line);
+            if (!start || start == end || pdoc->CharAt(start - 1) != '\r') continue;
+            // Match Editor::BackspaceUnindent. A tab can be wider than one
+            // indent step, while several literal spaces can vanish together.
+            constexpr int unindent = 1;
+            constexpr int smartBackspace = 2;
+            if ((pdoc->backspaceUnindents & unindent) && end == pdoc->GetLineIndentPosition(line)) {
+                if (pdoc->GetLineIndentation(line) > pdoc->IndentSize()) continue;
+            } else if (window_.Send(Message::PositionBefore, end) != start) {
+                if (!(pdoc->backspaceUnindents & smartBackspace) || end - start > pdoc->IndentSize()) continue;
+                auto pos = start;
+                while (pos < end && pdoc->CharAt(pos) == ' ')
+                    ++pos;
+                if (pos != end) continue;
+            }
         }
         if (end <= start || RangeContainsProtected(start, end)) continue;
         // When clearing the entire row, finish the preceding CR first so

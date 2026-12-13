@@ -178,6 +178,28 @@ void Compare(EditorControl* editor, const DeleteReference::State& expected, cons
 void RepeatedColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
+    const auto backspace = editor->Send(GetBackSpaceUnIndents);
+    editor->SetIndentationWidths(8, 4);
+    for (const int policy : {2, 1}) {
+        editor->Send(SetBackSpaceUnIndents, policy);
+        TestEditor::ResetStream(editor, "abcd\r    \n1234\nTAIL");
+        editor->Send(SetRectangularSelectionAnchor, 4);
+        editor->Send(SetRectangularSelectionCaret, 14);
+        editor->Send(DeleteBack);
+        Require(TestEditor::Text(editor) == "abc\r\n\n123\nTAIL" && editor->Send(GetSelections) == 3,
+                "smart column Backspace preserves a row when removing its entire indentation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abcd\r    \n1234\nTAIL" && !editor->Send(CanUndo),
+                "one Undo restores the indent and mixed endings");
+    }
+    TestEditor::ResetStream(editor, "abcdefgh\r\t\n12345678\nTAIL");
+    editor->Send(SetRectangularSelectionAnchor, 8);
+    editor->Send(SetRectangularSelectionCaret, 19);
+    editor->Send(DeleteBack);
+    Require(TestEditor::Text(editor) == "abcdefg\r    \n1234567\nTAIL",
+            "a partial unindent keeps the original separators around the remaining spaces");
+    editor->SetIndentationWidths(4, 4);
+    editor->Send(SetBackSpaceUnIndents, backspace);
     for (const bool reverse : {false, true}) {
         for (const auto command : {DeleteBack, DeleteBackNotLine}) {
             TestEditor::ResetStream(editor, "a\rb\nc\nTAIL");
