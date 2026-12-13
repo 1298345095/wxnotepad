@@ -132,6 +132,54 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
     store.values.completion = WordCompletionSettings{};
     std::puts("PASS: original document candidates, language prefixes, bytes, caret, save point, Undo/Redo and focus");
 }
+
+void CheckUnpaintedScopes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    WordCompletionSettings settings;
+    settings.completeScope = WordCompletionScope::Other;
+    settings.scanWordScope = WordCompletionScope::Other;
+    settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |
+                              WordCompletionOption::OnlyWordsInDocument;
+    struct Scene {
+        const char* text;
+        intptr_t caret;
+        const char* expected;
+    };
+    constexpr Scene scenes[] = {
+        {"alpha\n// al", 11, "alpha\n// al"},
+        {"alpha\n\"al", 9, "alpha\n\"al"},
+        {"// alpha\nal", 11, "// alpha\nal"},
+        {"al\n\"alpha\"", 2, "al\n\"alpha\""},
+        {"al\n// alpha\nalpine", 2, "alpine\n// alpha\nalpine"},
+    };
+    bool passed = true;
+    for (const auto& scene : scenes) {
+        editor->Send(AutoCCancel);
+        TestEditor::ResetStream(editor, scene.text, scene.caret, scene.caret);
+        CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+        if (editor->Send(AutoCActive) || TestEditor::Text(editor) != scene.expected) {
+            std::println(stderr, "unpainted scope: text=[{}] active={}", TestEditor::Text(editor),
+                         editor->Send(AutoCActive));
+            passed = false;
+        }
+    }
+    editor->Send(AutoCCancel);
+    Require(passed, "completion respects comment and string exclusions on both sides of an unpainted caret");
+
+    settings.completeScope = WordCompletionScope::All;
+    std::string distant = "al\n/*\n";
+    for (int line = 0; line < 1024; ++line)
+        distant += std::string(80, 'x') + '\n';
+    distant += "alpha\n*/\nalpine\n";
+    TestEditor::ResetStream(editor, distant.c_str(), 2, 2);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+    Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "alpine" + distant.substr(2),
+            "scan-only exclusions follow block comments across incremental styling chunks");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
 void EscapePrefixCompletion(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -277,6 +325,7 @@ public:
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
                 FrozenBehaviors(frame, settings_, id);
+                CheckUnpaintedScopes(frame);
                 EscapePrefixCompletion(frame);
                 LargeKeywordList(frame);
                 editor->Send(Message::AutoCCancel);

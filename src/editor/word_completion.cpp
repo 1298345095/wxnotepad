@@ -87,6 +87,28 @@ class Collector final {
     const SyntaxDefinition& definition_;
     const WordCompletionSettings& settings_;
     CompletionStyles styles_;
+    bool styleScan_ = false;
+
+    static bool RestrictsStyles(int scope) noexcept {
+        constexpr int styled =
+            WordCompletionScope::Comment | WordCompletionScope::String | WordCompletionScope::PlainText;
+        return (scope & styled) != styled;
+    }
+
+    void PrepareScopeStyles(Sci_Position caret) {
+        if (definition_.lexer == SCLEX_NULL ||
+            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile))
+            return;
+        const bool filterScan = (settings_.completeOption & WordCompletionOption::ScanWordsInDocument) &&
+                                RestrictsStyles(settings_.scanWordScope);
+        if ((!filterScan && !RestrictsStyles(settings_.completeScope)) ||
+            (Call(Message::GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)))
+            return;
+        // Both filters need the current token even when input arrives before paint.
+        if (Call(Message::GetEndStyled) < caret) Call(Message::Colourise, 0, caret);
+        styleScan_ = filterScan;
+    }
+
     template <class T> static intptr_t Parameter(T value) {
         if constexpr (std::is_pointer_v<T>)
             return reinterpret_cast<intptr_t>(value);
@@ -323,11 +345,20 @@ class Collector final {
         const Sci_Position iDocLen = Call(Message::GetLength);
         Sci_TextToFindFull ft = {{0, iDocLen}, pFind.data(), textLength, {0, 0}};
 
+        Sci_Position styledTo = styleScan_ ? Call(Message::GetEndStyled) : iDocLen;
         Sci_Position iPosFind = Call(Message::FindTextFull, findFlag, &ft);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(settings_.scanWordsTimeout);
 
         while (iPosFind >= 0 && iPosFind < iDocLen && std::chrono::steady_clock::now() < deadline) {
             Sci_Position wordEnd = iPosFind + iRootLen;
+            // A distant match can require lexing many lines. Keep checking the scan budget between chunks.
+            constexpr Sci_Position styleChunkBytes = 64 * 1024;
+            while (styledTo < wordEnd) {
+                Call(Message::Colourise, 0, std::min(wordEnd, styledTo + styleChunkBytes));
+                const auto end = Call(Message::GetEndStyled);
+                if (end <= styledTo || std::chrono::steady_clock::now() >= deadline) return;
+                styledTo = end;
+            }
             const int style = Call(Message::GetStyleIndexAt, wordEnd - 1);
             wordEnd = ft.chrgText.cpMax;
             if (iPosFind != iCurrentPos && !CompletionStyleContains(ignoredStyleMask, style)) {
@@ -599,6 +630,8 @@ public:
         if (iStartWordPos == iCurrentPos) {
             return false;
         }
+
+        PrepareScopeStyles(iCurrentPos);
 
         // beginning of word
         int ch = Call(Message::GetCharAt, iStartWordPos);
