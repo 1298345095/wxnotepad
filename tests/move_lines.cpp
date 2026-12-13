@@ -134,6 +134,28 @@ void Fixtures(EditorFrame* frame) {
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
 }
+void MultipleSelections(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    constexpr auto before = "one\nTWO\nthree\nfour";
+    for (const bool upwards : {true, false}) {
+        TestEditor::ResetStream(editor, before, 0, 3, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 14, 8);
+        Menu(frame, upwards ? "Move Up" : "Move Down");
+        const auto after = upwards ? "one\nthree\nTWO\nfour" : "one\nTWO\nfour\nthree";
+        Require(NativeSearch::Text(editor) == after, "moving the main block must not delete a secondary selection");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 0 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetAnchor) == 8 && editor->Send(GetCurrentPos) == 14,
+                "undo restores both selections after moving the main block");
+        editor->Send(Redo);
+        Require(NativeSearch::Text(editor) == after, "redo keeps the other selected text intact");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
 void NestedMove(EditorControl* editor) {
     using enum Scintilla::Message;
     Reset(editor, "A\nBB\nlast", 4, 2);
@@ -274,6 +296,7 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                MultipleSelections(frame);
                 MoveAtEnd(editor);
                 NestedMove(editor);
                 NoOps(frame);
