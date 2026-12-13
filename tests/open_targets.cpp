@@ -175,6 +175,8 @@ void FileTarget(EditorFrame* frame) {
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
+    run("[alt](target.txt)", 6, 6, "target.txt", 0);
+    run("[a](log42)[b](target.txt(2,4))", 18, 18, "target.txt", 9);
     for (const std::string filename : {",log42", "log42;"}) {
         std::ofstream(folder / filename, std::ios::binary) << contents;
         run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
@@ -272,6 +274,12 @@ void Anchor(EditorFrame* frame) {
                                          "URI punctuation is part of the local anchor");
         }
     }
+    const std::string markdown = "[one](#first)[two](#part(2))\n<i id='part(2)'>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(markdown.c_str()));
+    editor->Send(Message::GotoPos, markdown.find("part"));
+    NativeSearch::Command(frame, open);
+    TestEditor::RequireSelection(editor, markdown.find("id="), markdown.size() - 1,
+                                 "a Markdown fragment resolves locally with balanced parentheses");
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
@@ -312,6 +320,7 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
+    run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);
     run("prefix(" + protocol + "://host/target", protocol + "://host/target");
     if (standardSchemes) {
         run("https://example.invalid:4321/path%20name", "https://example.invalid:4321/path%20name");
