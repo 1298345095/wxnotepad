@@ -250,6 +250,15 @@ public:
                             !editor->Send(GetModify),
                         "one Undo restores original mixed-EOL bytes and save point");
                 std::puts("PASS: whole-document trailing blanks and grouped history");
+                for (const bool leading : {false, true}) {
+                    Set(editor, "A\r \t\n B \n C ");
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    Require(TestEditor::Text(editor) == (leading ? "A\r\nB \nC " : "A\r\n B\n C"),
+                            "cleanup visits the next line even when removing blanks joins CR and LF");
+                    editor->Send(Undo);
+                    Require(TestEditor::Text(editor) == "A\r \t\n B \n C " && !editor->Send(CanUndo),
+                            "one Undo restores blanks and separate line endings");
+                }
                 Selections(frame);
                 NativeAndProtection(frame);
                 SearchState(frame);
