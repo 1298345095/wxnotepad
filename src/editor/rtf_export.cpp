@@ -2,6 +2,7 @@
 #include "editor/platform/clipboard.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
+#include "editor/selection_scope.h"
 #include "Scintilla.h"
 #include "ILexer.h"
 #include "CharClassify.h"
@@ -412,6 +413,7 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {
+        if (IsWholeLineSelection(*this)) return;
         start = 0;
         end = Send(GetLength);
     }

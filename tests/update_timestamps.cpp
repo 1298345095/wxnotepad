@@ -61,6 +61,11 @@ void SelectionCases(EditorFrame* frame, int id, const wxString& configuration) {
     Configuration(configuration, "OLD | UPDATED");
     constexpr auto before = "KEEP OLD END\nOLD TAIL\nOLD LAST";
     Feedback feedback;
+    TestEditor::ResetStream(editor, "OLD\n\nOLD", 4, 4);
+    editor->SelectLines();
+    NativeSearch::Command(frame, id);
+    Require(TestEditor::Text(frame) == "OLD\n\nOLD" && !editor->Send(CanUndo),
+            "a selected empty line does not update timestamps outside the selection");
     for (const auto [anchor, caret] : {std::pair{5, 8}, std::pair{8, 5}}) {
         TestEditor::ResetStream(editor, before, anchor, caret);
         NativeSearch::Command(frame, id);

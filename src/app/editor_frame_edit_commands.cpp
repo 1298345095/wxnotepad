@@ -3,6 +3,7 @@
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
+#include "editor/selection_scope.h"
 #include "settings/settings_store.h"
 #include <utility>
 #include <wx/menu.h>
@@ -890,9 +891,9 @@ void EditorFrame::UpdateTimestamps() {
     request.options.boostRegex = false;
     request.options.legacyRegex = true;
     timestamps.Configure(std::move(request));
-    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty)
-                            ? timestamps.ReplaceAll()
-                            : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
+    const bool wholeDocument = editor_->Send(Scintilla::Message::GetSelectionEmpty) && !IsWholeLineSelection(*editor_);
+    const auto result = wholeDocument ? timestamps.ReplaceAll()
+                                      : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
     if (result.status == ReplaceAllStatus::EditFailed) {
         ShowReplacementFailure(this);
     } else if (result.status == ReplaceAllStatus::RectangularSelection) {
