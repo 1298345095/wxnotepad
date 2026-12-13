@@ -258,8 +258,12 @@ void EditorControl::SortLines(unsigned options) {
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     const auto revision = DocumentRevision();
-    ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    if (DocumentRevision() == revision && !Send(Message::GetReadOnly)) return;
+    const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+    // Deleting the old lines alone changes the revision even when the
+    // sorted bytes could not be inserted.
+    if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) &&
+        !Send(Message::GetReadOnly))
+        return;
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);

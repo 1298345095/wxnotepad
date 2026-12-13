@@ -5,6 +5,7 @@
 #include "editor/platform/core_headers.h"
 #include <LaTeXInput.h>
 #include <array>
+#include <utility>
 using Scintilla::Message;
 
 bool CompleteLatex(EditorControl& editor) {
@@ -95,15 +96,19 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
     const auto newPosition = notification.position + completion.offset;
     const auto anchor = editor.Send(Message::GetAnchor);
     const auto revision = editor.DocumentRevision();
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    editor.Send(Message::SetStatus, ok);
     editor.Send(Message::BeginUndoAction);
     editor.Send(Message::SetSel, notification.position, caret);
-    editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
-    // A rejected replacement must not remove a brace at the proposed caret
-    // or run another completion on the unchanged input.
-    const bool rejected =
-        editor.DocumentRevision() == revision && !completion.text.empty() && !editor.Send(Message::GetReadOnly);
+    if (editor.Send(Message::GetStatus) == ok)
+        editor.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(completion.text.c_str()));
+    // ReplaceSel can delete the prefix before insertion fails. The proposed
+    // caret then points into unrelated text, so skip brace removal and Tab.
+    const bool unchanged = editor.DocumentRevision() == revision;
+    const bool rejected = !editor.Send(Message::GetReadOnly) &&
+                          (editor.Send(Message::GetStatus) != ok || (unchanged && !completion.text.empty()));
     if (rejected) {
-        editor.Send(Message::SetSel, anchor, caret);
+        if (unchanged) editor.Send(Message::SetSel, anchor, caret);
     } else {
         editor.Send(Message::SetSel, newPosition, newPosition);
         if (completion.closeBrace && editor.IsOpenBraceMatched(newPosition - 1, newPosition + 1))

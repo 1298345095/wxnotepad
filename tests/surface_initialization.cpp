@@ -578,6 +578,41 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckPartialReplacements(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool stopped = true;
+    for (const bool sort : {false, true}) {
+        EditorControl editor(frame);
+        // The suffix after a failed completion has a matching brace at
+        // the proposed insertion offset. Its contents must survive.
+        const char* original = sort ? "z\na\ntail" : "foabc(Q)";
+        const char* suffix = sort ? "tail" : "abc(Q)";
+        TestEditor::ResetStream(&editor, original, sort ? 0 : 2, sort ? 3 : 2, Scintilla::EndOfLine::Lf);
+        editor.Send(SetStatus, Ok);
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            if (sort) {
+                editor.SortLines();
+            } else {
+                Scintilla::NotificationData notification{};
+                notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+                notification.position = 0;
+                notification.text = "foo()";
+                AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
+            }
+        }
+        if (editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != suffix || editor.Send(GetAnchor) ||
+            editor.Send(GetCurrentPos) || editor.Send(GetUndoSequence)) {
+            std::println(stderr, "{} after partial replacement: '{}' ({}, {})", sort ? "sort" : "completion",
+                         TestEditor::Text(&editor), editor.Send(GetAnchor), editor.Send(GetCurrentPos));
+            stopped = false;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo), "Undo restores a partial replacement");
+    }
+    Require(stopped, "failed replacements do not modify or select the suffix");
+}
+
 void CheckSwapFailure(EditorFrame* frame) {
     using enum Scintilla::Message;
     for (const bool reversed : {false, true}) {
@@ -853,6 +888,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckPasteAllocation(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
+    CheckPartialReplacements(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {
