@@ -280,6 +280,31 @@ void PasteAtColumnCarets(EditorControl* editor) {
         editor->Send(Redo);
         checkTab();
     }
+    Reset(editor, "                A\n\tB\n                C", 0);
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("\t"));
+    // Aim past the midpoint of the tab without reaching its stop. The
+    // ratio between a space and a tab depends on the active font.
+    const auto origin = editor->Send(PointXFromPosition, 0, 0);
+    const auto afterTab = editor->Send(PositionFromLine, 1) + 1;
+    const auto stop = editor->Send(PointXFromPosition, 0, afterTab) - origin;
+    int beforeStop = 1;
+    while (beforeStop < editor->Send(GetLineEndPosition, 0) - 1 &&
+           editor->Send(PointXFromPosition, 0, beforeStop) - origin < stop * 2 / 3)
+        ++beforeStop;
+    editor->Send(SetRectangularSelectionAnchor, beforeStop);
+    editor->Send(SetRectangularSelectionCaret, editor->Send(PositionFromLine, 2) + beforeStop);
+    Require(editor->Send(GetSelectionNCaret, 1) == afterTab && editor->Send(GetSelectionEmpty),
+            "a caret in the right half of a tab starts after it");
+    editor->Send(Paste);
+    const auto checkTabStop = [&] {
+        const auto middle = editor->Send(PositionFromLine, 1);
+        Require(Text(editor).substr(middle, 3) == "\t\tB" && editor->Send(GetSelectionNCaret, 1) == middle + 2,
+                "a pasted tab leaves the caret after the new tab even if the outer carets stop earlier");
+    };
+    checkTabStop();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkTabStop();
     editor->Send(SetTabWidth, tabWidth);
     for (const bool reverse : {false, true}) {
         Reset(editor, "Z\n", 0);

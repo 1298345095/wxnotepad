@@ -1530,6 +1530,28 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     return StartupClipboardResult::Imported;
 }
 
+void EditorControl::Core::SyncColumnCarets() {
+    // History only stores the two corners of a column. Even on consecutive
+    // rows, tabs or uneven indentation can move the individual carets to
+    // positions that cannot be reproduced from those corners.
+    const auto first = pdoc->SciLineFromPosition(sel.Range(0).caret.Position());
+    const auto last = pdoc->SciLineFromPosition(sel.Range(sel.Count() - 1).caret.Position());
+    bool matches = std::abs(last - first) + 1 == static_cast<Sci::Line>(sel.Count());
+    if (matches) {
+        auto actual = sel;
+        ThinRectangularRange();
+        matches = sel.Count() == actual.Count();
+        for (size_t i = 0; matches && i < sel.Count(); ++i)
+            matches = sel.Range(i) == actual.Range(i);
+        if (!matches) sel = std::move(actual);
+    }
+    if (!matches) {
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetMoveExtends(false);
+    }
+    ContainerNeedsUpdate(Scintilla::Update::Selection);
+}
+
 void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage,
                                     PastePlacement placement) {
     if (nativeCodePage)
@@ -1592,19 +1614,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         }
         if (!pdoc->IsReadOnly()) {
             RepairJoinedLineEndings(window_);
-            if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) {
-                // History stores only the corners of a rectangle. Pasting
-                // multiple lines, or one tagged line above the main caret,
-                // can leave gaps. Record those positions separately.
-                const auto first = pdoc->SciLineFromPosition(sel.Range(0).caret.Position());
-                const auto last = pdoc->SciLineFromPosition(sel.Range(sel.Count() - 1).caret.Position());
-                if (std::abs(last - first) + 1 == static_cast<Sci::Line>(sel.Count())) {
-                    ThinRectangularRange();
-                } else {
-                    sel.selType = core::Selection::SelTypes::stream;
-                    sel.SetMoveExtends(false);
-                }
-            }
+            if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) SyncColumnCarets();
         }
         return;
     }
