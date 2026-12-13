@@ -17,7 +17,7 @@ public:
                       intptr_t length);
     void AfterChange(bool insertion, intptr_t position, intptr_t length);
     void ClearHistory();
-    void Reset();
+    void Reset(NativeByteSnapshot initial = {});
 
 private:
     struct ExpectedInsertion {

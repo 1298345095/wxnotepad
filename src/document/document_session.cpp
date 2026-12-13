@@ -548,6 +548,15 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     // CRLF conversion when choosing between 32-bit and 64-bit document storage.
     constexpr uint64_t MaxSmallDocumentUnits = (uint64_t{1} << 31) - 16;
     const auto lineCount = lineEndings.crlf + lineEndings.cr + lineEndings.lf + 1;
+    NativeByteSnapshot initial;
+    if (!raw.empty()) {
+        try {
+            initial = std::make_shared<const NativeByteRanges>(std::move(raw));
+        } catch (const std::bad_alloc&) {
+            editor_.Send(SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+            return {OpenStatus::Failed, _("Could not replace the current document.")};
+        }
+    }
     intptr_t replacement = 0;
     constexpr auto largeMask =
         std::to_underlying(Scintilla::DocumentOption::TextLarge | Scintilla::DocumentOption::StylesNone);
@@ -565,13 +574,10 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     }
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
     if (replacement) ReplaceEditorDocument(editor_, replacement);
-    if (raw.empty())
+    if (initial)
+        editor_.LoadNativeText(bytes, std::move(initial));
+    else
         editor_.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
-    else {
-        editor_.Send(SetTargetStart, 0);
-        editor_.Send(SetTargetEnd, 0);
-        editor_.ReplaceTargetWithNativeBytes(bytes, std::move(raw));
-    }
     editor_.Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(SelectEol(lineEndings, defaultEolMode_))));
     editor_.Send(SetUndoCollection, 1);
     editor_.Send(EmptyUndoBuffer);
@@ -635,11 +641,8 @@ bool DocumentSession::ConvertToLargeFileMode() {
     ReplaceEditorDocument(editor_, document);
     if (raw->empty())
         editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
-    else {
-        editor_.Send(SetTargetStart, 0);
-        editor_.Send(SetTargetEnd, 0);
-        editor_.ReplaceTargetWithNativeBytes(text, *raw);
-    }
+    else
+        editor_.LoadNativeText(text, raw);
     editor_.Send(SetUndoCollection, 1);
     editor_.Send(EmptyUndoBuffer);
     editor_.Send(SetSavePoint);

@@ -616,6 +616,10 @@ std::string EditorControl::SelectionUtf8() {
     return std::string(selection.AsView());
 }
 
+void EditorControl::LoadNativeText(std::string_view text, NativeByteSnapshot ranges) {
+    core_->LoadNativeText(text, std::move(ranges));
+}
+
 NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
 }

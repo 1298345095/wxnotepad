@@ -151,8 +151,8 @@ void NativeByteHistory::ClearHistory() {
     active_ = !current_->empty();
 }
 
-void NativeByteHistory::Reset() {
-    current_ = empty_;
+void NativeByteHistory::Reset(NativeByteSnapshot initial) {
+    current_ = initial ? std::move(initial) : empty_;
     expected_.reset();
     ClearHistory();
 }

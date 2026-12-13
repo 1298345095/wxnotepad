@@ -452,6 +452,55 @@ void CheckRejectedDocumentChanges(EditorFrame* frame) {
     Require(retained, "failed document clear preserves the previous session and history");
 }
 
+void CheckNativeDocumentInsertion(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("raw-document.txt");
+    std::string bytes;
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(bytes.size());
+        bytes += "\x81 ";
+        raw.push_back({start, start + 1});
+    }
+    TestFiles::WriteBytes(path, bytes);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    const DocumentLoad::Open open{TestFiles::Filename(path), gbk};
+    bool intact = true;
+    for (const bool convert : {false, true}) {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        if (convert) {
+            Require(document.Load(open).status == OpenStatus::Opened && *editor.RawNativeBytes() == raw,
+                    "open the raw document for live storage conversion");
+        } else {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("previous"));
+        }
+        // Loading a complete document already has all its native ranges.
+        // Rebuilding them after ClearAll used to leave an empty clean buffer.
+        const auto size =
+            CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+        bool success = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(size);
+            success = convert ? document.ConvertToLargeFileMode() : document.Load(open).status == OpenStatus::Opened;
+            injected = failure.Injected();
+        }
+        if (injected || !success || document.IsLargeFileMode() != convert || TestEditor::Text(&editor) != bytes ||
+            *editor.RawNativeBytes() != raw || document.IsModified() || editor.Send(CanUndo)) {
+            std::fprintf(stderr, "Native load: convert=%d injected=%d success=%d length=%lld\n", convert, injected,
+                         success, static_cast<long long>(editor.Send(GetLength)));
+            intact = false;
+            continue;
+        }
+        editor.Send(InsertText, 0, reinterpret_cast<intptr_t>("x"));
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == bytes && *editor.RawNativeBytes() == raw && !document.IsModified(),
+                "the installed native ranges survive subsequent edits and Undo");
+    }
+    std::filesystem::remove(path);
+    Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
+}
+
 void CheckRejectedSaveCleanup(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("failed-cleanup.txt");
     const auto destination = TestFiles::Filename(path);
@@ -507,6 +556,7 @@ public:
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedSaveCleanup(frame);
                 CheckRejectedDocumentChanges(frame);
+                CheckNativeDocumentInsertion(frame);
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {
