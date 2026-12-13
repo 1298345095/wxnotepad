@@ -15,6 +15,7 @@
 namespace {
 using enum Scintilla::Message;
 constexpr int InitialRegexAndBackslashFlags = 8294;
+constexpr intptr_t OneMiB = 1024 * 1024;
 
 void ReportStage(const char* stage) {
     static const TestClock::StopWatch elapsed;
@@ -204,7 +205,6 @@ void EmptySeed(EditorFrame* frame) {
 }
 
 void SelectionLimit(EditorFrame* frame) {
-    constexpr intptr_t OneMiB = 1024 * 1024;
     const std::string text(OneMiB, 'a');
     auto* editor = frame->Editor();
     ReportStage("selection limit ResetStream begin");
@@ -299,7 +299,7 @@ void DialogSelectionCommands(EditorFrame* frame) {
     auto* matchCase = SearchOption(frame, "Match case");
     auto* wholeWord = SearchOption(frame, "Whole word");
     auto* regex = SearchOption(frame, "Regular expression");
-    const auto* transform = SearchOption(frame, "Transform backslashes");
+    auto* transform = SearchOption(frame, "Transform backslashes");
     NativeSearch::Toggle(matchCase, true);
     NativeSearch::Toggle(wholeWord, true);
     NativeSearch::Toggle(regex, true);
@@ -322,6 +322,25 @@ void DialogSelectionCommands(EditorFrame* frame) {
     DialogShortcut(query, WXK_F3, wxMOD_CONTROL | wxMOD_SHIFT);
     RequireSelection(editor, 0, 3, "Ctrl+Shift+F3 in Find searches backward using its editor selection");
     Require(query->GetValue() == "draft", "selection shortcuts do not submit or replace the dialog draft");
+
+    TestEditor::ResetStream(editor, "");
+    auto* dotAll = SearchOption(frame, "Regex dot (.) match newline");
+    NativeSearch::Toggle(regex, true);
+    NativeSearch::Toggle(dotAll, true);
+    query->SetSelection(1, 3);
+    DialogShortcut(query, WXK_F3, wxMOD_ALT);
+    long start = 0;
+    long end = 0;
+    query->GetSelection(&start, &end);
+    Require(query->GetValue() == "draft" && regex->GetValue() && dotAll->GetValue() && start == 1 && end == 3,
+            "Alt+F3 in an empty document preserves the draft, its selection and regex options");
+
+    TestEditor::ResetStream(editor, std::string(OneMiB, 'x').c_str(), 0, OneMiB);
+    query->SetValue(R"(pending\n)");
+    NativeSearch::Toggle(transform, true);
+    DialogShortcut(query, WXK_F3, wxMOD_ALT);
+    Require(query->GetValue() == R"(pending\n)" && transform->GetValue(),
+            "Alt+F3 at the selection limit preserves the draft and backslash option");
 }
 
 void SavedSelectionHistory(const OriginalSettings& saved) {
