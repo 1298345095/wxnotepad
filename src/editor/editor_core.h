@@ -134,6 +134,7 @@ private:
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
     CutStatus PrepareCut(bool lineCopy);
+    void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
     NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;

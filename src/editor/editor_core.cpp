@@ -258,6 +258,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
+            ClipboardAllowLine(message == Message::CutAllowLine);
+            return 0;
+        }
         if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeClipboardCodePage_ &&
             !nativeBytes_.Snapshot()->empty()) {
             // Keep CopyText (caller-supplied UTF-8) separate from document ranges.
@@ -960,6 +964,40 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     const bool written = EditorClipboard::Write(window_, text);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || SelectionContainsProtected()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
+}
+
+void EditorControl::Core::ClipboardAllowLine(bool cut) {
+    // Editor::CopyLineRange appends the document EOL even to a final line
+    // without a terminator. LineCopy instead copies the actual separators.
+    if (!sel.Empty()) {
+        if (cut) {
+            if (PrepareCut(false) == CutStatus::Ready) {
+                ClearSelection();
+                SetLastXChosen();
+            }
+        } else {
+            Copy(false);
+        }
+        return;
+    }
+    if (cut) {
+        pdoc->CheckReadOnly();
+        if (pdoc->IsReadOnly()) return;
+    }
+    const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
+    const auto start = pdoc->LineStart(line);
+    const auto end = pdoc->LineEnd(line);
+    if (cut && RangeContainsProtected(start, end)) return;
+    const auto target = CaptureEditTarget();
+    auto bytes = ClipboardRange(start, end);
+    bytes += pdoc->EOLString();
+    core::SelectionText text;
+    text.Copy(bytes, pdoc->dbcsCodePage, false, true);
+    if (!EditorClipboard::Write(window_, text) || !cut || !IsCurrent(target) || pdoc->IsReadOnly() ||
+        RangeContainsProtected(start, end))
+        return;
+    LineDelete();
+    SetLastXChosen();
 }
 
 void EditorControl::Core::Cut(bool, bool lineCopy) {

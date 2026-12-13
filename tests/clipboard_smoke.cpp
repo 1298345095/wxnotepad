@@ -2477,6 +2477,43 @@ void CheckLineCutRelease(EditorControl* editor) {
     Require(retained, "line cuts leave the new selection and nested undo history intact");
 }
 
+void CheckAllowLine(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "one\ntwo", 1, 1, Scintilla::EndOfLine::Lf);
+#ifdef __WXMSW__
+    Require(peer.Request("hold") == "held", "peer holds clipboard before CutAllowLine");
+    editor->Send(CutAllowLine);
+    Require(peer.Request("release") == "released", "peer releases clipboard after CutAllowLine");
+    Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo),
+            "failed CutAllowLine publication must not delete the line");
+#endif
+    auto callback = OfferWithReleaseCallback();
+    bool released = false;
+    *callback = [&] {
+        released = true;
+        editor->Send(SetSel, 5, 5);
+    };
+    editor->Send(CutAllowLine);
+    *callback = {};
+    Require(released && EditorClipboard::ReadPlainText(*editor) == "one\n",
+            "CutAllowLine offers the original line including the document EOL");
+    Require(Text(editor) == "one\ntwo" && editor->Send(GetCurrentPos) == 5 && !editor->Send(GetModify) &&
+                !editor->Send(CanUndo),
+            "CutAllowLine does not delete the new caret line after a clipboard callback");
+    Gesture(editor);
+    editor->Send(CopyAllowLine);
+    SettleClipboard();
+    Require(peer.Request("shape-read") == "line" && peer.SavedText() == "two\n",
+            "CopyAllowLine appends a line ending to an unterminated last line");
+    Gesture(editor);
+    editor->Send(CutAllowLine);
+    SettleClipboard();
+    Require(Text(editor) == "one\n" && peer.Request("shape-read") == "line" && peer.SavedText() == "two\n",
+            "CutAllowLine deletes the line after successful publication");
+    editor->Send(Undo);
+    Require(Text(editor) == "one\ntwo" && !editor->Send(CanUndo), "one Undo restores the last line");
+}
+
 void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
     SettleClipboard();
@@ -2934,6 +2971,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckDeferredReads(editor);
             CheckClipboardRelease(editor);
             CheckLineCutRelease(editor);
+            CheckAllowLine(editor, peer);
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
 #ifdef __WXMSW__
