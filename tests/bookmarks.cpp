@@ -97,7 +97,11 @@ void WholeLineSelections(EditorFrame* frame, int toggle, int clear, int select) 
             "Select All selects reverse whole lines including EOL and final line without EOL");
     Require(editor->Send(GetMainSelection) == 0, "equidistant bookmarks choose the earlier line as main selection");
     editor->Send(GotoPos, 14);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
     Command(frame, select);
+    Require(!editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionStart) == 13 &&
+                editor->Send(GetSelectionEnd) == 17,
+            "selecting bookmarked lines replaces the old rectangular bounds");
     Require(editor->Send(GetMainSelection) == 2 && editor->Send(GetCurrentPos) == 13,
             "nearest bookmark selects the original main caret at line start");
     Command(frame, clear);
@@ -206,6 +210,11 @@ void FindAllBookmarks(EditorFrame* frame, int toggle, int clear) {
     Click(query->GetParent(), findAll->GetId());
     Require((editor->Send(MarkerGet, 0) & 1) && (editor->Send(MarkerGet, 1) & 1) && (editor->Send(MarkerGet, 2) & 1),
             "first bookmarked Find All shares the existing manual marker set");
+    Command(frame, BookmarkCommand(frame, "Select All"));
+    NativePaint::Complete(editor);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(IndicatorValueAt, 8, 0) &&
+                editor->Send(IndicatorValueAt, 8, 10) && result->GetLabel() == "2 matches",
+            "selecting bookmarked lines preserves the Find All indicators and count");
     Command(frame, clear);
     Require(editor->Send(MarkerNext, 0, 1) == -1 && editor->Send(IndicatorValueAt, 8, 0) &&
                 result->GetLabel() == "2 matches",

@@ -37,6 +37,8 @@ void EditorControl::SelectAllBookmarks() {
     auto line = Send(Message::MarkerNext, 0, EditorMarker::BookmarkMask);
     if (line < 0) return;
     const auto current = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
+    // Whole bookmarked lines are stream ranges even after a column selection.
+    Send(Message::ClearSelections);
     Send(Message::SetSelection, Send(Message::PositionFromLine, line), Send(Message::PositionFromLine, line + 1));
     uintptr_t main = 0;
     uintptr_t selection = 0;
@@ -51,4 +53,5 @@ void EditorControl::SelectAllBookmarks() {
         }
     }
     Send(Message::SetMainSelection, main);
+    Occurrences().IgnoreCurrentSelectionUpdate();
 }

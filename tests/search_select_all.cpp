@@ -158,6 +158,17 @@ void MatchOptions(const FindControls& find) {
     editor->FlushPendingUIUpdate();
     Require(editor->SelectionRevision() != revision && !search.MatchCount(),
             "moving the main caret into virtual space supersedes Select All");
+    Load(editor, "cat dog cat", 4, 7);
+    editor->Send(Message::SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    search.Configure({"absent"});
+    Require(!search.FindAll(true).count && editor->Send(Message::SelectionIsRectangle),
+            "no hits leave the previous rectangular selection alone");
+    search.Configure({"cat"});
+    Require(search.FindAll(true).count == 2, "select matches outside the original rectangle");
+    Selections(editor, {{0, 3}, {8, 11}}, 1);
+    Require(!editor->Send(Message::SelectionIsRectangle) && editor->Send(Message::GetSelectionStart) == 8 &&
+                editor->Send(Message::GetSelectionEnd) == 11,
+            "the main match replaces the old rectangular selection bounds");
     Load(editor, "aaa");
     find.Select("a", 3);
     Selections(editor, {{0, 1}, {1, 2}, {2, 3}}, 2);

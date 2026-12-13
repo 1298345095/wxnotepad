@@ -83,6 +83,9 @@ void MarkRanges(EditorControl& editor, const std::array<Range, 240>& ranges, siz
     if ((flags & SelectMatches) && count) {
         size_t first = 0;
         if (firstSelection) {
+            // SetSelection alone keeps the old rectangle. Reset it only once
+            // a nonempty match is ready, without scrolling to the first hit.
+            editor.Send(Message::ClearSelections);
             editor.Send(Message::SetSelection, ranges[0].start + ranges[0].length, ranges[0].start);
             firstSelection = false;
             first = 1;
