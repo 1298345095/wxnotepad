@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-find-settings-") as name:
     saved = config.read_text(encoding="utf-16")
     assert r'01="next\t\nstored"' in saved and r'01="replacement\x21\nline"' in saved, saved
     config.write_text(seed, encoding="utf-16")
+    subprocess.run([str(executable), "literal-tabs"], env=environment, check=True, timeout=30)
+    subprocess.run([str(executable), "restored-tabs"], env=environment, check=True, timeout=30)
+    config.write_text(seed, encoding="utf-16")
     subprocess.run([str(executable), "empty"], env=environment, check=True, timeout=30)
     saved = config.read_text(encoding="utf-16")
     assert "FindReplaceFlag=40964" in saved and '01="previous"' in saved, saved
