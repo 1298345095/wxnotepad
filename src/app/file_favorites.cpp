@@ -82,8 +82,6 @@ std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
     return entry;
 #else
     // Linux favorites are symbolic links, including relative links and chains.
-    // Never interpret an imported Windows shortcut's binary bytes as document text.
-    if (wxFileName(entry).GetExt().CmpNoCase("lnk") == 0) return {};
     std::error_code error;
     auto path = std::filesystem::path(entry.utf8_str().data());
     constexpr size_t MaximumSymbolicLinks = 40;
@@ -98,11 +96,17 @@ std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
             path = target.is_absolute() ? target : path.parent_path() / target;
         } else {
             if (error && error != std::errc::no_such_file_or_directory) return {};
-            // Preserve the actual missing target for the original Create prompt.
-            error.clear();
-            path = std::filesystem::weakly_canonical(path, error);
-            if (!error) return wxString::FromUTF8(path.string());
-            return {};
+            // Only a missing final name can be created. Erasing a missing
+            // directory before ".." could open an unrelated document.
+            const bool missing = status.type() == std::filesystem::file_type::not_found;
+            auto resolved = std::filesystem::canonical(missing ? path.parent_path() : path, error);
+            if (error) return {};
+            if (missing) resolved /= path.filename();
+            // A native symlink's label may end in .lnk. Check the actual
+            // target so an imported Windows shortcut never opens as text.
+            const auto target = wxString::FromUTF8(resolved.native());
+            if (!std::filesystem::is_directory(status) && wxFileName(target).GetExt().CmpNoCase("lnk") == 0) return {};
+            return target;
         }
     }
 #endif

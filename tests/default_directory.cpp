@@ -331,6 +331,9 @@ private:
                     Case(root / "empty", "", Filename(recent), recentFile);
                     Case(root / "caller", "", wxGetCwd());
 #ifndef __WXMSW__
+                    std::filesystem::create_directory(preferred / "child");
+                    std::filesystem::create_directory_symlink(preferred / "child", root / "alias");
+                    Case(root / "linked", Filename(root / "alias" / ".." / "."), Filename(preferred), recentFile);
                     const auto nativePosix = root / R"(native\directory)";
                     std::filesystem::create_directory(nativePosix);
                     Case(root / "native-posix", Filename(nativePosix), Filename(nativePosix), recentFile);

@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/file_favorites.h"
 #include <print>
 #include "editor/editor_control.h"
 #include "SciLexer.h"
@@ -66,6 +67,25 @@ std::string PublishedTargetBytes(const std::filesystem::path& marker) {
     return TestFiles::Bytes(marker);
 #endif
 }
+#ifndef __WXMSW__
+void FavoriteTargets(const std::filesystem::path& folder) {
+    const auto name = TestFiles::Filename(folder);
+    const auto document = TestFiles::Filename(folder / "parent.txt");
+    Require(FileFavorites::Add(name, "label.lnk", document).empty(), "add a POSIX favorite with a shortcut suffix");
+    const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "label.lnk"));
+    TestFiles::WriteBytes(folder / "imported.lnk", "Windows shortcut data");
+    std::filesystem::create_symlink("imported.lnk", folder / "indirect");
+    const auto imported = FileFavorites::Resolve(TestFiles::Filename(folder / "indirect"));
+    std::filesystem::create_symlink("missing/../parent.txt", folder / "invalid");
+    const auto invalid = FileFavorites::Resolve(TestFiles::Filename(folder / "invalid"));
+    if (restored != document || imported || invalid)
+        std::println(stderr, "Favorite: restored={} imported={} invalid={}", restored == document, imported.has_value(),
+                     invalid.has_value());
+    Require(restored == document && !imported && !invalid,
+            "resolve favorite targets without confusing link labels, imported shortcuts or missing parents");
+}
+#endif
+
 void FileTarget(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto folder = Directory();
@@ -138,6 +158,7 @@ void FileTarget(EditorFrame* frame) {
     std::ofstream(folder / "note", std::ios::binary) << contents;
     std::ofstream(folder / "note.", std::ios::binary) << contents;
     run("note.", 0, 5, "note.", 0);
+    FavoriteTargets(folder);
     const auto real = folder / "actual";
     std::filesystem::create_directories(real / "child");
     std::filesystem::create_directory_symlink(real / "child", folder / "alias");
