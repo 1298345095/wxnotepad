@@ -272,6 +272,11 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "中\n中\nx", 9, 0, Scintilla::EndOfLine::Lf);
+    editor->Send(SetReadOnly, 1);
+    editor->SortLines(SortOption::RemoveDuplicate);
+    TestEditor::RequireSelection(editor, 0, 0, "rejected filter avoids splitting the first UTF-8 character");
+    editor->Send(SetReadOnly, 0);
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "PRE\nb\na\nTAIL", reverse ? 8 : 5, reverse ? 5 : 8, Scintilla::EndOfLine::Lf);
         editor->SortLines();

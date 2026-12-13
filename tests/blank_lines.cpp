@@ -34,7 +34,11 @@ void Fixtures(EditorFrame* frame) {
         intptr_t resultCaret;
     };
     // Literal outcomes of pinned EditRemoveBlankLines, including its final-line exception.
-    const std::array<Fixture, 14> fixtures = {{
+    const std::array<Fixture, 17> fixtures = {{
+        {"remove ends before an unselected LF", "A\r \n\nB", false, 4, 2, "A\r\nB", 3, 3},
+        {"merge retains the last empty line after CR", "A\r \r\n\nB", true, 0, 0, "A\r\n\nB", 0, 0},
+        {"merge retains one empty line and leaves the next run alone", "A\r \n\nB\n \n\nC", true, 0, 9,
+         "A\r\n\nB\n \n\nC", 0, 8},
         {"merge keeps final blank whitespace and EOL", "A\n \r\n\t\rB", true, 4, 4, "A\n\t\rB", 2, 2},
         {"remove whole document from caret", "A\n \r\n\t\rB", false, 4, 4, "A\nB", 2, 2},
         {"merge leading, interior, trailing runs", " \n\t\nA\n\n \r\nB\n \n\t", true, 0, 0, "\t\nA\n \r\nB\n\t", 0, 0},
@@ -71,6 +75,7 @@ void Fixtures(EditorFrame* frame) {
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores the complete blank-line operation");
+        Range(editor, fixture.resultAnchor, fixture.resultCaret);
         std::println("PASS: {}, selection, one-step Undo/Redo and save point", fixture.name);
     }
 }

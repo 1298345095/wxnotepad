@@ -65,6 +65,14 @@ void Substitutions(EditorControl* editor) {
     std::puts("PASS: six substitutions, padding, first recognized token and empty-line counter rules");
 }
 void ScopeAndMultiline(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "a\rb", 2, 2);
+    editor->ModifyLines("\n", "");
+    Require(TestEditor::Text(editor) == "a\r\nb", "prefix joins preceding CR");
+    TestEditor::RequireSelection(editor, 3, 3, "prefix keeps caret at the new line start");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 2, "Undo restores the caret after CR");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret after CRLF");
     TestEditor::ResetStream(editor, "head\ntail", 7, 7);
     editor->ModifyLines("[", "]");
     Require(TestEditor::Text(editor) == "head\n[tail]", "caret-only command modifies just the current logical line");

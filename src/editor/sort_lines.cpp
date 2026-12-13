@@ -266,7 +266,7 @@ void EditorControl::SortLines(unsigned options) {
         return;
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
-        Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
+        SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
         RestoreSortRectangle(*this, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
     }
