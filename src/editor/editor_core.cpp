@@ -261,6 +261,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
 #endif
         if (message == Message::BraceMatch && !nativeBytes_.Snapshot()->empty())
             return MatchNativeBrace(static_cast<intptr_t>(wParam), lParam);
+        if ((message == Message::FindColumn || message == Message::FindColumnEx || message == Message::GetColumn ||
+             message == Message::CountCharactersAndColumns || message == Message::CountCharacters) &&
+            window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
+            !nativeBytes_.Snapshot()->empty())
+            return NativeColumn(message, wParam, lParam);
         // The pinned CR <-> LF loop retries the same byte forever when both
         // insertion and deletion are refused. Keep protected selections intact.
         if (message == Message::ConvertEOLs && pdoc->IsReadOnly()) return 0;

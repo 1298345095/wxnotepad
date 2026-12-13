@@ -4,6 +4,8 @@
 #include "app/editor_frame.h"
 #include "steady_stopwatch.h"
 #include "editor/editor_control.h"
+#include "editor/go_to_location.h"
+#include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
 #include "native_fold_helpers.h"
@@ -57,6 +59,58 @@ void Status(EditorFrame* frame, const wxString& expected) {
     if (actual != expected)
         std::println(stderr, "Status: {}; expected {}", actual.utf8_str().data(), expected.utf8_str().data());
     Require(actual == expected, "status must describe the active logical caret");
+}
+void NativeColumns(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "columns.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open GBK column fixture");
+    editor->Send(SetTabWidth, 4);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("\tab\x81]x", {{3, 5}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto check = [&](const char* line, const char* column, intptr_t expected) {
+        Require(GoToLocation(*editor, line, column) == GoToResult::Moved, "accept native Go To fields");
+        const auto actual = editor->Send(GetCurrentPos);
+        if (actual != expected)
+            std::println(stderr, "GBK line={} column={} actual={} expected={}", line, column, actual, expected);
+        return actual == expected;
+    };
+    bool passed = check("1", "8", 5);
+    passed &= check("1", "-5", 5);
+    passed &= check("", "5", 3);
+    GoToInitialLocation(*editor, {1, 5, std::to_underlying(Scintilla::ColumnType::Byte)});
+    passed &= editor->Send(GetCurrentPos) == 3;
+    GoToInitialLocation(*editor, {1, 12, 8U << InitialLocation::TabWidthShift});
+    passed &= editor->Send(GetCurrentPos) == 5;
+    passed &= editor->Send(FindColumn, 0, 7) == 5 && editor->Send(GetColumn, 5, 0) == 7;
+    editor->Send(SetSel, 3, 5);
+    Status(frame, "Ln 1, Col 8 | Sel 1");
+    Require(frame->GetStatusBar()->GetStatusText(StatusField::Character) == "Ch 5 / 5" &&
+                frame->GetStatusBar()->GetStatusText(StatusField::Column) == "Col 8 / 8" &&
+                frame->GetStatusBar()->GetStatusText(StatusField::Selection) == "Sel 1 / 2",
+            "one native pair contributes one character, one column and two selected bytes");
+    Require(passed && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "native navigation must respect display, character and byte boundaries without editing");
+    editor->Send(DeleteRange, 3, 1);
+    Require(check("1", "8", 4), "standalone bracket counts as a column after deleting its lead byte");
+    editor->Send(Undo);
+    Require(check("1", "8", 5), "Undo restores the original column mapping");
+
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), western, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open single-byte column fixture");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
+    editor->Send(SetSel, 0, 2);
+    Status(frame, "Ln 1, Col 3 | Sel 2");
 }
 void PressRight(EditorControl* editor, bool shift = false) {
 #ifdef __WXMSW__
@@ -328,6 +382,7 @@ public:
                 Status(frame, "Ln 1, Col 105 | Sel 4");
                 std::puts(
                     "PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
+                NativeColumns(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

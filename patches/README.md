@@ -41,6 +41,15 @@ no separate Boost package is needed.
 | `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
 | `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
 
+The wx adapter also interprets retained ANSI byte ranges in a UTF-8 document.
+When updating Scintilla, compare these paths even if the patch applies cleanly.
+
+| Scintilla implementation | wx adapter | Targeted CTest names |
+| --- | --- | --- |
+| `Document::BraceMatch` | [Brace matching](../src/editor/matching_brace.cpp) skips trail bytes while preserving nesting, scan offsets and lexer styles. | `original_matching_brace_commands`, `original_visual_brace_matching`, `original_auto_insertion` |
+| `Document::NextWordStart`, `Editor::DelWordOrLine` | [Word deletion](../src/editor/native_word_deletion.cpp) uses the DBCS classifier for marked spans. | `original_delete_menu_1033`, `native_undo_selection_command_boundary` |
+| `Document::FindColumn`, `GetColumn`, `CountCharactersAndColumns`, `CountCharacters` | [Column measurement](../src/editor/native_columns.cpp) keeps byte positions distinct from display columns and character counts. | `go_to_logical_line`, `live_position_selection_status`, `original_block_navigation` |
+
 ## Portability patch
 
 The patch has these narrowly scoped purposes:
