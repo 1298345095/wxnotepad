@@ -333,6 +333,44 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentToolOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-tools.ini";
+    const auto path = TestFiles::Filename(file);
+    TestFiles::WriteBytes(file, "[Settings]");
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.openWithDirectory = TestFiles::Filename(directory / "open-with");
+    first.values.favoritesDirectory = TestFiles::Filename(directory / "favorites");
+    first.values.saveBeforeRunningTools = true;
+    first.values.runCommandWidthDIP = 500;
+    Require(first.Save(false), "save tool options in the first window");
+    second.values.showStatusbar = !second.values.showStatusbar;
+    Require(second.Save(false), "save status bar in the second window");
+    const SettingsStore retained(path);
+    Require(retained.values.openWithDirectory == first.values.openWithDirectory &&
+                retained.values.favoritesDirectory == first.values.favoritesDirectory &&
+                retained.values.saveBeforeRunningTools && retained.values.runCommandWidthDIP == 500,
+            "a view edit must preserve tool paths, save policy and Run width from the other window");
+    second.values.saveSettings = false;
+    second.values.openWithDirectory = TestFiles::Filename(directory / "other");
+    Require(second.Save(false) && SettingsStore(path).values.openWithDirectory == first.values.openWithDirectory,
+            "disabling automatic settings saves defers tool path changes");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "save deferred tool path");
+    const SettingsStore merged(path);
+    Require(merged.values.openWithDirectory == second.values.openWithDirectory &&
+                merged.values.favoritesDirectory == first.values.favoritesDirectory &&
+                merged.values.saveBeforeRunningTools,
+            "changing Open With does not revert Favorites or the tool save policy");
+    Require(first.ClearWindowPositionHistory(), "clear the remembered Run width");
+    first.values.runCommandWidthDIP = 500;
+    Require(first.Save(false) && SettingsStore(path).values.runCommandWidthDIP == 500,
+            "after clearing positions, resizing Run back to its old width is a real change");
+    Require(second.Save(true) && SettingsStore(path).values.favoritesDirectory.empty() &&
+                !SettingsStore(path).values.saveBeforeRunningTools,
+            "explicit save writes all local tool options");
+}
+
 void ConcurrentDisplayOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-display.ini";
     TestFiles::WriteBytes(file, "[Settings]");
@@ -872,6 +910,7 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentToolOptions(file.parent_path());
             ConcurrentDisplayOptions(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());

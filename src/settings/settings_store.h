@@ -57,15 +57,26 @@ private:
         int dialogOptions;
         int searchFlags;
     };
+    struct ToolPreferences {
+        explicit ToolPreferences(const OriginalSettings& settings)
+            : saveBeforeRunning(settings.saveBeforeRunningTools), openWith(settings.openWithDirectory),
+              favorites(settings.favoritesDirectory), runWidth(settings.runCommandWidthDIP) {}
+        bool saveBeforeRunning;
+        wxString openWith;
+        wxString favorites;
+        int runWidth;
+    };
+
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
-            : view(settings), editing(settings), history(settings), printing(settings.printing),
+            : view(settings), editing(settings), history(settings), tools(settings), printing(settings.printing),
               indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
               encoding(settings.encoding), fileWatching(settings.fileWatching) {}
         ViewPreferences view;
         EditingPreferences editing;
         HistoryOptions history;
+        ToolPreferences tools;
         PrintOptions printing;
         IndentationPreferences indentation;
         AutoSaveOptions autoSave;

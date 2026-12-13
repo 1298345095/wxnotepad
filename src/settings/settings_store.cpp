@@ -326,20 +326,21 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
                           true);
     AutoSaveOptionsIO::Write(document_, values.autoSave, previous ? &previous->autoSave : nullptr);
-    document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
-    document_.WriteString("OpenWithDir",
-                          values.openWithDirectory.empty()
-                              ? wxString{}
-                              : RecentFiles::PortablePath(values.openWithDirectory, true, values.portableMyDocs,
-                                                          RecentFiles::PathKind::Directory),
-                          {});
-    document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
-    document_.WriteString("Favorites",
-                          values.favoritesDirectory.empty()
-                              ? wxString{}
-                              : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
-                                                          RecentFiles::PathKind::Directory),
-                          {});
+    const auto* tools = previous ? &previous->tools : nullptr;
+    if (!tools || values.saveBeforeRunningTools != tools->saveBeforeRunning)
+        document_.WriteBool("SaveBeforeRunningTools", values.saveBeforeRunningTools, defaults.saveBeforeRunningTools);
+    // Preserve the stored portable spelling until this window actually changes a directory.
+    const auto writeDirectory = [&](const char* key, const wxString& directory) {
+        document_.WriteString(key,
+                              directory.empty() ? wxString{}
+                                                : RecentFiles::PortablePath(directory, true, values.portableMyDocs,
+                                                                            RecentFiles::PathKind::Directory),
+                              {});
+    };
+    if (!tools || values.openWithDirectory != tools->openWith) writeDirectory("OpenWithDir", values.openWithDirectory);
+    if (!tools || values.favoritesDirectory != tools->favorites) writeDirectory("Favorites", values.favoritesDirectory);
+    if (!tools || values.runCommandWidthDIP != tools->runWidth)
+        document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
     document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
     document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
     document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
@@ -571,6 +572,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     });
     if (!saved) return false;
     RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
+    if (persistedPreferences_) persistedPreferences_->tools.runWidth = 0;
     windowPosition_.reset();
     findReplaceEdits_.clear();
     return true;
