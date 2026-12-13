@@ -109,6 +109,15 @@ void RtfText(EditorControl& editor) {
     Require(correct, "RTF uses complete UTF-16 units and carries text past embedded NULs");
 }
 
+#ifdef __WXMSW__
+void PasteRtf(wxTextCtrl& rich) {
+    const auto hwnd = static_cast<HWND>(rich.GetHandle());
+    const auto format = ::RegisterClipboardFormatW(L"Rich Text Format");
+    Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
+    ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
+}
+#endif
+
 void RtfEscaping(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "text", 0, 4);
     editor.Send(SetLexer, SCLEX_CONTAINER);
@@ -138,10 +147,7 @@ void RtfEscaping(EditorControl& editor) {
         Require(rtf.contains(R"(\ansicpg932)"), "RTF names the document code page");
         wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                         wxTE_MULTILINE | wxTE_RICH2);
-        const auto hwnd = static_cast<HWND>(rich.GetHandle());
-        const auto format = ::RegisterClipboardFormatW(L"Rich Text Format");
-        Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
-        ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
+        PasteRtf(rich);
         auto actual = rich.GetValue().utf8_string();
         if (actual.ends_with('\n')) actual.pop_back();
         if (actual != expected) {
@@ -153,6 +159,31 @@ void RtfEscaping(EditorControl& editor) {
     Require(correct, "RTF escapes font controls and preserves DBCS characters and tab stops");
 }
 
+void RtfCharsets(EditorControl& editor) {
+    TestEditor::ResetStream(&editor, "A表B");
+    editor.Send(SelectAll);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    constexpr auto base = std::to_underlying(Scintilla::StylesCommon::Default);
+    editor.Send(StyleSetFont, base, reinterpret_cast<intptr_t>("Consolas"));
+    editor.Send(StyleSetCharacterSet, base, std::to_underlying(Scintilla::CharacterSet::Russian));
+    editor.Send(StyleClearAll);
+    editor.Send(StyleSetCharacterSet, 1, std::to_underlying(Scintilla::CharacterSet::ShiftJis));
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 1, 0);
+    editor.Send(SetStyling, 3, 1);
+    editor.Send(SetStyling, 1, 0);
+    constexpr unsigned shiftJis = 932;
+    const auto rtf = RichText(editor, shiftJis);
+#ifdef __WXMSW__
+    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
+    PasteRtf(rich);
+    auto actual = rich.GetValue().utf8_string();
+    if (actual.ends_with('\n')) actual.pop_back();
+    Require(actual == "A表B", "native paste uses the character set of each run of the same font");
+#endif
+    Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
+            "RTF represents both character sets of a shared font family");
+}
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
     editor.Send(SetTabWidth, 4);
@@ -181,6 +212,23 @@ void RtfBackground(EditorControl& editor) {
             "RTF uses the newline's style for the first paragraph and restores the next background");
     Require(TestEditor::Text(&editor) == "a\nbb\nc" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "paragraph styling export retains source bytes and history");
+    TestEditor::ResetStream(&editor, "a\nb\n", 0, 4);
+    editor.Send(StyleSetBack, 2, 0x00ff00);
+    editor.Send(StyleSetEOLFilled, 2, 0);
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 2, 2);
+    editor.Send(SetStyling, 2, 1);
+    const auto mixed = RichText(editor);
+    Require(mixed.contains(R"(\highlight4 a\par)") && mixed.contains(R"(\cbpat3\highlight0)"),
+            "the new filled paragraph clears the previous character highlight");
+#ifdef __WXMSW__
+    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
+    PasteRtf(rich);
+    wxTextAttr firstStyle, secondStyle;
+    Require(rich.GetStyle(0, firstStyle) && rich.GetStyle(2, secondStyle), "read native pasted styles");
+    Require(firstStyle.GetBackgroundColour() == *wxGREEN && secondStyle.GetBackgroundColour() != *wxGREEN,
+            "highlight does not bleed into a new paragraph");
+#endif
     for (const auto* eol : {"\n", "\r\n", "\r"}) {
         for (const bool terminated : {false, true}) {
             const std::string first = std::string("a") + eol;
@@ -234,6 +282,7 @@ private:
             else if (mode == "rtf-text") {
                 RtfText(*frame.Editor());
                 RtfEscaping(*frame.Editor());
+                RtfCharsets(*frame.Editor());
             } else if (mode == "rtf-tabs")
                 RtfTabs(*frame.Editor());
             else if (mode == "rtf-background")

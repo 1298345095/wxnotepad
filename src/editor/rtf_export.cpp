@@ -233,20 +233,26 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
     // RichEdit can use the system ANSI page for a default font even when
     // the RTF header names a different page. Bind that font to the text.
     const bool specifyPage = codePage != RtfAnsiCodePage();
-    std::vector<wxString> fonts;
+    struct Font {
+        wxString name;
+        Scintilla::CharacterSet charset;
+    };
+    std::vector<Font> fonts;
     std::vector<unsigned> colors;
     std::vector<RtfStyle> records;
     output += R"({\rtf1\ansi\ansicpg)" + std::to_string(codePage) + R"(\deff0\deftab420{\fonttbl)";
     for (const auto& style : styles) {
         const auto font = wxString::FromUTF8(style.font);
-        const auto existing =
-            std::ranges::find_if(fonts, [&](const wxString& other) { return other.CmpNoCase(font) == 0; });
+        using enum Scintilla::CharacterSet;
+        const auto charset = style.charset == Ansi ? Default : style.charset;
+        const auto existing = std::ranges::find_if(
+            fonts, [&](const Font& other) { return other.charset == charset && other.name.CmpNoCase(font) == 0; });
         const auto index = std::to_string(existing - fonts.begin());
         if (existing == fonts.end()) {
-            fonts.push_back(font);
+            fonts.push_back({font, charset});
             output += R"({\f)" + index + R"(\fnil)";
-            if (style.charset != Scintilla::CharacterSet::Ansi && style.charset != Scintilla::CharacterSet::Default)
-                output += R"(\fcharset)" + std::to_string(static_cast<int>(style.charset));
+            if (charset != Default)
+                output += R"(\fcharset)" + std::to_string(static_cast<int>(charset));
             else if (specifyPage)
                 output += R"(\cpg)" + std::to_string(codePage);
             output += ' ';
@@ -320,9 +326,10 @@ public:
             return;
         }
         previous_ = nullptr;
-        highlight_ = 0;
         output += ParagraphEnd;
         Start(output);
+        // Paragraph defaults do not clear character highlighting.
+        if (std::exchange(highlight_, 0U)) output += R"(\highlight0)";
     }
 
 private:
