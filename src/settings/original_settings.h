@@ -4,11 +4,10 @@
 #include "settings/indentation_preferences.h"
 #include "editor/font_settings.h"
 #include "settings/view_preferences.h"
-#include "editor/comment_commands.h"
+#include "settings/editing_preferences.h"
 #include <utility>
 #include "settings/ui_language.h"
 #include "document/encoding/encoding_detection.h"
-#include "editor/caret_appearance.h"
 #include "editor/word_completion.h"
 #include "settings/file_watching_options.h"
 #include "settings/print_options.h"
@@ -24,7 +23,7 @@ enum class ColorMode { System = 0, Light = 1, Dark = 2 };
 enum class TitlePathNameFormat { NameOnly = 0, NameFirst = 1, FullPath = 2 };
 enum class SelectionAction : unsigned char { Google, Bing, Wikipedia, Custom1, Custom2 };
 
-struct OriginalSettings : ViewPreferences {
+struct OriginalSettings : ViewPreferences, EditingPreferences {
     FontSettings fonts;
     ColorMode colorMode = ColorMode::System;
     SyntaxExtensions schemeExtensions;
@@ -51,8 +50,6 @@ struct OriginalSettings : ViewPreferences {
     bool noCgiGuess = false;
     bool noHtmlGuess = false;
     bool noAutoDetection = false;
-    bool fixLineEndings = false;
-    bool fixTrailingBlanks = false;
     PrintOptions printing;
     FileWatchingOptions fileWatching;
     AutoSaveOptions autoSave;
@@ -63,15 +60,7 @@ struct OriginalSettings : ViewPreferences {
     bool editLayoutRTL = false;
     bool windowLayoutRTL = false;
     bool useInlineIME = true;
-    CaretAppearance caret;
-    int longLinesLimit = 80;
-    bool markLongLines = false;
-    int longLineMode = 1;
-    int selectOption = SelectOption_Default;
-    int autoInsertMask = AutoInsertMask_Default;
-    AsmLineCommentChar asmLineCommentChar = AsmLineCommentChar::Semicolon;
     WordCompletionSettings completion;
-    int markOccurrences = MarkOccurrenceOption_Default;
     bool saveFindReplace = false;
     bool saveRecentFiles = false;
     int maxRecentFiles = OriginalSettingLimits::MinRecentFiles;
@@ -83,9 +72,6 @@ struct OriginalSettings : ViewPreferences {
     int findReplaceFlag = 0;
     std::vector<wxString> recentFind;
     std::vector<wxString> recentReplace;
-    int lineSelection = 1;
-    int defaultEOLMode = 0;
-    bool warnLineEndings = true;
     IndentationPreferences indentation;
     wxString dateTimeShort;
     wxString dateTimeLong;

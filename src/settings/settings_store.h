@@ -47,10 +47,11 @@ private:
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
-            : view(static_cast<const ViewPreferences&>(settings)), printing(settings.printing),
-              indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
-              encoding(settings.encoding), fileWatching(settings.fileWatching) {}
+            : view(settings), editing(settings), printing(settings.printing), indentation(settings.indentation),
+              autoSave(settings.autoSave), completion(settings.completion), encoding(settings.encoding),
+              fileWatching(settings.fileWatching) {}
         ViewPreferences view;
+        EditingPreferences editing;
         PrintOptions printing;
         IndentationPreferences indentation;
         AutoSaveOptions autoSave;

@@ -396,6 +396,55 @@ void ConcurrentDocumentOptions(const std::filesystem::path& directory) {
             "explicit save writes the window's preferences and preserves the load-only file-variable key");
 }
 
+void ConcurrentEditingPreferences(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-editing.ini";
+    TestFiles::WriteBytes(file, "[Settings]");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.fixLineEndings = true;
+    first.values.defaultEOLMode = 2;
+    first.values.longLinesLimit = 132;
+    first.values.caret.lineWidth = 3;
+    first.values.caret.overstrikeBlock = true;
+    first.values.selectOption ^= SelectOption_EnableMultipleSelection;
+    first.values.autoInsertMask ^= AutoInsertMask_Brace;
+    first.values.markOccurrences |= MarkOccurrenceOption_MatchCase;
+    Require(first.Save(false), "first window saves its editing preferences");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false), "second window saves an unrelated view preference");
+    const SettingsStore retained(path);
+    Require(retained.values.fixLineEndings && retained.values.defaultEOLMode == 2 &&
+                retained.values.longLinesLimit == 132 && retained.values.caret == first.values.caret &&
+                retained.values.selectOption == first.values.selectOption &&
+                retained.values.autoInsertMask == first.values.autoInsertMask &&
+                retained.values.markOccurrences == first.values.markOccurrences,
+            "a view change must not revert editing preferences saved by another window");
+
+    second.values.saveSettings = false;
+    second.values.fixTrailingBlanks = true;
+    second.values.caret.blockAfterSelection = true;
+    second.values.caret.blinkPeriod = 600;
+    second.values.selectOption ^= SelectOption_CopySelectionAsFindText;
+    second.values.autoInsertMask ^= AutoInsertMask_SingleQuote;
+    second.values.markOccurrences |= MarkOccurrenceOption_WholeWord;
+    Require(second.Save(false) && !SettingsStore(path).values.fixTrailingBlanks, "defer editing preferences");
+    second.values.saveSettings = true;
+    Require(second.Save(false), "save deferred editing preferences");
+    const SettingsStore merged(path);
+    auto caret = first.values.caret;
+    caret.blinkPeriod = 600;
+    caret.blockAfterSelection = true;
+    Require(merged.values.fixLineEndings && merged.values.fixTrailingBlanks && merged.values.caret == caret &&
+                merged.values.selectOption == (first.values.selectOption ^ SelectOption_CopySelectionAsFindText) &&
+                merged.values.autoInsertMask == (first.values.autoInsertMask ^ AutoInsertMask_SingleQuote) &&
+                merged.values.markOccurrences == (first.values.markOccurrences | MarkOccurrenceOption_WholeWord),
+            "merge independent caret components and option bits even after deferring automatic saves");
+    Require(second.Save(true) && SettingsStore(path).values.caret == second.values.caret &&
+                SettingsStore(path).values.selectOption == second.values.selectOption,
+            "explicit Save Settings Now writes the complete local editing preferences");
+}
+
 void ConcurrentCompletionPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-completion.ini";
     TestFiles::WriteBytes(file, "[Settings]\nAutoCVisibleItemCount=8\n");
@@ -682,6 +731,7 @@ public:
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
+            ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());
             ConcurrentIndentation(file.parent_path());

@@ -173,8 +173,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.noCgiGuess = document_.ReadBool("NoCGIGuess", defaults.noCgiGuess, "Settings2");
     values.noHtmlGuess = document_.ReadBool("NoHTMLGuess", defaults.noHtmlGuess, "Settings2");
     values.noAutoDetection = document_.ReadBool("NoAutoDetection", defaults.noAutoDetection, "Settings2");
-    values.fixLineEndings = document_.ReadBool("FixLineEndings", defaults.fixLineEndings);
-    values.fixTrailingBlanks = document_.ReadBool("FixTrailingBlanks", defaults.fixTrailingBlanks);
+    EditingPreferencesIO::Read(document_, values);
     values.fileWatching = DocumentOptionsIO::ReadFileWatching(document_);
     values.encoding = DocumentOptionsIO::ReadEncoding(document_);
     values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
@@ -191,23 +190,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     values.editLayoutRTL = document_.ReadBool("EditLayoutRTL", defaults.editLayoutRTL);
 #endif
     values.windowLayoutRTL = document_.ReadBool("WindowLayoutRTL", defaults.windowLayoutRTL);
-    int caretStyle = document_.ReadInt("CaretStyle", defaults.caret.lineWidth);
-    values.caret.blockAfterSelection = caretStyle >= 100;
-    caretStyle %= 100;
-    values.caret.overstrikeBlock = caretStyle >= 10;
-    values.caret.lineWidth = std::clamp(caretStyle % 10, 0, 3);
-    values.caret.blinkPeriod = document_.ReadInt("CaretBlinkPeriod", defaults.caret.blinkPeriod);
-    values.longLinesLimit = std::clamp(document_.ReadInt("LongLinesLimit", defaults.longLinesLimit), 0,
-                                       OriginalSettingLimits::MaxLongLineColumn);
-    values.markLongLines = document_.ReadBool("MarkLongLines", defaults.markLongLines);
-    values.longLineMode = std::clamp(document_.ReadInt("LongLineMode", defaults.longLineMode), 1, 2);
-    values.selectOption = document_.ReadInt("SelectOption", defaults.selectOption);
     values.completion = WordCompletionIO::Read(document_);
-    values.autoInsertMask = document_.ReadInt("AutoInsertMask", defaults.autoInsertMask);
-    values.asmLineCommentChar = static_cast<AsmLineCommentChar>(
-        std::clamp(document_.ReadInt("AsmLineCommentChar", std::to_underlying(defaults.asmLineCommentChar)),
-                   std::to_underlying(AsmLineCommentChar::Semicolon), std::to_underlying(AsmLineCommentChar::At)));
-    values.markOccurrences = document_.ReadInt("MarkOccurrences", defaults.markOccurrences);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
     const int findOpacity = document_.ReadInt("FindReplaceOpacityLevel", defaults.findReplaceOpacityLevel, "Settings2");
@@ -218,9 +201,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         values.recentFind = ReadHistory(recentFind_);
         values.recentReplace = ReadHistory(recentReplace_);
     }
-    values.lineSelection = document_.ReadInt("LineSelection", defaults.lineSelection);
-    values.defaultEOLMode = std::clamp(document_.ReadInt("DefaultEOLMode", defaults.defaultEOLMode), 0, 2);
-    values.warnLineEndings = document_.ReadBool("WarnLineEndings", defaults.warnLineEndings);
     IndentationIO::Read(document_, values.indentation);
     values.dateTimeShort = ReadDateTimeFormat("DateTimeShort");
     values.dateTimeLong = ReadDateTimeFormat("DateTimeLong");
@@ -401,31 +381,14 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     document_.WriteInt("Bidirectional", std::to_underlying(values.bidirectional),
                        std::to_underlying(defaults.bidirectional));
     document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
-    document_.WriteInt("CaretStyle",
-                       values.caret.lineWidth + (values.caret.overstrikeBlock ? 10 : 0) +
-                           (values.caret.blockAfterSelection ? 100 : 0),
-                       defaults.caret.lineWidth);
-    document_.WriteInt("CaretBlinkPeriod", values.caret.blinkPeriod, defaults.caret.blinkPeriod);
-    document_.WriteInt("LongLinesLimit", values.longLinesLimit, defaults.longLinesLimit);
-    document_.WriteBool("MarkLongLines", values.markLongLines, defaults.markLongLines);
-    document_.WriteInt("LongLineMode", values.longLineMode, defaults.longLineMode);
-    document_.WriteBool("FixLineEndings", values.fixLineEndings, defaults.fixLineEndings);
-    document_.WriteBool("FixTrailingBlanks", values.fixTrailingBlanks, defaults.fixTrailingBlanks);
+    EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
     DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);
-    document_.WriteInt("SelectOption", values.selectOption, defaults.selectOption);
     WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
-    document_.WriteInt("AutoInsertMask", values.autoInsertMask, defaults.autoInsertMask);
-    document_.WriteInt("AsmLineCommentChar", std::to_underlying(values.asmLineCommentChar),
-                       std::to_underlying(defaults.asmLineCommentChar));
-    document_.WriteInt("MarkOccurrences", values.markOccurrences, defaults.markOccurrences);
     document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
     document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
     // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
     document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
                        defaults.findReplaceFlag);
-    document_.WriteInt("LineSelection", values.lineSelection, defaults.lineSelection);
-    document_.WriteInt("DefaultEOLMode", values.defaultEOLMode, defaults.defaultEOLMode);
-    document_.WriteBool("WarnLineEndings", values.warnLineEndings, defaults.warnLineEndings);
     IndentationIO::Write(document_, values.indentation, defaults.indentation,
                          previous ? &previous->indentation : nullptr);
     return true;
