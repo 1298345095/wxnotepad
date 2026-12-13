@@ -23,7 +23,6 @@ public:
 
 private:
     using Identity = DocumentFiles::FileVersion;
-    Identity ReadIdentity() const;
     void Pause();
     void Resume(Identity baseline);
     void InstallWatch();

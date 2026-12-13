@@ -14,7 +14,7 @@ namespace {
 constexpr int WatchRefreshCount = 1024;
 constexpr int DecisionDeadlineMs = 6000;
 constexpr int TimerIntervalMs = 10;
-constexpr int StoppedObservationMs = 100;
+constexpr int QuietObservationMs = 100;
 
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -27,6 +27,14 @@ template <typename Predicate> void Wait(Predicate predicate) {
         wxMilliSleep(TimerIntervalMs);
     }
     Require(predicate(), "the refreshed native watch must still observe changes");
+}
+
+void ObserveTimers() {
+    TestClock::StopWatch elapsed;
+    while (elapsed.Time() < QuietObservationMs) {
+        wxYield();
+        wxMilliSleep(TimerIntervalMs);
+    }
 }
 
 void CheckMonitorLifetime(wxFrame& owner) {
@@ -65,11 +73,7 @@ void CheckMonitorLifetime(wxFrame& owner) {
     Wait([&decisions] { return decisions == 2; });
     TestFiles::WriteBytes(path, "stopped");
     monitor.Stop();
-    TestClock::StopWatch elapsed;
-    while (elapsed.Time() < StoppedObservationMs) {
-        wxYield();
-        wxMilliSleep(TimerIntervalMs);
-    }
+    ObserveTimers();
     Require(decisions == 2, "Stop cancels a pending decision while native writes are completing");
 
     monitor.Refresh(TestFiles::Filename(path), options);
@@ -78,6 +82,40 @@ void CheckMonitorLifetime(wxFrame& owner) {
     monitor.Refresh(TestFiles::Filename(path), options);
     TestFiles::WriteBytes(signal, "destroy while directory completion is pending");
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");
+}
+
+void CheckTransientChanges(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "temporary.txt";
+    const auto parked = root.Path() / "parked.txt";
+    TestFiles::WriteBytes(path, "original");
+    int decisions = 0;
+    FileChangeMonitor monitor(owner, [&] {
+        ++decisions;
+        return FileChangeMonitor::Decision::Continue;
+    });
+    monitor.Refresh(TestFiles::Filename(path),
+                    {FileWatchingMode::ShowMessage, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+    // A modal owner defers the decision until the original file is back.
+    owner.Disable();
+    std::filesystem::rename(path, parked);
+    ObserveTimers();
+    std::filesystem::rename(parked, path);
+    owner.Enable();
+    ObserveTimers();
+    Require(decisions == 0, "an unchanged file restored before the decision must not trigger a reload");
+    // A directory blocks the path: the version query failed and a Save
+    // decision cannot recreate the file there.
+    std::filesystem::rename(path, parked);
+    std::filesystem::create_directory(path);
+    ObserveTimers();
+    Require(decisions == 0, "unavailable metadata must not signal deletion");
+    std::filesystem::remove(path);
+    std::filesystem::rename(parked, path);
+    ObserveTimers();
+    Require(decisions == 0, "a failed version query must retain the previous identity");
+    TestFiles::WriteBytes(path, "a real change after the transient events");
+    Wait([&] { return decisions == 1; });
 }
 
 void CheckDecisionBaseline(wxFrame& owner) {
@@ -104,6 +142,7 @@ public:
             try {
                 CheckMonitorLifetime(*owner);
                 CheckDecisionBaseline(*owner);
+                CheckTransientChanges(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

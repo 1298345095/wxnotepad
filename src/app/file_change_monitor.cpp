@@ -38,10 +38,11 @@ void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions&
     path_ = path;
     directory_ = wxFileName(path).GetPath();
     // A load or save inside the decision can update the target. Decide resumes it once the UI returns.
+    const auto current = DocumentFiles::ReadVersion(path_).value_or(Identity{});
     if (deciding_)
-        baseline_ = ReadIdentity();
+        baseline_ = current;
     else
-        Resume(ReadIdentity());
+        Resume(current);
 }
 
 void FileChangeMonitor::Resume(Identity baseline) {
@@ -63,10 +64,6 @@ void FileChangeMonitor::InstallWatch() {
     notified_ = true;
 }
 
-FileChangeMonitor::Identity FileChangeMonitor::ReadIdentity() const {
-    return DocumentFiles::ReadVersion(path_).value_or(Identity{});
-}
-
 void FileChangeMonitor::Check() {
     if (path_.empty() || deciding_) return;
     const auto now = std::chrono::steady_clock::now();
@@ -79,7 +76,10 @@ void FileChangeMonitor::Check() {
     }
     lastIdentityCheck_ = now;
     notified_ = false;
-    if (ReadIdentity() == baseline_) return;
+    // An unavailable version is not evidence of deletion. Keep the last
+    // known identity and try again on the next notification or poll.
+    const auto current = DocumentFiles::ReadVersion(path_);
+    if (!current || *current == baseline_) return;
     // One change owns one pending decision. Further writes are read together
     // after the original fixed delay, rather than restarting that delay.
     Pause();
@@ -97,16 +97,22 @@ void FileChangeMonitor::Decide() {
         reloadTimer_.StartOnce(std::max(options_.checkInterval, 1));
         return;
     }
+    // The original file may have returned during the delay or a modal
+    // dialog. A redundant reload would discard the editor's undo history.
+    const auto current = DocumentFiles::ReadVersion(path_);
+    if (!current || *current == baseline_) {
+        Resume(baseline_);
+        return;
+    }
     const auto previousPath = path_;
     // A declined prompt only acknowledges the version that triggered it. A
     // successful save can explicitly refresh this baseline inside the dialog.
-    baseline_ = ReadIdentity();
-    const auto versionBeforeReload = baseline_;
+    baseline_ = *current;
     deciding_ = true;
     wxON_BLOCK_EXIT_SET(deciding_, false);
     const auto decision = decide_();
     if (decision == Decision::Stop) path_.clear();
     if (path_.empty() || owner_.IsBeingDeleted()) return;
     // A later write during reload must still be observed by the next check.
-    Resume(decision == Decision::Reloaded && path_ == previousPath ? versionBeforeReload : baseline_);
+    Resume(decision == Decision::Reloaded && path_ == previousPath ? *current : baseline_);
 }
