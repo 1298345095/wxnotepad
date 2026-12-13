@@ -62,7 +62,10 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal outcomes from Editor::Duplicate/LineTranspose in pinned 89b8b36.
-    const std::array<Fixture, 24> fixtures = {{
+    const std::array<Fixture, 27> fixtures = {{
+        {"Duplicate", "A\r", 2, 2, "A\r\r\n", 2, 2},
+        {"Duplicate Line", "\nB", 0, 0, "\r\n\nB", 0, 0, Scintilla::EndOfLine::Cr},
+        {"Duplicate Line", "A\nB", 1, 1, "A\rA\nB", 1, 1, Scintilla::EndOfLine::Cr},
         {"Transpose", "a\rB\n\nq", 4, 4, "a\r\r\nB\nq", 4, 4},
         {"Transpose", "a\n\rB\nq", 3, 3, "a\nB\r\n\nq", 5, 5},
         {"Duplicate", "", 0, 0, "\n", 0, 0},
@@ -192,6 +195,14 @@ void RectangleDuplication(EditorFrame* frame) {
 void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\r\rB", 2, 2, Scintilla::EndOfLine::Lf);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AddSelection, 4, 4);
+    Menu(frame, "Duplicate Line");
+    Require(TestEditor::Text(editor) == "A\r\r\n\rB\nB", "only the empty line needs a wider separator");
+    Require(editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "carets track the widened and ordinary separators");
+    History(editor, "A\r\rB", "A\r\r\n\rB\nB");
     for (const bool line : {false, true}) {
         TestEditor::ResetStream(editor, "AB\nCD", 0, 1, Scintilla::EndOfLine::Lf);
         editor->Send(SetMultipleSelection, 1);

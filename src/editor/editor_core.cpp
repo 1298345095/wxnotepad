@@ -739,6 +739,8 @@ void EditorControl::Core::Character(std::string_view text) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     if (message == Message::NewLine) StyleBeforeInput('\n');
+    wxON_BLOCK_EXIT_SET(duplicatingLines_, duplicatingLines_);
+    duplicatingLines_ = message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty());
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
@@ -1269,6 +1271,15 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     const auto flags = std::to_underlying(modification.modificationType);
     const auto has = [flags](Scintilla::ModificationFlags mask) { return (flags & std::to_underlying(mask)) != 0; };
     if (document == pdoc) {
+        // Duplicate inserts the separator before copying the line content.
+        // Only an empty line leaves that separator against both neighbors.
+        if (duplicatingLines_ && has(InsertCheck) && modification.length == 1) {
+            const auto pos = modification.position;
+            const auto ch = modification.text[0];
+            if ((ch == '\n' && pos > 0 && pdoc->CharAt(pos - 1) == '\r') ||
+                (ch == '\r' && pdoc->CharAt(pos) == '\n' && pdoc->LineStart(pdoc->SciLineFromPosition(pos)) == pos))
+                pdoc->ChangeInsertion("\r\n", 2);
+        }
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);
