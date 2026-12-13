@@ -296,6 +296,32 @@ public:
                     Require(TestEditor::Text(frame) == source, "one Undo restores the unformatted JavaScript");
                 }
                 Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
+                bool edgesCorrect = true;
+                for (const auto& [selection, expected] : {
+                         std::pair{"const[   ]item=1;", "const   item=1;"},
+                         std::pair{"const[ item=123;]next();", "const item = 123;\nnext();"},
+                         std::pair{"[const ok=value ]instanceof Map;", "const ok = value instanceof Map;"},
+                         std::pair{"[let x=1;\n  ]use(x);", "let x = 1;\n  use(x);"},
+                         std::pair{"function f(){return[\n  1+2;]}", "function f(){return\n  1 + 2;\n}"},
+                         std::pair{"function f(){[return\n]42;}", "function f(){return\n42;}"},
+                     }) {
+                    std::string input(selection);
+                    const auto start = input.find('[');
+                    const auto end = input.find(']') - 1;
+                    input.erase(start, 1);
+                    input.erase(end, 1);
+                    TestEditor::ResetStream(frame->Editor(), input.c_str(), end, start, Scintilla::EndOfLine::Lf);
+                    NativeSearch::Command(frame, pretty);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != expected) {
+                        std::println(stderr, "Partial Pretty <{}>, expected <{}>", actual, expected);
+                        edgesCorrect = false;
+                    }
+                    if (actual != input) frame->Editor()->Send(Undo);
+                    Require(TestEditor::Text(frame) == input && !frame->Editor()->Send(CanUndo),
+                            "partial Pretty preserves history or undoes in one step");
+                }
+                Require(edgesCorrect, "partial Pretty retains the separators next to unformatted JavaScript");
                 struct Compression {
                     const char* source;
                     const char* expected;

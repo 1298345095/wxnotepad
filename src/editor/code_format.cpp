@@ -6,6 +6,7 @@
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -90,7 +91,15 @@ public:
         eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
     }
 
-    void Run() {
+    void Run(bool hasPrefix, bool hasSuffix) {
+        // A partial JavaScript selection can start or end in the only gap
+        // separating two tokens. The formatter sees just one of them.
+        const std::string_view styles(styledText, textLength);
+        if (syntax.lexer == SCLEX_JAVASCRIPT && hasPrefix) {
+            const auto first = styles.find_first_not_of('\0');
+            CopyGap(0, std::min(first, textLength));
+            if (first == std::string_view::npos) return;
+        }
         bool pendingBreak = false;
         size_t escapeEnd = 0;
         for (size_t offset = 0; offset < textLength; ++offset) {
@@ -127,9 +136,30 @@ public:
             styleBefore = style;
         }
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
+        if (syntax.lexer == SCLEX_JAVASCRIPT && hasSuffix) {
+            const auto last = styles.find_last_not_of('\0');
+            size_t start = last == std::string_view::npos ? 0 : last + 1;
+            // A semicolon or closing brace already emitted a newline. Keep
+            // the original indentation without doubling that line break.
+            const std::string_view tail(textBuffer + start, textLength - start);
+            if (output.ends_with('\n') || output.ends_with('\r')) {
+                const auto line = tail.find_first_of("\r\n");
+                if (line == std::string_view::npos) return;
+                start += line + JavaScriptLineTerminator(tail.substr(line)).size();
+            } else if (output.ends_with(' ') && tail.find_first_of("\r\n") == std::string_view::npos) {
+                return;
+            }
+            CopyGap(start, textLength - start);
+        }
     }
 
 private:
+    void CopyGap(size_t start, size_t length) {
+        if (length == 0) return;
+        copied.Copy(start, output.size(), length);
+        output.append(textBuffer + start, length);
+    }
+
     static constexpr uint8_t braceObject = '{' + 1;
     static constexpr uint8_t braceTemplate = '{' + 2;
     static constexpr uint8_t bracketArray = '[' + 1;
@@ -586,7 +616,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
             result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
-            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run();
+            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied)
+                .Run(start > 0, end < Send(GetLength));
             changed = output.size() != textLength;
             result = output;
         }
