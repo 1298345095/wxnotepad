@@ -108,6 +108,16 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     return std::string(bytes);
 }
 
+size_t NativeUtf16Units(std::string_view bytes, [[maybe_unused]] unsigned page) {
+#ifdef __WXMSW__
+    if (!bytes.empty() && bytes.size() <= INT_MAX) {
+        const int units = MultiByteToWideChar(page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+        if (units > 0) return static_cast<size_t>(units);
+    }
+#endif
+    return bytes.size();
+}
+
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]] unsigned page) {
     if (bytes.empty()) return 0;
     const auto first = static_cast<unsigned char>(bytes.front());

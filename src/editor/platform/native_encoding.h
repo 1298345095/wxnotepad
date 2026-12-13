@@ -18,6 +18,8 @@ std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const N
                                   std::optional<unsigned> codePage = std::nullopt);
 std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges& raw,
                                         std::optional<unsigned> codePage = std::nullopt);
+// Count UTF-16 units without materializing a converted copy of the raw run.
+size_t NativeUtf16Units(std::string_view bytes, unsigned page);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
 // Decode only marked runs in a copied range. When requested, retain their
 // corresponding UTF-8 offsets for mapping literal fields back to source bytes.

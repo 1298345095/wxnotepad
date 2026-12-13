@@ -3,6 +3,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
@@ -218,6 +219,37 @@ void Protection(EditorFrame* frame) {
               "repair");
 }
 #ifdef __WXMSW__
+void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
+            "open a native Windows-1252 document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    // C3 A9 represents two Windows-1252 letters and just one UTF-8 scalar.
+    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation) {
+        const NativeByteRanges raw{{rawStart, rawStart + 2}};
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SelectAll);
+        operation();
+        const bool correct = TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == raw;
+        if (!correct)
+            std::println(stderr, "Native columns: expected <{}>, got <{}>", expected, TestEditor::Text(&editor));
+        editor.Send(Undo);
+        return correct && TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw;
+    };
+    const bool spaces = check("é\tX", 0, "é  X", [&] { editor.TabsToSpaces(); });
+    const bool tabs = check("é  X", 0, "é\tX", [&] { editor.SpacesToTabs(); });
+    const bool wrap = check("é X", 0, "é\nX", [&] { editor.WrapToColumn(3); });
+    const bool next = check("X é", 2, "X\né", [&] { editor.WrapToColumn(3); });
+    Require(spaces && tabs && wrap && next, "native text sets tab stops and both word widths without rewriting bytes");
+}
+
 void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -277,6 +309,11 @@ void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path&
         check(prefix);
         editor.Send(Undo);
     }
+    EditorCoreObservation::SetNativeText(editor, "\x81@\tX", {{0, 2}});
+    editor.Send(SelectAll);
+    editor.TabsToSpaces();
+    Require(TestEditor::Text(&editor) == "\x81@   X" && *editor.RawNativeBytes() == NativeByteRanges{{0, 2}},
+            "one GBK double-byte character occupies one UTF-16 column");
 }
 #endif
 void SavedBytes(EditorFrame* frame) {
@@ -329,6 +366,7 @@ void SavedBytes(EditorFrame* frame) {
                 "one Redo and Save restore independent converted bytes");
     }
 #ifdef __WXMSW__
+    CheckNativeColumns(frame, directory / "native-columns.txt");
     CheckNativeWhitespaceEdits(frame, directory / "raw.txt");
 #endif
     std::filesystem::remove_all(directory);
