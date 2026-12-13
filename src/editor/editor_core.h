@@ -101,7 +101,7 @@ private:
     void ConvertLineEndings(uintptr_t mode);
     bool TransposeAcrossMixedEndings();
     bool DeletionMayJoinLines(Scintilla::Message message);
-    bool DeleteNativeWord(bool left);
+    bool DeleteNativeWordOrLine(Scintilla::Message message);
     intptr_t NativeColumn(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
