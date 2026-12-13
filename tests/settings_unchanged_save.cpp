@@ -396,6 +396,53 @@ void ConcurrentDocumentOptions(const std::filesystem::path& directory) {
             "explicit save writes the window's preferences and preserves the load-only file-variable key");
 }
 
+void ConcurrentHistoryCleanup(const std::filesystem::path& directory) {
+    const auto file = directory / "cleared-histories.ini";
+    const auto path = TestFiles::Filename(file);
+    const auto original = TestFiles::Filename(directory / "original.txt");
+    const auto added = TestFiles::Filename(directory / "added.txt");
+    SettingsStore seed(path);
+    seed.values.saveRecentFiles = seed.values.saveFindReplace = true;
+    seed.AddRecentFile(original);
+    seed.values.recentFind = {"old query"};
+    seed.values.recentReplace = {"old replacement"};
+    Require(seed.Save(false), "seed histories for external cleanup");
+    SettingsStore idle(path);
+    SettingsStore active(path);
+    seed.ClearRecentFiles({});
+    seed.ClearSearchHistory(false);
+    seed.ClearSearchHistory(true);
+    idle.values.showToolbar = !idle.values.showToolbar;
+    Require(idle.Save(false), "an unrelated view edit saves after another window clears history");
+    const SettingsStore cleared(path);
+    Require(cleared.values.recentFiles.empty() && cleared.values.recentFind.empty() &&
+                cleared.values.recentReplace.empty(),
+            "an idle window must not restore histories cleared by another window");
+    active.AddRecentFile(added);
+    active.values.recentFind.insert(active.values.recentFind.begin(), "fresh");
+    active.values.recentReplace.insert(active.values.recentReplace.begin(), "text");
+    Require(active.Save(false), "merge new history after an external clear");
+    const SettingsStore merged(path);
+    Require(merged.values.recentFiles == std::vector<wxString>{added} &&
+                merged.values.recentFind == std::vector<wxString>{"fresh"} &&
+                merged.values.recentReplace == std::vector<wxString>{"text"},
+            "new items survive a concurrent clear without reviving untouched entries");
+
+    active.AddRecentFile(original);
+    active.values.recentFind = {"latest", "fresh"};
+    Require(active.Save(false), "prepare existing items for promotion");
+    SettingsStore promoted(path);
+    active.ClearRecentFiles({});
+    active.ClearSearchHistory(false);
+    promoted.AddRecentFile(added);
+    promoted.values.recentFind = {"fresh", "latest"};
+    Require(promoted.Save(false), "save an explicit reuse of older entries after a clear");
+    const SettingsStore restored(path);
+    Require(restored.values.recentFiles == std::vector<wxString>{added} &&
+                restored.values.recentFind == std::vector<wxString>{"fresh"},
+            "locally promoted entries survive without restoring the rest of the old list");
+}
+
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-history-options.ini";
     const auto path = TestFiles::Filename(file);
@@ -447,6 +494,8 @@ void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
     seed.values.showToolbar = !seed.values.showToolbar;
     Require(seed.Save(false) && SettingsStore(path).values.recentFiles.size() == 40,
             "a window opened with the old capacity cannot truncate another window's expanded list");
+    Require(SettingsStore(path).values.recentFiles == expanded.values.recentFiles,
+            "an unrelated save cannot bring back evicted files or displace newer entries");
 }
 
 void ConcurrentEditingPreferences(const std::filesystem::path& directory) {
@@ -784,6 +833,7 @@ public:
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
+            ConcurrentHistoryCleanup(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());

@@ -134,8 +134,23 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
     auto merged = ReadHistory(section);
     section.EraseRemoved(merged);
     if (enabled) {
+        const HistoryEntries empty;
+        const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
+        if (section.removed.empty() && local == previous && merged != local) return merged;
         const int capacity = section.IsFileHistory() ? StoredCapacity(document_) : 0;
+        auto prior = previous.rbegin();
         for (auto item = local.rbegin(); item != local.rend(); ++item) {
+            // MRU additions and promotions move to the front. The untouched
+            // tail remains in its original relative order, possibly with gaps.
+            // Keep its merge order, but do not revive a peer's removals.
+            const auto same = [&](const wxString& old) {
+                return section.IsFileHistory() ? RecentFiles::Equal(old, *item) : old == *item;
+            };
+            prior = std::find_if(prior, previous.rend(), same);
+            if (prior != previous.rend()) {
+                ++prior;
+                if (!section.IsRemoved(*item) && !std::ranges::any_of(merged, same)) continue;
+            }
             if (section.IsFileHistory()) {
                 RecentFiles::Add(merged, *item, capacity);
             } else {
