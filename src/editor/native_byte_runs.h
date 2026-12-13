@@ -14,8 +14,14 @@ inline void CopyRanges(NativeByteRanges& output, std::span<const NativeByteRange
     if (ranges.empty() || first == last) return;
     const auto shift = destination - first;
     auto range = std::ranges::upper_bound(ranges, first, {}, &NativeByteRange::end);
-    for (; range != ranges.end() && range->start < last; ++range)
-        output.push_back({std::max(first, range->start) + shift, std::min(last, range->end) + shift});
+    for (; range != ranges.end() && range->start < last; ++range) {
+        const auto start = std::max(first, range->start) + shift;
+        const auto end = std::min(last, range->end) + shift;
+        if (!output.empty() && output.back().end == start)
+            output.back().end = end;
+        else
+            output.push_back({start, end});
+    }
 }
 
 // Formatters emit source spans in order, interleaved with generated text.

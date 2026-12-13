@@ -194,8 +194,15 @@ public:
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
     void FlushPendingUIUpdate();
-    // Requires a freshly revalidated regex match; copies the original formatter's buffer.
-    std::optional<std::string> ExpandRegexReplacement(const std::string& replacement);
+    // Requires a freshly revalidated match. Captures keep their source byte provenance.
+    struct RegexReplacement {
+        std::string bytes;
+        // Engaged for backreferences in a document with native bytes. Even a purely
+        // Unicode capture can replace an identical-looking native range.
+        std::optional<NativeByteRanges> captured;
+    };
+    std::optional<RegexReplacement> ExpandRegexReplacement(const std::string& replacement);
+    intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
 private:
     friend struct EditorCoreObservation;
@@ -241,7 +248,6 @@ private:
     // Select the replacement using the main selection's original direction.
     void ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
                                NativeByteRanges ranges = {});
-    void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
     uint64_t documentRevision_ = 0;
     bool lineNumbersVisible_ = true;
     bool deferStyleMetrics_ = false;

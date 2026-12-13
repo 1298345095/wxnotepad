@@ -465,6 +465,78 @@
  		charInfo.lenCharacters = len;
  		charInfo.lenBytes = charExtracted.widthBytes;
  	} else {
+@@ -2505,9 +2522,9 @@
+ 	return -1;
+ }
+ 
+-const char *Document::SubstituteByPosition(const char *text, Sci::Position *length) {
++const char *Document::SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	if (regex)
+-		return regex->SubstituteByPosition(this, text, length);
++		return regex->SubstituteByPosition(this, text, length, captures);
+ 	return nullptr;
+ }
+ 
+@@ -3395,7 +3412,7 @@
+ 
+ 	Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, FindOption flags, Sci::Position *length) override;
+ 
+-	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) override;
++	const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) override;
+ 
+ #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
+ 	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
+@@ -3878,7 +3895,7 @@
+ 	return pos;
+ }
+ 
+-const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) {
++const char *BuiltinRegex::SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) {
+ 	// boost::regex or std::regex version of this function should be substituted by wrapping format method of
+ 	// match_results for max compatibility. eg. catch group $0-$9. see detail:
+ 	// https://www.boost.org/doc/libs/release/libs/regex/doc/html/boost_regex/format/boost_format_syntax.html
+@@ -3934,6 +3951,7 @@
+ 				const Sci::Position len = search.eopat[patNum] - startPos;
+ 				if (len > 0) {	// Will be null if try for a match that did not occur
+ 					const size_t size = substituted.length();
++					if (captures) captures->push_back({startPos, len, size});
+ 					substituted.resize(size + len);
+ 					doc->GetCharRange(substituted.data() + size, startPos, len);
+ 				}
+--- a/scintilla/src/Document.h
++++ b/scintilla/src/Document.h
+@@ -131,6 +131,13 @@
+ 	}
+ };
+ 
++// Document span copied by a backreference and its byte offset in the expansion.
++struct RegexCapture {
++	Sci::Position start;
++	Sci::Position length;
++	size_t offset;
++};
++
+ /**
+  * Interface class for regular expression searching
+  */
+@@ -141,7 +148,7 @@
+ 	virtual Sci::Position FindText(const Document *doc, Sci::Position minPos, Sci::Position maxPos, const char *pattern, Scintilla::FindOption flags, Sci::Position *length) = 0;
+ 
+ 	///@return String with the substitutions, must remain valid until the next call or destruction
+-	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length) = 0;
++	virtual const char *SubstituteByPosition(const Document *doc, const char *text, Sci::Position *length, std::vector<RegexCapture> *captures) = 0;
+ };
+ 
+ /// Factory function for RegexSearchBase
+@@ -686,7 +693,7 @@
+ 	bool HasCaseFolder() const noexcept;
+ 	void SetCaseFolder(std::unique_ptr<CaseFolder> pcf_) noexcept;
+ 	Sci::Position FindText(Sci::Position minPos, Sci::Position maxPos, const char *search, Scintilla::FindOption flags, Sci::Position *length);
+-	const char *SubstituteByPosition(const char *text, Sci::Position *length);
++	const char *SubstituteByPosition(const char *text, Sci::Position *length, std::vector<RegexCapture> *captures = nullptr);
+ 	Scintilla::LineCharacterIndexType LineCharacterIndex() const noexcept;
+ 	void AllocateLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
+ 	void ReleaseLineCharacterIndex(Scintilla::LineCharacterIndexType lineCharacterIndex);
 --- a/scintilla/src/ParallelSupport.h
 +++ b/scintilla/src/ParallelSupport.h
 @@ -1,3 +1,4 @@

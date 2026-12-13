@@ -40,9 +40,11 @@ The patch has these narrowly scoped purposes:
 - `Debugging.h`: declare the wx host's aborting `Platform::Assert` as `[[noreturn]]`
   at its first declaration. The `__WX__` condition preserves the original Windows
   assertion dialog's returning Ignore/Retry paths and non-trace implementation.
-- `Document.cxx`: use wx conversion in place of the Windows conversion function
+- `Document.h` and `Document.cxx`: use wx conversion in place of the Windows conversion function
   on Linux, and pass native 32-bit `wchar_t` characters to the vendored regex
-  matcher. The adapter currently exposes UTF-8 only. Regex matching otherwise
+  matcher. The replacement formatter can report source and output offsets for
+  each expanded backreference so the host can preserve native bytes. The adapter
+  currently exposes UTF-8 only. Regex matching otherwise
   retains the pinned target-local context and original backward line search;
   the former document-base and application forward-scan adaptations were removed
   for issue #76. See [the original regex behavior record](../docs/observations/original-regex-README.md).

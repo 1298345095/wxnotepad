@@ -2,6 +2,7 @@
 #include "search/search_limits.h"
 #include "search/find_text.h"
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <cstdint>
@@ -162,20 +163,28 @@ std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, i
                                                         const std::string& replacement, bool regex,
                                                         DeferredUndoAction* undo = nullptr) {
     using enum Scintilla::Message;
-    std::optional<std::string> expanded;
+    std::optional<EditorControl::RegexReplacement> expanded;
     std::string_view bytes = replacement;
     if (regex) {
         expanded = editor.ExpandRegexReplacement(replacement);
         if (!expanded) return std::nullopt;
-        bytes = *expanded;
+        bytes = expanded->bytes;
     }
     if (bytes.size() == static_cast<size_t>(matchLength)) {
         std::string matched(bytes.size() + 1, '\0');
         editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
         matched.resize(bytes.size());
-        if (matched == bytes) return TargetReplacement{matchLength, false};
+        if (matched == bytes) {
+            if (!expanded || !expanded->captured) return TargetReplacement{matchLength, false};
+            NativeByteRanges original;
+            NativeByteRuns::CopyRanges(original, *editor.RawNativeBytes(), editor.Send(GetTargetStart),
+                                       editor.Send(GetTargetEnd), 0);
+            if (original == *expanded->captured) return TargetReplacement{matchLength, false};
+        }
     }
     if (undo) undo->Begin();
+    if (expanded && expanded->captured && !expanded->captured->empty())
+        return TargetReplacement{editor.ReplaceTargetWithNativeBytes(bytes, std::move(*expanded->captured)), true};
     return TargetReplacement{editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data())), true};
 }
 

@@ -26,8 +26,11 @@ end exclusive. Original source expectations were recorded before production edit
 
 The previous port document-base matcher patch and backward forward-scan are
 removed. Replacement capture confirmation no longer uses application revision
-stamps. Byte-identical replacements retain the established no-op history behavior;
-text-changing Replace All remains one undo group.
+stamps. Byte-identical replacements retain the established no-op history behavior.
+In documents with preserved native bytes, the comparison also checks the byte
+ranges copied by backreferences. Two captures may have identical editor text
+but save to different bytes, so swapping them can still require an edit.
+Replace All groups those changes into one undo action.
 
 Regression coverage uses actual SearchSession and native Find/Replace commands,
 selection endpoints, UTF-8 text, invalid-pattern errors, literal search,

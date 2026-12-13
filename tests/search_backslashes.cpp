@@ -4,6 +4,7 @@
 #include "document/document_session.h"
 #include "app/dialogs/find_replace_dialog.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include <wx/wx.h>
 #include <wx/filename.h>
 #include <wx/textctrl.h>
@@ -36,6 +37,82 @@ void Load(EditorControl& editor, std::string_view text) {
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 0, 0);
 }
+void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
+    using enum Message;
+    for (const bool boost : {true, false}) {
+        for (const bool replaceAll : {false, true}) {
+            // The two captures have identical editor bytes but only the first is raw C3 A9.
+            const std::string before = "xéé";
+            const NativeByteRanges original{{1, 3}};
+            EditorCoreObservation::SetNativeText(editor, before, original);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SelectAll);
+            search.Configure({wxString::FromUTF8("x(é)(é)"),
+                              R"($2:$1:\1:$&)",
+                              {.regularExpression = true, .boostRegex = boost},
+                              false});
+            const bool changed = replaceAll ? search.ReplaceAll().changed : search.ReplaceOne().changed;
+            const std::string expected = "é:é:é:xéé";
+            const NativeByteRanges copied{{3, 5}, {6, 8}, {10, 12}};
+            if (!changed || Text(editor) != expected)
+                std::println(stderr, "boost={} replaceAll={} changed={} text=[{}]", boost, replaceAll, changed,
+                             Text(editor));
+            Require(changed && Text(editor) == expected, "regex expands reordered and repeated captures");
+            Require(*editor.RawNativeBytes() == copied, "every capture copy keeps its own native byte provenance");
+            editor.Send(Undo);
+            Require(Text(editor) == before && *editor.RawNativeBytes() == original && !editor.Send(CanUndo),
+                    "one Undo restores native captures");
+            editor.Send(Redo);
+            Require(Text(editor) == expected && *editor.RawNativeBytes() == copied,
+                    "Redo keeps native capture copies distinct from equal Unicode text");
+        }
+    }
+}
+
+void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
+    using enum Message;
+    const auto path = TestFiles::TemporaryDirectory("native-captures.txt");
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(editor);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK session for capture replacement");
+    EditorCoreObservation::SetNativeText(editor, "éé éé", {{0, 2}, {5, 7}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SelectAll);
+    const auto pattern = wxString::FromUTF8("(é)(é)");
+    search.Configure({pattern, "$1$2", {.regularExpression = true}, false});
+    Require(!search.ReplaceAll().changed && !editor.Send(CanUndo), "identity captures keep their native ranges");
+    search.Configure({pattern, "$2$1", {.regularExpression = true}, false});
+    const auto result = search.ReplaceInSelection();
+    Require(result.count == 2 && result.changed, "swapping equal-looking captures moves native bytes");
+    const auto saved = [&](const std::string& expected) {
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "saved GBK bytes distinguish Unicode e-acute from captured native C3 A9");
+    };
+    const std::string swapped = "\xa8\xa6\xc3\xa9 \xa8\xa6\xc3\xa9";
+    saved(swapped);
+    editor.Send(Undo);
+    saved("\xc3\xa9\xa8\xa6 \xc3\xa9\xa8\xa6");
+    editor.Send(Redo);
+    saved(swapped);
+
+    EditorCoreObservation::SetNativeText(editor, "éé", {{0, 4}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    search.Configure({pattern, "$1$2", {.regularExpression = true}, false});
+    Require(!search.ReplaceAll().changed && !editor.Send(CanUndo) && !editor.Send(GetModify),
+            "splitting an unchanged native range across captures preserves the save point");
+    EditorCoreObservation::SetNativeText(editor, "éé", {{0, 2}});
+    editor.Send(EmptyUndoBuffer);
+    search.Configure({pattern, "$2$2", {.regularExpression = true}, false});
+    Require(search.ReplaceAll().changed && editor.RawNativeBytes()->empty(),
+            "repeating the Unicode capture replaces an identical-looking native sequence");
+    saved("\xa8\xa6\xa8\xa6");
+    std::filesystem::remove(path);
+}
+
 void CheckEscapeForms(EditorControl& editor, SearchSession& search) {
     const std::array<std::pair<const char*, std::string>, 7> forms{{
         {R"(\a\b\e\f\n\r\t\v\\)", "\a\b\x{1b}\f\n\r\t\v\\"},
@@ -112,6 +189,8 @@ public:
                 Require(search.ReplaceAll().count == 0 && editor->Send(Message::CanRedo),
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
+                CheckNativeCaptures(*editor, search);
+                CheckNativeCaptureSave(*editor, search);
                 CheckEscapeForms(*editor, search);
                 Load(*editor, std::string("\0a \0A", 5));
                 search.Configure({"\\x00a", "", {.transformBackslashes = true}, false});

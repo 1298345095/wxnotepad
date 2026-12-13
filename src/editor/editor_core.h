@@ -43,7 +43,7 @@ public:
     std::string NativeSelectedBytes(bool binary);
     NativeByteRanges SelectedNativeRanges();
     std::string NativeBytesAfter(intptr_t position) const;
-    void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
+    intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
     void RequestDamage(const wxRect* rect) noexcept;
     void Draw(wxDC& dc);

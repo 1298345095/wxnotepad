@@ -2,6 +2,7 @@
 #include "editor/font_settings.h"
 #include "editor/display_units.h"
 #include "editor/editor_ids.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
@@ -600,8 +601,8 @@ std::string EditorControl::NativeBytesAfter(intptr_t position) {
     return core_->NativeBytesAfter(position);
 }
 
-void EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
-    core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
+intptr_t EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {
+    return core_->ReplaceTargetWithNativeBytes(text, std::move(ranges));
 }
 
 uint64_t EditorControl::SelectionRevision() const {
@@ -743,11 +744,21 @@ void EditorControl::UpdateLineNumberMargin() {
     }
 }
 
-std::optional<std::string> EditorControl::ExpandRegexReplacement(const std::string& replacement) {
+std::optional<EditorControl::RegexReplacement> EditorControl::ExpandRegexReplacement(const std::string& replacement) {
     Sci::Position length = static_cast<Sci::Position>(replacement.size());
-    const char* expanded = core_->pdoc->SubstituteByPosition(replacement.c_str(), &length);
+    const auto raw = RawNativeBytes();
+    std::vector<core::RegexCapture> captures;
+    const char* expanded =
+        core_->pdoc->SubstituteByPosition(replacement.c_str(), &length, raw->empty() ? nullptr : &captures);
     if (!expanded) return std::nullopt;
-    return std::string(expanded, static_cast<size_t>(length));
+    RegexReplacement result{std::string(expanded, static_cast<size_t>(length)), std::nullopt};
+    if (!captures.empty()) {
+        auto& ranges = result.captured.emplace();
+        for (const auto& capture : captures)
+            NativeByteRuns::CopyRanges(ranges, *raw, capture.start, capture.start + capture.length,
+                                       static_cast<intptr_t>(capture.offset));
+    }
+    return result;
 }
 
 #ifdef __WXGTK__
