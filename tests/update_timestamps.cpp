@@ -58,9 +58,19 @@ void Configuration(const wxString& path, const wxString& value, bool present = t
 void SelectionCases(EditorFrame* frame, int id, const wxString& configuration) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
-    Configuration(configuration, "OLD | UPDATED");
     constexpr auto before = "KEEP OLD END\nOLD TAIL\nOLD LAST";
     Feedback feedback;
+    Configuration(configuration, "C | UPDATED");
+    TestEditor::ResetStream(editor, "C\nC\nC");
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, 2);
+    NativeSearch::Command(frame, id);
+    Require(TestEditor::Text(editor) == "C\nC\nC" && !editor->Send(CanUndo),
+            "a zero-width rectangle cannot update timestamps throughout the document");
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { NativeSearch::Command(frame, id); }, "a cleared column cannot update all timestamps");
+    Configuration(configuration, "OLD | UPDATED");
     TestEditor::ResetStream(editor, "OLD\n\nOLD", 4, 4);
     editor->SelectLines();
     NativeSearch::Command(frame, id);
