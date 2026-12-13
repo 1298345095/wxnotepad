@@ -558,6 +558,40 @@ void ConcurrentDisplayOptions(const std::filesystem::path& directory) {
     Require(second.Save(true) && !SettingsStore(path).values.windowLayoutRTL, "explicit save writes the local layout");
 }
 
+void ConcurrentDisplayControls(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-display-controls.ini";
+    TestFiles::WriteBytes(file, "[Settings]\nShowWordWrapSymbols=1\nWordWrapSymbols=12\nHighlightCurrentLine=12\n");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.fullScreenMode |= FullScreenMode_OnStartup;
+    first.values.wordWrapSymbols = 11;      // Before wrap
+    first.values.highlightCurrentLine = 11; // Highlight mode
+    Require(first.Save(false), "save startup, wrap and highlight choices");
+    second.values.fullScreenMode &= ~FullScreenMode_HideTitle;
+    second.values.wordWrapSymbols = 32;     // After wrap
+    second.values.highlightCurrentLine = 2; // Current subline
+    Require(second.Save(false), "save the other controls sharing each display key");
+    const auto check = [&](int fullScreen, int symbols, int highlight) {
+        const SettingsStore loaded(path);
+        const auto& values = loaded.values;
+        if (values.fullScreenMode != fullScreen || values.wordWrapSymbols != symbols ||
+            values.highlightCurrentLine != highlight) {
+            std::println(stderr, "Display controls: full screen={} symbols={} highlight={}", values.fullScreenMode,
+                         values.wordWrapSymbols, values.highlightCurrentLine);
+            throw Failure("automatic saves preserve independently edited display controls");
+        }
+    };
+    check(FullScreenMode_OnStartup, 31, 1);
+    first.values.fullScreenMode = FullScreenMode_Default;
+    first.values.wordWrapSymbols = 12;
+    first.values.highlightCurrentLine = 12;
+    Require(first.Save(false), "reset only the first window's display changes");
+    check(0, 32, 2);
+    Require(first.Save(true), "explicitly save all display controls");
+    check(FullScreenMode_Default, 12, 12);
+}
+
 void ConcurrentCheckboxes(const std::filesystem::path& directory) {
     const auto file = directory / "shared-checkboxes.ini";
     TestFiles::WriteBytes(file, "[Settings]\n");
@@ -1103,6 +1137,7 @@ public:
             ConcurrentStyleOptions(file.parent_path());
             ConcurrentToolOptions(file.parent_path());
             ConcurrentDisplayOptions(file.parent_path());
+            ConcurrentDisplayControls(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentCheckboxes(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());

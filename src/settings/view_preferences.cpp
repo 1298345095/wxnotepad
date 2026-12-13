@@ -79,8 +79,23 @@ void Read(const IniDocument& document, ViewPreferences& values) {
 void Write(IniDocument& document, const ViewPreferences& values, const ViewPreferences* previous) {
     const ViewPreferences defaults;
     ViewPreferences stored;
-    if (previous) Read(document, stored);
-    const IniPreferenceWriter write{document, values, defaults, previous, stored};
+    auto merged = values;
+    if (previous) {
+        Read(document, stored);
+        merged.fullScreenMode =
+            MergePreferenceFlags(values.fullScreenMode, previous->fullScreenMode, stored.fullScreenMode);
+        // The original INI packs two choices into decimal digits: before/after
+        // wrap and line highlight mode/subline. Each dropdown changes a whole digit.
+        for (const auto field : {&ViewPreferences::wordWrapSymbols, &ViewPreferences::highlightCurrentLine}) {
+            const int local = values.*field;
+            const int prior = previous->*field;
+            if (local == prior) continue;
+            const int units = local % 10 == prior % 10 ? stored.*field % 10 : local % 10;
+            const int tens = local / 10 == prior / 10 ? stored.*field / 10 : local / 10;
+            merged.*field = units + 10 * tens;
+        }
+    }
+    const IniPreferenceWriter write{document, merged, defaults, previous, stored};
     VisitPlainFields(write);
     write("EscFunction", &ViewPreferences::escapeFunction);
     write("PathNameFormat", &ViewPreferences::pathNameFormat);
