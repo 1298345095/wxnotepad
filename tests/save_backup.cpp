@@ -628,6 +628,38 @@ void NativeEncodingBackups(EditorFrame& frame) {
 }
 #endif
 
+void LongBackupNames() {
+    const auto folder = BackupFixtureDirectory("long");
+    fs::create_directory(folder);
+    const auto check = [&](const fs::path& leaf, bool automatic) {
+        const auto source = folder / leaf;
+        TestFiles::WriteBytes(source, "original");
+        Require(TestFiles::Bytes(source) == "original", "the long source name itself is valid");
+        const auto name = TestFiles::Filename(source);
+        const auto backup =
+            DocumentBackups::Write(name, "draft", automatic, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "a long source name must still allow a recovery copy");
+        const auto path = TestFiles::Utf8Path(backup->path.utf8_string());
+        const OwnedBackups owned({path});
+        const auto bytes = TestFiles::Bytes(path);
+        Require((path.parent_path() == folder && bytes == "draft") ||
+                    (path.parent_path() == FallbackDirectory() &&
+                     bytes == "AutoSave for " + name.utf8_string() + "\ndraft"),
+                "a long-name backup retains the payload and the full source path in fallback metadata");
+        Require(TestFiles::Bytes(source) == "original", "long-name backup preserves its source");
+    };
+    // Repeating the compound extension alone exceeds a 255-unit component.
+    for (const bool automatic : {false, true})
+        check(std::string(automatic ? "auto." : "manual.") + std::string(128, 'z') + ".txt", automatic);
+#ifndef __WXMSW__
+    std::string multibyte;
+    for (int i = 0; i < 83; ++i)
+        multibyte += "文";
+    check(TestFiles::Utf8Path(multibyte + ".txt"), true);
+    check(std::string(255, 's'), false);
+#endif
+}
+
 void BackupOwnership(EditorControl& editor) {
     const auto folder = BackupFixtureDirectory("ownership");
     fs::create_directory(folder);
@@ -691,6 +723,7 @@ public:
         frame->Show();
         CallAfter([this, frame, ini] {
             try {
+                LongBackupNames();
                 BackupOwnership(*frame->Editor());
                 NamedBackup(*frame);
                 NamedFallback(*frame, {"fallback-lf", FileEncoding::Windows1252, "caf\xe9\nlast", "\ncafé\nlast"});

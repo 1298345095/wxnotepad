@@ -10,6 +10,8 @@
 #ifdef __WXMSW__
 #include <shlobj.h>
 #include <windows.h>
+#else
+#include <cerrno>
 #endif
 
 namespace {
@@ -59,16 +61,23 @@ std::string_view BackupMetadataEnding(Scintilla::EndOfLine mode) {
     return "\r\n";
 }
 
+enum class OpenFailure { None, NameTooLong, Other };
 struct BackupCreation {
     std::optional<DocumentBackups::CreatedBackup> backup;
-    bool openFailed = false;
+    OpenFailure failure = OpenFailure::None;
 };
 
 BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
 #ifdef __WXMSW__
     const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return {std::nullopt, true};
+    if (file == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        constexpr size_t MaximumComponentUnits = 255;
+        const bool tooLong =
+            error == ERROR_FILENAME_EXCED_RANGE || wxFileName(path).GetFullName().size() > MaximumComponentUnits;
+        return {std::nullopt, tooLong ? OpenFailure::NameTooLong : OpenFailure::Other};
+    }
     DWORD written = 0;
     const bool complete = bytes.size() <= MAXDWORD &&
                           WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
@@ -79,7 +88,8 @@ BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
     CloseHandle(file);
 #else
     wxFile file;
-    if (!file.Create(path, false)) return {std::nullopt, true};
+    if (!file.Create(path, false))
+        return {std::nullopt, file.GetLastError() == ENAMETOOLONG ? OpenFailure::NameTooLong : OpenFailure::Other};
     const bool written = file.Write(bytes.data(), bytes.size()) == bytes.size();
     const auto writtenVersion = DocumentFiles::ReadVersion(file);
     const bool complete = file.Close() && written;
@@ -115,7 +125,7 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
     const auto sibling = BackupPath(untitled ? wxString("Untitled") : source, automatic);
     if (!untitled) {
         const auto result = CreateBackup(sibling, bytes);
-        if (!result.openFailed) return result.backup;
+        if (result.failure == OpenFailure::None) return result.backup;
     }
 
     const auto directory = Directory();
@@ -125,7 +135,19 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
     auto output = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);
     output += BackupMetadataEnding(lineEnding);
     output += bytes;
-    return CreateBackup(backup, output).backup;
+    const auto result = CreateBackup(backup, output);
+    if (result.failure != OpenFailure::NameTooLong) return result.backup;
+
+    // Repeating the extension can overflow a single filename even in the
+    // fallback folder. Keep a recognizable prefix and the full path in metadata.
+    constexpr size_t PrefixCharacters = 32;
+    wxString prefix;
+    for (const wxUniChar character : wxFileName(source).GetFullName()) {
+        if (prefix.size() >= PrefixCharacters) break;
+        prefix += character;
+    }
+    const auto compact = wxFileName(directory, prefix + " " + BackupPath("Recovery", true)).GetFullPath();
+    return CreateBackup(compact, output).backup;
 }
 
 } // namespace DocumentBackups
