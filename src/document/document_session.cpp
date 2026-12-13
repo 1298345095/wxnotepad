@@ -436,17 +436,23 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     const auto encoding = CurrentEncoding();
     const auto encoded = EncodeDocument(ReadDocumentBytes(editor_, length), encoding, *raw);
     if (!encoded) return {SaveStatus::Failed, encoded.error()};
+    std::optional<DocumentFiles::FileVersion> expected;
     if (encoded->loss) {
         const auto revision = editor_.DocumentRevision();
         const auto source = path_;
-        const auto target = DocumentFiles::ReadVersion(destination);
+        const auto target = DocumentFiles::ResolveSaveDestination(destination);
+        expected = DocumentFiles::ReadVersion(destination);
         if (!decideLoss || decideLoss() != EncodingLossChoice::Replace) return {SaveStatus::Cancelled, {}};
-        // The modal decision can change the live document or give another writer time to replace the target.
+        // Distinct missing link targets have the same file version.
         if (revision != editor_.DocumentRevision() || encoding != CurrentEncoding() || source != path_ || !target ||
-            target != DocumentFiles::ReadVersion(destination))
+            target != DocumentFiles::ResolveSaveDestination(destination) || !expected ||
+            expected != DocumentFiles::ReadVersion(destination))
             return {SaveStatus::Failed, _("The document changed during save confirmation. Please save again.")};
+        // Keep checking the approved version through the sibling write and
+        // Windows sharing retries. Publish an absent target exclusively.
+        if (!expected->exists) disposition = DocumentFiles::SaveDisposition::CreateNew;
     }
-    const auto error = transaction.Commit(destination, encoded->bytes, disposition);
+    const auto error = transaction.Commit(destination, encoded->bytes, disposition, expected);
     if (!error.empty()) return {SaveStatus::Failed, error};
     // Original EditSaveFile/FileSave leave the live identity, scheme and save
     // point alone for Save Copy; optional cleanup above remains in its history.
