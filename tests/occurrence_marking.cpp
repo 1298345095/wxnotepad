@@ -110,6 +110,45 @@ void CheckDocumentTransitions(EditorFrame* frame) {
     Require(editor.Send(GetMarginWidthN, 0) == narrow, "a document switch remeasures the line number margin");
 }
 
+void CheckBatchChanges(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb"));
+    marks.FindAll("a\nb", Scintilla::FindOption::MatchCase, true, false);
+    Require(marks.FindAllCount() == 1, "the original LF match is recorded");
+    auto revision = editor.DocumentRevision();
+    editor.Send(ConvertEOLs, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor.FlushPendingUIUpdate();
+    Require(Text(&editor) == "a\r\nb", "the core performed batched line ending conversion");
+    const bool converted = editor.DocumentRevision() != revision && !marks.FindAllCount();
+    if (!converted) std::println(stderr, "Line ending conversion retained a stale revision or Find All count");
+    revision = editor.DocumentRevision();
+    editor.Send(ConvertEOLs, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    Require(editor.DocumentRevision() == revision, "a no-op conversion preserves the revision");
+
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+    editor.Send(SetSel, 0, 3);
+    Require(editor.SelectionCharacterCount() == 3, "cache the original three characters");
+    revision = editor.DocumentRevision();
+    editor.Send(BeginUndoAction, 0, 1);
+    editor.Send(TargetWholeDocument);
+    editor.Send(ReplaceTarget, 3, reinterpret_cast<intptr_t>("中"));
+    editor.Send(EndUndoAction, 0, 1);
+    editor.Send(SetSel, 0, 3);
+    const auto characters = editor.SelectionCharacterCount();
+    const bool counted = editor.DocumentRevision() != revision && characters == 1;
+    if (!counted) std::println(stderr, "Batched replacement retained an incorrect selection count");
+
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("A \nB \nC "));
+    editor.Send(BeginUndoAction, 0, 1);
+    editor.StripTrailingBlanks(true);
+    editor.Send(EndUndoAction, 0, 1);
+    const bool stripped = Text(&editor) == "A\nB\nC";
+    if (!stripped) std::println(stderr, "Batch cleanup stopped after one successful deletion");
+    Require(converted && counted && stripped, "batching UI notifications must retain document change tracking");
+}
+
 void CheckPendingSelection(EditorControl* editor) {
     using enum Scintilla::Message;
     auto& marks = editor->Occurrences();
@@ -352,6 +391,7 @@ public:
                 std::puts("PASS: original option bits, Unicode/white/multiple/rectangular needles, edits, native "
                           "mouse/paint and large-document lifecycle");
                 CheckDocumentTransitions(frame);
+                CheckBatchChanges(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

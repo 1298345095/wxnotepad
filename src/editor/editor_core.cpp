@@ -1145,7 +1145,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
 }
 
 void EditorControl::Core::NotifyChange() const noexcept {
-    // NotifyParent handles document revisions and forwards wx state changes.
+    // NotifyModified tracks document edits. NotifyParent forwards wx state changes.
 }
 
 void EditorControl::Core::NotifyModified(core::Document* document, core::DocModification modification, void* userData) {
@@ -1156,11 +1156,17 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);
-        else if (has(InsertText | DeleteText))
+        else if (has(InsertText | DeleteText)) {
+            // BatchUpdate can suppress parent notifications. Publish provenance
+            // and invalidate cached document state before any UI callbacks.
             nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
+            ++window_.documentRevision_;
+            if (modification.position <= countedEnd_) selectionCountDirty_ = true;
+            if (modification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
+            if (has(DeleteText)) scrollWidthDirty_ = true;
+        }
+        if (has(ChangeStyle | LexerState)) braceStyleChanged_ = true;
     }
-    // This watcher runs even when BatchUpdate suppresses parent notifications.
-    // Publish provenance before callbacks can observe or save the changed text.
     ScintillaBase::NotifyModified(document, modification, userData);
 }
 
@@ -1285,28 +1291,11 @@ void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification
 }
 
 void EditorControl::Core::RecordNotificationChanges(const Scintilla::NotificationData& notification) const noexcept {
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (static_cast<unsigned>(std::to_underlying(notification.modificationType)) &
-         static_cast<unsigned>(std::to_underlying(Scintilla::ModificationFlags::DeleteText))))
-        scrollWidthDirty_ = true;
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (static_cast<unsigned>(std::to_underlying(notification.modificationType)) &
-         static_cast<unsigned>(
-             std::to_underlying(Scintilla::ModificationFlags::ChangeStyle | Scintilla::ModificationFlags::LexerState))))
-        braceStyleChanged_ = true;
     SelectionRevision();
     if (notification.nmhdr.code == Scintilla::Notification::Zoom) {
         window_.lineNumberWidthDirty_ = true;
         window_.bookmarkMarginWidthDirty_ = true;
         window_.foldMarginWidthDirty_ = true;
-    }
-    if (notification.nmhdr.code == Scintilla::Notification::Modified &&
-        (std::to_underlying(notification.modificationType) &
-         std::to_underlying(Scintilla::ModificationFlags::InsertText | Scintilla::ModificationFlags::DeleteText))) {
-        ++window_.documentRevision_;
-        // An edit before or inside the cached range invalidates its count.
-        if (notification.position <= countedEnd_) selectionCountDirty_ = true;
-        if (notification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
     }
 }
 
