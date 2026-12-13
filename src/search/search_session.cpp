@@ -338,7 +338,9 @@ void SearchSession::Remember(bool replacement, bool seeded) {
             {.preserveEscapes = escaped, .regexPattern = request_.options.regularExpression});
         // Wildcards use literal query backslashes but the regex replacement formatter.
         if (replacement)
-            add(recentReplace_, request_.replacement, {.preserveEscapes = escaped || request_.options.wildcardSearch});
+            add(recentReplace_, request_.replacement,
+                {.preserveEscapes = escaped || request_.options.wildcardSearch,
+                 .replacementFormat = UsesRegex() && !request_.options.transformBackslashes});
     } catch (const std::bad_alloc&) {
         editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
     } catch (const std::length_error&) {

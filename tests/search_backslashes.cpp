@@ -307,6 +307,21 @@ void CheckHistoryEscapes(EditorControl& editor) {
             "history preserves regex classes and capture references next to literal controls");
 
     const SearchOptions wildcard{.wildcardSearch = true};
+    for (const auto options : {regex, SearchOptions{.regularExpression = true, .boostRegex = false}, wildcard}) {
+        for (const char control : {'\x01', '\x1f', '\x7f'}) {
+            const auto replacement = std::string("$0") + control + "!\n";
+            const auto expected = std::string("X") + control + "!\n";
+            search.Configure({"X", wxString::FromUTF8(replacement), options, false});
+            search.Remember(true);
+            Load(editor, "X");
+            Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                    "a literal control follows a capture in the submitted replacement");
+            editor.Send(Message::Undo);
+            search.Configure({"X", search.RecentReplace().front(), options, false});
+            Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                    "recalling a capture replacement preserves literal controls without named escapes");
+        }
+    }
     search.Configure({"a?", "\\0\t", wildcard, false});
     search.Remember(true);
     Load(editor, "ab");
