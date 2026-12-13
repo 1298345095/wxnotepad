@@ -1288,14 +1288,32 @@ void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {
     text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
 }
 
-NativeByteRanges EditorControl::Core::SelectedNativeRanges() {
+NativeByteRanges EditorControl::Core::SelectedNativeRanges(bool separateAscii) {
     NativeByteRanges result;
     const auto raw = nativeBytes_.Snapshot();
     if (raw->empty()) return result;
     // Match GetSelText's sorted selections and intervening copy separators.
     intptr_t offset = 0;
     ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
-        NativeByteRuns::CopyRanges(result, *raw, start, end, offset);
+        if (separateAscii && window_.nativeBufferCodePage_ && start < end) {
+            // Classify only marked bytes. A selection can start on a trail
+            // whose lead is outside the copied text.
+            auto range = std::ranges::upper_bound(*raw, start, {}, &NativeByteRange::end);
+            for (; range != raw->end() && range->start < end; ++range) {
+                auto first = std::max(start, range->start);
+                const auto last = std::min(end, range->end);
+                if (first == start && window_.IsNativeTrailByte(first)) {
+                    result.push_back({offset, offset + 1});
+                    ++first;
+                }
+                if (first == last) continue;
+                NativeTextCopy copy{RangeText(first, last), {{0, last - first}}};
+                window_.PrepareHexReplacement(copy);
+                NativeByteRuns::CopyRanges(result, copy.raw, 0, last - first, offset + (first - start));
+            }
+        } else {
+            NativeByteRuns::CopyRanges(result, *raw, start, end, offset);
+        }
         offset += end - start + static_cast<intptr_t>(separator.size());
     });
     return result;
