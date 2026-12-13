@@ -336,6 +336,15 @@ public:
                     });
                 }
                 bool selectorsCorrect = true;
+                for (const auto* selector : {"div   /**/.card", "div/**/   .card", "div   /**/[hidden]",
+                                             "div/**/   :hover", "div/**/   span"}) {
+                    const auto rule = std::string(selector) + " { color: red; }";
+                    CheckCssSpacing(frame, rule, [](std::string text) {
+                        const auto comment = text.find("/**/");
+                        if (comment != text.npos) text.erase(comment, 4);
+                        return text.starts_with("div ");
+                    });
+                }
                 for (const auto* selector : {"&#main", "&[hidden]", "&&", "&.card", "&:hover", "& #main", "& [hidden]",
                                              "& .card", "& :hover", "& span"}) {
                     const auto rule = std::string(".parent { ") + selector + " { color : red; } }";

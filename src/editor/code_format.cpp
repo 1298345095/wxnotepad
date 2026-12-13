@@ -90,6 +90,12 @@ bool CssValuesWouldMerge(int previous, int next) {
 }
 
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // A comment can hide the other selector just outside the selection.
+    // Retain an existing gap without adding one to div/**/.card.
+    const auto blockComment = [](int token) {
+        return token == SCE_CSS_COMMENTBLOCK || token == SCE_CSS_COMMENTBLOCKDOC;
+    };
+    if (blockComment(previousStyle) || blockComment(style)) return true;
     // Either side of a binary + or - may be outside a partial selection.
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
     // AddStyleSeparator cannot see the token outside a selection. Keep
@@ -232,7 +238,7 @@ public:
             unsigned operatorLen = 0;
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
-            if (cssSpace && style > syntax.original.commentStyleMarker) {
+            if (cssSpace) {
                 if (KeepCssSpace(chPrevNonWhite, stylePrev, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
                 cssSpace = false;
             }
