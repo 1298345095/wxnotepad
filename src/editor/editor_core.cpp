@@ -1156,7 +1156,7 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
     const auto placement = pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines;
     if (!RunNativeOperation([&] { PasteText(text.value, std::nullopt, placement); }))
-        return StartupClipboardResult::Failed;
+        return StartupClipboardResult::EditFailed;
     return StartupClipboardResult::Imported;
 }
 
@@ -1188,14 +1188,17 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         wxON_BLOCK_EXIT_OBJ1(window_, EditorControl::SetAutoIndent, window_.AutoIndentEnabled());
         window_.SetAutoIndent(false);
         const core::UndoGroup undo(pdoc);
-        window_.Send(Message::DocumentEnd);
-        if (pdoc->Length() != 0) window_.Send(Message::NewLine);
+        // Keep all three edits inside the same RunNativeOperation. Send
+        // catches failures at each message boundary and would resume past
+        // a failed separator or report a partial append as successful.
+        ScintillaBase::WndProc(Message::DocumentEnd, 0, 0);
+        if (pdoc->Length() != 0) ScintillaBase::WndProc(Message::NewLine, 0, 0);
         insert();
         // /c always inserts a final newline; pinned PasteBoardTimer only
         // inserts one when the final document byte is not already an EOL.
         const int last = pdoc->CharAt(pdoc->Length() - 1);
         if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
-            window_.Send(Message::NewLine);
+            ScintillaBase::WndProc(Message::NewLine, 0, 0);
     }
     window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
 }

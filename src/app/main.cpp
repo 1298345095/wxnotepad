@@ -380,9 +380,11 @@ class NotepadApp final : public wxApp {
         if (!AcquireStartupClipboardCapture(frame)) return false;
         const auto clipboard =
             importClipboard ? frame->Editor()->ImportStartupClipboard() : StartupClipboardResult::Skipped;
-        if (clipboard == StartupClipboardResult::Failed) {
-            // TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
-            wxMessageBox(_("Could not read clipboard text. The document was not changed."),
+        if (clipboard == StartupClipboardResult::Failed || clipboard == StartupClipboardResult::EditFailed) {
+            const auto message = clipboard == StartupClipboardResult::EditFailed
+                                     ? _("Could not finish inserting clipboard text.")
+                                     : _("Could not read clipboard text. The document was not changed.");
+            wxMessageBox(message,
                          // TRANSLATORS: Title for a failed one-shot startup clipboard import.
                          _("Clipboard Error"), wxOK | wxICON_ERROR, frame);
             startupExitCode_ = 2;

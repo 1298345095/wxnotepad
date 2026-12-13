@@ -80,7 +80,10 @@ void PasteBoard::Capture() {
     capturing_ = true;
     const auto result = frame_.Editor()->CapturePasteBoardClipboard();
     capturing_ = false;
-    if (result == StartupClipboardResult::Failed)
+    if (result == StartupClipboardResult::EditFailed)
+        // TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
+        frame_.SetStatusText(_("Could not finish inserting clipboard text."));
+    else if (result == StartupClipboardResult::Failed)
         // TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
         frame_.SetStatusText(_("Could not read clipboard text. The document was not changed."));
 }

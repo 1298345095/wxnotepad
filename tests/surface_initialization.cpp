@@ -278,7 +278,7 @@ private:
     bool completed_ = false;
 };
 
-enum class DocumentFailurePoint { Insertion, Undo };
+enum class DocumentFailurePoint { Insertion, Undo, BeforeInsertion, Disarmed };
 
 class CommittedModificationFailure final : public core::DocWatcher {
 public:
@@ -310,6 +310,14 @@ public:
         // Injection is armed by committed edits or Undo, outside read-only modification attempts.
     }
     void NotifyModified(core::Document*, core::DocModification modification, void*) override {
+        if (point_ == DocumentFailurePoint::BeforeInsertion &&
+            Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeInsert)) {
+            if (!skip_) {
+                point_ = DocumentFailurePoint::Disarmed;
+                throw std::bad_alloc();
+            }
+            --skip_;
+        }
         if (point_ == DocumentFailurePoint::Undo &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::Undo) &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeDelete))
@@ -566,6 +574,33 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckAppendFailure(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool stopped = true;
+    // Fail the initial separator, the payload or the final newline.
+    constexpr std::array<std::string_view, 3> partial{"seed", "seed\n", "seed\ntext"};
+    for (size_t index = 0; index < partial.size(); ++index) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "seed", 2, 0, Scintilla::EndOfLine::Lf);
+        editor.SetAutoIndent(true);
+        editor.Send(SetStatus, Ok);
+        EditorClipboard::ReadResult text{"text"};
+        bool rejected = false;
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion, index);
+            rejected = !EditorCoreObservation::Paste(editor, text, true);
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != partial[index] ||
+            !editor.AutoIndentEnabled() || (editor.Send(CanUndo) != 0) != (index != 0)) {
+            std::println(stderr, "Append step {} rejected={} bytes={}", index, rejected, editor.Send(GetLength));
+            stopped = false;
+        }
+        if (editor.Send(CanUndo)) editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo), "one Undo restores a partial append");
+    }
+    Require(stopped, "append stops and reports failures including both separator edits");
+}
+
 void CheckPasteAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     bool preserved = true;
@@ -757,6 +792,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckDocumentAllocation(frame);
     CheckSelectionAllocation(frame);
     CheckPasteAllocation(frame);
+    CheckAppendFailure(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {

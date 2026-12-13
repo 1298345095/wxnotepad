@@ -40,7 +40,7 @@ struct PrintSurface;
 
 // Original Edit.h::LineSelectionMode, including its built-in Visual Studio default.
 enum class LineSelectionMode { None, VisualStudio, Normal, OldVisualStudio };
-enum class StartupClipboardResult { Skipped, Imported, Failed };
+enum class StartupClipboardResult { Skipped, Imported, Failed, EditFailed };
 // Original Styles.h::LineHighlightMode.
 enum class LineHighlightMode { None, BackgroundColor, OutlineFrame };
 enum class BlockNavigation { Start, End, Previous, Next, PreviousSibling, NextSibling };

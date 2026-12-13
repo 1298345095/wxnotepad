@@ -2226,6 +2226,11 @@ msgstr "无法导出语法高亮设置"
 msgid "Could not finish cleaning up the document before saving."
 msgstr "保存前未能完成文档清理。"
 
+#. TRANSLATORS: Appending clipboard text failed, possibly after inserting part of it.
+#: src/app/main.cpp src/app/paste_board.cpp
+msgid "Could not finish inserting clipboard text."
+msgstr "未能完整插入剪贴板文字。"
+
 #. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
 #: src/app/dialogs/selection_warning.h
 msgid "Could not finish replacing text. Check the document before continuing."
@@ -2304,7 +2309,6 @@ msgstr "无法保留目标文件的权限。"
 msgid "Could not print \"%s\"."
 msgstr "无法打印“%s”。"
 
-#. TRANSLATORS: One-shot startup import failed after a native text offer; no document edit was made.
 #. TRANSLATORS: A continuous Paste Board native read failed; no edit was made.
 #: src/app/main.cpp src/app/paste_board.cpp
 msgid "Could not read clipboard text. The document was not changed."
