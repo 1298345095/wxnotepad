@@ -37,6 +37,30 @@ void Load(EditorControl& editor, std::string_view text) {
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 0, 0);
 }
+void CheckJoinedSeparators(EditorControl& editor, SearchSession& search) {
+    using enum Message;
+    for (const bool single : {true, false}) {
+        Load(editor, "a\rX\nb");
+        editor.Send(SetSel, 3, 2);
+        search.Configure({"X", "", {}, false});
+        const bool changed = single ? search.ReplaceOne().changed : search.ReplaceAll().changed;
+        Require(changed && Text(editor) == "a\r\nb", "replacement joins the surrounding CR and LF");
+        TestEditor::RequireSelection(&editor, 3, 3, "replacement leaves the caret after CRLF");
+        editor.Send(Undo);
+        TestEditor::RequireSelection(&editor, 3, 2, "Undo restores the selected match");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, 3, 3, "Redo keeps the caret after CRLF");
+    }
+    Load(editor, "a\rX\nb");
+    editor.Send(SetSel, 3, 2);
+    search.Configure({"X", R"(\nZ\r)", {.transformBackslashes = true}, false});
+    Require(search.ReplaceInSelection().changed && Text(editor) == "a\r\nZ\r\nb",
+            "replacement joins both outer separators");
+    TestEditor::RequireSelection(&editor, 4, 3, "reverse selection excludes both new CRLFs");
+    editor.Send(Undo);
+    editor.Send(Redo);
+    TestEditor::RequireSelection(&editor, 4, 3, "Redo keeps both endpoints outside CRLF");
+}
 void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
     using enum Message;
     for (const bool boost : {true, false}) {
@@ -346,6 +370,7 @@ public:
                 Require(search.ReplaceAll().count == 0 && editor->Send(Message::CanRedo),
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
+                CheckJoinedSeparators(*editor, search);
                 CheckNativeCaptures(*editor, search);
                 CheckNativeCaptureSave(*editor, search);
                 CheckEscapeForms(*editor, search);

@@ -3,6 +3,7 @@
 #include "search/find_text.h"
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/target_edit.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <cstdint>
@@ -140,7 +141,7 @@ void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd, 
     using enum Scintilla::Message;
     if (editor.Send(GetSelectionEnd) >= replacementEnd) return;
     const auto start = editor.Send(GetSelectionStart);
-    editor.Send(SetSel, reversed ? replacementEnd : start, reversed ? start : replacementEnd);
+    SetSelectionAfterEdit(editor, reversed ? replacementEnd : start, reversed ? start : replacementEnd);
 }
 
 class DeferredUndoAction {
@@ -149,7 +150,10 @@ public:
     DeferredUndoAction(const DeferredUndoAction&) = delete;
     DeferredUndoAction& operator=(const DeferredUndoAction&) = delete;
     ~DeferredUndoAction() {
-        if (started_) editor_.Send(Scintilla::Message::EndUndoAction);
+        if (started_) {
+            RepairJoinedLineEndings(editor_);
+            editor_.Send(Scintilla::Message::EndUndoAction);
+        }
     }
     void Begin() {
         if (!started_) {
@@ -478,14 +482,21 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         const auto revision = editor_.DocumentRevision();
         const auto replacement = ReplacementBytes();
         if (!replacement) return {false, std::nullopt, true};
-        const auto result = ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex());
+        // An ungrouped replacement records Redo at the old match start.
+        // After a CR that position can become the middle of a new CRLF.
+        DeferredUndoAction undo(editor_);
+        const bool afterCR = start > 0 && editor_.Send(GetCharAt, start - 1) == '\r';
+        const auto result =
+            ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex(), afterCR ? &undo : nullptr);
         if (!result)
             return {editor_.DocumentRevision() != revision, std::nullopt,
                     result.error() == ReplaceAllStatus::EditFailed};
         changesBytes = result->changed;
         if (changesBytes) after = editor_.Send(GetTargetEnd);
+        SetSelectionAfterEdit(editor_, after, after);
+    } else {
+        editor_.Send(SetSel, after, after);
     }
-    editor_.Send(SetSel, after, after);
     return {changesBytes, Find(SearchDirection::Forward)};
 }
 
