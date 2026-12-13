@@ -1569,7 +1569,27 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
         const core::UndoGroup undo(pdoc);
-        insert();
+        if (shape == PasteShape::line && sel.IsRectangular() && sel.Empty() && !pdoc->IsReadOnly() &&
+            pdoc->IsLineStartPosition(sel.MainCaret())) {
+            // InsertPasteShape collapses a line-start selection to one caret,
+            // or consumes virtual columns on an empty row. Shift the original
+            // carets by the actual insertion, including any supplied terminator.
+            const auto start = sel.MainCaret();
+            const auto before = pdoc->LengthNoExcept();
+            auto original = sel;
+            insert();
+            const auto length = pdoc->LengthNoExcept() - before;
+            sel = std::move(original);
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                auto& range = sel.Range(i);
+                if (range.caret.Position() >= start) {
+                    range.caret.Add(length);
+                    range.anchor.Add(length);
+                }
+            }
+        } else {
+            insert();
+        }
         if (!pdoc->IsReadOnly()) {
             RepairJoinedLineEndings(window_);
             if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) {
