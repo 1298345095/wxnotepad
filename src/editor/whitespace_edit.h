@@ -2,15 +2,15 @@
 
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
-#include <UniConversion.h>
+#include "editor/platform/utf8_scalar.h"
 #include <utility>
 
-// Tab stops and wrap widths count UTF-16 units. An ill-formed byte occupies one unit.
+// Match the original UTF-16 conversion for tab stops and wrapping while
+// leaving incomplete sequences intact in the source bytes.
 inline unsigned ConsumeUtf16Columns(std::string_view bytes, size_t& offset) {
-    using namespace Scintilla::Internal;
-    const auto width = UTF8Classify(bytes.substr(offset)) & UTF8MaskWidth;
-    offset += width;
-    return UTF16LengthFromUTF8ByteCount(width);
+    const auto scalar = WindowsUtf8::ReadScalar(bytes.substr(offset));
+    offset += scalar.consumed;
+    return scalar.value >= Scintilla::Internal::SUPPLEMENTAL_PLANE_FIRST ? 2 : 1;
 }
 
 // Collect ordered whitespace edits before touching the Scintilla buffer. Unchanged

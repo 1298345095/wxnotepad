@@ -116,7 +116,12 @@ void SelectionBoundaries(EditorFrame* frame, bool backwards) {
 void Conversions(EditorFrame* frame) {
     auto* editor = frame->Editor();
     // Literal results from the pinned EditSpacesToTabs/EditTabsToSpaces rules.
-    const std::array<ConversionFixture, 15> fixtures = {{
+    const std::array<ConversionFixture, 19> fixtures = {{
+        // Incomplete UTF-8 prefixes take one UTF-16 unit in the original conversion.
+        {"Tabify Selection", 4, "A\xe2\x82  Z", "A\xe2\x82\tZ"},
+        {"Untabify Selection", 4, "A\xe2\x82\tZ", "A\xe2\x82  Z"},
+        {"Tabify Selection", 4, "\xf0\x9f\x98   Z", "\xf0\x9f\x98\tZ"},
+        {"Untabify Selection", 4, "\xf0\x9f\x98\tZ", "\xf0\x9f\x98   Z"},
         {"Tabify Selection", 4, "A\xff  Z", "A\xff\tZ"},
         {"Untabify Selection", 4, "A\xff\tZ", "A\xff  Z"},
         {"Tabify Selection", 4, "abc d", "abc d"},
