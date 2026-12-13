@@ -100,6 +100,7 @@ public:
 
 private:
     void ConvertLineEndings(uintptr_t mode);
+    void SyncColumnCarets();
     bool TransposeAcrossMixedEndings();
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);

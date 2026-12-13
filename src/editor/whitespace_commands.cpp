@@ -100,23 +100,8 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         }
     }
     RepairJoinedLineEndings(editor, lines);
-    if (sel.selType == Scintilla::Internal::Selection::SelTypes::thin && editor.DocumentRevision() != revision) {
-        // Deletions move the individual carets but not the saved Thin corners.
-        // Different indents may leave carets that no single column can represent.
-        RunNativeOperation([&] {
-            auto actual = sel;
-            ThinRectangularRange();
-            bool matches = sel.Count() == actual.Count();
-            for (size_t i = 0; matches && i < sel.Count(); ++i)
-                matches = sel.Range(i) == actual.Range(i);
-            if (!matches) {
-                sel = std::move(actual);
-                sel.selType = Scintilla::Internal::Selection::SelTypes::stream;
-                sel.SetMoveExtends(false);
-            }
-            ContainerNeedsUpdate(Scintilla::Update::Selection);
-        });
-    }
+    if (sel.selType == Scintilla::Internal::Selection::SelTypes::thin && editor.DocumentRevision() != revision)
+        RunNativeOperation([this] { SyncColumnCarets(); });
     editor.Send(EndUndoAction);
 }
 
