@@ -213,6 +213,16 @@ private:
                         editor->Send(Message::StyleGetBack, SCE_PY_COMMENTLINE) == 0x896745,
                     "explicit custom colours override native fallbacks and remain inherited by token styles");
             Pixels(frame, "custom", 0x896745);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:-0.125", 1800);
+            const auto rounded = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            ApplyStyleText(*editor, SCE_PY_COMMENTLINE, "size:+-2", 1800);
+            const auto malformed = editor->Send(Message::StyleGetSizeFractional, SCE_PY_COMMENTLINE);
+            customized.codeStyle = "font:$(Code); size:+2";
+            const auto chooser = StyleFont(customized, customized.codeStyle, true, true).GetFractionalPointSize();
+            const auto rendered = DefaultStyleFont(customized, true).GetFractionalPointSize();
+            Require(rounded == 1787, "round a negative half hundredth away from zero before adding the base");
+            Require(malformed == rounded, "a second sign invalidates the size and preserves the inherited value");
+            Require(chooser == rendered, "a global relative size is applied once in both preview and chooser");
             PhpEmbeddedStyles(frame);
             TextArtAndRebolStyles(frame);
             result_ = 0;

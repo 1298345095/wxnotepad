@@ -504,16 +504,26 @@ void RelativeFontChooser(EditorFrame* frame) {
         }
         Require(edit.GetValue() == "size:+2; fore:#123456" && edit.HasFocus(),
                 "native font chooser Cancel preserves relative text and restores edit focus");
-        NativeFonts::Chooser accepted(frame, 20, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(), false,
-                                      {}, true);
-        NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
-        accepted.Verify();
+        {
+            NativeFonts::Chooser accepted(frame, 20, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(),
+                                          false, {}, true);
+            NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
+            accepted.Verify();
+        }
         Require(edit.GetValue().Contains("size:15") && edit.GetValue().Contains("fore:#123456") &&
                     edit.GetValue().Contains("bold") && edit.GetValue().Contains("italic"),
                 "accepted native font preserves color and serializes the chosen family/size/attributes");
         NativeSearch::Click(&dialog, wxID_APPLY);
         Require(frame->Editor()->Send(Message::StyleGetSizeFractional, SCE_C_COMMENT) == 1500,
                 "accepted native font takes effect through actual Preview");
+        Require(NativeDialogs::SelectTreeLabel(tree, "Default Text Style"), "global text font selectable");
+        edit.SetValue("font:$(Text); size:14; fore:#345678");
+        SelectStyle(tree, "Text File", "Default");
+        edit.SetValue("size:+2");
+        NativeFonts::Chooser text(frame, 16, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(), true,
+                                  wxColour(0x34, 0x56, 0x78), true);
+        NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
+        text.Verify();
         NativeSearch::Click(&dialog, wxID_CANCEL);
     };
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes..."));

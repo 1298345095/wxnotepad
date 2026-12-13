@@ -407,13 +407,15 @@ private:
     void ChooseFont() {
         const auto* selected = Selected();
         if (!selected || !selected->style) return;
-        const bool globalBase = selected->global && (wxString::FromUTF8(selected->style->key) == "Default Code Style" ||
-                                                     wxString::FromUTF8(selected->style->key) == "Default Text Style");
-        const auto initial =
-            StyleFont(settings_.fonts, edit_->GetValue(), settings_.fonts.Scheme(current_).useCode, globalBase);
+        const auto key = wxString::FromUTF8(selected->style->key);
+        const bool globalBase = selected->global && (key == "Default Code Style" || key == "Default Text Style");
+        const bool useCode = globalBase
+                                 ? key == "Default Code Style"
+                                 : settings_.fonts.Scheme(selected->global ? current_ : selected->language).useCode;
+        const auto initial = StyleFont(settings_.fonts, edit_->GetValue(), useCode, globalBase);
         wxFontData data;
         data.SetInitialFont(initial);
-        auto foreground = DefaultStyleForeground(settings_.fonts, settings_.fonts.Scheme(current_).useCode);
+        auto foreground = DefaultStyleForeground(settings_.fonts, useCode);
         foreground.SetRGB(StyleColour(edit_->GetValue(), "fore", foreground.GetRGB()));
         data.SetColour(foreground);
         data.EnableEffects(true);

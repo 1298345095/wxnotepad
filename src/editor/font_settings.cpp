@@ -101,15 +101,19 @@ std::optional<int> Size(const wxString& style, int base) {
     const auto text = Value(style, "size");
     auto bytes = text.utf8_string();
     std::string_view number(bytes);
-    if (number.starts_with('+')) number.remove_prefix(1);
+    if (number.starts_with('+')) {
+        number.remove_prefix(1);
+        if (number.starts_with('-')) return std::nullopt;
+    }
     float points = 0;
     const auto parsed = std::from_chars(number.data(), number.data() + number.size(), points);
     if (parsed.ec != std::errc{} || !std::isfinite(points)) return std::nullopt;
     const bool relative = text.StartsWith('+') || text.StartsWith('-');
-    // Keep the original 2pt floor and the core's integer size representation.
-    const double scaled = points * Scintilla::FontSizeMultiplier + (relative ? base : 0);
-    return static_cast<int>(std::clamp(std::round(scaled), static_cast<double>(MinimumFontSize),
-                                       static_cast<double>(std::numeric_limits<int>::max())));
+    // Style_StrGetFontSize rounds the signed offset before adding the base.
+    const double offset = std::round(points * Scintilla::FontSizeMultiplier);
+    const double scaled = offset + (relative ? base : 0);
+    return static_cast<int>(
+        std::clamp(scaled, static_cast<double>(MinimumFontSize), static_cast<double>(std::numeric_limits<int>::max())));
 }
 int Weight(const wxString& style, int fallback) {
     if (Attribute(style, "bold")) return BoldWeight;
@@ -181,17 +185,7 @@ const FontSettings& EditorControl::Fonts() const {
     return fontSettings_ ? *fontSettings_ : defaults;
 }
 wxFont DefaultStyleFont(const FontSettings& settings, bool code) {
-    const auto& style = code ? settings.codeStyle : settings.textStyle;
-    auto face = Family(style, settings, true);
-    if (face.empty()) face = CodeFamily();
-    wxFont font(wxFontInfo(11).FaceName(face));
-    font.SetFractionalPointSize(static_cast<double>(Size(style, BaseSize()).value_or(BaseSize())) /
-                                Scintilla::FontSizeMultiplier);
-    font.SetNumericWeight(Weight(style, NormalWeight));
-    font.SetStyle(Attribute(style, "italic") ? wxFONTSTYLE_ITALIC : wxFONTSTYLE_NORMAL);
-    font.SetUnderlined(Attribute(style, "underline"));
-    font.SetStrikethrough(Attribute(style, "strike"));
-    return font;
+    return StyleFont(settings, code ? settings.codeStyle : settings.textStyle, code, true);
 }
 wxColour DefaultStyleForeground(const FontSettings& settings, bool code) {
     auto colour = StyleSystemColour(wxSYS_COLOUR_WINDOWTEXT);
@@ -216,9 +210,17 @@ wxColour StyleSystemColour(wxSystemColour colour) {
 #endif
 }
 wxFont StyleFont(const FontSettings& settings, const wxString& style, bool code, bool globalBase) {
-    auto font = DefaultStyleFont(settings, code);
-    const auto base = static_cast<int>(std::lround(font.GetFractionalPointSize() * Scintilla::FontSizeMultiplier));
-    if (const auto face = Family(style, settings, globalBase); !face.empty()) font.SetFaceName(face);
+    const auto face = Family(style, settings, globalBase);
+    wxFont font;
+    int base;
+    if (globalBase) {
+        font = wxFont(wxFontInfo(11).FaceName(face.empty() ? CodeFamily() : face));
+        base = BaseSize();
+    } else {
+        font = DefaultStyleFont(settings, code);
+        base = static_cast<int>(std::lround(font.GetFractionalPointSize() * Scintilla::FontSizeMultiplier));
+        if (!face.empty()) font.SetFaceName(face);
+    }
     font.SetFractionalPointSize(static_cast<double>(Size(style, base).value_or(base)) / Scintilla::FontSizeMultiplier);
     font.SetNumericWeight(Weight(style, NormalWeight));
     font.SetStyle(Attribute(style, "italic") ? wxFONTSTYLE_ITALIC : wxFONTSTYLE_NORMAL);
