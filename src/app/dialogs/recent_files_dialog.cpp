@@ -12,8 +12,7 @@
 #include <wx/valtext.h>
 #include <wx/filefn.h>
 #include <wx/msgdlg.h>
-#include <algorithm>
-#include <limits>
+#include <cwchar>
 
 namespace {
 constexpr int DialogPaddingDip = 10;
@@ -102,8 +101,7 @@ std::optional<wxString> RecentFilesDialog::Choose() {
     const int choice = ShowModal();
     // Pinned FileMRUDlgProc applies options on destruction, even after Cancel.
     preferences_.saveRecentFiles = remember_->GetValue();
-    long capacity = 0;
-    if (!capacity_->GetValue().ToLong(&capacity) || capacity > std::numeric_limits<int>::max()) capacity = 0;
-    preferences_.maxRecentFiles = std::max(static_cast<int>(capacity), RecentFiles::MinimumCapacity);
+    const auto capacity = std::wcstoll(capacity_->GetValue().wc_str(), nullptr, 10);
+    preferences_.maxRecentFiles = RecentFiles::ClampCapacity(capacity);
     return choice == wxID_OK ? selectedPath_ : std::nullopt;
 }
