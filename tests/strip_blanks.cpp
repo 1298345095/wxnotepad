@@ -251,6 +251,28 @@ public:
                         "one Undo restores original mixed-EOL bytes and save point");
                 std::puts("PASS: whole-document trailing blanks and grouped history");
                 for (const bool leading : {false, true}) {
+                    for (const bool selected : {false, true}) {
+                        Set(editor, "a\r \nb", 2, selected ? 3 : 2);
+                        NativeSearch::Command(frame, Command(frame, leading));
+                        TestEditor::RequireSelection(editor, 3, 3, "cleanup leaves the caret outside a joined CRLF");
+                        editor->Send(Undo);
+                        editor->Send(Redo);
+                        TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret outside a joined CRLF");
+                    }
+                    Set(editor, "a\r \nb", 3, 0);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    TestEditor::RequireSelection(editor, 1, 0, "a reversed range stops before the joined CRLF");
+                    Set(editor, "a\r \nb", 2, 5);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    TestEditor::RequireSelection(editor, 3, 4, "a forward range starts after the joined CRLF");
+                    Set(editor, "a\r \nb");
+                    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+                    editor->Send(SetRectangularSelectionAnchor, 2);
+                    editor->Send(SetRectangularSelectionCaret, 5);
+                    NativeSearch::Command(frame, Command(frame, leading));
+                    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == 3 &&
+                                editor->Send(GetRectangularSelectionCaret) == 4,
+                            "the rectangular selection excludes a joined CRLF");
                     Set(editor, "A\r \t\n B \n C ");
                     NativeSearch::Command(frame, Command(frame, leading));
                     Require(TestEditor::Text(editor) == (leading ? "A\r\nB \nC " : "A\r\n B\n C"),

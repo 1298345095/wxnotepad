@@ -14,6 +14,37 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
     editor.Send(SetSel, anchor, caret);
 }
 
+void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount) {
+    using enum Scintilla::Message;
+    if (editor.Send(GetLineCount) >= previousLineCount) return;
+    // Removing the last character between CR and LF can leave an endpoint
+    // inside the new separator. Keep a caret at the next line start and
+    // shrink nonempty selections to avoid including an unselected newline.
+    const auto boundary = [&](intptr_t position, intptr_t other) {
+        if (position > 0 && editor.Send(GetCharAt, position - 1) == '\r' && editor.Send(GetCharAt, position) == '\n')
+            return position <= other ? position + 1 : position - 1;
+        return position;
+    };
+    if (editor.Send(SelectionIsRectangle)) {
+        const auto anchor = editor.Send(GetRectangularSelectionAnchor);
+        const auto caret = editor.Send(GetRectangularSelectionCaret);
+        const auto fixedAnchor = boundary(anchor, caret);
+        const auto fixedCaret = boundary(caret, anchor);
+        if (fixedAnchor != anchor) editor.Send(SetRectangularSelectionAnchor, fixedAnchor);
+        if (fixedCaret != caret) editor.Send(SetRectangularSelectionCaret, fixedCaret);
+        return;
+    }
+    const auto count = editor.Send(GetSelections);
+    for (intptr_t i = 0; i < count; ++i) {
+        const auto anchor = editor.Send(GetSelectionNAnchor, i);
+        const auto caret = editor.Send(GetSelectionNCaret, i);
+        const auto fixedAnchor = boundary(anchor, caret);
+        const auto fixedCaret = boundary(caret, anchor);
+        if (fixedAnchor != anchor) editor.Send(SetSelectionNAnchor, i, fixedAnchor);
+        if (fixedCaret != caret) editor.Send(SetSelectionNCaret, i, fixedCaret);
+    }
+}
+
 // Original Edit.cpp::EditReplaceRange; callers retain their own no-change rules.
 void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
                                           NativeByteRanges ranges) {
