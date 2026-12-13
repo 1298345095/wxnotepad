@@ -13,6 +13,7 @@
 #include <fstream>
 #include "settings/settings_store.h"
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -95,6 +96,34 @@ void History(EditorFrame* frame) {
             "undoing conversion restores both original carets");
     editor->Send(Redo);
     checkStarts();
+    for (const auto& [before, after, mode] : {std::tuple{"\n", "\r\n", "CRLF"},
+                                              {"\r", "\r\n", "CRLF"},
+                                              {"\n", "\r", "CR"},
+                                              {"\r", "\n", "LF"},
+                                              {"\r\n", "\n", "LF"},
+                                              {"\r\n", "\r", "CR"}}) {
+        for (const bool backwards : {false, true}) {
+            const auto original = std::string("a") + before + "b";
+            const auto converted = std::string("a") + after + "b";
+            Load(editor, original.c_str());
+            const auto end = static_cast<intptr_t>(original.size() - 1);
+            editor->Send(SetSel, backwards ? end : 1, backwards ? 1 : end);
+            Convert(frame, mode);
+            const auto newEnd = static_cast<intptr_t>(converted.size() - 1);
+            Require(NativeSearch::Text(editor) == converted && editor->Send(GetAnchor) == (backwards ? newEnd : 1) &&
+                        editor->Send(GetCurrentPos) == (backwards ? 1 : newEnd),
+                    "conversion preserves selection of the complete line ending in either direction");
+        }
+    }
+    Load(editor, "a\nb");
+    editor->Send(SetSel, 1, 1);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    Require(editor->Send(GetAnchor) == 1 && editor->Send(GetCurrentPos) == 1 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "conversion keeps a virtual caret relative to its original line end");
     const std::string source = "中文\r\nsecond\nthird\rlast";
     Load(editor, source.c_str());
     Convert(frame, "LF");
