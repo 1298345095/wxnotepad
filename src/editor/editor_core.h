@@ -95,6 +95,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);

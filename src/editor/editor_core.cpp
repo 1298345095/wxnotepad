@@ -457,13 +457,15 @@ uint64_t EditorControl::Core::SelectionRevision() const noexcept {
     return selectionRevision_;
 }
 
+std::string_view EditorControl::Core::SelectionSeparator() const noexcept {
+    // CopySelectionRange uses the configured separator even for thin selections.
+    if (sel.selType == core::Selection::SelTypes::rectangle || copySeparator.empty()) return pdoc->EOLString();
+    return copySeparator;
+}
+
 uint64_t EditorControl::Core::SelectionByteCount() const noexcept {
     if (sel.Empty()) return 0;
-    // CopySelectionRange joins rectangles with the document EOL and other ranges with the configured separator.
-    const auto separator = sel.selType == core::Selection::SelTypes::rectangle || copySeparator.empty()
-                               ? pdoc->EOLString()
-                               : std::string_view(copySeparator);
-    return static_cast<uint64_t>(sel.Length()) + static_cast<uint64_t>(sel.Count() - 1) * separator.size();
+    return static_cast<uint64_t>(sel.Length()) + static_cast<uint64_t>(sel.Count() - 1) * SelectionSeparator().size();
 }
 
 intptr_t EditorControl::Core::SelectionCharacterCount() {
@@ -1153,7 +1155,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
 
 std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
     const bool binary = format == SelectionFormat::Binary;
-    if (nativeCodePage) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary, nativeCodePage);
+    if (nativeCodePage) return NativeSelectedBytes(binary, nativeCodePage);
     core::SelectionText selected;
     selected.asBinary = binary;
     if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
@@ -1163,12 +1165,11 @@ std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCod
 void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
     // As in Editor::CopySelectionRange, sorting only reorders the returned pointers.
     const auto ranges = const_cast<core::Selection&>(sel).SortedRanges();
-    const bool separate = sel.IsRectangular() || ranges.size() > 1;
-    const std::string_view separator = sel.IsRectangular() || copySeparator.empty() ? pdoc->EOLString() : copySeparator;
+    const auto separator = SelectionSeparator();
     for (size_t index = 0; index < ranges.size(); ++index) {
         const auto start = ranges[index]->Start().Position();
         const auto end = ranges[index]->End().Position();
-        append(start, end, separate && index + 1 != ranges.size() ? separator : std::string_view{});
+        append(start, end, index + 1 != ranges.size() ? separator : std::string_view{});
     }
 }
 
@@ -1209,6 +1210,7 @@ NativeByteRanges EditorControl::Core::SelectedNativeRanges() {
 }
 
 std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<unsigned> codePage) {
+    if (sel.Empty()) return {};
     std::string result;
     const auto raw = nativeBytes_.Snapshot();
     ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
