@@ -1075,8 +1075,12 @@ void EditorControl::Core::ReserveSelectionReplacement() {
 void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
+    if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
+    ApplySwap(text, replacementLength);
+}
+
+void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
     const bool readOnly = pdoc->IsReadOnly();
-    if (!readOnly && PrepareCut(false) != CutStatus::Ready) return;
     // Rectangular endpoints span all rows, including when the main
     // selection is only the last row.
     auto caret = window_.Send(Message::GetCurrentPos);
@@ -1086,7 +1090,9 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     const core::UndoGroup group(pdoc);
     if (!readOnly) ClearSelection();
     SetLastXChosen();
-    window_.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    // Let the outer RunNativeOperation stop the swap before selecting
+    // unrelated bytes if insertion fails after the cut.
+    ScintillaBase::WndProc(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
     if (caret > anchor)
         caret = anchor + replacementLength;
     else
@@ -1135,6 +1141,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (!pdoc->IsReadOnly() && ClipboardSelectionProtected()) return false;
     const auto target = CaptureEditTarget();
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
+    // A forced caret Swap clears non-text formats, but a failed read
+    // of an advertised text offer must leave it available for retry.
+    if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected())) return false;
     // Clipboard reads may dispatch events. Group Swap only after reading,

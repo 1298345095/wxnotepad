@@ -2691,6 +2691,27 @@ void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& pee
             "a pending external offer must not make Paste Board import its own copy");
 }
 
+#ifdef __WXGTK__
+void CheckUnreadableSwap(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "seed", 2, 2);
+    Gesture(editor);
+    auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    char format[] = "UTF8_STRING";
+    const GtkTargetEntry target{format, 0, 0};
+    // Advertise text but fail to render it. A forced Swap with only
+    // non-text formats has different, intentional clearing behavior.
+    Require(gtk_clipboard_set_with_data(
+                clipboard, &target, 1, [](GtkClipboard*, GtkSelectionData*, guint, gpointer) {}, nullptr, nullptr),
+            "publish unreadable text");
+    Require(EditorClipboard::HasText() && !EditorClipboard::ReadPlainText(*editor), "text rendering failed");
+    editor->SwapClipboard();
+    Require(EditorClipboard::HasText() && Text(editor) == "seed" && !editor->Send(CanUndo),
+            "failed caret Swap keeps the unreadable offer available for retry");
+    gtk_clipboard_clear(clipboard);
+}
+#endif
+
 void CheckClipboardReadFailures(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string offer(2047, 'x');
@@ -3176,6 +3197,9 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
             CheckClipboardReadFailures(editor);
+#ifdef __WXGTK__
+            CheckUnreadableSwap(editor);
+#endif
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
 #endif

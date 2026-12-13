@@ -99,6 +99,7 @@ private:
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
     void ReserveSelectionReplacement();
+    void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;

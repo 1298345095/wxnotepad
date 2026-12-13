@@ -28,6 +28,10 @@ struct EditorCoreObservation {
             editor.core_->PasteText(text, std::nullopt, append ? Placement::AppendWithNewlines : Placement::Selection);
         });
     }
+    static bool ApplySwap(EditorControl& editor, const std::string& text) {
+        return editor.core_->RunNativeOperation(
+            [&] { editor.core_->ApplySwap(text, static_cast<intptr_t>(text.size())); });
+    }
     static void SetRaw(EditorControl& editor, NativeByteSnapshot raw) {
         editor.core_->SetInitialNativeBytes(std::move(raw));
     }
@@ -574,6 +578,26 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckSwapFailure(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    for (const bool reversed : {false, true}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "Aoldtail", reversed ? 4 : 1, reversed ? 1 : 4);
+        editor.Send(SetStatus, Ok);
+        bool rejected = false;
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            rejected = !EditorCoreObservation::ApplySwap(editor, "new");
+        }
+        Require(editor.Send(GetStatus) == BadAlloc && TestEditor::Text(&editor) == "Atail",
+                "Swap reports failed insertion after deleting the original selection");
+        Require(rejected && editor.Send(GetAnchor) == 1 && editor.Send(GetCurrentPos) == 1,
+                "failed Swap must not select unrelated text after the deletion");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "Aoldtail" && !editor.Send(CanUndo), "one Undo restores the partial Swap");
+    }
+}
+
 void CheckAppendFailure(EditorFrame* frame) {
     using enum Scintilla::Message;
     bool stopped = true;
@@ -828,6 +852,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckLineCutAllocation(frame);
     CheckPasteAllocation(frame);
     CheckAppendFailure(frame);
+    CheckSwapFailure(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {
