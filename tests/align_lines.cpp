@@ -415,6 +415,29 @@ void BufferBoundary(EditorControl* editor) {
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete && TestEditor::Text(editor) == wide &&
                 !editor->Send(CanUndo),
             "original failed UTF-16 conversion skips a line above 1024 units despite lower core columns");
+    // The incomplete prefix contributes one UTF-16 unit. Its following
+    // emoji, spaces and line break must still count toward the buffer limit.
+    const std::string fits = "\xe2\x82😀";
+    const auto oversized = std::string("\xe2") + std::string(1024, ' ');
+    const auto mixed = fits + std::string(1020, ' ') + "\n" + oversized;
+    TestEditor::ResetStream(editor, mixed.c_str(), static_cast<intptr_t>(mixed.size()), 0);
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete, "align short visible lines");
+    const auto actual = TestEditor::Text(editor);
+    if (actual != fits + "\n" + oversized)
+        std::println(stderr, "alignment first line bytes {}, second line bytes {}", actual.find('\n'),
+                     actual.size() - actual.find('\n') - 1);
+    Require(actual == fits + "\n" + oversized,
+            "align the 1024-unit line and skip the 1025-unit line without changing malformed bytes");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "Undo restores all bytes at both UTF-16 boundaries");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == actual, "Redo retains both UTF-16 boundary decisions");
+    const auto trailing = "a  b" + std::string(8192, ' ');
+    TestEditor::ResetStream(editor, trailing.c_str());
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete &&
+                TestEditor::Text(editor) == trailing && !editor->Send(CanUndo),
+            "a short visible line with oversized trailing blanks is skipped intact");
     const auto spaces = std::string(1100, ' ');
     TestEditor::ResetStream(editor, spaces.c_str());
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete && TestEditor::Text(editor).empty(),

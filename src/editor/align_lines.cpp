@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/whitespace_edit.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -10,8 +11,10 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
+constexpr intptr_t AlignmentBufferUnits = 1024;
+
 struct AlignmentColumns {
-    intptr_t minimumIndent = 1024;
+    intptr_t minimumIndent = AlignmentBufferUnits;
     intptr_t maximumColumn = 0;
 };
 
@@ -111,12 +114,17 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
         editor.Send(DeleteRange, start, lineEnd - start);
         return;
     }
+    // The original fixed UTF-16 input buffer includes line endings.
+    // Reject clearly oversized lines before copying long trailing blanks.
     const auto length = editor.Send(LineLength, line);
+    if (length > AlignmentBufferUnits * Scintilla::Internal::UTF8MaxBytes) return;
     const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, length));
     const std::string text(bytes ? bytes : "", static_cast<size_t>(length));
-    // The original fixed UTF-16 conversion fails for an overlong input,
-    // including line endings, even when its trimmed column fits.
-    if (Scintilla::Internal::UTF16Length(text) > 1024) return;
+    intptr_t units = 0;
+    for (size_t offset = 0; offset < text.size();) {
+        units += ConsumeUtf16Columns(text, offset);
+        if (units > AlignmentBufferUnits) return;
+    }
     const auto words = AlignmentWords(text);
     if (words.empty()) return;
     const bool nextLineBlank = mode == AlignmentMode::JustifyParagraph &&
@@ -149,7 +157,7 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     auto last = Send(Message::LineFromPosition, end);
     if (end <= Send(Message::PositionFromLine, last) && last - first >= 1) --last;
     const auto columns = MeasureLines(*this, first, last);
-    const auto result = columns.maximumColumn < 1024 ? Complete : LinesTooLong;
+    const auto result = columns.maximumColumn < AlignmentBufferUnits ? Complete : LinesTooLong;
     if (result == Complete) {
         Send(Message::BeginUndoAction);
         const auto replace = [this](NativeTextCopy aligned) {
