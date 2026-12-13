@@ -45,6 +45,42 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 }
 } // namespace
 
+bool EditorControl::Core::MoveNativeCharacter(Message message) {
+    using enum Message;
+    const bool right = message == CharRight || message == CharRightExtend;
+    if (!right && message != CharLeft && message != CharLeftExtend) return false;
+    if (sel.selType != core::Selection::SelTypes::stream || !window_.nativeBufferCodePage_ ||
+        *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
+        return false;
+
+    // Editor::HorizontalMove and SelectionMove at 89b8b36. Only replace the
+    // UTF-8 step inside marked text. Keep core selection and virtual-space rules.
+    if (ac.Active()) AutoCompleteCancel();
+    if (sel.MoveExtends()) message = right ? CharRightExtend : CharLeftExtend;
+    const bool extend = message == CharRightExtend || message == CharLeftExtend;
+    InvalidateWholeSelection();
+    if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
+    for (size_t index = 0; index < sel.Count(); ++index) {
+        auto& range = sel.Range(index);
+        const auto from = range.caret.Position();
+        const auto next = PositionMove(message, range.caret).Position();
+        if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
+            !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
+            RangeContainsProtected(next - 1, next + 1)) {
+            range = SelectionMove(message, index);
+            continue;
+        }
+        const core::SelectionPosition caret(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
+        range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
+        if (extend) sel.TrimOtherSelections(index, range);
+    }
+    sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
 intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, intptr_t lParam) {
     const auto raw = RawNativeBytes();
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
