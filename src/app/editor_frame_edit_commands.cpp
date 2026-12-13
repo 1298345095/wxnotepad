@@ -887,8 +887,9 @@ void EditorFrame::UpdateTimestamps() {
     request.options.boostRegex = false;
     request.options.legacyRegex = true;
     timestamps.Configure(std::move(request));
-    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty) ? timestamps.ReplaceAll()
-                                                                             : timestamps.ReplaceInSelection();
+    const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty)
+                            ? timestamps.ReplaceAll()
+                            : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
     if (result.status == ReplaceAllStatus::RectangularSelection) {
         ShowReplaceSelectionWarning(this);
     } else if (result.count) {

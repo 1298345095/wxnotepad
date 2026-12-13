@@ -428,15 +428,15 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
 }
 
 ReplaceAllResult SearchSession::ReplaceAll() {
-    return ReplaceRange(false);
+    return ReplaceRange(false, SelectionRepair::PreserveDirection);
 }
 
-ReplaceAllResult SearchSession::ReplaceInSelection() {
+ReplaceAllResult SearchSession::ReplaceInSelection(SelectionRepair repair) {
     if (editor_.Send(Scintilla::Message::SelectionIsRectangle)) return {ReplaceAllStatus::RectangularSelection};
-    return ReplaceRange(true);
+    return ReplaceRange(true, repair);
 }
 
-ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
+ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair repair) {
     using enum Scintilla::Message;
     if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
@@ -450,6 +450,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
+    bool changed = false;
     editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
     {
         DeferredUndoAction undo(editor_);
@@ -479,7 +480,13 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
             const bool advanceByLine = regexStartOfLine && (matchLength != 0 || !mayHaveAlternatives);
             if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
-        if (inSelection && count) RepairReplacementSelection(editor_, replacementEnd, reversed);
-        return {ReplaceAllStatus::Completed, count, undo.Started()};
+        changed = undo.Started();
+        if (inSelection && count && repair == SelectionRepair::PreserveDirection)
+            RepairReplacementSelection(editor_, replacementEnd, reversed);
     }
+    // Update Timestamps uses the live endpoints after closing the undo group.
+    // A fully replaced marker then selects forward, but Redo restores the collapsed caret.
+    if (inSelection && count && repair == SelectionRepair::AfterUndoGroup)
+        RepairReplacementSelection(editor_, replacementEnd, editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos));
+    return {ReplaceAllStatus::Completed, count, changed};
 }

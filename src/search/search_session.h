@@ -87,7 +87,8 @@ public:
     ReplaceOneResult ReplaceOne();
     ReplaceOneResult ReplaceNext();
     ReplaceAllResult ReplaceAll();
-    ReplaceAllResult ReplaceInSelection();
+    enum class SelectionRepair { PreserveDirection, AfterUndoGroup };
+    ReplaceAllResult ReplaceInSelection(SelectionRepair repair = SelectionRepair::PreserveDirection);
 
 private:
     EditorControl& editor_;
@@ -106,5 +107,5 @@ private:
     void SelectMatch(const FindResult& match);
     FindResult FindTarget(intptr_t start, SearchDirection direction, bool allowWrap);
     ReplaceOneResult ReplaceOne(bool applyReplacement);
-    ReplaceAllResult ReplaceRange(bool inSelection);
+    ReplaceAllResult ReplaceRange(bool inSelection, SelectionRepair repair);
 };
