@@ -295,6 +295,8 @@ class Collector final {
         const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit + 1, wordEnd)}, pWord};
         size_t copied;
         if (NativeByteRuns::Intersects(*raw_, iPosFind, tr.chrg.cpMax)) {
+            // A byte match can start inside a native character (e.g. GBK 81 61).
+            if (editor_.IsNativeTrailByte(iPosFind)) return;
             // Popup text and accepted candidates are UTF-8, even for native documents.
             const auto text = editor_.RangeUtf8(iPosFind, tr.chrg.cpMax);
             if (text.empty()) return;
@@ -629,9 +631,9 @@ public:
         if (iStartWordPos == iCurrentPos) {
             return false;
         }
-        // AutoCShow uses the same byte count for matching and replacing the
-        // prefix. A native run can have a different length and meaning in UTF-8.
-        if (NativeByteRuns::Intersects(*raw_, iStartWordPos, iCurrentPos)) return false;
+        // A standalone ASCII byte can retain a native mark after its lead
+        // was deleted. Never replace a prefix that starts inside a pair.
+        if (editor_.IsNativeTrailByte(iStartWordPos)) return false;
 
         PrepareStyles(iCurrentPos);
 
@@ -655,6 +657,11 @@ public:
         const Sci_TextRangeFull tr = {{iStartWordPos, iCurrentPos}, pRoot.data()};
         Call(Message::GetTextRangeFull, 0, &tr);
         iRootLen = static_cast<int>(strlen(pRoot.data()));
+        // AutoCShow uses the same byte count for matching and replacement.
+        // Non-ASCII native bytes can change both length and meaning in UTF-8.
+        if (NativeByteRuns::Intersects(*raw_, iStartWordPos, iCurrentPos) &&
+            std::any_of(pRoot.data(), pRoot.data() + iRootLen, [](unsigned char byte) { return byte >= 0x80; }))
+            return false;
 
         bool bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0 ||
                             (pRoot[0] >= '0' && pRoot[0] <= '9'); // number
