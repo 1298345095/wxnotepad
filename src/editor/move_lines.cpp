@@ -91,6 +91,10 @@ void EditorControl::MoveLines(bool upwards) {
         SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
+        // MoveSelectedLines copies only the main block, but its ClearSelection
+        // deletes every active range. Keep the full selection in the undo group.
+        if (Send(Message::GetSelections) > 1 && !Send(Message::SelectionIsRectangle))
+            Send(Message::SetSel, anchor, caret);
         auto& mode = core_->pdoc->eolMode;
         wxON_BLOCK_EXIT_SET(mode, mode);
         if (!PrepareLineMove(*this, first, last, upwards, mode)) return;
