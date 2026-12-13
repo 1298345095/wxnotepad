@@ -130,7 +130,7 @@ public:
     bool StripFirstCharacter();
     bool StripLastCharacter();
     // The original duplicate-line caller uses (true, true) inside its own undo action.
-    void PadWithSpaces(bool skipEmpty = false, bool noUndoGroup = false);
+    bool PadWithSpaces(bool skipEmpty = false, bool noUndoGroup = false);
     void JoinLines();
     void SplitLines();
     bool WrapToColumn(int column);

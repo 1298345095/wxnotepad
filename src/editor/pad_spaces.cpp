@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 #include <string>
 
@@ -70,12 +71,12 @@ struct PaddingSelection {
 };
 } // namespace
 
-void EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
+bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
     // EditPadWithSpaces, Notepad4 89b8b36; see licenses/Notepad4.txt.
     const PaddingSelection selection(*this);
 
     const std::string padding(static_cast<size_t>(selection.maxColumn), ' ');
-    if (!noUndoGroup) Send(Message::BeginUndoAction);
+    const TargetEditGroup group(*this, !noUndoGroup);
     for (auto line = selection.firstLine; line <= selection.lastLine; ++line) {
         const auto selectedEnd = Send(Message::GetLineSelEndPosition, line);
         if (selection.rectangular && selectedEnd < 0) continue;
@@ -83,11 +84,9 @@ void EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
         if (selection.rectangular && end > selectedEnd) continue;
         if (skipEmpty && Send(Message::PositionFromLine, line) >= end) continue;
         const auto length = selection.maxColumn - Send(Message::GetColumn, end, line);
-        Send(Message::SetTargetStart, end);
-        Send(Message::SetTargetEnd, end);
-        Send(Message::ReplaceTarget, length, reinterpret_cast<intptr_t>(padding.data()));
+        if (!group.Insert(end, std::string_view(padding).substr(0, static_cast<size_t>(length)))) return false;
     }
 
     selection.Restore(*this);
-    if (!noUndoGroup) Send(Message::EndUndoAction);
+    return true;
 }

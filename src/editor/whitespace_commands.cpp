@@ -44,8 +44,14 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         }
         editor.Send(SetTargetStart, find.chrgText.cpMin);
         editor.Send(SetTargetEnd, find.chrgText.cpMax);
-        const auto inserted = editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
-        find.chrg.cpMin = find.chrgText.cpMin + inserted;
+        const auto revision = editor.DocumentRevision();
+        editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
+        // Both a rejected edit and a successful deletion return zero.
+        if (editor.DocumentRevision() == revision) {
+            editor.Send(EndUndoAction);
+            return;
+        }
+        find.chrg.cpMin = find.chrgText.cpMin;
         find.chrg.cpMax += find.chrg.cpMin - find.chrgText.cpMax;
         if (leading && find.chrg.cpMin != find.chrg.cpMax) {
             if (const auto line = editor.Send(LineFromPosition, find.chrg.cpMin);
@@ -116,7 +122,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             if (merge) --blanks;
             const auto start = Send(Message::PositionFromLine, line);
             const auto end = Send(Message::PositionFromLine, line + blanks);
-            Send(Message::DeleteRange, start, end - start);
+            if (!DeleteBlanks(*this, start, end)) break;
             if (merge) ++line;
             lastLine -= blanks;
         }

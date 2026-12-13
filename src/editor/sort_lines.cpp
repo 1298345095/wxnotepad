@@ -2,6 +2,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
+#include "editor/target_edit.h"
 #include "UniConversion.h"
 #include <ScintillaTypes.h>
 #include <algorithm>
@@ -234,8 +235,8 @@ void EditorControl::SortLines(unsigned options) {
     }
     if (lastLine - firstLine + 1 < 2) return;
 
-    Send(Message::BeginUndoAction);
-    if (rectangular) PadWithSpaces(!(options & SortOption::Shuffle), true);
+    const TargetEditGroup group(*this);
+    if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
     const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
     const auto column = rectangular ? std::min(caretColumn, anchorColumn) : caretColumn;
@@ -256,12 +257,13 @@ void EditorControl::SortLines(unsigned options) {
         output.resize(output.size() - eol.size());
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
+    const auto revision = DocumentRevision();
     ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+    if (DocumentRevision() == revision && !Send(Message::GetReadOnly)) return;
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         Send(Message::SetSel, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
         RestoreSortRectangle(*this, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
     }
-    Send(Message::EndUndoAction);
 }

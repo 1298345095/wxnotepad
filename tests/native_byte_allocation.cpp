@@ -322,19 +322,31 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
 }
 
 void CheckRejectedCommands(EditorControl& editor) {
-    const std::string original = "1 \\alpha\nB\né é é é é é";
-    const NativeByteRanges raw{{11, 13}, {14, 16}, {17, 19}, {20, 22}, {23, 25}, {26, 28}};
+    std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n";
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(original.size());
+        original += "é ";
+        raw.push_back({start, start + 2});
+    }
     bool retained = true;
-    const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke) {
+    const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke,
+                           bool rectangle = false) {
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
         editor.Send(SetSel, anchor, caret);
+        if (rectangle) {
+            editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+            editor.Send(SetRectangularSelectionAnchor, anchor);
+            editor.Send(SetRectangularSelectionCaret, caret);
+        }
         RejectAllocation(&editor, raw.size() + 1, invoke);
         Require(!editor.Send(GetUndoSequence), "a failed command closes its undo group");
         if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
-            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor ||
-            editor.Send(GetCurrentPos) != caret) {
+            *editor.RawNativeBytes() != raw || bool(editor.Send(SelectionIsRectangle)) != rectangle ||
+            editor.Send(rectangle ? GetRectangularSelectionAnchor : GetAnchor) != anchor ||
+            editor.Send(rectangle ? GetRectangularSelectionCaret : GetCurrentPos) != caret) {
             std::fprintf(stderr, "Rejected %s: bytes=%lld anchor=%lld caret=%lld\n", command,
                          static_cast<long long>(editor.Send(GetLength)), static_cast<long long>(editor.Send(GetAnchor)),
                          static_cast<long long>(editor.Send(GetCurrentPos)));
@@ -345,6 +357,16 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("line modification", 10, 0, [&] { editor.ModifyLines("[", "]", false); });
     check("number conversion", 1, 0, [&] { editor.ConvertNumberRadix(16); });
     check("LaTeX completion", 8, 8, [&] { CompleteLatex(editor); });
+    const auto first = static_cast<intptr_t>(original.find("  b"));
+    const auto last = static_cast<intptr_t>(original.find("d\n"));
+    check("strip leading", first, last, [&] { editor.StripLeadingBlanks(); });
+    check("strip trailing", last, first, [&] { editor.StripTrailingBlanks(); });
+    check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });
+    check("merge blank lines", first, last + 1, [&] { editor.RemoveBlankLines(true); });
+    check("padding", first + 1, last, [&] { editor.PadWithSpaces(); });
+    check("sort", first + 1, last, [&] { editor.SortLines(); });
+    check("sort rectangle", first, first + 11, [&] { editor.SortLines(); }, true);
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
     Require(retained, "rejected edits stop before applying later text or moving the selection");
 }
 

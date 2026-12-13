@@ -68,7 +68,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
-    const LineInsertionGroup group(*this);
+    const TargetEditGroup group(*this);
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);

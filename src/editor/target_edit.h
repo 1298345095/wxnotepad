@@ -6,14 +6,16 @@
 // Delimiter and line commands repair selections even on read-only documents.
 // A failed writable insertion must stop the command before it uses offsets
 // calculated for text that was never inserted.
-class LineInsertionGroup final {
+class TargetEditGroup final {
 public:
-    explicit LineInsertionGroup(EditorControl& editor) : editor_(editor) {
-        editor_.Send(Scintilla::Message::BeginUndoAction);
+    explicit TargetEditGroup(EditorControl& editor, bool manageUndo = true) : editor_(editor), manageUndo_(manageUndo) {
+        if (manageUndo_) editor_.Send(Scintilla::Message::BeginUndoAction);
     }
-    ~LineInsertionGroup() { editor_.Send(Scintilla::Message::EndUndoAction); }
-    LineInsertionGroup(const LineInsertionGroup&) = delete;
-    LineInsertionGroup& operator=(const LineInsertionGroup&) = delete;
+    ~TargetEditGroup() {
+        if (manageUndo_) editor_.Send(Scintilla::Message::EndUndoAction);
+    }
+    TargetEditGroup(const TargetEditGroup&) = delete;
+    TargetEditGroup& operator=(const TargetEditGroup&) = delete;
 
     bool Insert(intptr_t position, std::string_view text) const {
         using enum Scintilla::Message;
@@ -24,4 +26,5 @@ public:
 
 private:
     EditorControl& editor_;
+    const bool manageUndo_;
 };

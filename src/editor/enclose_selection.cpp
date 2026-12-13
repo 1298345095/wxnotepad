@@ -23,7 +23,7 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     const auto prefix = EnclosureBytes(before, mode);
     const auto suffix = EnclosureBytes(after, mode);
     const auto length = static_cast<intptr_t>(prefix.size());
-    const LineInsertionGroup group(*this);
+    const TargetEditGroup group(*this);
     if (!prefix.empty() && !group.Insert(start, prefix)) return true;
     if (!suffix.empty() && !group.Insert(end + length, suffix)) return true;
     if (start == end) {
