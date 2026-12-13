@@ -103,6 +103,8 @@ void SelectionExamples(EditorFrame* frame, EditorControl* editor, wxTextCtrl* qu
     example("abZ", 0, 2, "bZ|b", "X", true, "abZ", 0, 0, 2);
     example("abZ", 0, 2, "(?=Z)", "_", true, "ab_Z", 1, 0, 3);
     example("中中Z", 0, 6, "(?=中)", "_", true, "_中_中Z", 2, 1, 8);
+    example("中中中", 6, 0, "^z|(?=中)", "", true, "中中中", 3, 0, 6);
+    example("a中中Z", 7, 0, "^z|(?=中)", "_", true, "a_中_中Z", 2, 0, 9);
     example("a\nb\nz", 0, 4, "^", "", true, "a\nb\nz", 3, 0, 4);
     example("a\nb\nz", 0, 4, "^", ">", true, ">a\n>b\n>z", 3, 1, 7);
     example("one one", 0, 3, "one", "one", false, "one one", 1, 0, 3);

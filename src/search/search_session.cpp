@@ -110,16 +110,17 @@ struct MatchRange {
     intptr_t end;
 };
 
-bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool regexStartOfLine) {
+bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine) {
     using enum Scintilla::Message;
     if (cursor.position == cursor.limit) return false;
-    if (match.start == match.end && !regexStartOfLine) cursor.position = editor.Send(PositionAfter, cursor.position);
-    // Keep the original special handling for patterns whose first byte is '^'.
-    if (regexStartOfLine) {
+    if (advanceByLine) {
         if (const auto line = editor.Send(LineFromPosition, cursor.position);
             editor.Send(PositionFromLine, line) == cursor.position)
             cursor.position = editor.Send(PositionFromLine, line + 1);
-        if (cursor.position == cursor.limit) return false;
+        return cursor.position != cursor.limit;
+    }
+    if (match.start == match.end) {
+        cursor.position = editor.Send(PositionAfter, cursor.position);
     }
     return true;
 }
@@ -431,6 +432,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     bool editing = false;
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query.starts_with('^');
+    const bool mayHaveAlternatives = regexStartOfLine && query.contains('|');
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
@@ -458,7 +460,10 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
             cursor.position = match.start + result->length;
             ++count;
             replacementEnd = cursor.position;
-            if (!AdvanceReplacement(editor_, cursor, match, regexStartOfLine)) break;
+            // An empty alternative in ^z|(?=a) can repeat mid-line. Advance one character
+            // for possible empty alternatives, keeping the original line rule for deletions.
+            const bool advanceByLine = regexStartOfLine && (matchLength != 0 || !mayHaveAlternatives);
+            if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
         editing = undo.Started();
     }

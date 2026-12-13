@@ -132,6 +132,10 @@ void EmptyMatches(const FindControls& find) {
     Load(editor, "one one\none", 7, 4);
     find.Select("(?=one)", 3);
     Selections(editor, {{7, 4}}, 0);
+    editor->Send(Message::SetSel, 0, 3);
+    NativePaint::Complete(editor);
+    Require(editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 8),
+            "zero-width Select All leaves the next manual selection free to mark occurrences");
     Load(editor, "a\nb\n", 2, 3);
     find.Select("^", 2);
     Selections(editor, {{2, 3}}, 0);

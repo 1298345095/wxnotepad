@@ -268,10 +268,12 @@ void OccurrenceMarking::Continue() {
     size_t index = 0;
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
+        if (index && (flags_ & SelectMatches)) ignoreSelectionUpdate_ = true;
         MarkRanges(editor_, ranges, index, flags_, firstSelection_, bookmarkLine_);
         index = 0;
     };
-    while (position < limit && std::chrono::duration<double, std::milli>(Clock::now() - begin).count() < TimeSlot) {
+    // Even an empty document needs one search to validate regexes and match empty assertions.
+    do {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
         const auto found = editor_.Send(Message::FindTextFull, flags_, reinterpret_cast<intptr_t>(&find));
         if (found < 0) {
@@ -292,9 +294,8 @@ void OccurrenceMarking::Continue() {
             if (index == ranges.size()) mark();
         }
         position = find.chrgText.cpMax;
-    }
+    } while (position < limit && std::chrono::duration<double, std::milli>(Clock::now() - begin).count() < TimeSlot);
     mark();
-    ignoreSelectionUpdate_ = matchCount_ && (flags_ & SelectMatches);
     stop = std::max(stop, position);
     pending_ = stop < length;
     if (pending_) {

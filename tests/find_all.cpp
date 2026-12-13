@@ -238,6 +238,13 @@ public:
                 Require(result->GetLabel().empty() && editor->Send(Message::MarkerNext, 0, 1) == -1 && !marked(0),
                         "document replacement clears count, marks and bookmarks");
                 Toggle(regex, true);
+                query->SetValue("(");
+                run();
+                Require(result->GetLabel() == "Invalid regular expression",
+                        "Find All validates a regex even when the document is empty");
+                query->SetValue(R"(\A\z)");
+                run();
+                Require(result->GetLabel() == "1 match", "Find All counts an empty-document assertion once");
                 query->SetValue("$");
                 run();
                 Require(result->GetLabel() == "1 match", "original dollar anchor counts an empty document");
