@@ -130,7 +130,7 @@ void OccurrenceMarking::Reset(unsigned flags, std::string text, KeepMarks keep) 
     documentRevision_ = editor_.DocumentRevision();
     firstSelection_ = true;
     pending_ = false;
-    ignoreSelectionUpdate_ = false;
+    ignoredSelection_.reset();
     incrementSize_ = 1;
     duration_ = 64;
     matchCount_ = 0;
@@ -157,6 +157,10 @@ void OccurrenceMarking::SetOptions(int options) {
         Clear();
 }
 
+void OccurrenceMarking::IgnoreCurrentSelectionUpdate() {
+    ignoredSelection_ = IgnoredSelection{editor_.SelectionRevision(), editor_.Send(Message::GetSelections)};
+}
+
 void OccurrenceMarking::Update(Scintilla::Update updated) {
     using enum Scintilla::Update;
     // The pinned core reports edits as Text, including appends that leave
@@ -164,10 +168,12 @@ void OccurrenceMarking::Update(Scintilla::Update updated) {
     const bool changed = Scintilla::FlagSet(updated, Text | Content);
     if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
     if (Scintilla::FlagSet(updated, Selection)) {
-        if (ignoreSelectionUpdate_) {
-            ignoreSelectionUpdate_ = false;
+        // Selection notifications can be coalesced. A later manual selection
+        // may also retain the main range while dropping the other matches.
+        if (const auto ignored = std::exchange(ignoredSelection_, std::nullopt);
+            ignored && ignored->revision == editor_.SelectionRevision() &&
+            ignored->count == editor_.Send(Message::GetSelections))
             return;
-        }
         if (!(options_ & MarkOccurrenceOption_Enabled)) return;
         if (!editor_.Send(Message::GetSelectionEmpty)) {
             MarkSelection(changed);
@@ -282,8 +288,8 @@ void OccurrenceMarking::Continue() {
     size_t index = 0;
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
-        if (index && (flags_ & SelectMatches)) ignoreSelectionUpdate_ = true;
         MarkRanges(editor_, ranges, index, flags_, firstSelection_, bookmarkLine_);
+        if (index && (flags_ & SelectMatches)) IgnoreCurrentSelectionUpdate();
         index = 0;
     };
     // Even an empty document needs one search to validate regexes and match empty assertions.

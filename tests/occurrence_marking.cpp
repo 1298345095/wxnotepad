@@ -215,6 +215,14 @@ public:
                     editor->Send(SetSel, anchor, caret);
                     NativePaint::Complete(editor);
                 };
+                load("one\ntwo one two", 0, 3);
+                editor->Send(Message::MarkerAdd, 1, 0);
+                editor->GoToBookmark(true);
+                editor->Send(Message::SetSel, 4, 7);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{4, 7}, {12, 15}},
+                       "a selection made before the bookmark jump is painted updates the needle");
+                editor->Send(Message::MarkerDeleteAll, 0);
                 load("one two", 0, 3);
                 editor->Send(Message::AppendText, 4, reinterpret_cast<intptr_t>(" one"));
                 editor->FlushPendingUIUpdate();

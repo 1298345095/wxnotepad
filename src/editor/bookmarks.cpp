@@ -21,9 +21,9 @@ void EditorControl::GoToBookmark(bool forwards) {
     auto target = Send(message, forwards ? line + 1 : line - 1, EditorMarker::BookmarkMask);
     if (target < 0) target = Send(message, forwards ? 0 : Send(Message::GetLineCount), EditorMarker::BookmarkMask);
     if (target < 0) return;
-    Occurrences().IgnoreNextSelectionUpdate();
     Send(Message::EnsureVisible, target);
     Send(Message::GotoLine, target);
+    Occurrences().IgnoreCurrentSelectionUpdate();
     Send(Message::SetYCaretPolicy,
          static_cast<uintptr_t>(std::to_underlying(Slop)) | static_cast<uintptr_t>(std::to_underlying(Strict)) |
              static_cast<uintptr_t>(std::to_underlying(Even)),

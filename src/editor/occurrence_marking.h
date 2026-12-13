@@ -16,7 +16,7 @@ public:
     ~OccurrenceMarking() override;
     int Options() const { return options_; }
     void SetOptions(int options);
-    void IgnoreNextSelectionUpdate() { ignoreSelectionUpdate_ = true; }
+    void IgnoreCurrentSelectionUpdate();
     void Update(Scintilla::Update updated);
     void Clear();
     void Stop();
@@ -39,7 +39,11 @@ private:
     bool bookmarkForFindAll_ = false;
     bool pending_ = false;
     bool firstSelection_ = true;
-    bool ignoreSelectionUpdate_ = false;
+    struct IgnoredSelection {
+        uint64_t revision;
+        intptr_t count;
+    };
+    std::optional<IgnoredSelection> ignoredSelection_;
     int incrementSize_ = 1;
     double duration_ = 64;
     enum class KeepMarks { None, Indicators, All };

@@ -125,6 +125,19 @@ void MatchOptions(const FindControls& find) {
     find.Select(wxString::FromUTF8("\U00010428"), 1);
     Selections(editor, {{5, 9}}, 0);
     find.Toggle("Match case", false);
+    Load(editor, "cat dog cat dog");
+    SearchSession search(*editor);
+    search.Configure({"cat"});
+    Require(search.FindAll(true).count == 2, "select both matches before the next UI update");
+    editor->Send(Message::SetSel, 4, 7);
+    editor->FlushPendingUIUpdate();
+    Require(!search.MatchCount() && editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 12),
+            "a manual selection supersedes an unpainted Select All result");
+    Require(search.FindAll(true).count == 2, "select the matches again");
+    editor->Send(Message::DropSelectionN, 0);
+    editor->FlushPendingUIUpdate();
+    Require(!search.MatchCount() && editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 0),
+            "dropping another selection keeps the main range but restores automatic marking");
     Load(editor, "aaa");
     find.Select("a", 3);
     Selections(editor, {{0, 1}, {1, 2}, {2, 3}}, 2);
