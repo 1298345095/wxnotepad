@@ -25,6 +25,14 @@ void WholeLines(EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\r \n\nB", 2, 2);
+    editor->SelectLines();
+    Menu(frame, false);
+    Require(TestEditor::Text(editor) == "A\r\n\nB", "removal keeps the unselected empty line after a CR");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "A\r \n\nB" && !editor->Send(CanUndo), "undo restores the selected blanks");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "A\r\n\nB", "redo preserves the following empty line");
     for (const bool merge : {false, true}) {
         for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 3}, std::pair{3, 2}}) {
             constexpr auto before = "A\n\n\nB\n\n\nC";

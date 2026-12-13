@@ -107,7 +107,8 @@ bool EditorControl::RemoveBlankLines(bool merge) {
 
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
-    if (selectionStart == selectionEnd && !IsWholeLineSelection(*this)) {
+    const bool wholeLines = IsWholeLineSelection(*this);
+    if (selectionStart == selectionEnd && !wholeLines) {
         selectionStart = 0;
         selectionEnd = Send(Message::GetLength);
     }
@@ -129,12 +130,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             if (merge) --blanks;
             const auto start = Send(Message::PositionFromLine, line);
             auto end = Send(Message::PositionFromLine, line + blanks);
-            // If the retained empty line starts with LF, a preceding CR
-            // would swallow it and shift the selection limit by one line.
-            // Keep the preceding LF to complete that CRLF instead.
-            if (merge && start > 0 && Send(Message::GetCharAt, start - 1) == '\r' &&
-                Send(Message::GetCharAt, end) == '\n')
-                --end;
+            if (merge || wholeLines) end = LineDeletionEnd(*this, start, end);
             if (!DeleteTextRange(*this, start, end)) break;
             if (merge) ++line;
             lastLine -= blanks;
