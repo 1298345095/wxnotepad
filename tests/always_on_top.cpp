@@ -233,6 +233,21 @@ void Check(EditorFrame* frame) {
         editor->Send(InsertText, 3, reinterpret_cast<intptr_t>("!"));
         editor->Send(SetSel, 9, 2);
         const auto text = TestEditor::Text(editor);
+        const auto geometryReady = [frame] {
+#ifdef __WXGTK__
+            auto* native = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
+            GdkRectangle outer{};
+            gdk_window_get_frame_extents(native, &outer);
+            return !frame->InitialWindowPositionPending() &&
+                   frame->GetRect() == wxRect(outer.x, outer.y, outer.width, outer.height);
+#else
+            return true;
+#endif
+        };
+#ifdef __WXGTK__
+        // A queued X11 configure can still replace the first toolbar allocation.
+        NativePaint::Complete(editor, geometryReady);
+#endif
         const auto bounds = frame->GetRect();
         const auto verifyDocument = [&] {
             Require(TestEditor::Text(editor) == text && editor->Send(GetAnchor) == 9 &&
@@ -260,16 +275,9 @@ void Check(EditorFrame* frame) {
             peer->Raise();
 #endif
             Await(
-                [frame, peer, active] {
+                [frame, peer, active, &geometryReady] {
                     if (AbovePeer(frame, peer) != active) return false;
-#ifdef __WXGTK__
-                    auto* native = gtk_widget_get_window(GTK_WIDGET(frame->GetHandle()));
-                    GdkRectangle outer{};
-                    gdk_window_get_frame_extents(native, &outer);
-                    return frame->GetRect() == wxRect(outer.x, outer.y, outer.width, outer.height);
-#else
-                    return true;
-#endif
+                    return geometryReady();
                 },
                 "owned normal peer proves effective native topmost and return to ordinary stacking");
             frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);

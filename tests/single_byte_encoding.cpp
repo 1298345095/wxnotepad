@@ -106,6 +106,7 @@ public:
     int shown = 0;
     explicit Picker(const wxString& label) : selected(label) { Start(30); }
     void Notify() override {
+        if (EncodingDialogs::OpeningKeyPending()) return;
         for (auto* window : wxTopLevelWindows) {
             auto* dialog = wxDynamicCast(window, wxDialog);
             if (!dialog || !dialog->IsModal()) continue;

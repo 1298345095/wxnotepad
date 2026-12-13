@@ -173,7 +173,10 @@ ordinary evidence artifact.
 The clipboard peer also accepts shutdown while an empty native paste is pending;
 the failed paste is not answered with a successful result. The registered
 `native_windows_clipboard_peer_lifecycle` case checks this path with the real peer
-and verifies that it exits after acknowledging shutdown.
+and verifies that it exits after acknowledging shutdown. It also publishes a
+`shape-read` request that allows deletion but temporarily denies reads. The peer
+must leave the request in place until it can read and claim it, then return the
+expected clipboard shape and text within the existing response deadline.
 
 If the packaged startup clipboard case fails its original imported-length
 assertion, it freezes that failed state, input bytes and expected bytes in
@@ -1013,8 +1016,11 @@ private Weston compositor. Openbox is not an application runtime dependency.
 
 The tray fixtures run KDE's actual system-tray applet using the test-only Ubuntu
 `plasma-workspace`, `plasma-desktop` and `plasma-sdk` packages on both private
-backends. Each fixture owns KDED and Plasmoid Viewer, isolated configuration and
-cache directories, and checks the real host before starting the editor. Local
+backends. Each private display sets its own temporary `XDG_DATA_HOME` before
+starting the session bus so D-Bus-activated KDE ActivityManager processes do
+not share a SQLite database across shards. Each fixture owns KDED and Plasmoid
+Viewer, isolated configuration and cache directories, and checks the real host
+before starting the editor. Local
 extracted packages can be selected with `WXNOTEPAD_KDE_PREFIX`. Native AT-SPI
 observes and activates the host's rendered application icon. A separate owned
 session bus rejects actual item registration to verify that publication failure
@@ -1048,6 +1054,13 @@ The navigation fixture moves the private Wayland pointer to the display origin
 before starting its original executable. Otherwise a delayed toolbar enter event
 can replace search feedback with command help. Windows retains its direct test
 command; all navigation assertions and the 30-second timeout remain unchanged.
+
+The GTK encoding picker timers wait for the opening F9 or F8 release before
+selecting an encoding and dismissing the dialog. On Wayland the compositor can
+deliver key-up to a surface that the timer has already destroyed. To exercise
+this ordering locally, set `WXNOTEPAD_NATIVE_KEY_DELAY_MS=40` for the Wayland
+test wrapper with `--tests '^original_oem_dos_localized_1028$'`. Keep the
+three-second release deadline and the real key-up assertion in `NativeKeys::Shortcut`.
 
 The GTK Update Timestamps fixture uses the existing `FeedbackResponse` helper to
 accept result dialogs after their opening shortcut's actual key release. An

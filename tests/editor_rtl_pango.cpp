@@ -38,8 +38,6 @@ public:
         : frame_(frame), settings_(settings), target_(target) {
         advanced_ = Find(settings_, "Advanced Settings");
         Require(advanced_ && advanced_->GetSubMenu(), "native Settings retains Advanced Settings");
-        ObserveKeys(settings_.m_menu);
-        ObserveKeys(advanced_->GetSubMenu()->m_menu);
         Require(wxGetEnv("WXNOTEPAD_CLIPBOARD_PRIVATE_FOCUS", &driver_), "native menu requires private display driver");
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
         frame_.Bind(wxEVT_MENU, &DirectionMenu::Command, this);
@@ -48,8 +46,6 @@ public:
     ~DirectionMenu() override {
         Stop();
         frame_.Unbind(wxEVT_MENU, &DirectionMenu::Command, this);
-        for (const auto& [widget, connection] : keyConnections_)
-            g_signal_handler_disconnect(widget, connection);
     }
     void Wait() {
         while (!complete) {
@@ -66,8 +62,10 @@ public:
         }
     }
     void Advance() {
-        if (waitingKey_ && !keyObserved_ && std::chrono::steady_clock::now() < deadline_) return;
-        waitingKey_ = 0;
+        if (pendingMenu_ && gtk_menu_shell_get_selected_item(pendingMenu_) == previousItem_ &&
+            std::chrono::steady_clock::now() < deadline_)
+            return;
+        pendingMenu_ = nullptr;
         wxString pending;
         wxFFile file(driver_, "rb");
         if (!file.IsOpened() || !file.ReadAll(&pending) || !pending.empty()) return;
@@ -84,7 +82,7 @@ public:
             step_ = Step::Advanced;
             Send(GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ? wxString("key:Right")
                                                                                   : Click(advanced_->GetMenuItem()));
-        } else if (step_ == Step::Advanced && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+        } else if (step_ == Step::Advanced && SubmenuReady(*advanced_->GetSubMenu())) {
             std::puts("native Advanced Settings mapped; inspecting direction entry");
             direction_ = Find(*advanced_->GetSubMenu(), "Bidirectional");
             if (!direction_ || !direction_->GetSubMenu()) {
@@ -94,7 +92,6 @@ public:
                 if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) &&
                     !SelectWithKeys(*advanced_->GetSubMenu(), *direction_))
                     return;
-                ObserveKeys(direction_->GetSubMenu()->m_menu);
                 const bool wayland = GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu));
                 step_ = wayland ? Step::Direction : Step::OpenDirection;
                 Send(wayland ? wxString("key:Right") : Click(direction_->GetMenuItem()));
@@ -104,7 +101,7 @@ public:
             if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ||
                 !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))
                 Send("key:Right");
-        } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
+        } else if (step_ == Step::Direction && SubmenuReady(*direction_->GetSubMenu())) {
             auto* item = Find(*direction_->GetSubMenu(), target_.c_str());
             Require(item && item->IsEnabled(), "actual requested direction choice is available");
             command_ = item->GetId();
@@ -115,7 +112,7 @@ public:
             } else {
                 // Wayland popup surfaces do not expose global pointer origins.
                 step_ = Step::ConfirmDirection;
-                Send("key:Down");
+                MoveDown(*direction_->GetSubMenu());
                 ++directionSteps_;
             }
         } else if (step_ == Step::ConfirmDirection) {
@@ -126,7 +123,7 @@ public:
                 Require(directionSteps_ < DirectionChoiceCount,
                         "native arrows select the requested item within the three direction choices");
                 ++directionSteps_;
-                Send("key:Down");
+                MoveDown(*direction_->GetSubMenu());
                 return;
             }
             std::printf("native %s leaf selected by Return\n", target_.c_str());
@@ -153,6 +150,12 @@ public:
     std::string failure;
 
 private:
+    static bool SubmenuReady(wxMenu& menu) {
+        // On Wayland, Right maps the submenu before GTK selects its first item.
+        // Sending Down in that gap mistakes the initial selection for our key.
+        return gtk_widget_get_mapped(menu.m_menu) && (!GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(menu.m_menu)) ||
+                                                      gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(menu.m_menu)));
+    }
     bool SelectWithKeys(wxMenu& menu, wxMenuItem& item) {
         if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(menu.m_menu)) == item.GetMenuItem()) {
             menuSteps_ = 0;
@@ -160,7 +163,7 @@ private:
         }
         Require(menuSteps_ < menu.GetMenuItemCount(), "native arrows reach the requested submenu item");
         ++menuSteps_;
-        Send("key:Down");
+        MoveDown(menu);
         return false;
     }
     void Command(wxCommandEvent& event) {
@@ -185,24 +188,17 @@ private:
         // Each native gesture retains its three-second budget; CTest still
         // bounds the complete menu/edit workflow with its original deadline.
         deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        if (request == "key:Right" || request == "key:Down") {
-            waitingKey_ = request == "key:Right" ? GDK_KEY_Right : GDK_KEY_Down;
-            keyObserved_ = false;
-        }
         wxFFile output(driver_ + ".tmp", "wb");
         Require(output.IsOpened() && output.Write(request), "write owned native menu gesture");
         output.Close();
         Require(wxRenameFile(driver_ + ".tmp", driver_, true), "publish owned native menu gesture");
     }
-    void ObserveKeys(GtkWidget* widget) {
-        const auto connection = g_signal_connect(
-            widget, "key-press-event", G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer owner) -> gboolean {
-                auto& self = *static_cast<DirectionMenu*>(owner);
-                if (event->keyval == self.waitingKey_) self.keyObserved_ = true;
-                return FALSE;
-            }),
-            this);
-        keyConnections_.emplace_back(widget, connection);
+    void MoveDown(wxMenu& menu) {
+        // Observe the selection in the intended popup, independent of which
+        // menu receives the key event. Right already waits for submenu mapping.
+        pendingMenu_ = GTK_MENU_SHELL(menu.m_menu);
+        previousItem_ = gtk_menu_shell_get_selected_item(pendingMenu_);
+        Send("key:Down");
     }
     EditorFrame& frame_;
     wxMenu& settings_;
@@ -216,9 +212,8 @@ private:
     size_t menuSteps_ = 0;
     int command_ = wxID_NONE;
     bool activated_ = false;
-    guint waitingKey_ = 0;
-    bool keyObserved_ = false;
-    std::vector<std::pair<GtkWidget*, gulong>> keyConnections_;
+    GtkMenuShell* pendingMenu_ = nullptr;
+    GtkWidget* previousItem_ = nullptr;
 };
 class HorizontalGesture final : public wxEvtHandler {
 public:

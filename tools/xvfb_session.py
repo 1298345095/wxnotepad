@@ -108,7 +108,13 @@ def main():
                 # native-input guards deliberately reject the primary desktop.
                 display = servers.enter_context(display_server(authority, log))
             authorize(authority, display, cookie)
-            environment = dict(os.environ, DISPLAY=f":{display}", XAUTHORITY=str(authority))
+            # D-Bus activates KDE ActivityManager with the bus environment,
+            # independently of the tray fixture's own data directory.
+            data_home = Path(temporary) / "data"
+            data_home.mkdir()
+            environment = dict(
+                os.environ, DISPLAY=f":{display}", XAUTHORITY=str(authority), XDG_DATA_HOME=str(data_home)
+            )
             # Replace only keypad video-mode symbols on this owned display.
             configure_keypad(Path(temporary), environment)
             result = subprocess.run(command, env=environment)

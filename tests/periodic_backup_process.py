@@ -18,10 +18,21 @@ from support.observed_app import Application, Process
 def wait_for(check, message):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        if check():
-            return
+        if result := check():
+            return result
         time.sleep(0.01)
     raise AssertionError(message)
+
+
+def wait_for_backup(backups, expected):
+    def complete():
+        # The exclusive create publishes the name before the writer fills the file.
+        paths = backups()
+        if len(paths) == 1 and paths[0].read_bytes() == expected:
+            return paths[0]
+        return None
+
+    return wait_for(complete, f"expected one periodic backup containing {expected!r}")
 
 
 def localized_dialogs(executable, root, environment):
@@ -154,16 +165,14 @@ def main():
                 def backups():
                     return list(root.glob(f"source.txt *{app.process.pid}.txt"))
 
-                wait_for(lambda: len(backups()) == 1, "packaged native edit must create a real periodic backup")
-                assert backups()[0].read_bytes() == (b"Xpackaged\n" if not launch else b"XXpackaged\n")
+                wait_for_backup(backups, b"Xpackaged\n" if not launch else b"XXpackaged\n")
                 assert source.read_bytes() == (b"packaged\n" if not launch else b"Xpackaged\n")
                 app.named_menu("File", "Save")
                 assert not backups(), "native ordinary Save cleans this process managed entries"
                 assert retained is None or retained.is_file(), "Save never cleans a previous process retained file"
                 if not launch:
                     native_edit(app.process, app.state)
-                    wait_for(lambda: len(backups()) == 1, "later edit restarts timer after Save")
-                    retained = backups()[0]
+                    retained = wait_for_backup(backups, b"XXpackaged\n")
                     app.named_menu("Edit", "Undo")
                     assert app.state["dirty"] == "0", app.state
                 app.close()

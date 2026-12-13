@@ -1,4 +1,4 @@
-"""A pending native paste must not prevent the owned peer from shutting down."""
+"""Exercise clipboard peer request contention, native paste and shutdown."""
 
 import argparse
 import ctypes
@@ -47,6 +47,25 @@ def check(executable, evidence):
             (directory / "offer.txt").write_text(sample, encoding="utf-8")
             request("utility-offer")
             wait_file("response", "ready")
+            # Allow atomic publication and deletion, but deny reads until the peer has tried.
+            import _winapi
+
+            (directory / "response").unlink()
+            temporary = directory / "request.tmp"
+            temporary.write_text("shape-read", encoding="utf-8")
+            file_share_delete = 0x00000004
+            handle = _winapi.CreateFile(
+                str(temporary), _winapi.GENERIC_READ, file_share_delete, 0, _winapi.OPEN_EXISTING, 0, 0
+            )
+            try:
+                temporary.replace(directory / "request")
+                wait_file("peer-stage", "request-unreadable")
+                assert (directory / "request").exists(), "Unreadable command must remain pending"
+            finally:
+                _winapi.CloseHandle(handle)
+            wait_file("response", "stream")
+            assert (directory / "received.txt").read_text(encoding="utf-8") == sample
+
             user = ctypes.WinDLL("user32", use_last_error=True)
             user.OpenClipboard.argtypes = [ctypes.c_void_p]
             user.OpenClipboard.restype = ctypes.c_int

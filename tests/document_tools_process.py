@@ -17,21 +17,22 @@ def main():
     with tempfile.TemporaryDirectory(prefix="wxnotepad-document-tools-") as directory:
         # Match TestFiles::TemporaryRoot: native document Open expands TEMP's 8.3 aliases.
         root = Path(directory).resolve(strict=True)
-        environment = dict(
-            os.environ,
-            WXNOTEPAD_DOCUMENT_TOOLS_ROOT=str(root),
-            XDG_DATA_HOME=str(root / "data"),
-            XDG_CONFIG_HOME=str(root / "config"),
-        )
+        environment = os.environ.copy()
         working = None
         if args.cmake_dir is not None:
             from support.app_package import bundle_application
             from support.app_package import environment as package_environment
 
             executable = bundle_application(executable, args.cmake_dir.resolve(), root / "bundle")
-            environment.update(package_environment(executable, root / "children"))
+            environment = package_environment(executable, root / "children")
             working = root / "unrelated working directory"
             working.mkdir()
+        # Package setup inherits the session XDG paths. Keep the handler and its MIME defaults private.
+        environment.update(
+            WXNOTEPAD_DOCUMENT_TOOLS_ROOT=str(root),
+            XDG_DATA_HOME=str(root / "data"),
+            XDG_CONFIG_HOME=str(root / "config"),
+        )
         for name in ("data", "config"):
             (root / name).mkdir()
         if sys.platform != "win32":

@@ -9,6 +9,18 @@
 #include <iterator>
 
 namespace EncodingDialogs {
+// Both picker timers run inside ShowModal. Closing a GTK dialog while its
+// opening key-up is queued can discard that event with the dialog's surface.
+inline bool OpeningKeyPending() {
+#ifdef __WXGTK__
+    const auto* opening = NativeSearch::OpeningShortcut::Current();
+    // On expiry let the dialog unwind so Shortcut reports the missing release.
+    return opening && !opening->Released() && NativeSearch::OpeningShortcut::Clock::now() < opening->Deadline();
+#else
+    return false;
+#endif
+}
+
 class Picker final : public wxTimer {
 public:
     static Picker Current(const wxString& label, wxStandardID response = wxID_OK) {
@@ -50,6 +62,7 @@ private:
         return true;
     }
     void Notify() override {
+        if (OpeningKeyPending()) return;
         const auto title =
             kind_ == Kind::Current ? wxGetTranslation("Select Encoding") : wxGetTranslation("Reload With Encoding");
         for (auto* window : wxTopLevelWindows) {

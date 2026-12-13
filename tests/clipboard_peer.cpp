@@ -260,12 +260,20 @@ private:
         wxString command;
         {
             wxFFile file(request, "rb");
-            file.ReadAll(&command, wxConvUTF8);
+            // A published request may briefly deny reads on Windows. Leave it
+            // for the next timer poll without extending the caller's deadline.
+            if (!file.IsOpened() || !file.ReadAll(&command, wxConvUTF8) || command.empty()) {
+                RecordStage("request-unreadable");
+                return;
+            }
         }
         // A failed paste must remain failed, but must not strand the owned
         // peer when its caller unwinds and asks it to quit.
         if (pendingPaste_ && command != "quit") return;
-        wxRemoveFile(request);
+        if (!wxRemoveFile(request)) {
+            RecordStage("request-remove-failed");
+            return;
+        }
         RecordStage("request-claimed");
         if (command == "copy" || command == "wxcopy" || command == "nontext" || command == "paste" ||
             command.StartsWith("rtf-") || command.StartsWith("shape") || command.StartsWith("utility-") ||
