@@ -82,6 +82,8 @@ void NativeColumns(EditorFrame* frame) {
         return actual == expected;
     };
     bool passed = check("1", "8", 5);
+    Require(editor->Send(PositionAfter, 3) == 5 && editor->Send(PositionBefore, 5) == 3,
+            "position queries step over a GBK character with an ASCII trail");
     passed &= check("1", "-5", 5);
     passed &= check("", "5", 3);
     GoToInitialLocation(*editor, {1, 5, std::to_underlying(Scintilla::ColumnType::Byte)});
@@ -101,6 +103,15 @@ void NativeColumns(EditorFrame* frame) {
     Require(check("1", "8", 4), "standalone bracket counts as a column after deleting its lead byte");
     editor->Send(Undo);
     Require(check("1", "8", 5), "Undo restores the original column mapping");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
+    Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
+                editor->Send(PositionAfter, 2) == 4 && editor->Send(PositionBefore, 2) == 0,
+            "adjacent GBK pairs stay distinct when their first three bytes form valid UTF-8");
+    Require(editor->Send(PositionAfter, 4) == 6 && editor->Send(PositionBefore, 6) == 4 &&
+                editor->Send(PositionAfter, 6) == 9 && editor->Send(PositionBefore, 9) == 6,
+            "position queries preserve CRLF and unmarked Unicode alongside native pairs");
+    editor->Send(SetSavePoint);
 
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
     Require(frame->OpenRestartDocument(TestFiles::Filename(path), western, {}, false, 0, 0).status ==
@@ -108,6 +119,8 @@ void NativeColumns(EditorFrame* frame) {
             "open single-byte column fixture");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
+    Require(editor->Send(PositionAfter, 0) == 1 && editor->Send(PositionBefore, 2) == 1,
+            "CP1252 position queries count individual marked bytes");
     Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
     editor->Send(SetSel, 0, 2);
     Status(frame, "Ln 1, Col 3 | Sel 2");

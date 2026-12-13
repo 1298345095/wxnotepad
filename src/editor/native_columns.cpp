@@ -50,6 +50,18 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
     const auto tabs = static_cast<unsigned>(pdoc->tabInChars);
     const auto original = [&] { return ScintillaBase::WndProc(message, wParam, lParam); };
+    if (message == Message::PositionBefore || message == Message::PositionAfter) {
+        const auto length = pdoc->LengthNoExcept();
+        if (wParam > static_cast<uintptr_t>(length)) return original();
+        const auto step = message == Message::PositionAfter ? 1 : -1;
+        const auto next = static_cast<intptr_t>(wParam) + step;
+        // The UTF-8 core may split a native pair or join bytes belonging to
+        // different native characters. Keep the core's CRLF and edge handling.
+        if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
+            !NativeByteRuns::Intersects(*raw, next, next + 1))
+            return original();
+        return window_.IsNativeTrailByte(next) ? next + step : next;
+    }
     if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
         auto* count = message == Message::CountCharactersAndColumns
                           ? reinterpret_cast<Scintilla::TextToFindFull*>(lParam)
