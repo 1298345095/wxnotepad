@@ -5,6 +5,8 @@
 
 enum class BoundaryDirection { Backward, Forward };
 
+void FixSelectionBoundaries(EditorControl& editor);
+
 // Preserve valid byte positions. Only move when an offset splits a character or CRLF.
 inline intptr_t SnapToCharacterBoundary(EditorControl& editor, intptr_t position, BoundaryDirection direction) {
     using enum Scintilla::Message;

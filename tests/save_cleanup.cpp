@@ -226,6 +226,14 @@ void SelectionScopes(EditorFrame* frame, const std::filesystem::path& directory)
     }
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
     Options(frame, true, true);
+    Load(editor, "a\rb\rc");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor->Send(SetSel, 2, 2);
+    editor->Send(AddSelection, 4, 4);
+    Require(frame->SaveAs(Filename(directory / "multiple.txt")).status == SaveStatus::Saved &&
+                NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
+                editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "save cleanup keeps secondary carets outside converted CRLF sequences");
 }
 
 #ifdef __WXMSW__

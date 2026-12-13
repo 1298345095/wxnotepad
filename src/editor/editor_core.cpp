@@ -274,6 +274,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if ((message == Message::ConvertEOLs || message == Message::LinesJoin || message == Message::LinesSplit) &&
             pdoc->IsReadOnly())
             return 0;
+        if (message == Message::ConvertEOLs) {
+            // Inserting LF after a lone CR can leave line-start endpoints
+            // inside CRLF. Align every range before recording Redo.
+            const core::UndoGroup group(pdoc);
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (errorStatus == Scintilla::Status::Ok) FixSelectionBoundaries(window_);
+            return result;
+        }
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
