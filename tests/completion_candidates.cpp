@@ -80,6 +80,17 @@ void KeywordsAndSubwords() {
     longest.AddKeywords((limit + "^y(z").c_str());
     RequireCandidates(longest, limit + '\n' + limit + "()", 2);
 
+    for (const std::string suffix : {"\xc3\xa9", "\xe4\xb8\xad", "\xf0\x9f\x98\x80"}) {
+        const auto prefix = limit.substr(1);
+        CompletionCandidates clipped("x", false);
+        clipped.AddKeywords((prefix + suffix + "(").c_str());
+        RequireCandidates(clipped, prefix + "()", 1);
+        CompletionCandidates exact("x", false);
+        const std::string full = limit.substr(suffix.size()) + suffix;
+        exact.AddKeywords((full + "z").c_str());
+        RequireCandidates(exact, full, 1);
+    }
+
     CompletionCandidates subwords("b", false);
     subwords.AddDocumentWord("bugprone-branch-clone", true);
     RequireCandidates(subwords, "branch\nbranch-clone\nbugprone\nbugprone-branch\nbugprone-branch-clone", 5);

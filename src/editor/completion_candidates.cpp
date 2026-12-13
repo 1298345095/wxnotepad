@@ -170,7 +170,8 @@ void CompletionCandidates::AddKeywords(const char* list) {
         // Prefix markers may use the suffix reserve; restore the word limit
         // before appending the next segment or its function parentheses.
         length = std::min(length, CompletionWordLimit);
-        segmentLength = std::min(CompletionWordLimit - length, segmentLength);
+        segmentLength =
+            static_cast<unsigned>(CompletionPrefixLength({list, segmentLength}, CompletionWordLimit - length));
         std::memcpy(word.data() + length, list, segmentLength);
         length += segmentLength;
         list = next;

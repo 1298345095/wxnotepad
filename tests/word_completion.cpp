@@ -4,6 +4,7 @@
 #include <print>
 #include <wx/vlbox.h>
 #include "completion_reference.h"
+#include "editor/completion_candidates.h"
 #include "completion_behavior_reference.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
@@ -266,6 +267,14 @@ public:
                     Require(TestEditor::Text(editor)=="alpha alpha","physical native Alt+/ and keypad Divide invoke completion");
                 }
 #endif
+                const std::string prefix(CompletionWordLimit - 1, 'x');
+                const auto document = prefix + "éclair xx";
+                TestEditor::ResetStream(editor, document.c_str(), document.size(), document.size());
+                NativeSearch::Command(frame, id);
+                Require(TestEditor::Text(editor) == document.substr(0, document.size() - 2) + prefix,
+                        "document completion clips a long identifier at a complete UTF-8 character");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
                 FrozenBehaviors(frame, settings_, id);
                 EscapePrefixCompletion(frame);

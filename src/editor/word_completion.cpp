@@ -285,8 +285,10 @@ class Collector final {
         if (wordEnd - iPosFind < iRootLen) return;
         std::array<char, CompletionWordBufferSize> wordBuf;
         char* pWord = wordBuf.data();
-        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit, wordEnd)}, pWord};
-        int wordLength = static_cast<int>(Call(Message::GetTextRangeFull, 0, &tr));
+        const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit + 1, wordEnd)}, pWord};
+        const auto copied = static_cast<size_t>(Call(Message::GetTextRangeFull, 0, &tr));
+        int wordLength = static_cast<int>(CompletionPrefixLength({pWord, copied}, CompletionWordLimit));
+        pWord[wordLength] = '\0';
 
         SkipDocumentPrefix(pWord, wordLength, iPosFind, style, prefix);
         while (wordLength > 0 &&
