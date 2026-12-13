@@ -104,6 +104,10 @@ private:
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     bool MoveNativeCharacter(Scintilla::Message message);
     bool MoveNativeWord(Scintilla::Message message);
+    intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
+    const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
+    std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
+    int nativeWordPage_ = 0;
     intptr_t NativeColumn(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;

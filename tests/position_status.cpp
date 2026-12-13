@@ -158,6 +158,14 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetSel, 3, 3);
     editor->Send(WordLeftExtend);
     TestEditor::RequireSelection(editor, 3, 1, "backward word selection excludes punctuation before the native pair");
+    for (const auto position : {1, 2, 3}) {
+        editor->Send(SetSel, position, position);
+        editor->SelectWord();
+        TestEditor::RequireSelection(editor, 1, 3, "Select Word isolates a native pair between punctuation marks");
+    }
+    Require(editor->Send(WordStartPosition, 3, true) == 1 && editor->Send(WordEndPosition, 1, true) == 3 &&
+                editor->Send(WordEndPosition, 0, false) == 1 && editor->Send(WordStartPosition, 4, false) == 3,
+            "word and punctuation queries respect native character classes in both directions");
     editor->Send(SetSavePoint);
 
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
