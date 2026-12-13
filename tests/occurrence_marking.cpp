@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "ILoader.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -108,6 +109,43 @@ void CheckDocumentTransitions(EditorFrame* frame) {
     Require(editor.SelectionCharacterCount() == 3,
             "selection character count uses the reattached document at identical byte offsets");
     Require(editor.Send(GetMarginWidthN, 0) == narrow, "a document switch remeasures the line number margin");
+}
+
+void CheckDetachedDocuments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one\ntwo\nthree"));
+    editor.Send(SetSel, 3, 1);
+    editor.Send(HideLines, 1, 1);
+    const auto active = editor.Send(GetDocPointer);
+    const auto revision = editor.DocumentRevision();
+    Require(!editor.Send(GetLineVisible, 1), "hide the middle line of the active document");
+
+    const auto spare = editor.Send(CreateDocument, 32);
+    Require(spare != 0, "create detached storage");
+    editor.Send(ReleaseDocument, 0, spare);
+    const bool hidden = !editor.Send(GetLineVisible, 1);
+    if (!hidden) std::println(stderr, "Creating a detached document revealed a hidden line");
+
+    // Hold an independent reference while checking an idempotent attachment.
+    editor.Send(AddRefDocument, 0, active);
+    editor.Send(SetDocPointer, 0, active);
+    editor.Send(ReleaseDocument, 0, active);
+    const bool selected = editor.Send(GetAnchor) == 3 && editor.Send(GetCurrentPos) == 1;
+    if (!selected) std::println(stderr, "Reattaching the active document reset its selection");
+    Require(hidden && selected && !editor.Send(GetLineVisible, 1) && editor.DocumentRevision() == revision,
+            "creating spare storage or retaining the same document keeps the active view");
+
+    auto* loader = reinterpret_cast<Scintilla::ILoader*>(editor.Send(CreateLoader, 32));
+    Require(loader && loader->AddData("new\n", 4) == 0 && loader->AddData("text", 4) == 0,
+            "the loader accepts successive chunks through its public interface");
+    const auto loaded = reinterpret_cast<intptr_t>(loader->ConvertToDocument());
+    Require(loaded && !editor.Send(GetLineVisible, 1) && editor.Send(GetDocPointer) == active,
+            "creating and filling a loader preserves the current document and view");
+    editor.Send(SetDocPointer, 0, loaded);
+    editor.Send(ReleaseDocument, 0, loaded);
+    Require(Text(&editor) == "new\ntext" && editor.Send(GetLineVisible, 1),
+            "the new document has its own unfolded view");
 }
 
 void CheckBatchChanges(EditorFrame* frame) {
@@ -391,6 +429,7 @@ public:
                 std::puts("PASS: original option bits, Unicode/white/multiple/rectangular needles, edits, native "
                           "mouse/paint and large-document lifecycle");
                 CheckDocumentTransitions(frame);
+                CheckDetachedDocuments(frame);
                 CheckBatchChanges(frame);
                 result_ = 0;
             } catch (const std::exception& error) {

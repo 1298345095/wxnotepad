@@ -988,6 +988,53 @@
  	surf->SetMode(CurrentSurfaceMode());
  	return surf;
  }
+@@ -8455,16 +8537,23 @@
+ 		return AsInteger<sptr_t>(pdoc->AsDocumentEditable());
+ 
+ 	case Message::SetDocPointer:
+-		CancelModes();
+-		SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		if (AsPointer<IDocumentEditable *>(lParam) != pdoc->AsDocumentEditable()) {
++			CancelModes();
++			SetDocPointer(static_cast<Document *>(AsPointer<IDocumentEditable *>(lParam)));
++		}
+ 		return 0;
+ 
+-	case Message::CreateDocument: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
++	case Message::CreateDocument:
++	case Message::CreateLoader: {
++			// Detached storage must not reset the active view's contraction state.
++			auto doc = std::make_unique<Document>(static_cast<DocumentOption>(lParam));
++			doc->Allocate(PositionFromUPtr(wParam));
+ 			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc->AsDocumentEditable());
++			if (iMessage == Message::CreateLoader) {
++				doc->SetUndoCollection(false);
++				return AsInteger<sptr_t>(static_cast<ILoader *>(doc.release()));
++			}
++			return AsInteger<sptr_t>(doc.release()->AsDocumentEditable());
+ 		}
+ 
+ 	case Message::AddRefDocument:
+@@ -8477,15 +8566,6 @@
+ 
+ 	case Message::GetDocumentOptions:
+ 		return static_cast<sptr_t>(pdoc->Options());
+-
+-	case Message::CreateLoader: {
+-			Document *doc = new Document(static_cast<DocumentOption>(lParam));
+-			doc->AddRef();
+-			doc->Allocate(PositionFromUPtr(wParam));
+-			doc->SetUndoCollection(false);
+-			pcs = ContractionStateCreate(pdoc->IsLarge());
+-			return AsInteger<sptr_t>(doc);
+-		}
+ 
+ 	case Message::SetModEventMask:
+ 		modEventMask = static_cast<ModificationFlags>(wParam);
 --- a/scintilla/src/Platform.h
 +++ b/scintilla/src/Platform.h
 @@ -172,6 +172,9 @@
