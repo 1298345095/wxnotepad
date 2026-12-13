@@ -22,11 +22,17 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     const auto prefix = EnclosureBytes(before, mode);
     const auto suffix = EnclosureBytes(after, mode);
-    const auto length = static_cast<intptr_t>(prefix.size());
-    const TargetEditGroup group(*this);
-    if (!prefix.empty() && !group.Insert(start, prefix)) return true;
-    if (!suffix.empty() && !group.Insert(end + length, suffix)) return true;
-    const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
-    SetSelectionAfterEdit(*this, (reversed ? end : start) + length, (reversed ? start : end) + length);
+    EncloseTextRange(*this, start, end, prefix, suffix);
     return true;
+}
+
+void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::string_view prefix,
+                      std::string_view suffix) {
+    using enum Scintilla::Message;
+    const bool reversed = editor.Send(GetCurrentPos) < editor.Send(GetAnchor);
+    const auto length = static_cast<intptr_t>(prefix.size());
+    const TargetEditGroup group(editor);
+    if (!prefix.empty() && !group.Insert(start, prefix)) return;
+    if (!suffix.empty() && !group.Insert(end + length, suffix)) return;
+    SetSelectionAfterEdit(editor, (reversed ? end : start) + length, (reversed ? start : end) + length);
 }

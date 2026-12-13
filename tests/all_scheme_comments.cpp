@@ -134,6 +134,43 @@ void MarkerLikeText(EditorFrame* frame) {
     Require(opening && closing && inlineText, "only complete standalone delimiters can remove whole lines");
 }
 
+void WholeLineBlocks(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Choose(frame, 39);
+    struct Fixture {
+        const char* text;
+        intptr_t anchor;
+        intptr_t caret;
+        const char* commented;
+        Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
+    };
+    constexpr Fixture fixtures[] = {
+        {"\nalpha\n\nnext", 0, 1, "#cs\r\n\nalpha\n#ce\r\n\nnext", Scintilla::EndOfLine::Cr},
+        {"alpha\nnext", 0, 0, "#cs\nalpha\n#ce\nnext"},
+        {"alpha\n\nnext", 6, 6, "alpha\n#cs\n\n#ce\nnext"},
+        {"alpha\n\nnext", 0, 6, "#cs\nalpha\n\n#ce\nnext"},
+        {"alpha\r\n\r\nnext", 7, 0, "#cs\nalpha\r\n\r\n#ce\nnext"},
+    };
+    for (const auto& fixture : fixtures) {
+        TestEditor::ResetStream(editor, fixture.text, fixture.anchor, fixture.caret, fixture.mode);
+        editor->SelectLines();
+        const auto anchor = editor->Send(GetAnchor);
+        const auto caret = editor->Send(GetCurrentPos);
+        Toggle(frame, true);
+        Text(editor, fixture.commented, "whole-line blocks retain each selected line break inside the markers");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo),
+                "one undo removes both standalone markers");
+        TestEditor::RequireSelection(editor, anchor, caret, "undo restores the original whole-line endpoints");
+        editor->Send(Redo);
+        Text(editor, fixture.commented, "redo restores the complete block");
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        Text(editor, fixture.text, "removing whole-line markers restores the original separators");
+    }
+}
+
 void NewlineBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -222,6 +259,7 @@ public:
             try {
                 NewlineComments(frame);
                 ContextComments(frame);
+                WholeLineBlocks(frame);
                 NewlineBoundaries(frame);
                 MarkerLikeText(frame);
                 LineMarkerBoundaries(frame->Editor());
