@@ -4,6 +4,8 @@
 #include <wx/log.h>
 #include <algorithm>
 #include <limits>
+#include <new>
+#include <stdexcept>
 #include <utility>
 
 BackupSchedule::BackupSchedule(EditorControl& editor, AutoSaveOptions options, Writer write)
@@ -61,7 +63,7 @@ void BackupSchedule::Reset(Retention retention) {
     lastBackupRevision_ = observedRevision_;
 }
 
-void BackupSchedule::Save(bool automatic) {
+void BackupSchedule::Save(bool automatic) try {
     const auto revision = editor_.DocumentRevision();
     const auto displaced = [](const ManagedBackup& backup) {
         const auto current = DocumentFiles::ReadEntryVersion(backup.path);
@@ -74,7 +76,10 @@ void BackupSchedule::Save(bool automatic) {
         // Retry a managed copy that disappeared after successful registration.
         if (!managed || !lastBackupManaged_ || !displaced(managedBackups_.back())) return;
     }
-    const auto backup = write_(automatic);
+    // Allocate rotation storage before creating a file or retiring an old
+    // recovery point. Move the returned path into its preallocated slot.
+    if (automatic) managedBackups_.reserve(AutoSaveOption::MaximumManagedBackups);
+    auto backup = write_(automatic);
     // The name may already refer to another file by the time the writer
     // returns. Only a confirmed copy covers this revision or enters rotation.
     if (!backup || DocumentFiles::ReadEntryVersion(backup->path) != backup->version) return;
@@ -86,8 +91,12 @@ void BackupSchedule::Save(bool automatic) {
             RemoveManagedFile(managedBackups_.front());
             managedBackups_.erase(managedBackups_.begin());
         }
-        managedBackups_.push_back(*backup);
+        managedBackups_.push_back(std::move(*backup));
     }
     lastBackupRevision_ = revision;
     lastBackupManaged_ = automatic;
+} catch (const std::bad_alloc&) {
+    editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+} catch (const std::length_error&) {
+    editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
 }

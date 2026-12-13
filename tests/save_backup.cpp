@@ -19,6 +19,8 @@
 #include <print>
 #include <filesystem>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -694,6 +696,61 @@ void LongBackupNames() {
 #endif
 }
 
+void BackupAllocationFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    constexpr auto badAlloc = std::to_underlying(Scintilla::Status::BadAlloc);
+    const auto source = TestFiles::Filename(BackupFixtureDirectory("allocation.txt"));
+    const auto backup = DocumentBackups::Write(source, "draft", true, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+    Require(backup.has_value(), "prepare the writer result before injecting allocation failures");
+    size_t calls = 0;
+    BackupSchedule schedule(editor, {}, [&](bool) {
+        ++calls;
+        return backup;
+    });
+    editor.Send(SetStatus, ok);
+    bool escaped = false;
+    {
+        const CompletionAllocationFault::ScopedFailure failure;
+        try {
+            schedule.Save(true);
+        } catch (const std::bad_alloc&) {
+            escaped = true;
+        }
+        Require(failure.Injected(), "reject allocation of the rotation list");
+    }
+    const bool reserved = !escaped && !calls && editor.Send(GetStatus) == badAlloc;
+    schedule.Save(true);
+    schedule.Save(true);
+    const bool registered = calls == 1;
+    schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(!fs::exists(TestFiles::Utf8Path(backup->path.utf8_string())), "cleanup knows the successful retry");
+
+    bool handled = true;
+    for (const bool automatic : {false, true}) {
+        size_t attempts = 0;
+        BackupSchedule failing(editor, {}, [&](bool) -> std::optional<DocumentBackups::CreatedBackup> {
+            if (++attempts > 1) return {};
+            if (automatic) throw std::bad_alloc();
+            throw std::length_error("backup metadata");
+        });
+        editor.Send(SetStatus, ok);
+        try {
+            failing.Save(automatic);
+        } catch (const std::exception&) {
+            handled = false;
+        }
+        const auto expected = automatic ? badAlloc : std::to_underlying(Scintilla::Status::Failure);
+        if (editor.Send(GetStatus) != expected) handled = false;
+        failing.Save(true);
+        Require(attempts == 2, "a failed writer leaves the revision eligible on the next tick");
+    }
+    if (!reserved || !registered || !handled)
+        std::println(stderr, "Backup failures: reserved={} registered={} handled={}", reserved, registered, handled);
+    Require(reserved && registered && handled, "backup resource errors stay inside manual and timer callbacks");
+    editor.Send(SetStatus, ok);
+}
+
 void LostRecoveryPoints(EditorControl& editor) {
     const auto folder = BackupFixtureDirectory("lost");
     fs::create_directory(folder);
@@ -805,6 +862,7 @@ public:
                 BackupOwnership(*frame->Editor());
                 {
                     EditorControl editor(frame);
+                    BackupAllocationFailures(editor);
                     LostRecoveryPoints(editor);
                 }
                 NamedBackup(*frame);
