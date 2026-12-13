@@ -267,6 +267,19 @@ void CheckEscapeForms(EditorControl& editor, SearchSession& search) {
 
 void CheckHistoryEscapes(EditorControl& editor) {
     SearchSession search(editor);
+    for (const bool wildcard : {false, true}) {
+        const SearchOptions options{.wildcardSearch = wildcard};
+        search.Configure({"a\\tb", "old", options, false});
+        search.Remember(true);
+        search.Configure({"a\tb", "c\td", options, false});
+        search.Remember(true);
+        Load(editor, "a\\tb a\tb");
+        search.Configure({search.RecentFind().front(), search.RecentReplace().front(), options, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == "a\\tb c\td",
+                "literal tab history must not replace the two characters backslash and t");
+        Require(search.RecentFind().size() >= 2 && search.RecentFind()[1] == "a\\tb",
+                "literal and escaped tabs occupy distinct history entries");
+    }
     const SearchOptions transform{.transformBackslashes = true};
     for (const auto& [input, expected] : std::array{
              std::pair{"a\\tb\nc", "a\tb\nc"},

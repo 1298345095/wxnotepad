@@ -30,6 +30,12 @@ void RestoredSettings(EditorFrame* frame, const wxString& mode) {
     auto* transform = wxDynamicCast(wxWindow::FindWindowByName("Transform backslashes", frame), wxCheckBox);
     auto* wrap = wxDynamicCast(wxWindow::FindWindowByName("Wrap around", frame), wxCheckBox);
     auto* bookmark = wxDynamicCast(wxWindow::FindWindowByName("Bookmark matched line", frame), wxCheckBox);
+    if (mode == "restored-tabs") {
+        Require(query && replacement && !transform->GetValue() && query->GetValue() == "a\tb" &&
+                    replacement->GetValue() == "c\td",
+                "literal tabs in both fields survive a restart without backslash transformation");
+        return;
+    }
     Require(bookmark && bookmark->GetValue() == (mode == "restored"),
             "original FindReplaceOption bookmark bit must survive the shared settings lifecycle");
     Require(query && query->GetValue() == (disabled   ? ""
@@ -55,6 +61,12 @@ void SubmittedSettings(EditorFrame* frame, const wxString& mode) {
     if (!restored) {
         query->SetValue(mode == "controls" ? "next\\t\nstored" : "next");
         replacement->SetValue(mode == "empty" ? "" : mode == "controls" ? "replacement\\x21\nline" : "replacement");
+        if (mode == "literal-tabs") {
+            NativeSearch::Toggle(wxDynamicCast(wxWindow::FindWindowByName("Transform backslashes", frame), wxCheckBox),
+                                 false);
+            query->SetValue("a\tb");
+            replacement->SetValue("c\td");
+        }
         NativeSearch::Toggle(wholeWord, false);
         auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);
         NativeSearch::Click(dialog, wxID_FORWARD);

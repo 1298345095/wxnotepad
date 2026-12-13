@@ -323,9 +323,13 @@ void SearchSession::Remember(bool replacement, bool seeded) {
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        auto escaped = EscapeFindText(text, options).text;
-        std::erase(history, escaped);
-        history.insert(history.begin(), std::move(escaped));
+        // Single-line literals fit in a quoted INI entry. Escaping a tab
+        // here would recall the literal characters "\t" with transforms off.
+        const bool literal = !options.preserveEscapes && text.find_first_of("\r\n") == wxString::npos &&
+                             text.find(wxUniChar(0)) == wxString::npos;
+        auto entry = literal ? text : EscapeFindText(text, options).text;
+        std::erase(history, entry);
+        history.insert(history.begin(), std::move(entry));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
     };
     try {
