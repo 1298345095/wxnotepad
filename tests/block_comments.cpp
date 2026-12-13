@@ -131,6 +131,19 @@ void Protection(EditorFrame* frame) {
         Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "unavailable command preserves history");
     }
     Choose(frame, "C/C++");
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            Require(!editor->ToggleBlockComments("/*", "*/", 0, false, true),
+                    "line comment fallback rejects a thin rectangle before expanding to whole lines");
+        },
+        "fallback block insertion preserves thin rectangular carets");
+    {
+        RectangleFeedback feedback;
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { Toggle(frame); }, "block insertion preserves thin rectangular carets");
+        Require(feedback.count == 1, "block insertion warns for a thin rectangle");
+    }
     TestEditor::ResetStream(editor, "alpha", 0, 5);
     Toggle(frame);
     editor->Send(Undo);

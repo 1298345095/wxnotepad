@@ -41,6 +41,7 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
     } else if (alternative) {
         // Toggle Line Comment falls back to a full-line enclosure only
         // after an attempted removal of an existing styled block.
+        if (IsRectangularSelection(editor)) return false;
         editor.Send(Message::SetSelectionMode,
                     static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Lines)));
     }

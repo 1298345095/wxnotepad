@@ -346,6 +346,9 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->EncloseSelection("(", ")"), "enclosure rejects a thin rectangle"); },
+        "enclosure preserves thin rectangular carets");
     TestEditor::ResetStream(editor, "abcdefghi", 1, 3);
     editor->Send(SetReadOnly, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);

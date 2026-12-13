@@ -75,7 +75,7 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intpt
 
 bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterComment) {
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
 
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditToggleLineComments.
     // A trailing space in the original prefix requests a mandatory pad (m4).

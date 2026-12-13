@@ -85,6 +85,12 @@ public:
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        RectangleFeedback feedback;
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { Toggle(frame); }, "line comments preserve thin rectangular carets");
+        Require(feedback.count == 1, "line comments warn for a thin rectangle");
+    }
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Toggle Line Comment");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Choose(frame, "Plain Text");

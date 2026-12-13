@@ -466,6 +466,9 @@ public:
 };
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Require(!editor->ModifyLines("[", "]"), "Modify Lines rejects a thin rectangle"); },
+        "line prefixes and suffixes preserve thin rectangular carets");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     editor->ModifyLines("[", "]");
     editor->Send(Message::Undo);
