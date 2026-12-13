@@ -69,6 +69,21 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     return true;
 }
 
+bool EditorControl::Core::MoveStreamBlock(bool upwards) {
+    const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
+    const auto end = SelectionEnd().Position();
+    auto last = pdoc->SciLineFromPosition(end);
+    // A stream endpoint at the next line start excludes that row, even at EOF.
+    if (last > first && end == pdoc->LineStart(last)) --last;
+    if (upwards ? first == 0 : last + 1 >= pdoc->LinesTotal()) return false;
+
+    auto& mode = pdoc->eolMode;
+    wxON_BLOCK_EXIT_SET(mode, mode);
+    if (!PrepareLineMove(window_, first, last, upwards, mode)) return false;
+    return RunNativeOperation(
+        [&] { ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0); });
+}
+
 void EditorControl::MoveLines(bool upwards) {
     // Notepad4 Edit.cpp::EditMoveUp/EditMoveDown at 89b8b36.
     const auto caret = Send(Message::GetCurrentPos);
@@ -103,22 +118,16 @@ void EditorControl::MoveLines(bool upwards) {
             // ClearSelection would delete all ranges while copying only the main block.
             Send(Message::SetSel, anchor, caret);
         }
-        auto& mode = core_->pdoc->eolMode;
-        wxON_BLOCK_EXIT_SET(mode, mode);
         // An empty final line has no bytes to include in the stream range.
         // Move the preceding part first, then swap the final two lines.
-        if (!PrepareLineMove(*this, first, finalBlank ? last - 1 : last, upwards, mode)) return;
+        if (!core_->MoveStreamBlock(upwards)) return;
         if (upwards) {
-            if (finalBlank) Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
-            Send(Message::MoveSelectedLinesUp);
             if (finalBlank && !Send(Message::GetReadOnly)) {
-                if (Send(Message::GetStatus) != std::to_underlying(Scintilla::Status::Ok)) return;
                 Send(Message::GotoLine, last);
                 Send(Message::LineTranspose);
             }
             --first;
         } else {
-            Send(Message::MoveSelectedLinesDown);
             ++first;
             last += 2;
         }

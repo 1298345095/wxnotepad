@@ -6,6 +6,7 @@
 #endif
 #include "editor/display_units.h"
 #include "editor/character_boundary.h"
+#include "editor/command_undo_group.h"
 #include "editor/target_edit.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
@@ -278,11 +279,16 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
-        if ((message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) &&
-            (sel.Count() > 1 || sel.selType != core::Selection::SelTypes::stream)) {
-            // The core copies one block but clears every range. MoveLines sends back
-            // a single stream range for the rotation, or transposes a single row.
-            window_.MoveLines(message == Message::MoveSelectedLinesUp);
+        if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {
+            const bool upwards = message == Message::MoveSelectedLinesUp;
+            // The core copies one block but clears every range. Let MoveLines
+            // normalize shaped selections before rotating the block.
+            if (sel.Count() > 1 || sel.selType != core::Selection::SelTypes::stream)
+                window_.MoveLines(upwards);
+            else {
+                const CommandUndoGroup group(*this);
+                MoveStreamBlock(upwards);
+            }
             return 0;
         }
         if (message == Message::LineCut) {

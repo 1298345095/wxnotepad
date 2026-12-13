@@ -136,6 +136,17 @@ void Fixtures(EditorFrame* frame) {
 }
 void DirectLineMoves(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool upwards : {true, false}) {
+        const char* mixed = upwards ? "p\nB\rX\n\nY" : "a\rB\n\nC\nD";
+        const char* moved = upwards ? "p\nX\nB\r\n\nY" : "a\r\r\nB\nC\nD";
+        TestEditor::ResetStream(editor, mixed, upwards ? 4 : 2, upwards ? 6 : 4, Scintilla::EndOfLine::Lf);
+        editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+        Require(TestEditor::Text(editor) == moved, "direct line move keeps adjacent CR and LF separators distinct");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo), "undo restores the mixed separators");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == moved, "redo preserves the blank line");
+    }
     constexpr auto before = "A\nBB\nCC\nD\nE";
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     const auto multiple = editor->Send(GetMultipleSelection);
