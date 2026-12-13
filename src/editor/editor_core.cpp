@@ -858,9 +858,9 @@ void EditorControl::Core::Character(std::string_view text) {
 }
 
 bool EditorControl::Core::DeleteColumn(Message message) {
-    const bool carets = sel.Empty();
-    if (carets && (message != Message::Clear || sel.selType != core::Selection::SelTypes::thin)) return false;
     if (pdoc->IsReadOnly()) return false;
+    const bool carets = sel.Empty();
+    const bool forward = carets && message == Message::Clear;
 
     const core::UndoGroup group(pdoc);
     for (size_t i = 0; i < sel.Count(); ++i) {
@@ -868,22 +868,33 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         auto start = range.Start().Position();
         // Clear realizes virtual space before skipping the EOL. Only rows
         // with a real character at the column caret can change.
-        if (carets && (range.caret.VirtualSpace() || pdoc->IsPositionInLineEnd(start))) continue;
-        const auto end = carets ? window_.Send(Message::PositionAfter, start) : range.End().Position();
+        if (carets && range.caret.VirtualSpace()) continue;
+        auto end = range.End().Position();
+        if (forward) {
+            if (pdoc->IsPositionInLineEnd(start)) continue;
+            end = window_.Send(Message::PositionAfter, start);
+        } else if (carets) {
+            // Backspace still runs through the core for indentation and
+            // virtual space. Only a caret before LF can join two rows.
+            if (pdoc->CharAt(end) != '\n' || end == pdoc->LineStartPosition(end)) continue;
+            start = window_.Send(Message::PositionBefore, end);
+        }
         if (end <= start || RangeContainsProtected(start, end)) continue;
         // When clearing the entire row, finish the preceding CR first so
         // the retained LF cannot disappear into it. Nonempty ranges move
         // past the insertion automatically, empty carets stay before it.
         if (start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n') {
             if (!pdoc->InsertString(start, "\n")) return true;
-            if (carets) sel.Range(i) = core::SelectionRange(++start);
+            if (forward) sel.Range(i) = core::SelectionRange(++start);
         }
-        if (carets) DeleteCharacterAt(start, false);
+        if (forward) DeleteCharacterAt(start, false);
     }
-    if (!carets) {
+    if (!forward) {
         ScintillaBase::WndProc(message, 0, 0);
     } else {
+        const auto mode = sel.selType;
         ThinRectangularRange();
+        sel.selType = mode;
         ShowCaretAtCurrentPosition();
         SetLastXChosen();
         EnsureCaretVisible();
