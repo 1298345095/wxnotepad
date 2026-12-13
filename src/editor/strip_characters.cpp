@@ -1,3 +1,4 @@
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -5,7 +6,7 @@
 bool EditorControl::StripFirstCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripFirstCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);
@@ -30,7 +31,7 @@ bool EditorControl::StripFirstCharacter() {
 bool EditorControl::StripLastCharacter() {
     using Scintilla::Message;
     // Notepad4 89b8b36 Edit.cpp::EditStripLastCharacter.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     auto firstLine = Send(Message::LineFromPosition, start);

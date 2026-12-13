@@ -138,6 +138,12 @@ void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     for (const bool first : {true, false}) {
+        {
+            RectangleFeedback feedback;
+            TestEditor::RequireThinRectangleUnchanged(
+                editor, [&] { Strip(frame, first); }, "character deletion cannot span a cleared column");
+            Require(feedback.count == 1, "character deletion warns for a thin rectangle");
+        }
         const int id =
             frame->GetMenuBar()->FindMenuItem("Edit", first ? "Strip First Character" : "Strip Last Character");
         for (const auto& fixture : {std::pair{"", 0}, std::pair{"\r\n\n\r", 0}, std::pair{"abc\ndef", 3}}) {

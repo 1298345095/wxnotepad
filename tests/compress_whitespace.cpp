@@ -105,6 +105,12 @@ public:
 void State(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    {
+        RectangleFeedback feedback;
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { Compress(frame); }, "compression cannot span a cleared column");
+        Require(feedback.count == 1, "compression warns for a thin rectangle");
+    }
     TestEditor::ResetStream(editor, "A  B\n\nC  D", 5, 5);
     editor->SelectLines();
     Compress(frame);
