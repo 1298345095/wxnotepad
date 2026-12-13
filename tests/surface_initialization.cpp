@@ -554,6 +554,45 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckBufferGrowth(EditorControl& editor) {
+    core::SplitVector<char> bytes;
+    bytes.ReAllocate(8);
+    bytes.InsertFromArray(0, "abcd", 4);
+    const auto gap = bytes.GapLength();
+    bool rejected = false;
+    {
+        const CompletionAllocationFault::ScopedFailure failure;
+        try {
+            bytes.ReAllocate(1024);
+        } catch (const std::bad_alloc&) {
+            rejected = failure.Injected();
+        }
+    }
+    Require(rejected, "reject a text buffer expansion");
+    const bool unchanged = bytes.GapLength() == gap && bytes.Length() == 4;
+    if (!unchanged) std::println(stderr, "Failed reserve changed the gap from {} to {}", gap, bytes.GapLength());
+
+    core::SplitVector<char> full;
+    full.ReAllocate(4);
+    full.InsertFromArray(0, "abcd", 4);
+    for (const char value : std::string_view("XYZ")) {
+        full.ReAllocate(static_cast<size_t>(full.Length()) + 1);
+        Require(full.GapLength() == 1, "each one-byte expansion creates one usable byte");
+        full.Insert(2, value);
+    }
+    Require(unchanged, "a rejected expansion leaves the original gap intact");
+    bytes.ReAllocate(1024);
+    bytes.Insert(2, 'X');
+    Require(std::string_view(bytes.BufferPointer()) == "abXcd" && std::string_view(full.BufferPointer()) == "abZYXcd",
+            "both a retried expansion and one-byte expansions support insertion inside the buffer");
+
+    using enum Scintilla::Message;
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+    editor.Send(ClearAll);
+    const auto* empty = reinterpret_cast<const char*>(editor.Send(GetCharacterPointer));
+    Require(empty && *empty == '\0', "a cleared document exposes a terminated empty character buffer");
+}
+
 void CheckSurfaces(EditorFrame* frame, bool presented) {
     Require(presented, "the native compositor presents the surface failure fixture");
     wxBitmap bitmap;
@@ -569,6 +608,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckCommittedModificationRecovery(frame->Editor());
     CheckUndoRecovery(frame->Editor());
     CheckRectangularUndoRecovery(frame->Editor());
+    CheckBufferGrowth(*frame->Editor());
 }
 
 class SurfaceInitializationApp final : public wxApp {

@@ -1035,6 +1035,35 @@
  
  	case Message::SetModEventMask:
  		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/SplitVector.h
++++ b/scintilla/src/SplitVector.h
+@@ -151,12 +151,14 @@
+ #endif
+ 			// Move the gap to the end
+ 			GapTo(lengthBody);
+-			gapLength += newSize - currentSize - sentinel;
+ 			// RoomFor implements a growth strategy but so does vector::resize so
+ 			// ensure vector::resize allocates exactly the amount wanted by
+ 			// calling reserve first.
+ 			body.reserve(newSize);
+ 			body.resize(newSize);
++			// Publish the usable gap only after successful growth. The previous
++			// allocation already included its sentinel bytes.
++			gapLength = static_cast<ptrdiff_t>(newSize - sentinel) - lengthBody;
+ #if ENABLE_SHOW_DEBUG_INFO
+ 			printf("after %s(%td, %zu) part1Length=%td, gapLength=%td, lengthBody=%td, growSize=%zu\n",
+ 				__func__, newSize, currentSize, part1Length, gapLength, lengthBody, growSize);
+@@ -405,6 +407,10 @@
+ 	/// passed to a function expecting a NUL terminated string.
+ 	const T *BufferPointer() noexcept {
+ 		static_assert(sizeof(T) == sizeof(char));
++		if (body.empty()) {
++			static constexpr T empty[sizeof(int)]{};
++			return empty;
++		}
+ 		GapTo(lengthBody);
+ 		T * const data = body.data();
+ 		memset(data + lengthBody, 0, sizeof(int));
 --- a/scintilla/src/Platform.h
 +++ b/scintilla/src/Platform.h
 @@ -172,6 +172,9 @@
