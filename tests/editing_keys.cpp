@@ -234,6 +234,28 @@ void PasteAtColumnCarets(EditorControl* editor) {
         editor->Send(Redo);
         Require(Text(editor) == "X\rX\nX\nTAIL" && editor->Send(GetSelections) == 3,
                 "Redo replaces all three rows between mixed separators");
+        Reset(editor, "Z\n", 0);
+        editor->Send(LineCopy, 1);
+        Reset(editor, "aX1\nbX2\ncX3\nTAIL", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        editor->Send(Clear);
+        editor->Send(Paste);
+        const auto checkLine = [&] {
+            Require(Text(editor) == (reverse ? "Z\na1\nb2\nc3\nTAIL" : "a1\nb2\nZ\nc3\nTAIL"),
+                    "a tagged line is pasted once above the main column caret");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 9 : 1) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 6 : 4) &&
+                        editor->Send(GetSelectionNCaret, 2) == (reverse ? 3 : 9),
+                    "line paste keeps the carets on the original rows");
+        };
+        checkLine();
+        editor->Send(Undo);
+        Require(Text(editor) == "a1\nb2\nc3\nTAIL" && editor->Send(GetSelections) == 3,
+                "Undo restores the original column before line paste");
+        editor->Send(Redo);
+        checkLine();
     }
     editor->Send(SetEOLMode, mode);
 }
