@@ -105,6 +105,7 @@ private:
     bool MoveNativeCharacter(Scintilla::Message message);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
+    bool IsNativeWordRange(intptr_t start, intptr_t end);
     const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
     std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
     int nativeWordPage_ = 0;

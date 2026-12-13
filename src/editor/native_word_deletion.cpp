@@ -8,6 +8,48 @@ using Scintilla::CharacterClass;
 namespace {
 enum class WordScan { NextStart, NextEnd, SameClass, WordOnly };
 
+struct WordCharacter {
+    CharacterClass type;
+    intptr_t width;
+};
+
+WordCharacter ReadWordCharacter(const core::Document& doc, const NativeByteRanges& raw,
+                                const core::DBCSCharClassify& dbcs, intptr_t position, bool left,
+                                intptr_t& chainStart) {
+    const auto pair = [&](intptr_t start) {
+        return dbcs.IsLeadByte(doc.UCharAt(start)) && dbcs.IsTrailByte(doc.UCharAt(start + 1));
+    };
+    const auto byte = left ? position - 1 : position;
+    const auto range = std::ranges::upper_bound(raw, byte, {}, &NativeByteRange::end);
+    CharacterClass current;
+    intptr_t width;
+    if (range == raw.end() || byte < range->start) {
+        const auto ch = left ? doc.CharacterBefore(position) : doc.CharacterAfter(position);
+        current = doc.WordCharacterClass(ch.character);
+        width = ch.widthBytes;
+    } else {
+        if (left) {
+            // Every adjacent pair in this chain is valid. Pair from its
+            // start, reusing that boundary on subsequent backward steps.
+            if (byte < chainStart) {
+                chainStart = byte;
+                while (chainStart > range->start && pair(chainStart - 1))
+                    --chainStart;
+            }
+            width = (position - chainStart) % 2 ? 1 : 2;
+        } else {
+            width = position + 1 < range->end && pair(position) ? 2 : 1;
+        }
+        const auto start = left ? position - width : position;
+        const auto lead = doc.UCharAt(start);
+        if (width == 2)
+            current = dbcs.ClassifyCharacter(core::CharacterExtracted::DBCS(lead, doc.UCharAt(start + 1)).character);
+        else
+            current = lead < 0x80 ? doc.WordCharacterClass(lead) : dbcs.ClassifyCharacter(lead);
+    }
+    return {current, width};
+}
+
 // Document::NextWordStart, NextWordEnd and ExtendWordSelect at Notepad4 89b8b36, with the pinned DBCS
 // classifier for retained native characters inside the UTF-8 document.
 intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, const core::DBCSCharClassify& dbcs,
@@ -15,41 +57,10 @@ intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, co
     // Moving to the next start or previous end consumes spaces after the run.
     const bool trailingSpaces = scan == (left ? WordScan::NextEnd : WordScan::NextStart);
     const bool leadingSpaces = scan == (left ? WordScan::NextStart : WordScan::NextEnd);
-    const auto pair = [&](intptr_t start) {
-        return dbcs.IsLeadByte(doc.UCharAt(start)) && dbcs.IsTrailByte(doc.UCharAt(start + 1));
-    };
     auto chainStart = position;
     std::optional<CharacterClass> group;
     while (left ? position > 0 : position < doc.LengthNoExcept()) {
-        const auto byte = left ? position - 1 : position;
-        const auto range = std::ranges::upper_bound(raw, byte, {}, &NativeByteRange::end);
-        CharacterClass current;
-        intptr_t width;
-        if (range == raw.end() || byte < range->start) {
-            const auto ch = left ? doc.CharacterBefore(position) : doc.CharacterAfter(position);
-            current = doc.WordCharacterClass(ch.character);
-            width = ch.widthBytes;
-        } else {
-            if (left) {
-                // Every adjacent pair in this chain is valid. Pair from its
-                // start, reusing that boundary on subsequent backward steps.
-                if (byte < chainStart) {
-                    chainStart = byte;
-                    while (chainStart > range->start && pair(chainStart - 1))
-                        --chainStart;
-                }
-                width = (position - chainStart) % 2 ? 1 : 2;
-            } else {
-                width = position + 1 < range->end && pair(position) ? 2 : 1;
-            }
-            const auto start = left ? position - width : position;
-            const auto lead = doc.UCharAt(start);
-            if (width == 2)
-                current =
-                    dbcs.ClassifyCharacter(core::CharacterExtracted::DBCS(lead, doc.UCharAt(start + 1)).character);
-            else
-                current = lead < 0x80 ? doc.WordCharacterClass(lead) : dbcs.ClassifyCharacter(lead);
-        }
+        const auto [current, width] = ReadWordCharacter(doc, raw, dbcs, position, left, chainStart);
         if (scan == WordScan::WordOnly && current < CharacterClass::word) break;
         if (group && current != *group && (!trailingSpaces || current != CharacterClass::space)) break;
         if (!leadingSpaces || current != CharacterClass::space) group = current;
@@ -58,6 +69,29 @@ intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, co
     return position;
 }
 } // namespace
+
+bool EditorControl::UsesNativeWordBoundaries() const {
+    return core::IsDBCSCodePage(static_cast<int>(nativeBufferCodePage_.value_or(0))) && !RawNativeBytes()->empty();
+}
+
+bool EditorControl::Core::IsNativeWordRange(intptr_t start, intptr_t end) {
+    if (start < 0 || start >= end || end > pdoc->LengthNoExcept() || window_.IsNativeTrailByte(start) ||
+        window_.IsNativeTrailByte(end))
+        return false;
+    const auto raw = RawNativeBytes();
+    const auto& dbcs = NativeWordClasses(static_cast<int>(*window_.nativeBufferCodePage_));
+    // Document::IsWordAt tests the two edges independently, including punctuation.
+    const auto edge = [&](intptr_t position, bool ending) {
+        auto chainStart = position;
+        const auto before = position == 0 ? CharacterClass::space
+                                          : ReadWordCharacter(*pdoc, *raw, dbcs, position, true, chainStart).type;
+        const auto after = position == pdoc->LengthNoExcept()
+                               ? CharacterClass::space
+                               : ReadWordCharacter(*pdoc, *raw, dbcs, position, false, chainStart).type;
+        return before != after && (ending ? before : after) >= CharacterClass::punctuation;
+    };
+    return edge(start, false) && edge(end, true);
+}
 
 const core::DBCSCharClassify& EditorControl::Core::NativeWordClasses(int page) {
     // Completion can query many word boundaries. Expand the page's classification table once.
