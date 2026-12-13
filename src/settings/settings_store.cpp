@@ -520,13 +520,14 @@ std::optional<WindowPosition> SettingsStore::LoadWindowPosition(wxSize screen, b
     const int width = document_.ReadInt("WindowSizeX", 0, section);
     const int height = document_.ReadInt("WindowSizeY", 0, section);
     if (width <= 0 || height <= 0) return std::nullopt;
-    if (coordinates && (!document_.FindValue("WindowPosX", section) || !document_.FindValue("WindowPosY", section)))
-        return std::nullopt;
-    return WindowPosition{
-        {document_.ReadInt("WindowPosX", 0, section), document_.ReadInt("WindowPosY", 0, section), width, height},
-        document_.ReadBool("WindowMaximized", false, section),
-        coordinates,
-        screen};
+    wxPoint origin;
+    if (coordinates) {
+        if (!document_.FindValue("WindowPosX", section) || !document_.FindValue("WindowPosY", section))
+            return std::nullopt;
+        origin = {document_.ReadInt("WindowPosX", 0, section), document_.ReadInt("WindowPosY", 0, section)};
+    }
+    return WindowPosition{wxRect(origin, wxSize(width, height)), document_.ReadBool("WindowMaximized", false, section),
+                          coordinates, screen};
 }
 
 void SettingsStore::CaptureWindowPosition(const WindowPosition& position) {

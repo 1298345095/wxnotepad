@@ -73,11 +73,15 @@ wxRect DefaultRectangle(const wxRect& work) {
     const int width = std::max(1, std::min(work.width - 2 * DefaultInset, height));
     return {work.GetRight() + 1 - width - DefaultInset, work.y + DefaultInset, width, height};
 }
-wxRect FitRectangle(wxRect normal, const wxRect& work) {
+wxRect FitRectangle(wxRect normal, const wxRect& work, wxPoint offset) {
     normal.width = std::min(normal.width, work.width);
     normal.height = std::min(normal.height, work.height);
-    normal.x = std::clamp(normal.x, work.x, work.x + work.width - normal.width);
-    normal.y = std::clamp(normal.y, work.y, work.y + work.height - normal.height);
+    // Even a valid workspace coordinate can overflow when adding the taskbar offset.
+    const auto fit = [](int value, int delta, int origin, int slack) {
+        return static_cast<int>(std::clamp<int64_t>(int64_t{value} + delta, origin, int64_t{origin} + slack));
+    };
+    normal.x = fit(normal.x, offset.x, work.x, work.width - normal.width);
+    normal.y = fit(normal.y, offset.y, work.y, work.height - normal.height);
     return normal;
 }
 wxDisplay PositionDisplay(const wxPoint& point) {
@@ -348,15 +352,15 @@ bool ApplyWindowPosition(EditorFrame& window, const WindowPosition& position) {
         window.Maximize(position.maximized);
         return true;
     }
-    auto display = RectangleDisplay(position.normal);
-    wxRect normal = position.normal;
+    const auto display = RectangleDisplay(rectangle);
+    const auto work = display.GetClientArea();
+    wxPoint offset;
 #ifdef __WXMSW__
     // WINDOWPLACEMENT exports workspace coordinates. CreateWindow/SetSize take
     // screen coordinates: add the monitor's taskbar work-area offset exactly once.
-    const auto offset = display.GetClientArea().GetPosition() - display.GetGeometry().GetPosition();
-    normal.Offset(offset);
+    offset = work.GetPosition() - display.GetGeometry().GetPosition();
 #endif
-    SetInitialWindowRectangle(window, FitRectangle(normal, display.GetClientArea()), wxSIZE_ALLOW_MINUS_ONE);
+    SetInitialWindowRectangle(window, FitRectangle(rectangle, work, offset), wxSIZE_ALLOW_MINUS_ONE);
     window.SendSizeEvent();
     window.RememberInitialWindowPosition(position.maximized);
     window.Maximize(position.maximized);
@@ -432,8 +436,7 @@ void EditorFrame::RestoreWindowPosition() {
     normalWindowPosition_.screen = display.GetGeometry().GetSize();
     if (!settings_) return;
     const auto saved = settings_->LoadWindowPosition(normalWindowPosition_.screen, normalWindowPosition_.coordinates);
-    if (saved) {
-        ApplyWindowPosition(*this, *saved);
+    if (saved && ApplyWindowPosition(*this, *saved)) {
         // Applying the placement caches the fitted normal rectangle before
         // maximize. Keep it when the saved monitor no longer fits this desktop.
         normalWindowPosition_.coordinates = saved->coordinates;
