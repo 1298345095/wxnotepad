@@ -323,7 +323,11 @@ wxString ExternalTarget(const wxString& target, const std::optional<wxString>& p
 }
 } // namespace
 
-bool EditorFrame::ShowContainingFolder(const wxString& path) {
+bool EditorFrame::ShowContainingFolder(const wxString& target) {
+    if (target.empty()) return false;
+    // Remove trailing separators before asking for the parent of a directory.
+    // DirName keeps the separator of a filesystem root.
+    const auto path = wxFileName::IsPathSeparator(target.Last()) ? wxFileName::DirName(target).GetPath() : target;
 #ifdef __WXMSW__
     const bool rootDirectory = PathIsRootW(path.wc_str()) != FALSE;
 #else

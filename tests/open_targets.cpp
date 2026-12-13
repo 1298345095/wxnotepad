@@ -571,7 +571,7 @@ void FolderTarget(EditorFrame* frame) {
     frame->Editor()->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(file.c_str()));
     frame->Editor()->Send(Message::SetSel, 0, static_cast<intptr_t>(file.size()));
     run(root / "target.txt", "Tools");
-    const std::string directory = "documents";
+    const std::string directory = "documents/";
     frame->Editor()->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(directory.c_str()));
     frame->Editor()->Send(Message::SetSel, 0, static_cast<intptr_t>(directory.size()));
     run(root / "documents", "Tools");
@@ -609,17 +609,24 @@ void FolderTarget(EditorFrame* frame) {
     Require(TestFiles::Bytes(marker) == "file://" + TestFiles::Filename(root / "target.txt").utf8_string() + "\n",
             "selection containing folder requests the resolved file without its location suffix");
     std::ofstream(root / "filemanager-reject") << "reject";
-    std::filesystem::remove(root / "desktop-received");
-    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("File", "Open Containing Folder"));
-    const auto fallback = root / "desktop-received";
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!std::filesystem::exists(fallback) && std::chrono::steady_clock::now() < deadline) {
-        wxYield();
-        wxMilliSleep(10);
-    }
-    Require(std::filesystem::exists(fallback) &&
-                TestFiles::Bytes(fallback) == TestFiles::Filename(root / "documents").utf8_string() + "\n",
-            "desktop association opens the parent folder when item selection is unsupported");
+    const auto checkFallback = [&](const char* menu, const std::filesystem::path& expected) {
+        const auto fallback = root / "desktop-received";
+        std::filesystem::remove(fallback);
+        NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem(menu, "Open Containing Folder"));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!std::filesystem::exists(fallback) && std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            wxMilliSleep(10);
+        }
+        Require(std::filesystem::exists(fallback) &&
+                    TestFiles::Bytes(fallback) == TestFiles::Filename(expected).utf8_string() + "\n",
+                "desktop association opens the parent folder when item selection is unsupported");
+    };
+    checkFallback("File", root / "documents");
+    const std::string directory = "documents/";
+    frame->Editor()->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(directory.c_str()));
+    frame->Editor()->Send(Message::SetSel, 0, static_cast<intptr_t>(directory.size()));
+    checkFallback("Tools", root);
 #endif
 }
 void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
