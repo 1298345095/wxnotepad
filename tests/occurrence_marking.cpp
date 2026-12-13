@@ -227,6 +227,8 @@ public:
                 Ranges(editor, {{3, 6}, {10, 13}, {14, 17}}, "Unicode selection uses original UTF-8 byte boundaries");
                 load("ä Ä ä", 0, 2);
                 Ranges(editor, {{0, 2}, {3, 5}, {6, 8}}, "Unicode case folding uses the pinned editor matcher");
+                load("\U00010400 \U00010428", 0, 4);
+                Ranges(editor, {{0, 4}, {5, 9}}, "automatic marking folds supplementary Deseret letters");
                 load("one ONE one", 7, 4);
                 Ranges(editor, {{0, 3}, {4, 7}, {8, 11}}, "reversed selection retains the same needle");
                 load("one two one two", 0, 3);

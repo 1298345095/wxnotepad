@@ -172,6 +172,12 @@ public:
                 Require(Text(editor) == "!one one\none", "marking retains original redo edit");
                 std::puts("PASS: bookmark default, enable/disable, query/edit invalidation and redo");
 
+                load("\U00010400 \U00010428");
+                query->SetValue(wxString::FromUTF8("\U00010400"));
+                run();
+                Require(result->GetLabel() == "2 matches" && marked(0) && marked(5),
+                        "Find All folds supplementary Deseret letters");
+
                 load("one one\none");
                 Toggle(regex, true);
                 Toggle(bookmark, true);

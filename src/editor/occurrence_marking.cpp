@@ -2,6 +2,7 @@
 #include <utility>
 #include "editor/editor_ids.h"
 #include "editor/editor_control.h"
+#include "editor/platform/utf8_scalar.h"
 #include <ScintillaStructures.h>
 #include <algorithm>
 #include <array>
@@ -54,11 +55,13 @@ constexpr std::array<uint32_t, 89> CaseSensitivityMask = {
     0xffb7f7ffU, 0x1bfbfffbU, 0x0007ffffU, 0xffff003fU, 0x0000003fU, 0xf9ffffffU, 0x000fffffU, 0x0000000fU,
 };
 bool CaseSensitiveSelection(std::string_view text) {
-    const auto characters = wxString::FromUTF8(text.data(), text.size());
-    // A raw byte can be followed by case-sensitive text even when decoding fails.
-    if (characters.empty() && !text.empty()) return true;
-    for (const auto character : characters) {
-        auto ch = character.GetValue();
+    // The Unicode table is indexed by scalars, including supplementary
+    // letters that wxString iterates as separate UTF-16 units on Windows.
+    while (!text.empty()) {
+        const auto scalar = WindowsUtf8::ReadScalar(text);
+        if (!scalar.valid) return true;
+        text.remove_prefix(scalar.consumed);
+        auto ch = scalar.value;
         if (ch < 0x600) {
             if ((CaseSensitivityMask[ch >> 5] >> (ch & 31)) & 1) return true;
         } else if (ch <= 0x1e943) {

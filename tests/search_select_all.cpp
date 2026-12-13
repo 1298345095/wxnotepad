@@ -118,6 +118,13 @@ void MatchOptions(const FindControls& find) {
     Load(editor, "猫😀 x 猫😀");
     find.Select(wxString::FromUTF8("猫😀"), 2);
     Selections(editor, {{0, 7}, {10, 17}}, 1);
+    Load(editor, "\U00010400 \U00010428");
+    find.Select(wxString::FromUTF8("\U00010428"), 2);
+    Selections(editor, {{0, 4}, {5, 9}}, 1);
+    find.Toggle("Match case", true);
+    find.Select(wxString::FromUTF8("\U00010428"), 1);
+    Selections(editor, {{5, 9}}, 0);
+    find.Toggle("Match case", false);
     Load(editor, "aaa");
     find.Select("a", 3);
     Selections(editor, {{0, 1}, {1, 2}, {2, 3}}, 2);
