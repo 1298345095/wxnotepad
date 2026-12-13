@@ -1021,6 +1021,20 @@ bool EditorControl::Core::DeletionMayJoinLines(Message message) {
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
+    std::optional<CommandUndoGroup> columnEnter;
+    if (message == Message::NewLine && sel.IsRectangular()) {
+        if (pdoc->IsReadOnly()) {
+            pdoc->CheckReadOnly();
+            return 0;
+        }
+        // NewLine keeps only the main row. Drop the rectangle's corners
+        // too, so indentation and Redo see the new caret, not the old column.
+        columnEnter.emplace(*this);
+        const auto main = sel.RangeMain();
+        InvalidateWholeSelection();
+        sel.Clear();
+        sel.SetSelection(main);
+    }
     if (message == Message::NewLine) StyleBeforeInput('\n');
     wxON_BLOCK_EXIT_SET(lineBreakInsertion_, lineBreakInsertion_);
     if (message == Message::NewLine)
