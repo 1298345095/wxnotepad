@@ -321,9 +321,7 @@ bool EditorControl::CopyAdd() {
         added = core_->ClipboardRange(0, Send(Message::GetLength));
         if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
     } else {
-        core::SelectionText selection;
-        core_->ClipboardSelection(selection);
-        added = selection.AsView();
+        added = SelectionUtf8();
     }
     if (added.empty()) return true;
     auto old = EditorClipboard::ReadPlainText(*GetParent());
@@ -603,6 +601,19 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
         ApplyStylePixelSettings();
     core_->SelectionRevision();
     return result;
+}
+
+std::string EditorControl::RangeUtf8(intptr_t start, intptr_t end) {
+    if (start < 0 || end <= start || end > Send(Message::GetLength)) return {};
+    std::string text;
+    core_->RunNativeOperation([&] { text = core_->ClipboardRange(start, end); });
+    return text;
+}
+
+std::string EditorControl::SelectionUtf8() {
+    core::SelectionText selection;
+    if (!core_->RunNativeOperation([&] { core_->ClipboardSelection(selection); })) return {};
+    return std::string(selection.AsView());
 }
 
 NativeByteSnapshot EditorControl::RawNativeBytes() const {

@@ -4,6 +4,8 @@
 #include "editor/editor_control.h"
 #include "SciLexer.h"
 #include "editor_test_helpers.h"
+#include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
 #include "native_key_helpers.h"
 #include "file_helpers.h"
 #include "open_target_windows.h"
@@ -77,11 +79,16 @@ void FileTarget(EditorFrame* frame) {
             "source document opens normally");
     const int command = frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc.");
     const auto run = [&](const wxString& input, intptr_t anchor, intptr_t caret, const std::string& filename,
-                         int expectedPosition, bool hotspot = false) {
+                         int expectedPosition, bool hotspot = false, NativeByteRanges raw = {}) {
         std::println("BEGIN: native file target {}", input.utf8_str().data());
         std::filesystem::remove(folder / "child-received");
         const auto source = input.utf8_string();
-        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        if (raw.empty()) {
+            editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        } else {
+            editor->Send(Message::ClearAll);
+            EditorCoreObservation::SetNativeText(*editor, source, raw);
+        }
         editor->Send(Message::EmptyUndoBuffer);
         editor->Send(Message::SetSavePoint);
         if (!hotspot) editor->Send(Message::AppendText, 2, reinterpret_cast<intptr_t>("\n!"));
@@ -109,6 +116,7 @@ void FileTarget(EditorFrame* frame) {
                     editor->Send(Message::CanRedo),
                 "launch retains source bytes, dirty state and pending redo");
         TestEditor::RequireSelection(editor, anchor, caret, "launch retains source selection");
+        Require(*editor->RawNativeBytes() == raw, "opening a target preserves literal native bytes");
         editor->Send(Message::Redo);
         Require(TestEditor::Text(frame) == retained + "?", "launch preserves usable source undo/redo history");
         if (hotspot) editor->Send(Message::StyleSetHotSpot, 0, false);
@@ -143,6 +151,16 @@ void FileTarget(EditorFrame* frame) {
     const wxString variable = "$WXNOTEPAD_OPEN_DIR/target.txt";
 #endif
     run(variable, 0, static_cast<intptr_t>(variable.utf8_string().size()), "target.txt", 0);
+#ifdef __WXMSW__
+    // Both files exist. Only the first apparent UTF-8 character is literal CP1252.
+    TestFiles::OpenEmptyAnsi(frame, folder / "native.txt", FileEncoding::Windows1252);
+    const auto input = wxString::FromUTF8("xéé.txt");
+    const std::string expected = "x\u00c3\u00a9é.txt";
+    TestFiles::WriteBytes(folder / NativePath(input), contents);
+    TestFiles::WriteBytes(folder / NativePath(wxString::FromUTF8(expected)), contents);
+    run(input, 5, 5, expected, 0, false, {{1, 3}});
+    run(input, 9, 0, expected, 0, false, {{1, 3}});
+#endif
     editor->Send(Message::SetSavePoint);
     Require(frame->Open(TestFiles::Filename(folder / "documents" / "parent.txt")).status == OpenStatus::Opened,
             "relative-target source opens in its own directory");

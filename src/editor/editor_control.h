@@ -107,6 +107,9 @@ public:
     bool CanFormatCode(const SyntaxDefinition& syntax);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
+    // Decode only literal native spans. Offsets remain core byte positions.
+    std::string RangeUtf8(intptr_t start, intptr_t end);
+    std::string SelectionUtf8();
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage);
@@ -208,9 +211,8 @@ public:
 private:
     friend struct EditorCoreObservation;
     friend class DocumentSession;
-    // Clipboard commands dispatched directly by Scintilla also need to
-    // interpret marked byte runs using the document's current ANSI page.
-    std::optional<unsigned> nativeClipboardCodePage_;
+    // Interpret marked byte runs using the document's current ANSI page.
+    std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);

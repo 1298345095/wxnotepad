@@ -262,7 +262,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
         }
-        if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeClipboardCodePage_ &&
+        if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeBufferCodePage_ &&
             !nativeBytes_.Snapshot()->empty()) {
             // Keep CopyText (caller-supplied UTF-8) separate from document ranges.
             const bool lines = message == Message::LineCopy;
@@ -1153,7 +1153,7 @@ void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
 }
 
 std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Position end) const {
-    const auto page = window_.nativeClipboardCodePage_;
+    const auto page = window_.nativeBufferCodePage_;
     if (!page || nativeBytes_.Snapshot()->empty() || start >= end) return RangeText(start, end);
     auto copy = CopyDocumentRange(start, end);
     if (copy.raw.empty()) return std::move(copy.bytes);
@@ -1172,7 +1172,7 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
 }
 
 void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {
-    if (!window_.nativeClipboardCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
+    if (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
         CopySelectionRange(text);
         return;
     }

@@ -631,7 +631,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
 
 void DocumentSession::SetCurrentEncoding(EncodingChoice choice) {
     currentEncoding_ = choice;
-    editor_.nativeClipboardCodePage_ = NativeBufferCodePage();
+    editor_.nativeBufferCodePage_ = NativeBufferCodePage();
 }
 
 bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide) {

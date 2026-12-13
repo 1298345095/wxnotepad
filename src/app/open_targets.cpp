@@ -24,14 +24,6 @@
 
 namespace {
 using Scintilla::Message;
-std::string Range(EditorControl& editor, intptr_t start, intptr_t end) {
-    if (end <= start) return {};
-    std::string text(static_cast<size_t>(end - start) + 1, '\0');
-    Scintilla::TextRangeFull range{{start, end}, text.data()};
-    editor.Send(Message::GetTextRangeFull, 0, reinterpret_cast<intptr_t>(&range));
-    text.pop_back();
-    return text;
-}
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{};
@@ -45,10 +37,10 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
         if (position < 0) break;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
         const auto linkEnd = match < 0 ? end : match;
-        if (caret > position && caret <= linkEnd) return Range(editor, position + 1, linkEnd);
+        if (caret > position && caret <= linkEnd) return editor.RangeUtf8(position + 1, linkEnd);
         searchStart = find.chrgText.cpMax;
     }
-    return Range(editor, start, end);
+    return editor.RangeUtf8(start, end);
 }
 std::string CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
@@ -65,7 +57,7 @@ std::string CaretTarget(EditorControl& editor) {
         const auto length = editor.Send(Message::GetLength);
         while (end < length && editor.Send(Message::GetStyleIndexAt, end) == style)
             ++end;
-        return Range(editor, start, end);
+        return editor.RangeUtf8(start, end);
     }
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
@@ -83,12 +75,10 @@ std::string CaretTarget(EditorControl& editor) {
 }
 std::string SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
-    // See licenses/Notepad4.txt. The native core always exposes UTF-8 bytes.
-    const auto selectionLength = editor.Send(Message::GetSelText);
-    if (selectionLength == 0) return CaretTarget(editor);
-    std::string text(static_cast<size_t>(selectionLength) + 1, '\0');
-    editor.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    text.resize(text.find_first_of("\r\n\t\0", 0, 4));
+    // See licenses/Notepad4.txt.
+    if (editor.Send(Message::GetSelectionEmpty)) return CaretTarget(editor);
+    auto text = editor.SelectionUtf8();
+    if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
     return text;
 }
 bool FindAnchor(EditorControl& editor, const wxString& target) {
