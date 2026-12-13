@@ -6,6 +6,7 @@
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 #include <algorithm>
+#include <limits>
 #include <string>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -48,6 +49,12 @@ wxString LiteralFileURL(const wxString& absolute) {
 }
 #endif
 } // namespace
+
+int RecentFiles::ClampCapacity(long long capacity) {
+    // SaveRecentFiles packs the remember flag into bit zero of a signed INI integer.
+    constexpr int MaximumCapacity = std::numeric_limits<int>::max() >> 1;
+    return static_cast<int>(std::clamp<long long>(capacity, MinimumCapacity, MaximumCapacity));
+}
 
 bool RecentFiles::Equal(const wxString& left, const wxString& right) {
 #ifdef __WXMSW__

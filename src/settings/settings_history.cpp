@@ -36,8 +36,7 @@ void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, con
 }
 
 void SettingsStore::HistoryOptions::Write(IniDocument& document, const OriginalSettings& defaults) const {
-    document.WriteInt("SaveRecentFiles",
-                      static_cast<int>((static_cast<unsigned>(capacity) << 1) | static_cast<unsigned>(saveFiles)),
+    document.WriteInt("SaveRecentFiles", (RecentFiles::ClampCapacity(capacity) << 1) | static_cast<int>(saveFiles),
                       RecentFiles::MinimumCapacity << 1);
     document.WriteBool("SaveFindReplace", saveSearch, defaults.saveFindReplace);
     document.WriteInt("FindReplaceOption", dialogOptions, defaults.findReplaceOption);

@@ -16,7 +16,9 @@
 #include <print>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 void Require(bool value, const char* message) {
@@ -24,7 +26,7 @@ void Require(bool value, const char* message) {
 }
 class CancelHistory final : public wxTimer {
 public:
-    CancelHistory() { Start(20); }
+    explicit CancelHistory(wxString text = "8") : text_(std::move(text)) { Start(20); }
     bool visited = false;
     void Notify() override {
         for (auto* window : wxTopLevelWindows) {
@@ -34,12 +36,15 @@ public:
             auto* remember = wxDynamicCast(dialog->FindWindowByName("Remember recent files", dialog), wxCheckBox);
             auto* capacity = wxDynamicCast(dialog->FindWindowByName("Recent file capacity", dialog), wxTextCtrl);
             if (remember) remember->SetValue(true);
-            if (capacity) capacity->SetValue("8");
+            if (capacity) capacity->SetValue(text_);
             dialog->EndModal(wxID_CANCEL);
             Stop();
             return;
         }
     }
+
+private:
+    wxString text_;
 };
 class ChangeRememberHistory final : public wxTimer {
 public:
@@ -276,6 +281,13 @@ private:
                         !settings.values.saveRecentFiles && settings.values.maxRecentFiles == capacity,
                     "dialog reads menu preference and Cancel updates the same menu check state without changing "
                     "capacity");
+            for (const char* value : {"1073741824", "2147483647", "4294967296"}) {
+                CancelHistory large(value);
+                frame->ShowRecentFiles();
+                large.Stop();
+                Require(large.visited && settings.values.maxRecentFiles == std::numeric_limits<int>::max() / 2,
+                        "the chooser reserves the low bit of SaveRecentFiles even for large inputs");
+            }
             CancelHistory cancel;
             std::puts("recent-files: cancel chooser and retain options");
             frame->ShowRecentFiles();

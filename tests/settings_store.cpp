@@ -6,6 +6,7 @@
 #include <wx/ffile.h>
 #include <array>
 #include <cstdio>
+#include <limits>
 #include <print>
 #include <stdexcept>
 #ifdef __WXMSW__
@@ -244,6 +245,20 @@ void CheckIndexedValues(const wxString& path) {
     Require(!document.FindValue("Token", "styles"), "removing duplicate sections invalidates indexed values");
     document.IndexValues();
     Require(document.Load() && document.FindValue("Token", "styles") == " first", "reload replaces indexed values");
+}
+
+void CheckHistoryCapacity(const wxString& path) {
+    for (const bool remember : {false, true}) {
+        WriteSettings(path, "[Settings]\n");
+        SettingsStore settings(path);
+        settings.values.saveRecentFiles = remember;
+        settings.values.maxRecentFiles = std::numeric_limits<int>::max();
+        Require(settings.Save(false), "save a capacity larger than the packed field");
+        const SettingsStore restarted(path);
+        Require(restarted.values.maxRecentFiles == std::numeric_limits<int>::max() / 2 &&
+                    restarted.values.saveRecentFiles == remember,
+                "large history capacities retain the maximum encodable count and the independent remember bit");
+    }
 }
 
 void CheckHistorySections(const wxString& path) {
@@ -540,6 +555,7 @@ public:
             CheckScalarSettings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
+            CheckHistoryCapacity(path);
             CheckHistorySections(path);
 #ifndef __WXMSW__
             CheckLiteralPaths();
