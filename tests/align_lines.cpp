@@ -494,6 +494,29 @@ void NativeBufferBoundary(EditorFrame* frame, const std::filesystem::path& path)
     editor.Send(Redo);
     Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
             "Redo and Save preserve both runs of native bytes");
+
+    const auto check = [&](AlignmentMode mode, std::string_view reference, const std::string& expected,
+                           intptr_t padding) {
+        TestFiles::WriteBytes(path, "\x81\n\x81 x\n" + std::string(reference));
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+                "load isolated GBK leads for alignment");
+        editor.Send(DeleteRange, 1, 1);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SelectAll);
+        Require(editor.AlignLines(mode) == AlignmentResult::Complete && TestEditor::Text(&editor) == expected &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{padding, padding + 2}},
+                "alignment counts a joined GBK pair as one column and keeps the word separator");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "\x81\x81 x\n" + std::string(reference) &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "Undo restores spacing and native character boundaries");
+        editor.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save keep native alignment bytes");
+    };
+    check(AlignmentMode::Justify, "123", "\x81\x81 x\n123", 0);
+    check(AlignmentMode::Right, "12345", "  \x81\x81 x\n12345", 2);
+    check(AlignmentMode::Center, "12345", " \x81\x81 x\n12345", 1);
 }
 #endif
 void SavedBytes(EditorFrame* frame) {
