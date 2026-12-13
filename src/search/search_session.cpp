@@ -125,12 +125,11 @@ bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchR
     return true;
 }
 
-void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd) {
+void RepairReplacementSelection(EditorControl& editor, intptr_t replacementEnd, bool reversed) {
     using enum Scintilla::Message;
     if (editor.Send(GetSelectionEnd) >= replacementEnd) return;
-    const auto anchor = editor.Send(GetAnchor);
-    const auto caret = editor.Send(GetCurrentPos);
-    editor.Send(SetSel, anchor > caret ? replacementEnd : anchor, anchor > caret ? caret : replacementEnd);
+    const auto start = editor.Send(GetSelectionStart);
+    editor.Send(SetSel, reversed ? replacementEnd : start, reversed ? start : replacementEnd);
 }
 
 class DeferredUndoAction {
@@ -220,7 +219,11 @@ std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool
         length = editor_.SelectionByteCount();
     }
     if (length == 0 || length > maxBytes) return std::nullopt;
-    return wxString::FromUTF8(editor_.SelectedBytes(false, SelectionFormat::Text));
+    const auto bytes = editor_.SelectedBytes(false, SelectionFormat::Text);
+    if (bytes.empty()) return std::nullopt;
+    // EditSaveSelectionAsFindText checks the original byte count, then converts
+    // with replacement for malformed UTF-8, including joined selections.
+    return wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(bytes));
 }
 
 bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
@@ -429,7 +432,8 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
     const auto query = QueryBytes();
     const auto replacement = ReplacementBytes();
     size_t count = 0;
-    bool editing = false;
+    // A full-range replacement can collapse both endpoints before repair.
+    const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query.starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query.contains('|');
@@ -465,9 +469,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection) {
             const bool advanceByLine = regexStartOfLine && (matchLength != 0 || !mayHaveAlternatives);
             if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
-        editing = undo.Started();
+        if (inSelection && count) RepairReplacementSelection(editor_, replacementEnd, reversed);
+        return {ReplaceAllStatus::Completed, count, undo.Started()};
     }
-    // End the original undo group BEFORE repairing selection endpoints.
-    if (inSelection && count) RepairReplacementSelection(editor_, replacementEnd);
-    return {ReplaceAllStatus::Completed, count, editing};
 }
