@@ -159,7 +159,7 @@ private:
     bool WriteClipboardSelection(bool lineCopy) const;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
-    void ClearCutSelection();
+    void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
     NativeTextCopy PrepareDrop(std::string_view value) override;

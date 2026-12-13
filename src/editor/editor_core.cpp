@@ -1278,7 +1278,21 @@ void EditorControl::Core::Cut(bool, bool lineCopy) {
     if (PrepareCut(lineCopy) == CutStatus::Ready) ClearCutSelection();
 }
 
-void EditorControl::Core::ClearCutSelection() {
+void EditorControl::Core::ClearCutSelection(bool expandedRows) {
+    // Publish the full line first. Only the deletion may need to retain
+    // the final LF to avoid consuming an adjacent blank row.
+    const auto rows = expandedRows ? std::optional{sel.RangeMain()} : ClipboardLineRange();
+    if (rows) {
+        const auto start = rows->Start().Position();
+        const auto end = LineDeletionEnd(window_, start, rows->End().Position());
+        if (end != rows->End().Position()) {
+            const CommandUndoGroup group(*this);
+            ScintillaBase::WndProc(Message::SetSel, end, start);
+            ClearSelection();
+            RepairJoinedLineEndings(window_);
+            return;
+        }
+    }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
     ClearSelection();
