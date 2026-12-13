@@ -32,6 +32,11 @@ void History(EditorControl* editor, const char* before, const char* after) {
 void SelectionCases(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "aX\nb", 2, 1);
+    Require(editor->InsertDateTime(DateTimeInsertion::Short, "D\r"), "insert a custom format ending in CR");
+    TestEditor::RequireSelection(editor, 4, 4, "date insertion keeps caret outside the joined CRLF");
+    History(editor, "aX\nb", "aD\r\nb");
+    TestEditor::RequireSelection(editor, 4, 4, "Redo keeps date insertion caret after CRLF");
     const auto text = wxString::FromUTF8("时刻😀");
     for (const auto& range : {std::pair{1, 3}, std::pair{3, 1}, std::pair{1, 1}}) {
         TestEditor::ResetStream(editor, "abcd", range.first, range.second);
