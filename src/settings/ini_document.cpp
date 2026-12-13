@@ -1,5 +1,6 @@
 #include "settings/ini_document.h"
 #include "settings/ini_update.h"
+#include "document/encoding/wx_conversion.h"
 #include <wx/convauto.h>
 #include <wx/ffile.h>
 #include <wx/filefn.h>
@@ -10,6 +11,26 @@
 #include <ranges>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
+
+namespace {
+std::optional<std::wstring> DecodeIni(std::string_view bytes) {
+    // wxConvAuto expects more input for a BOM alone, including an ambiguous UTF-16LE prefix.
+    if (bytes.empty() || bytes == "\x{ff}\x{fe}") return std::wstring{};
+    const auto bom = wxConvAuto::DetectBOM(bytes.data(), bytes.size());
+    if (bom == wxBOM_Unknown) return std::nullopt;
+    if (bom != wxBOM_None) {
+        size_t length = 0;
+        wxConvAuto::GetBOMChars(bom, &length);
+        if (bytes.size() == length) return std::wstring{};
+    }
+#ifdef __WXMSW__
+    if (bom == wxBOM_None) return EncodingConversion::ToWide(wxConvLocal, bytes);
+#endif
+    return EncodingConversion::ToWide(wxConvAuto(wxFONTENCODING_SYSTEM), bytes);
+}
+} // namespace
 
 bool IniDocument::Load(const wxString& defaultText) {
     index_.reset();
@@ -22,12 +43,9 @@ bool IniDocument::Load(const wxString& defaultText) {
         if (length < 0) return false;
         std::string bytes(static_cast<size_t>(length), '\0');
         if (input.Read(bytes.data(), bytes.size()) != bytes.size() || input.Error() || !input.Close()) return false;
-#ifdef __WXMSW__
-        if (wxConvAuto::DetectBOM(bytes.data(), bytes.size()) == wxBOM_None)
-            text = wxString(bytes.data(), wxConvLocal, bytes.size());
-        else
-#endif
-            text = wxString(bytes.data(), wxConvAuto(wxFONTENCODING_SYSTEM), bytes.size());
+        const auto decoded = DecodeIni(bytes);
+        if (!decoded) return false;
+        text = wxString(*decoded);
     }
     wxStringTokenizer lines(text, "\n", wxTOKEN_RET_EMPTY_ALL);
     while (lines.HasMoreTokens()) {
@@ -236,9 +254,16 @@ wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, 
 
 bool IniDocument::Update(const std::function<void()>& edit) {
     const IniDirectoryUpdate update(path_);
-    if (!update.Load(*this)) return false;
-    edit();
-    return update.Commit(*this);
+    if (!update) return false;
+    auto previous = std::move(lines_);
+    if (update.Load(*this)) {
+        edit();
+        if (update.Commit(*this)) return true;
+    }
+    // Callers still read this snapshot after a refused read or replacement.
+    lines_ = std::move(previous);
+    index_.reset();
+    return false;
 }
 
 std::vector<wxString> IniDocument::SectionNames() const {

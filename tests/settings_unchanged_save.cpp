@@ -608,11 +608,31 @@ void PreferenceGroups(const std::filesystem::path& directory) {
 void ClearedWindowHistory(const std::filesystem::path& directory) {
     const auto file = directory / "clear-window-history.ini";
     const auto path = TestFiles::Filename(file);
-    TestFiles::WriteBytes(file, "[wxnotepad]\nRunDlgSizeX=450\n[Window Position 800x600]\nWindowSizeX=640\n");
+    TestFiles::WriteBytes(file,
+                          "[wxnotepad]\nRunDlgSizeX=450\n[Window Position 800x600]\nWindowSizeX=640\n"
+                          "WindowSizeY=480\nWindowPosX=11\nWindowPosY=22\n"
+                          "[WXNOTEPAD WAYLAND WINDOW]\nWindowSizeX=900\nWindowSizeY=700\n"
+                          "[Window Position Backup]\nKeep=custom\nRunDlgSizeX=123\n[Window Positioning]\nKeep=other\n"
+                          "[window position 1024X768]\nRunDlgSizeX=400\n");
     SettingsStore settings(path);
+    Require(settings.OriginalRunCommandWidth(1920, 1080) == 400,
+            "the fallback Run width uses a real resolution, ignoring similarly named sections");
+    for (const auto operation : {DenyIniAccess::Operation::Read, DenyIniAccess::Operation::Replace}) {
+        const DenyIniAccess denied(path, operation);
+        Require(!settings.ClearWindowPositionHistory() && settings.LoadWindowPosition({800, 600}, true) &&
+                    settings.values.runCommandWidthDIP == 450,
+                "a failed clear keeps the last readable window history available in memory");
+    }
     Require(settings.values.runCommandWidthDIP == 450 && settings.ClearWindowPositionHistory() &&
                 SettingsStore(path).values.runCommandWidthDIP == 0,
             "clearing window history persists the width reset");
+    IniDocument stored(path);
+    Require(stored.Load() && !stored.FindValue("WindowSizeX", "Window Position 800x600") &&
+                !stored.FindValue("RunDlgSizeX", "Window Position 1024x768") &&
+                !stored.FindValue("WindowSizeX", "wxnotepad Wayland Window") &&
+                stored.FindValue("Keep", "Window Position Backup") == "custom" &&
+                stored.FindValue("Keep", "Window Positioning") == "other",
+            "clear removes only resolution and Wayland records, regardless of section name case");
     std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::hours(24));
     const auto clearedTime = std::filesystem::last_write_time(file);
     Require(settings.Save(false) && std::filesystem::last_write_time(file) == clearedTime,

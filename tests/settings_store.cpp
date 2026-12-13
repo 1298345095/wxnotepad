@@ -26,6 +26,28 @@ wxString ReadSettings(const wxString& path) {
     return text;
 }
 
+void CheckDamagedSettings() {
+    const auto file = TestFiles::TemporaryDirectory("damaged.ini");
+    const auto path = TestFiles::Filename(file);
+    WriteSettings(path, "[Unrelated]\nKeep=original\n");
+    const auto valid = TestFiles::Bytes(file);
+    const auto truncated = valid.substr(0, valid.size() - 1);
+    const std::string invalidUtf8 = "\x{ef}\x{bb}\x{bf}[Unrelated]\nKeep=\x{ff}";
+    for (const auto& bytes : {truncated, invalidUtf8}) {
+        TestFiles::WriteBytes(file, bytes);
+        SettingsStore settings(path);
+        Require(!settings.Save(true) && !settings.SuppressMessage("Test") && TestFiles::Bytes(file) == bytes,
+                "a decoding failure must block explicit and immediate writes without replacing the damaged INI");
+        TestFiles::WriteBytes(file, valid);
+        Require(settings.Save(false) && ReadSettings(path).Contains("Keep=original"),
+                "a repaired file accepts the pending save and retains unrelated settings");
+    }
+    for (const auto* bytes : {"", "\x{ff}\x{fe}", "\x{ef}\x{bb}\x{bf}"}) {
+        TestFiles::WriteBytes(file, bytes);
+        Require(SettingsStore(path).SuppressMessage("Test"), "empty and BOM-only files remain writable");
+    }
+}
+
 void CheckScalarSettings(const wxString& path) {
     WriteSettings(path, " [sEtTiNgS] \n"
                         "wordwrap=0\nShowLineNumbers= 0suffix\nAutoIndent=\"0\"\n"
@@ -251,6 +273,7 @@ public:
     int OnRun() override {
         try {
             const auto path = TestFiles::Filename(TestFiles::TemporaryDirectory("settings.ini"));
+            CheckDamagedSettings();
             CheckScalarSettings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);

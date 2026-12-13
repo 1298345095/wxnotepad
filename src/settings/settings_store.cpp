@@ -28,6 +28,15 @@ wxString WindowPositionSection(wxSize screen) {
     return wxString::Format("Window Position %dx%d", screen.x, screen.y);
 }
 
+bool IsResolutionSection(const wxString& section) {
+    wxString size;
+    if (!section.Lower().StartsWith("window position ", &size)) return false;
+    const auto digits = [](const wxString& value) {
+        return !value.empty() && value.find_first_not_of("0123456789") == wxString::npos;
+    };
+    return digits(size.BeforeFirst('x')) && digits(size.AfterFirst('x'));
+}
+
 int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
     return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
 }
@@ -109,7 +118,7 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
     // Imported Windows monitor dimensions may not exist on the current desktop.
     // Reuse the first saved original width without creating a new monitor schema.
     for (const auto& name : document_.SectionNames()) {
-        if (!name.StartsWith("Window Position ")) continue;
+        if (!IsResolutionSection(name)) continue;
         const int width = document_.ReadInt("RunDlgSizeX", 0, name);
         if (width > 0) return width;
     }
@@ -630,7 +639,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     const wxLogNull noGuiLog;
     const bool saved = document_.Update([&] {
         for (const auto& section : document_.SectionNames())
-            if (section.Lower().StartsWith("window position") || section == "wxnotepad Wayland Window")
+            if (IsResolutionSection(section) || section.CmpNoCase("wxnotepad Wayland Window") == 0)
                 document_.ReplaceHistorySection(section, {});
         // Run's port-specific DIP width is outside the shared original resolution records.
         document_.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
