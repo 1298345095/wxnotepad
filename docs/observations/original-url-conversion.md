@@ -35,6 +35,10 @@ display logs and red/green runs are retained outside the repository at
   dot, rtf, xls, xlsx, xlt, ppt, pptx, pps, pot, xps, xml, html, htm, pdf and
   hta. A later fragment may follow an earlier literal number sign. Query
   bytes remain untouched.
+- The Windows API also normalizes backslashes for `snews:` as it does for
+  `news:`. For `mk:` help URLs, forward slashes remain path separators and
+  there is no implicit trailing slash. A leading `@` preserves the moniker
+  up to the first forward slash, including any spaces and backslashes.
 - Component encoding percent-encodes all bytes outside RFC 3986's unreserved
   ASCII set, including `%`, `/`, `?` and `#`. Ordinary encoding preserves `%`.
   Both emit uppercase UTF-8 percent escapes where escaping applies.

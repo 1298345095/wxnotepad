@@ -42,19 +42,32 @@ std::string Unhex(std::string_view text) {
     }
     return result;
 }
-void FileUrls(EditorFrame* frame) {
+void PathEncoding(EditorFrame* frame) {
     // Additional UrlEscapeW(URL_ESCAPE_AS_UTF8) results checked on Windows.
     const auto check = [frame](const std::string& input, const std::string& expected) {
         auto* editor = frame->Editor();
         TestEditor::ResetStream(editor, input.c_str(), input.size(), 0);
-        Require(editor->UrlEncodedSelection() == expected, "selection actions normalize file URL paths");
+        const auto actual = editor->UrlEncodedSelection();
+        if (actual != expected)
+            throw std::runtime_error("URL path " + input + " encoded as " + actual + ", expected " + expected);
         Menu(frame, "URL Encode");
-        Require(TestEditor::Text(editor) == expected, "URL Encode uses the Windows file URL authority rules");
+        Require(TestEditor::Text(editor) == expected, "URL Encode uses Windows path and authority rules");
         TestEditor::RequireSelection(editor, expected.size(), 0, "normalized URL keeps its reversed selection");
         editor->Send(Message::Undo);
         Require(TestEditor::Text(editor) == input && !editor->Send(Message::GetModify),
-                "Undo restores the original file URL");
+                "Undo restores the original URL");
     };
+    check(R"(/\foo bar/a b)", "/foo%20bar/a%20b");
+    check(R"(foo:/\/host name/path x)", "foo://host%20name/path%20x");
+    check(R"(foo:/foo/\a b)", "foo:/foo/%5Ca%20b");
+    check(R"(https:/\foo bar/a b)", "https://foo bar/a%20b");
+    check(R"(SNEWS://n.example\group name\article?a b)", "snews://n.example/group%20name/article?a b");
+    check(R"(snews:a\b/c?d e#f g)", "snews:a%2Fb%2Fc?d e#f g");
+    check(R"(mk:\a b\c)", "mk:/a%20b%5Cc");
+    check("mk://help topic", "mk://help%20topic");
+    check("mk:abc/def?x y#1", "mk:abc/def?x y#1");
+    check(R"(MK:@MSITStore:C:\a b.chm::/a b)", R"(mk:@MSITStore:C:\a b.chm::/a%20b)");
+    check("mk:@a b", "mk:@a b");
     check("file:C:/a b", "file:///C:/a%20b");
     check("file:/tmp/a b", "file:///tmp/a%20b");
     check("FILE://Z|/a b", "file:///Z%7C/a%20b");
@@ -348,7 +361,7 @@ public:
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Encoding(frame);
                 Fixtures(frame);
-                FileUrls(frame);
+                PathEncoding(frame);
                 State(frame);
                 Shortcuts(frame);
                 DecodeNativeBytes(frame);

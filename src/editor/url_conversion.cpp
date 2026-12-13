@@ -109,23 +109,33 @@ std::string EncodeFilePath(std::string_view path) {
     }
     return "///" + escapePath(path);
 }
-std::string EncodePath(std::string_view text, std::string_view scheme, size_t prefixLength, std::string path) {
+std::string EncodePath(std::string_view scheme, std::string path) {
     const bool normalize = scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" ||
-                           scheme == "news" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
+                           scheme == "news" || scheme == "snews" || scheme == "nntp" || scheme == "gopher" ||
+                           scheme == "telnet";
     if (normalize) std::replace(path.begin(), path.end(), '\\', '/');
-    if (scheme.empty() && !path.empty() && path.front() == '\\') path.front() = '/';
-    const bool authority = path.starts_with("//") && (prefixLength || !text.starts_with("\\"));
     if (scheme == "file") return EncodeFilePath(path);
-    std::string result;
-    if (authority) {
-        const auto end = path.find('/', 2);
-        result += path.substr(0, end);
-        result += end == std::string::npos ? "/" : Escape(std::string_view(path).substr(end), false);
-    } else {
-        const bool slash = !scheme.empty() && !path.starts_with('/');
-        result += Escape(path, false, slash);
+    if (scheme == "mk") {
+        // A help moniker keeps the @ prefix through the first forward slash.
+        // There is no authority or implicit trailing slash for this scheme.
+        if (path.starts_with('@')) {
+            const auto end = path.find('/');
+            if (end == std::string::npos) return path;
+            return path.substr(0, end) + Escape(std::string_view(path).substr(end), false);
+        }
+        if (path.starts_with('\\')) path.front() = '/';
+        return Escape(path, false);
     }
-    return result;
+    if (path.starts_with("//")) {
+        const auto end = path.find('/', 2);
+        return path.substr(0, end) +
+               (end == std::string::npos ? "/" : Escape(std::string_view(path).substr(end), false));
+    }
+    // UrlEscapeW consumes a backslash immediately after a single leading
+    // slash. The remaining path cannot introduce an authority.
+    if (path.starts_with("/\\")) path.erase(1, 1);
+    if (scheme.empty() && path.starts_with('\\')) path.front() = '/';
+    return Escape(path, false, !scheme.empty() && !path.starts_with('/'));
 }
 std::string Encode(const std::string& text, bool component) {
     if (component) return Escape(text, true);
@@ -141,7 +151,7 @@ std::string Encode(const std::string& text, bool component) {
         while (fragment < query && !StartsFileFragment(rest.substr(0, fragment)))
             fragment = rest.find('#', fragment + 1);
     }
-    result += EncodePath(text, scheme, prefixLength, std::string(rest.substr(0, std::min(query, fragment))));
+    result += EncodePath(scheme, std::string(rest.substr(0, std::min(query, fragment))));
     if (query != std::string_view::npos)
         result += rest.substr(query, fragment > query ? fragment - query : std::string_view::npos);
     if (fragment != std::string_view::npos)
