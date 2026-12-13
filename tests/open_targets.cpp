@@ -194,6 +194,8 @@ void FileTarget(EditorFrame* frame) {
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
     run("[alt](target.txt)", 6, 6, "target.txt", 0);
+    std::ofstream(folder / "selected target.txt", std::ios::binary) << contents;
+    run("[alt](<selected target.txt> 'title')", 18, 18, "selected target.txt", 0);
     run("[alt](./target.txt \"Read more\")", 9, 9, "target.txt", 0);
     run("[a](log42)[b](target.txt(2,4))", 18, 18, "target.txt", 9);
     for (const std::string filename : {",log42", "log42;"}) {
@@ -306,6 +308,14 @@ void Anchor(EditorFrame* frame) {
         NativeSearch::Command(frame, open);
         TestEditor::RequireSelection(editor, titled.find("id="), titled.size() - 1,
                                      "Markdown keeps punctuation inside the fragment and excludes the link title");
+    }
+    for (const std::string destination : {"<#part;two>", "  #part;two  ", "  <#part;two>  \"title\""}) {
+        const auto link = "[go](" + destination + ")\n<i id='part;two'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find("two"));
+        NativeSearch::Command(frame, open);
+        TestEditor::RequireSelection(editor, link.find("id="), link.size() - 1,
+                                     "angle brackets and surrounding whitespace delimit the Markdown destination");
     }
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");

@@ -30,19 +30,33 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
     if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
-    const auto destination = link.chrgText.cpMax;
-    const auto close = editor.Send(Message::BraceMatch, destination - 1, destination);
-    if (close < caret || close > end || editor.Send(Message::GetCharAt, destination) == '<') return {};
+    const auto opening = link.chrgText.cpMax;
+    const auto close = editor.Send(Message::BraceMatch, opening - 1, opening);
+    if (close < caret || close > end) return {};
+    const auto skipSpace = [&](intptr_t position) {
+        while (position < close) {
+            const auto ch = editor.Send(Message::GetCharAt, position);
+            if (ch != ' ' && ch != '\t') break;
+            ++position;
+        }
+        return position;
+    };
+    const auto destination = skipSpace(opening);
+    if (caret < destination || destination == close) return {};
+    if (editor.Send(Message::GetCharAt, destination) == '<') {
+        // Angle brackets allow spaces and punctuation inside a single filename.
+        Scintilla::TextToFindFull bracket{{destination + 1, close}, ">", 0, {0, 0}};
+        const auto right = editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&bracket));
+        if (right < caret || caret == destination) return {};
+        return editor.RangeUtf8(destination + 1, right);
+    }
     // A space or tab separates the optional title from an unquoted destination.
     Scintilla::TextToFindFull space{{destination, close}, "[ \t]", 0, {0, 0}};
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     const auto separator = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&space));
     if (separator < 0) return editor.RangeUtf8(destination, close);
     if (caret > separator) return {};
-    auto title = separator;
-    while (title < close &&
-           (editor.Send(Message::GetCharAt, title) == ' ' || editor.Send(Message::GetCharAt, title) == '\t'))
-        ++title;
+    const auto title = skipSpace(separator);
     const auto ch = editor.Send(Message::GetCharAt, title);
     if (title != close && ch != '"' && ch != '\'' && ch != '(') return {};
     return editor.RangeUtf8(destination, separator);
