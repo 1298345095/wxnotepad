@@ -3,6 +3,7 @@
 #include <wx/filefn.h>
 #include <wx/log.h>
 #include <algorithm>
+#include <filesystem>
 #include <limits>
 #include <new>
 #include <stdexcept>
@@ -67,8 +68,18 @@ void BackupSchedule::Save(bool automatic) try {
     const auto revision = editor_.DocumentRevision();
     const auto displaced = [](const ManagedBackup& backup) {
         const auto current = DocumentFiles::ReadEntryVersion(backup.path);
-        // A temporary metadata error does not establish that the file was lost.
-        return current && *current != backup.version;
+        if (current) return *current != backup.version;
+        // Version queries also reject directories and links. Confirm a change
+        // of entry type without following a link or assuming a read error is loss.
+        namespace fs = std::filesystem;
+#ifdef __WXMSW__
+        const fs::path path(backup.path.ToStdWstring());
+#else
+        const fs::path path(backup.path.utf8_string());
+#endif
+        std::error_code error;
+        const auto entry = fs::symlink_status(path, error);
+        return !error && entry.type() != fs::file_type::unknown && !fs::is_regular_file(entry);
     };
     const bool managed = !(options_.flags & AutoSaveOption::ManuallyDelete);
     if (automatic && revision == lastBackupRevision_) {
