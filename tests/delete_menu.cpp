@@ -266,6 +266,24 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     passed &= check("中\x81]!end", {{3, 5}}, 0, false, "!end");
     Require(passed, "word deletion separates GBK characters from adjacent punctuation");
 
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelWordLeft, DelWordRight}) {
+        constexpr auto source = "a\r\x81]\nq";
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, {{2, 4}});
+        editor->Send(SetSel, 3, 3);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\r\nq", "deletion at a GBK trail removes the entire character");
+        TestEditor::RequireSelection(editor, 3, 3, "deletion from a GBK trail moves past the joined CRLF");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}} &&
+                    !editor->Send(CanUndo),
+                "one Undo restores the GBK pair");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, 3, 3, "Redo leaves the caret after the joined CRLF");
+    }
+
     for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
         for (const auto& pair : {std::string("\x81]"), std::string("\xe4\xb8")}) {
             const auto source = pair + "\xadZ!";

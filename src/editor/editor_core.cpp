@@ -820,7 +820,14 @@ void EditorControl::Core::Character(std::string_view text) {
 
 bool EditorControl::Core::DeletionMayJoinLines(Message message) {
     using enum Scintilla::Message;
-    const auto caret = sel.MainCaret();
+    auto caret = sel.MainCaret();
+    // Deleting from a native trail consumes the whole pair. Check for a
+    // possible join at the same edge used by DeleteCharacterAt and DeleteNativeWord.
+    if (message == Clear || message == DelWordRight) {
+        if (caret > 1 && pdoc->CharAt(caret - 2) == '\r' && window_.IsNativeTrailByte(caret)) --caret;
+    } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft) {
+        if (pdoc->CharAt(caret + 1) == '\n' && window_.IsNativeTrailByte(caret)) ++caret;
+    }
     switch (message) {
     case LineDelete: {
         const auto line = pdoc->SciLineFromPosition(caret);
