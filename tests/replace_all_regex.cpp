@@ -90,6 +90,8 @@ public:
                                      Text(editor).c_str(), result->GetLabel().utf8_str().data(), expected, count);
                     Require(Text(editor) == expected && result->GetLabel() == count,
                             "Replace All must produce the explicit regex bytes and count");
+                    Require(!(editor->Send(GetSearchFlags) & std::to_underlying(Scintilla::FindOption::RegexNotBol)),
+                            "a temporary line-start restriction never leaks into later searches");
                     Command(frame, wxID_UNDO);
                     Require(Text(editor) == before && !editor->Send(GetModify) && !editor->Send(CanUndo),
                             "one Undo restores each complete replacement");
@@ -113,6 +115,14 @@ public:
                 example("x\r\nx\r\nend", "^x\\r\\n", "y\\r\\n", "y\r\ny\r\nend", "2 replacements");
                 example("x\rx\rend", "^x\\r", "", "end", "2 replacements");
                 example("xx\nxx", "^x", "", "x\nx", "2 replacements");
+                example("xxyy\nxyy", "^x|y", "", "x\n", "6 replacements");
+                example("yyz\nyxz", "^x|y", "", "z\nxz", "3 replacements");
+                example("xyy\nxyy", "^x|^y", "", "yy\nyy", "2 replacements");
+                example("xx\nxx", "(?:^x)", "", "x\nx", "2 replacements");
+                example("xyy\r\nxyy", "^x|y", "", "\r\n", "6 replacements");
+                example("xyy\nxyy", "^x|(y)", "$1", "yy\nyy", "6 replacements");
+                example("x\nxyy", "^x\\n|^x|y", "", "", "4 replacements");
+                example("xxya", "^x|y", "\\n", "\nx\na", "2 replacements");
                 example("a\r\nb\nc\r", "^", ">", ">a\r\n>b\n>c\r>", "4 replacements");
                 example("", "^", "X", "X", "1 replacement");
                 example("", "$", "X", "X", "1 replacement");
