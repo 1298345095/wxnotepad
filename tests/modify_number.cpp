@@ -250,6 +250,23 @@ void SavedBytes(EditorFrame* frame) {
             "an ignored GBK suffix contributes two bytes to the decimal width");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "7中" && !editor->Send(GetModify), "Undo restores the GBK source");
+    // GBK 81 58 and 81 78 contain X and x only as trail bytes.
+    for (const std::string suffix : {"\u4e46", "\u4e81"}) {
+        const auto source = "19" + suffix;
+        Reset(editor, source, source.size(), 0);
+        Require(editor->ModifyNumber(true), "increase decimal before a GBK suffix");
+        if (TestEditor::Text(editor) != "0020")
+            std::println(stderr, "GBK decimal increase: actual={}", TestEditor::Text(editor));
+        Require(TestEditor::Text(editor) == "0020", "a native trail cannot select hexadecimal arithmetic");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && !editor->Send(GetModify), "Undo restores the native suffix");
+        Reset(editor, source, 0, source.size());
+        Require(editor->ModifyNumber(false) && TestEditor::Text(editor) == "0018",
+                "a native trail cannot select hexadecimal decrement");
+    }
+    Reset(editor, "19\u4e46x", 0, 6);
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == "0x1a",
+            "a real lowercase x after a native character still selects lowercase hexadecimal");
     TestFiles::OpenEmptyAnsi(frame, native, FileEncoding::Windows1252);
     std::string input = "1";
     for (int i = 0; i < 30; ++i)

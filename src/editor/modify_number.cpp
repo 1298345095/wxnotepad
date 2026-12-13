@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/ascii_character.h"
+#include "editor/platform/native_encoding.h"
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -25,7 +26,11 @@ bool EditorControl::ModifyNumber(bool increase) {
         ++start;
     const bool negative = *start == '-';
     if (*start == '+' || negative) ++start;
-    const char* hexadecimal = std::strpbrk(selected.c_str(), "xX");
+    // A native trail byte can look like x or X. Detect the marker in
+    // decoded text while retaining the original byte width for padding.
+    const auto characters =
+        nativeBufferCodePage_ ? NativeDefaultEncodingUnicode(selected, nativeBufferCodePage_) : selected;
+    const char* hexadecimal = std::strpbrk(characters.c_str(), "xX");
     const int radix = hexadecimal ? 16 : 10;
     if (hexadecimal && start[0] == '0' && (start[1] == 'x' || start[1] == 'X') && Ascii::HexDigit(start[2]) >= 0)
         start += 2;
