@@ -443,6 +443,48 @@ void BufferBoundary(EditorControl* editor) {
     Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete && TestEditor::Text(editor).empty(),
             "space-only line does not enter the nonblank column limit");
 }
+#ifdef __WXMSW__
+void NativeBufferBoundary(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice nativeGbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), nativeGbk}).status == OpenStatus::Opened,
+            "open a native GBK document");
+    const std::string firstPadding(1022, ' ');
+    const std::string lastPadding(1023, ' ');
+    TestFiles::WriteBytes(path, "\xe2\n\x82\n\x81" + firstPadding + "\n\x81\n\x81" + lastPadding);
+    Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+            "reload isolated native bytes");
+    editor.Send(DeleteRange, 7 + firstPadding.size(), 1);
+    editor.Send(DeleteRange, 3, 1);
+    editor.Send(DeleteRange, 1, 1);
+    // The first run looks like a single UTF-8 scalar but takes two GBK units.
+    // The second looks like two malformed UTF-8 bytes but takes one GBK unit.
+    const auto first = "\xe2\x82\x81" + firstPadding + "\n";
+    const auto before = first + "\x81\x81" + lastPadding;
+    const auto after = first + "\x81\x81";
+    const auto second = static_cast<intptr_t>(first.size());
+    const NativeByteRanges raw{{0, 3}, {second, second + 2}};
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == raw, "join two native byte runs");
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SelectAll);
+    Require(editor.AlignLines(AlignmentMode::Left) == AlignmentResult::Complete, "align short visible native lines");
+    const auto actual = TestEditor::Text(&editor);
+    if (actual != after)
+        std::println(stderr, "native alignment first line bytes {}, second line bytes {}", actual.find('\n'),
+                     actual.size() - actual.find('\n') - 1);
+    Require(actual == after && *editor.RawNativeBytes() == raw, "skip 1025 native units and align 1024 native units");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == raw && !editor.Send(GetModify),
+            "Undo restores both native runs and original whitespace");
+    editor.Send(Redo);
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
+            "Redo and Save preserve both runs of native bytes");
+}
+#endif
 void SavedBytes(EditorFrame* frame) {
     using namespace std::string_literals;
     const auto directory = TestFiles::TemporaryDirectory("align-lines");
@@ -466,6 +508,9 @@ void SavedBytes(EditorFrame* frame) {
                                         {"aligned document saves exact independent encoded bytes",
                                          "Undo saves original encoded bytes", "Redo saves aligned encoded bytes"});
     }
+#ifdef __WXMSW__
+    NativeBufferBoundary(frame, directory / "native-gbk.txt");
+#endif
     std::filesystem::remove_all(directory);
 }
 class AlignmentApp final : public wxApp {

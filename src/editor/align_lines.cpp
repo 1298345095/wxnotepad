@@ -110,6 +110,7 @@ bool AlignmentFailed(EditorControl& editor) {
     return editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok) && !editor.Send(GetReadOnly);
 }
 
+template <typename LineView>
 void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, AlignmentColumns columns, bool singleLine,
                const auto& replace) {
     using enum Scintilla::Message;
@@ -124,18 +125,18 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
     // Reject clearly oversized lines before copying long trailing blanks.
     const auto length = editor.Send(LineLength, line);
     if (length > AlignmentBufferUnits * Scintilla::Internal::UTF8MaxBytes) return;
-    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, length));
-    const std::string text(bytes ? bytes : "", static_cast<size_t>(length));
+    const bool nextLineBlank = mode == AlignmentMode::JustifyParagraph &&
+                               (editor.Send(GetLineCount) <= line + 1 || editor.Send(GetLineIndentPosition, line + 1) ==
+                                                                             editor.Send(GetLineEndPosition, line + 1));
+    const LineView view(editor, start, start + length);
+    const auto text = view.Bytes();
     intptr_t units = 0;
     for (size_t offset = 0; offset < text.size();) {
-        units += ConsumeUtf16Columns(text, offset);
+        units += view.ConsumeColumns(offset);
         if (units > AlignmentBufferUnits) return;
     }
     const auto words = AlignmentWords(text);
     if (words.empty()) return;
-    const bool nextLineBlank = mode == AlignmentMode::JustifyParagraph &&
-                               (editor.Send(GetLineCount) <= line + 1 || editor.Send(GetLineIndentPosition, line + 1) ==
-                                                                             editor.Send(GetLineEndPosition, line + 1));
     const auto spacing =
         MeasureSpacing(words, mode, columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
     // Capture word offsets before indentation changes move the source bytes.
@@ -172,7 +173,7 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
             ReplaceTargetWithNativeBytes(aligned.bytes, std::move(aligned.raw));
         };
         for (auto line = first; line <= last; ++line) {
-            AlignLine(*this, line, mode, columns, first == last, replace);
+            AlignLine<WhitespaceEdit>(*this, line, mode, columns, first == last, replace);
             if (AlignmentFailed(*this)) return EditFailed;
         }
     }
