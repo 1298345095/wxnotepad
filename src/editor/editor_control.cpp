@@ -7,6 +7,7 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
 #include "editor/platform/clipboard.h"
+#include "editor/selection_scope.h"
 #include "diagnostics/trace.h"
 #include <wx/dcclient.h>
 #include <wx/wupdlock.h>
@@ -319,6 +320,7 @@ bool EditorControl::CopyAdd() {
         return true;
     }
     const bool empty = Send(Message::GetSelectionEmpty);
+    if (empty && IsWholeLineSelection(*this)) return true;
     if (!empty && Send(Message::SelectionIsRectangle)) return false;
     core_->RunNativeOperation([&] {
         std::string added;

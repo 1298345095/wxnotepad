@@ -221,6 +221,15 @@ void NativeClipboardKeys(EditorFrame* frame) {
     Require(Text(editor) == " tail", "one paste key has one undo action");
     Key(editor, 'Z', true);
     Require(Text(editor) == "abc tail" && !editor->Send(Message::CanUndo), "one cut key has one undo action");
+    Reset(editor, "first\n\nlast", 6);
+    editor->SelectLines();
+    Require(editor->CopyAdd(), "an empty selected line is a valid Copy Add no-op");
+    Require(wxTheClipboard->Open(), "open clipboard after Copy Add");
+    wxTextDataObject appended;
+    const bool retained = wxTheClipboard->GetData(appended);
+    wxTheClipboard->Close();
+    Require(retained && appended.GetText() == "abc" && !editor->Send(Message::CanUndo),
+            "Copy Add on an empty line selection must not append the entire document");
     Reset(editor, "line\r\nnext", 2);
     NativeKey(editor, 'D', "ctrl+d", true);
     Require(Text(editor) == "line\r\nline\r\nnext", "native Ctrl+D dispatches original command once");
