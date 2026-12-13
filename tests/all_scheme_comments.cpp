@@ -164,6 +164,15 @@ void NewlineBoundaries(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.text && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "partial-line newline insertion remains one undo");
     }
+    TestEditor::ResetStream(editor, "a\r#cs\n\n#ce\nb", 6, 6, Scintilla::EndOfLine::Lf);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame, true);
+    Text(editor, "a\r\nb", "removing whole delimiters joins surrounding CR and LF");
+    TestEditor::RequireSelection(editor, 3, 3, "whole-line uncomment keeps the caret outside CRLF");
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 6, 6, "Undo restores caret between the markers");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the caret outside CRLF");
     TestEditor::ResetStream(editor, "  #cs\nalpha\n #ce\nnext", 6, 11, Scintilla::EndOfLine::Lf);
     editor->Send(Colourise, 0, -1);
     Toggle(frame, true);

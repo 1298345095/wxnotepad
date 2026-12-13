@@ -43,7 +43,9 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 15> cases = {{
+    const std::array<Case, 17> cases = {{
+        {"a\r/**/\nb", 4, 4, "a\r\nb", 3, 3},
+        {"a\r/*\nx\r*/\nb", 7, 4, "a\r\nx\r\nb", 4, 3},
         {"", 0, 0, "/**/", 2, 2},
         {"alpha", 5, 0, "/*alpha*/", 7, 2},
         {"中文", 0, 6, "/*中文*/", 2, 8},
@@ -75,6 +77,8 @@ void Cases(EditorFrame* frame) {
             Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "Undo restores save point");
             editor->Send(Redo);
             Text(editor, item.after, "one Redo restores whole comment operation");
+            TestEditor::RequireSelection(editor, item.newAnchor, item.newCaret,
+                                         "Redo restores block-comment selection");
         }
     }
     std::puts("PASS: empty/reversed/UTF-8 selections, partial/outside ranges, caret/EOF, line/doc styles, innermost "
