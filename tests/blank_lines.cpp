@@ -21,6 +21,31 @@ void Range(EditorControl* editor, intptr_t anchor, intptr_t caret) {
     Require(editor->Send(Message::GetAnchor) == anchor && editor->Send(Message::GetCurrentPos) == caret,
             "blank-line deletion uses original core anchor/caret movement");
 }
+void WholeLines(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    auto* editor = frame->Editor();
+    for (const bool merge : {false, true}) {
+        for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{2, 3}, std::pair{3, 2}}) {
+            constexpr auto before = "A\n\n\nB\n\n\nC";
+            TestEditor::ResetStream(editor, before, anchor, caret);
+            editor->SelectLines();
+            Require(editor->Send(GetSelectionMode) == lines, "whole-line selection on empty lines");
+            Menu(frame, merge);
+            if (merge && anchor == caret) {
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                        "merging a single selected blank line leaves other runs alone");
+                continue;
+            }
+            const auto after = merge || anchor == caret ? "A\n\nB\n\n\nC" : "A\nB\n\n\nC";
+            Require(TestEditor::Text(editor) == after, "only selected whole blank lines are processed");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo whole blank lines once");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "redo changes only selected blank lines");
+        }
+    }
+}
 void Fixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -268,6 +293,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor must present the owned editor before native scenarios");
+                WholeLines(frame);
                 Fixtures(frame);
                 NoChange(frame);
                 Protection(frame);

@@ -39,6 +39,13 @@ int Command(EditorFrame* frame, bool leading) {
 }
 void Selections(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    for (const bool leading : {true, false}) {
+        Set(editor, " A \n\n B ", 4, 4);
+        editor->SelectLines();
+        NativeSearch::Command(frame, Command(frame, leading));
+        Require(TestEditor::Text(editor) == " A \n\n B " && !editor->Send(Message::CanUndo),
+                "stripping a selected empty line preserves other lines");
+    }
     struct Fixture {
         bool leading;
         const char* before;

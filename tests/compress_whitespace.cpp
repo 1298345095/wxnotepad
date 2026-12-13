@@ -105,6 +105,11 @@ public:
 void State(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A  B\n\nC  D", 5, 5);
+    editor->SelectLines();
+    Compress(frame);
+    Require(TestEditor::Text(editor) == "A  B\n\nC  D" && !editor->Send(CanUndo),
+            "compressing a selected empty line leaves surrounding spaces intact");
     TestEditor::ResetStream(editor, "A B", 1, 1);
     editor->Send(AddText, 1, reinterpret_cast<intptr_t>("x"));
     editor->Send(Undo);
