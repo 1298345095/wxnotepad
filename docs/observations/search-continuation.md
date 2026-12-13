@@ -11,15 +11,21 @@ and selection navigation may select the word or fall back to the indented
 line. First-use regular Next/Previous only considers existing selected text
 when the original selection preference permits it. Saving clears regex and
 backslash transform, leaves case, whole-word and wildcard options intact,
-and does not add an MRU entry. Alt+F3 in the dialog refreshes its query;
-the menu command and selection search preserve an open dialog's draft.
+and does not add an MRU entry. Alt+F3 in the dialog refreshes its query on
+success. The menu command and selection search preserve an open dialog's draft.
+
+wxnotepad deliberately keeps unsubmitted drafts separate from the current
+F3/F4 request. Unlike the pinned Edit.cpp handlers, a failed Alt+F3 leaves
+the input intact, switching modes retains even empty fields, and cancelling
+a prefilled query leaves the previous backslash and replacement behavior
+unchanged. A fresh opening can still use history to populate empty fields.
 
 Read-in history does not make a replacement active. Even an empty replacement
 becomes initialized when submitted from Replace. In a fresh session with the
 default flags and no query seed, the original empty replacement initially
 advances without editing. The dialog's Replace button and F4 do the same.
 An empty replacement deletes a matching range after a nonempty submission,
-a query seed, or a change to the search flags. The runtime initialization
+a submitted query seed, or a change to the search flags. The runtime initialization
 state does not add a setting. With the original C++ regex option enabled,
 Replace Next inserts once into a zero-width match and supports Undo and Redo.
 

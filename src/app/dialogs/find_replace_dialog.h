@@ -85,6 +85,7 @@ private:
     void ConstrainAppearancePosition(wxPoint position);
     bool replace_ = false;
     int selectionOptions_;
+    std::optional<bool> seededTransform_;
     std::optional<uint64_t> findAllErrorRevision_;
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
