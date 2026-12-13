@@ -52,7 +52,9 @@ void Write(IniDocument& document, const IndentationPreferences& preferences, con
     write("TabIndents", &IndentationPreferences::tabIndents);
     write("AutoIndent", &IndentationPreferences::autoIndent);
     write("DetectIndentation", &IndentationPreferences::detectIndentation);
-    write("BackspaceUnindents", &IndentationPreferences::backspaceUnindents);
+    int backspace = preferences.backspaceUnindents;
+    if (previous) backspace = MergePreferenceFlags(backspace, previous->backspaceUnindents, stored.backspaceUnindents);
+    document.WriteInt("BackspaceUnindents", backspace, defaults.backspaceUnindents);
     WriteTabs({document, preferences.globalTabs, defaults.globalTabs, previous ? &previous->globalTabs : nullptr,
                stored.globalTabs},
               "Settings", false);
