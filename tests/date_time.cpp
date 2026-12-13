@@ -37,6 +37,20 @@ void SelectionCases(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, 4, 4, "date insertion keeps caret outside the joined CRLF");
     History(editor, "aX\nb", "aD\r\nb");
     TestEditor::RequireSelection(editor, 4, 4, "Redo keeps date insertion caret after CRLF");
+    for (const bool wholeLine : {true, false}) {
+        const char* before = wholeLine ? "a\nB\r\n\nq" : "a\nBC\nq";
+        TestEditor::ResetStream(editor, before, 2, 3);
+        if (wholeLine) {
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        } else {
+            editor->Send(AddSelection, 4, 3);
+            editor->Send(SetMainSelection, 0);
+        }
+        Require(editor->InsertDateTime(DateTimeInsertion::Short, "D\r"), "replace through the byte before LF");
+        TestEditor::RequireSelection(editor, 5, 5, "date insertion leaves the caret after the newly joined CRLF");
+        History(editor, before, "a\nD\r\nq");
+        TestEditor::RequireSelection(editor, 5, 5, "Redo keeps the caret after the newly joined CRLF");
+    }
     const auto text = wxString::FromUTF8("时刻😀");
     for (const auto& range : {std::pair{1, 3}, std::pair{3, 1}, std::pair{1, 1}}) {
         TestEditor::ResetStream(editor, "abcd", range.first, range.second);

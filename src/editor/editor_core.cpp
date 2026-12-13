@@ -319,13 +319,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::ReplaceSel && lParam && !pdoc->IsReadOnly()) {
             // The core collapses to the inserted byte end. A trailing CR
             // or an empty replacement can put that caret before a joined LF.
-            const bool beforeLF = pdoc->CharAt(SelectionEnd().Position()) == '\n';
-            const core::UndoGroup group(pdoc, beforeLF);
+            // Whole lines and adjacent selections can remove bytes beyond the main endpoint.
+            const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
+                                 pdoc->CharAt(SelectionEnd().Position()) == '\n';
+            const core::UndoGroup group(pdoc, mayJoin);
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
             if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
                 ReserveSelectionReplacement();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            if (beforeLF) RepairJoinedLineEndings(window_);
+            if (mayJoin) RepairJoinedLineEndings(window_);
             return result;
         }
         switch (message) {
