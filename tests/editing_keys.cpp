@@ -257,6 +257,67 @@ void PasteAtColumnCarets(EditorControl* editor) {
         editor->Send(Redo);
         checkLine();
     }
+    const auto tabWidth = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 8);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "    A\n\tB\n    C", 0);
+        editor->Send(CopyText, 8, reinterpret_cast<intptr_t>("        "));
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 12 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 12);
+        Require(editor->Send(GetSelectionNCaret, 1) == 6 && editor->Send(GetSelectionEmpty),
+                "the middle caret starts before the wide tab");
+        editor->Send(Paste);
+        const auto checkTab = [&] {
+            Require(Text(editor) == "            A\n        \tB\n            C", "paste at the original column carets");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 1) == 22,
+                    "the middle caret follows the pasted spaces without crossing the original tab");
+        };
+        checkTab();
+        editor->Send(Undo);
+        Require(Text(editor) == "    A\n\tB\n    C" && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the original caret before the tab");
+        editor->Send(Redo);
+        checkTab();
+    }
+    editor->Send(SetTabWidth, tabWidth);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "Z\n", 0);
+        editor->Send(LineCopy, 1);
+        Reset(editor, "a\nb\nc", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 4);
+        editor->Send(Paste);
+        const auto checkStarts = [&] {
+            Require(Text(editor) == (reverse ? "Z\na\nb\nc" : "a\nb\nZ\nc"),
+                    "a tagged line is pasted above the main row at column zero");
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 6 : 0) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 4 : 2) &&
+                        editor->Send(GetSelectionNCaret, 2) == (reverse ? 2 : 6),
+                    "a line paste at column zero keeps the carets at all three original line starts");
+        };
+        checkStarts();
+        editor->Send(Undo);
+        Require(Text(editor) == "a\nb\nc" && editor->Send(GetSelections) == 3, "Undo restores the three line starts");
+        editor->Send(Redo);
+        checkStarts();
+    }
+    Reset(editor, "   A\n   B\n\nTAIL", 0);
+    editor->Send(SetRectangularSelectionAnchor, 3);
+    editor->Send(SetRectangularSelectionCaret, 10);
+    editor->Send(SetRectangularSelectionCaretVirtualSpace, 3);
+    Require(editor->Send(GetSelectionEmpty), "column ends at a virtual caret on the empty row");
+    editor->Send(Paste);
+    const auto checkVirtual = [&] {
+        Require(Text(editor) == "   A\n   B\nZ\n\nTAIL" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaret, 2) == 12 && editor->Send(GetSelectionNCaretVirtualSpace, 2) == 3,
+                "pasting above the empty row retains the main caret's virtual column");
+    };
+    checkVirtual();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkVirtual();
     editor->Send(SetEOLMode, mode);
 }
 void NativeClipboardKeys(EditorFrame* frame) {
