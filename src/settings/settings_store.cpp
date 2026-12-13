@@ -268,18 +268,17 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         // preferences remain unsaved when Save Settings On Exit is disabled.
         const wxLogNull noGuiLog;
         IniDirectoryUpdate update(Path());
-        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
-        if (saved) {
+        saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && document_.Update(update, [&] {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
             WriteSchemePreferences(persistedPreferences_ ? &persistedPreferences_->schemes : nullptr);
             WriteExtensions();
-            saved = SaveStyleProfile(update) && update.Commit(document_);
-            if (saved) {
-                // The old theme was just committed. Returning to the original
-                // selection must still count as a change at the next exit.
-                if (persistedPreferences_) persistedPreferences_->schemes = SchemePreferences(values);
-                if (savedValues_) savedValues_->fonts.theme = values.fonts.theme;
-            }
+            return SaveStyleProfile(update);
+        });
+        if (saved) {
+            // The old theme was just committed. Returning to the original
+            // selection must still count as a change at the next exit.
+            if (persistedPreferences_) persistedPreferences_->schemes = SchemePreferences(values);
+            if (savedValues_) savedValues_->fonts.theme = values.fonts.theme;
         }
     }
     // The original still changes theme after reporting a style-save failure.
@@ -304,8 +303,9 @@ wxString SettingsStore::TimestampTemplate() {
     return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return DefaultTimestampTemplate;
-    const auto value = document_.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive);
+    IniDocument latest(Path());
+    if (!latest.Load()) return DefaultTimestampTemplate;
+    const auto value = latest.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive);
     return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString(DefaultTimestampTemplate);
 #endif
 }
@@ -322,8 +322,9 @@ wxString SettingsStore::SelectionActionTemplate(SelectionAction action) {
     return Utf16::Prefix(value.data(), TemplateUtf16Capacity - 1);
 #else
     const wxLogNull noGuiLog;
-    if (!document_.Load()) return {};
-    const auto value = document_.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
+    IniDocument latest(Path());
+    if (!latest.Load()) return {};
+    const auto value = latest.FindValue(key, "Settings2", IniDocument::KeyCase::Insensitive);
     return value ? ParseOriginalIniString(*value, TemplateUtf16Capacity - 1) : wxString{};
 #endif
 }
@@ -428,31 +429,33 @@ bool SettingsStore::Save(bool explicitSave) {
     if (existing && !wxIsWritable(document_.Path())) return false;
     // Merge the implemented fields into the current file, retaining other fields
     // and sections, including settings added by subsequent parity slices.
-    if (!update.Load(document_)) return false;
-    // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
-    const bool localPolicy =
-        explicitSave || !existing || !savedValues_ || values.saveSettings != savedValues_->saveSettings;
-    const bool saveOnExit =
-        localPolicy ? values.saveSettings : document_.ReadBool("SaveSettings", defaults.saveSettings);
-    const bool writePreferences = explicitSave || (saveOnExit && values.saveSettings);
-    document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
-    HistoryOptions history(values);
-    if (!explicitSave && existing && persistedPreferences_)
-        history.MergeStored(document_, persistedPreferences_->history);
-    if (writePreferences) {
-        if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
-        history.Write(document_, defaults);
-    }
-    // Original SaveAllSettings merges the MRUs on exit independently of
-    // SaveSettings. Save Settings Now writes flags but not MRU sections.
+    bool writePreferences = false;
     std::optional<HistoryEntries> mergedFiles;
-    if (!explicitSave) {
-        const bool saveSearch = values.saveFindReplace && history.saveSearch;
-        MergeHistory(recentFind_, saveSearch);
-        MergeHistory(recentReplace_, saveSearch);
-        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
-    }
-    const bool saved = update.Commit(document_);
+    const bool saved = document_.Update(update, [&] {
+        // Retain a peer's exit policy unless the user changed it locally or explicitly saved.
+        const bool localPolicy =
+            explicitSave || !existing || !savedValues_ || values.saveSettings != savedValues_->saveSettings;
+        const bool saveOnExit =
+            localPolicy ? values.saveSettings : document_.ReadBool("SaveSettings", defaults.saveSettings);
+        writePreferences = explicitSave || (saveOnExit && values.saveSettings);
+        document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
+        HistoryOptions history(values);
+        if (!explicitSave && existing && persistedPreferences_)
+            history.MergeStored(document_, persistedPreferences_->history);
+        if (writePreferences) {
+            if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
+            history.Write(document_, defaults);
+        }
+        // Original SaveAllSettings merges the MRUs on exit independently of
+        // SaveSettings. Save Settings Now writes flags but not MRU sections.
+        if (!explicitSave) {
+            const bool saveSearch = values.saveFindReplace && history.saveSearch;
+            MergeHistory(recentFind_, saveSearch);
+            MergeHistory(recentReplace_, saveSearch);
+            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
+        }
+        return true;
+    });
     if (saved && writePreferences) {
         // Keep edits frozen locally until this window unpins. If a peer pinned
         // instead, retire the skipped edits so a later save cannot replay them.
@@ -611,8 +614,9 @@ bool SettingsStore::ClearWindowPositionHistory() {
 }
 
 int SettingsStore::MessageSuppression(const wxString& key) {
-    if (!document_.Load()) return 0;
-    return document_.ReadInt(key, 0, "Suppressed Messages");
+    IniDocument latest(Path());
+    if (!latest.Load()) return 0;
+    return latest.ReadInt(key, 0, "Suppressed Messages");
 }
 
 bool SettingsStore::SuppressMessage(const wxString& key) {

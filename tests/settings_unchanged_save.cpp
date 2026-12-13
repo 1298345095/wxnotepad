@@ -250,6 +250,47 @@ void PositionsAndHistories(const wxString& path, const std::filesystem::path& fi
     Require(settings.Save(false), "saved histories do not cause another INI read");
 }
 
+void FailedPositionReads(const std::filesystem::path& directory) {
+    const auto file = directory / "position-snapshot.ini";
+    const auto path = TestFiles::Filename(file);
+    TestFiles::WriteBytes(file, "[Settings]\nWindowPosX=50\nWindowPosY=60\n"
+                                "[Window Position 800x600]\nRunDlgSizeX=410\nFindReplaceDlgSizeX=320\n");
+    const wxSize screen(800, 600);
+    SettingsStore settings(path);
+    const auto intact = [&] {
+        return settings.LastWindowPosition() == wxPoint(50, 60) && settings.OriginalRunCommandWidth(800, 600) == 410 &&
+               settings.LoadFindReplacePosition(screen).clientWidthDialogUnits == 320;
+    };
+    Require(intact(), "load dialog sizes and monitor hint");
+    settings.CaptureWindowPosition({{90, 120, 640, 480}, false, true, screen});
+    {
+        const DenyIniAccess denied(path, DenyIniAccess::Operation::Replace);
+        Require(!settings.Save(true) && intact(), "failed replacement must not expose an unsaved monitor hint");
+    }
+    {
+        const DenyIniAccess denied(path);
+        Require(!settings.Save(false) && intact(), "failed automatic save retains the last readable dialog sizes");
+        Require(settings.MessageSuppression("Missing") == 0 && intact(),
+                "failed warning lookup retains the last readable dialog sizes");
+        settings.TimestampTemplate();
+        settings.SelectionActionTemplate(SelectionAction::Custom1);
+        Require(intact(), "failed template lookups retain the last readable dialog sizes");
+        settings.values.schemeExtensions[SyntaxLanguage::Python] = "local";
+        Require(!settings.SwitchStyleTheme(StyleTheme::Dark) && intact(),
+                "failed style save retains the last readable dialog sizes");
+    }
+    Require(settings.Save(false) && settings.LastWindowPosition() == wxPoint(90, 120),
+            "retry publishes the pending position");
+
+    SettingsStore peer(path);
+    peer.CaptureFindReplaceWidth(screen, 400);
+    Require(peer.Save(false) && peer.SuppressMessage("Warning") && settings.MessageSuppression("Warning") == 1,
+            "read the peer's new suppression immediately");
+    settings.CaptureFindReplaceWidth(screen, 320);
+    Require(settings.Save(false) && SettingsStore(path).LoadFindReplacePosition(screen).clientWidthDialogUnits == 400,
+            "warning lookup cannot turn an unchanged local width into an edit");
+}
+
 void ConcurrentFindReplaceGeometry(const std::filesystem::path& directory) {
     const auto file = directory / "shared-dialog.ini";
     TestFiles::WriteBytes(file, "[Settings]\nSaveSettings=1\n");
@@ -1012,6 +1053,7 @@ public:
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
             PositionsAndHistories(path, file);
+            FailedPositionReads(file.parent_path());
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());

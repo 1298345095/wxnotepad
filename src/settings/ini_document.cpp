@@ -255,12 +255,16 @@ wxString IniDocument::ReadString(const wxString& key, const wxString& fallback, 
 
 bool IniDocument::Update(const std::function<void()>& edit) {
     IniDirectoryUpdate update(path_);
+    return Update(update, [&] {
+        edit();
+        return true;
+    });
+}
+
+bool IniDocument::Update(IniDirectoryUpdate& update, const std::function<bool()>& edit) {
     if (!update) return false;
     auto previous = std::move(lines_);
-    if (update.Load(*this)) {
-        edit();
-        if (update.Commit(*this)) return true;
-    }
+    if (update.Load(*this) && edit() && update.Commit(*this)) return true;
     // Callers still read this snapshot after a refused read or replacement.
     lines_ = std::move(previous);
     index_.reset();
