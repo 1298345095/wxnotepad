@@ -149,6 +149,7 @@ private:
     NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
     Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
+    Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) override;
     void CopyToClipboard(const Scintilla::Internal::SelectionText& text) const override;
     void Cut(bool, bool lineCopy = false) override;
     bool CanPaste() const noexcept override;
