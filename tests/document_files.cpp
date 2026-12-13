@@ -113,6 +113,69 @@ void FailedReplacement(const std::filesystem::path& root) {
 }
 
 #ifndef __WXMSW__
+void DisplacedSibling(const std::filesystem::path& root) {
+    const auto directory = root / "pending";
+    std::filesystem::create_directory(directory);
+    const auto destination = directory / "document.txt";
+    const auto filename = TestFiles::Filename(destination);
+    const auto moved = directory / "moved";
+    TestFiles::WriteBytes(destination, "original");
+    auto displace = [&](DocumentFiles::SaveTransaction& save) {
+        Require(save.Prepare(filename).empty(), "prepare an isolated save sibling");
+        for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+            if (entry.path() == destination) continue;
+            std::filesystem::rename(entry.path(), moved);
+            return entry.path();
+        }
+        throw std::runtime_error("missing pending sibling");
+    };
+    std::filesystem::path sibling;
+    bool rejected = false;
+    {
+        DocumentFiles::SaveTransaction save;
+        sibling = displace(save);
+        TestFiles::WriteBytes(sibling, "unrelated");
+        rejected = !save.Commit(filename, "edited").empty();
+        Require(rejected && TestFiles::Bytes(destination) == "original" && TestFiles::Bytes(sibling) == "unrelated" &&
+                    TestFiles::Bytes(moved).empty(),
+                "commit must neither write through a displaced handle nor publish or delete an unrelated sibling");
+        Require(save.Commit(filename, "retry").empty() && TestFiles::Bytes(destination) == "retry",
+                "retry after a failed write reserves a fresh sibling");
+        TestFiles::WriteBytes(destination, "original");
+    }
+    std::filesystem::remove(sibling);
+    std::filesystem::remove(moved);
+    {
+        DocumentFiles::SaveTransaction save;
+        sibling = displace(save);
+        TestFiles::WriteBytes(sibling, "other file");
+    }
+    Require(std::filesystem::exists(sibling) && TestFiles::Bytes(sibling) == "other file",
+            "cancellation preserves a reused sibling name");
+    std::filesystem::remove(sibling);
+    std::filesystem::remove(moved);
+    {
+        DocumentFiles::SaveTransaction save;
+        sibling = displace(save);
+        std::filesystem::rename(moved, sibling);
+        TestFiles::WriteBytes(sibling, "unexpected longer contents");
+        rejected = !save.Commit(filename, "short").empty();
+    }
+    Require(rejected && TestFiles::Bytes(destination) == "original" &&
+                TestFiles::Bytes(sibling) == "unexpected longer contents",
+            "an externally filled sibling must not supply an old tail or be deleted");
+    std::filesystem::remove(sibling);
+    {
+        DocumentFiles::SaveTransaction save;
+        sibling = displace(save);
+        std::filesystem::create_symlink(moved, sibling);
+        rejected = !save.Commit(filename, "edited").empty();
+    }
+    Require(rejected && std::filesystem::is_symlink(sibling) && !std::filesystem::is_symlink(destination) &&
+                TestFiles::Bytes(destination) == "original",
+            "a link to the displaced inode must not be published or removed");
+}
+
 void NonRegularDestination(const std::filesystem::path& root) {
     const auto path = root / "pipe";
     const auto filename = TestFiles::Filename(path);
@@ -243,6 +306,7 @@ void CheckDocumentFileTransactions() {
 #ifdef __WXMSW__
     WindowsReplacementSharing(root.Path());
 #else
+    DisplacedSibling(root.Path());
     LongDestinationName(root.Path());
     NonRegularDestination(root.Path());
 #endif

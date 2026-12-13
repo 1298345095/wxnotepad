@@ -22,6 +22,8 @@ struct FileVersion {
 // A missing destination is distinct from a failed metadata query.
 std::optional<FileVersion> ReadVersion(const wxString& path);
 std::optional<FileVersion> ReadVersion(const wxFile& file);
+// Inspect the entry a rename or removal would affect, without following a final link.
+std::optional<FileVersion> ReadEntryVersion(const wxString& path);
 
 struct ReadOnlyState {
     bool readOnly = false;
