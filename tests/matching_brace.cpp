@@ -151,6 +151,17 @@ void LexerStyleMatching(EditorFrame* frame, int find, int select) {
     for (const auto* language : {"Plain Text", "C/C++", "Python", "JSON"}) {
         Language(frame, language);
         Load(editor, "[\"]\"]", 0, 0);
+        if (language != std::string("Plain Text")) {
+            Shortcut(editor, false);
+            Position(editor, 4, 4, "Ctrl+B skips string delimiters before paint");
+            Load(editor, "[\n\"]\"\n]", 0, 0);
+            Shortcut(editor, false);
+            Position(editor, 6, 6, "Ctrl+B checks the style of a candidate on a later line");
+            Load(editor, "[\"[\"]", 4, 4);
+            Shortcut(editor, true);
+            Position(editor, 5, 0, "Ctrl+Shift+B skips string delimiters scanning backwards before paint");
+            Load(editor, "[\"]\"]", 0, 0);
+        }
         editor->Send(Message::Colourise, 0, -1);
         NativeFold::Paint(editor);
         NativeSearch::Command(frame, find);

@@ -1,5 +1,7 @@
 #include "editor/editor_control.h"
+#include "editor/fold_levels.h"
 #include <utility>
+#include <algorithm>
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 
@@ -33,7 +35,13 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
     intptr_t first = -1;
     if (sibling && line > 0 && (level & FoldHeader)) candidate = line + 1;
     level &= FoldNumber;
+    // Scan beyond the viewport without forcing the lexer to process the entire file.
+    constexpr intptr_t BatchLines = 256;
+    auto styledThrough = current;
     while (candidate < count) {
+        if (candidate > styledThrough) {
+            styledThrough = EnsureFoldLevels(editor, std::min(count - 1, candidate + BatchLines - 1));
+        }
         const auto candidateLevel = editor.Send(GetFoldLevel, candidate);
         if (!(candidateLevel & FoldHeader)) {
             ++candidate;
@@ -64,6 +72,7 @@ void EditorControl::GoToBlock(BlockNavigation command) {
     using Scintilla::Message;
     const auto position = Send(Message::GetCurrentPos);
     const auto current = Send(Message::LineFromPosition, position);
+    EnsureFoldLevels(*this, current);
     auto line = current;
     const auto level = Send(Message::GetFoldLevel, line);
     if (!(level & FoldHeader)) line = Send(Message::GetFoldParent, line);

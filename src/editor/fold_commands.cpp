@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/fold_levels.h"
 #include "syntax/syntax_catalog.h"
 #include <wx/wupdlock.h>
 #include <algorithm>
@@ -21,16 +22,7 @@ struct FoldHeader {
 
 std::optional<FoldHeader> CurrentFoldHeader(EditorControl& editor, bool indentation) {
     auto line = editor.Send(LineFromPosition, editor.Send(GetCurrentPos));
-    // A command can arrive before paint styles a recent edit. Indentation
-    // folders need the next nonblank line to identify the current header.
-    if (editor.Send(GetEndStyled) < editor.Send(GetLength)) {
-        const auto lineCount = editor.Send(GetLineCount);
-        auto next = line + 1;
-        while (indentation && next < lineCount &&
-               editor.Send(GetLineIndentPosition, next) == editor.Send(GetLineEndPosition, next))
-            ++next;
-        editor.Send(Colourise, 0, next < lineCount ? editor.Send(PositionFromLine, next + 1) : -1);
-    }
+    EnsureFoldLevels(editor, line, indentation);
     auto level = static_cast<FoldLevel>(editor.Send(GetFoldLevel, line));
     if (!Scintilla::LevelIsHeader(level)) {
         line = editor.Send(GetFoldParent, line);

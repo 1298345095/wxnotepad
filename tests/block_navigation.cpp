@@ -133,6 +133,35 @@ void ReferenceCases(EditorFrame* frame, const int* commands) {
     std::puts("PASS: original block navigation/selection runtime fixtures, folding, visibility and preserved document "
               "history");
 }
+void PendingFoldLevels(EditorFrame* frame, const int* commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    editor->SetLineSelectionMode(LineSelectionMode::Normal);
+    const std::string first = "void a() {\n  work();\n}\n";
+    std::string source = first;
+    for (int i = 0; i < 800; ++i)
+        source += "int value;\n";
+    const auto next = static_cast<intptr_t>(source.size());
+    source += "void b() {\n  work();\n}\n";
+    for (const int index : {3, 5, 0, 1, 6}) {
+        editor->Send(ClearAll);
+        NativeFold::Paint(editor);
+        editor->Send(AddText, source.size(), reinterpret_cast<intptr_t>(source.data()));
+        const auto caret = index == 3 || index == 5 ? 0 : editor->Send(PositionFromLine, 1);
+        editor->Send(SetSel, caret, caret);
+        NativeSearch::Command(frame, commands[index]);
+        if (index == 6)
+            Require(editor->Send(GetSelectionStart) == 0 &&
+                        editor->Send(GetSelectionEnd) == static_cast<intptr_t>(first.size()),
+                    "selecting a newly inserted block does not select the entire document");
+        else {
+            const auto expected = index == 0 ? 0 : index == 1 ? editor->Send(PositionFromLine, 2) : next;
+            Require(editor->Send(GetCurrentPos) == expected, "block navigation sees headers outside the styled range");
+        }
+        Require(NativeSearch::Text(editor) == source && editor->Send(CanUndo), "block lookup keeps pending edits");
+    }
+}
 void LoadKeyboardFixture(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -273,6 +302,7 @@ public:
                     Require(commands[index] != wxNOT_FOUND, "Search exposes the original navigation commands");
                 }
                 ReferenceCases(frame, commands.data());
+                PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 FilePolicyCases(frame, commands.data());
                 result_ = 0;
