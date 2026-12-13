@@ -240,6 +240,43 @@ void CheckEscapeForms(EditorControl& editor, SearchSession& search) {
     }
     std::puts("PASS: controls, raw hex/NUL, Unicode/surrogates and invalid/incomplete escapes");
 }
+
+void CheckHistoryEscapes(EditorControl& editor) {
+    SearchSession search(editor);
+    const SearchOptions transform{.transformBackslashes = true};
+    for (const auto& [input, expected] : std::array{
+             std::pair{"a\\tb\nc", "a\tb\nc"},
+             std::pair{"d\\x21\te", "d!\te"},
+             std::pair{"odd\\\n", "odd\\\n"},
+             std::pair{"even\\\\\n", "even\\\n"},
+         }) {
+        search.Configure({input, input, transform, false});
+        search.Remember(true);
+        Load(editor, expected);
+        search.Configure({search.RecentFind().front(), "X", transform, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == "X",
+                "find history retains escape semantics alongside literal control characters");
+        search.Configure({"X", search.RecentReplace().front(), transform, false});
+        Require(search.ReplaceAll().count == 1 && Text(editor) == expected,
+                "replacement history restores the exact bytes including slash runs before controls");
+    }
+
+    const SearchOptions regex{.regularExpression = true};
+    search.Configure({"(\\d+)\n", "\\1\t", regex, false});
+    search.Remember(true);
+    Load(editor, "42\n");
+    search.Configure({search.RecentFind().front(), search.RecentReplace().front(), regex, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "42\t",
+            "history preserves regex classes and capture references next to literal controls");
+
+    const SearchOptions wildcard{.wildcardSearch = true};
+    search.Configure({"a?", "\\0\t", wildcard, false});
+    search.Remember(true);
+    Load(editor, "ab");
+    search.Configure({search.RecentFind().front(), search.RecentReplace().front(), wildcard, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "ab\t",
+            "wildcard history retains the replacement formatter's full match reference");
+}
 class BackslashApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -432,6 +469,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(Text(*editor) == "中\n文 中\n文", "seeded transformed replacement undoes exactly");
                 std::puts("PASS: selected multiline query seeding, automatic transform and actual Find/Replace");
+                CheckHistoryEscapes(*editor);
                 frame->Destroy();
                 ExitMainLoop();
             } catch (const std::exception& error) {

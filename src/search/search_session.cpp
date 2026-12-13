@@ -314,19 +314,21 @@ void SearchSession::Remember(bool replacement, bool seeded) {
 
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
-    const auto add = [](std::vector<wxString>& history, const wxString& text) {
+    const auto add = [](std::vector<wxString>& history, const wxString& text, bool preserveEscapes) {
         size_t length = 0;
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        auto escaped = EscapeFindText(text).text;
+        auto escaped = EscapeFindText(text, preserveEscapes).text;
         std::erase(history, escaped);
         history.insert(history.begin(), std::move(escaped));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
     };
     try {
-        add(recentFind_, request_.query);
-        if (replacement) add(recentReplace_, request_.replacement);
+        const bool escaped = request_.options.transformBackslashes || request_.options.regularExpression;
+        add(recentFind_, request_.query, escaped);
+        // Wildcards use literal query backslashes but the regex replacement formatter.
+        if (replacement) add(recentReplace_, request_.replacement, escaped || request_.options.wildcardSearch);
     } catch (const std::bad_alloc&) {
         editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
     } catch (const std::length_error&) {
