@@ -21,6 +21,11 @@ consumes a complete line ending. The next original line remains eligible,
 even when deleting the match or replacing it with the same text. Deleting
 only a prefix still visits each original line start once.
 
+When a Boost expression begins with `^` and the replacement joins two lines,
+the next search also accepts the original line start at the beginning of
+the remaining range. A temporary noncapturing `(?:^|\G)` replaces the leading
+anchor for that search, preserving the pattern's capture numbering.
+
 For Boost patterns with alternatives, skipping to the next line would miss
 other matches on the same line. After a consuming match exposes a line start
 without consuming a line ending, the next forward search suppresses `^` at

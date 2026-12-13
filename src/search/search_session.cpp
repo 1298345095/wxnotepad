@@ -532,6 +532,18 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     const auto flags = SearchFlags();
     const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
+    // A replacement may remove the break before the next original line.
+    // Boost's \G also accepts the current target start. Keep ^ for later
+    // lines and use a noncapturing group to preserve capture numbers.
+    std::optional<std::string> joinedQuery;
+    if (boostAnchors && regexStartOfLine) {
+        joinedQuery = PrepareSearchText(editor_, [&] {
+            std::string pattern = R"((?:^|\G))";
+            pattern.append(*query, 1);
+            return pattern;
+        });
+        if (!joinedQuery) return {ReplaceAllStatus::EditFailed};
+    }
     const auto atLineStart = [this](intptr_t position) {
         return editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, position)) == position;
     };
@@ -541,6 +553,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     bool changed = false;
     editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
     bool suppressLineStart = false;
+    bool joinedLineStart = false;
     {
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
@@ -551,7 +564,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             editor_.Send(SetTargetEnd, cursor.limit);
             if (suppressLineStart)
                 editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
-            const auto found = editor_.Send(SearchInTarget, query->length(), reinterpret_cast<intptr_t>(query->data()));
+            const auto& pattern = joinedLineStart ? *joinedQuery : *query;
+            const auto found =
+                editor_.Send(SearchInTarget, pattern.length(), reinterpret_cast<intptr_t>(pattern.data()));
             if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
             if (found < 0) {
                 const auto status = UnmatchedSearchStatus(editor_);
@@ -576,6 +591,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // Deleting a prefix exposes a new line start. Suppress only that
             // anchor so other branches such as the y in ^x|y can still match.
             suppressLineStart = boostAnchors && matchLength && !consumedLineEnd && atLineStart(cursor.position);
+            joinedLineStart = joinedQuery && consumedLineEnd && !atLineStart(cursor.position);
             // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =
                 regexStartOfLine && !consumedLineEnd && (matchLength ? !boostAnchors : !mayHaveAlternatives);

@@ -113,6 +113,7 @@ void SelectionExamples(EditorFrame* frame, EditorControl* editor, wxTextCtrl* qu
     example("a\nb\nz", 0, 4, "^", "", true, "a\nb\nz", 3, 0, 4);
     example("a\nb\nz", 0, 4, "^", ">", true, ">a\n>b\n>z", 3, 1, 7);
     example("a\nx\nx\nx\nz", 6, 0, "^x\\n", "", true, "a\nx\nz", 2, 0, 2);
+    example("a\nx\nx\nx\nz", 6, 0, "^x\\n", "Y", true, "a\nYYx\nz", 2, 0, 4);
     example("x\nx\nx\nz", 0, 4, "^x\\n", "$&", true, "x\nx\nx\nz", 2, 0, 4);
     example("xyyZyy", 0, 4, "^x|y", "", true, "Zyy", 3, 0, 1);
     example("中中a中Z中", 10, 0, "^中|a", "", true, "中中Z中", 2, 0, 6);
