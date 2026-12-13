@@ -396,6 +396,59 @@ void ConcurrentDocumentOptions(const std::filesystem::path& directory) {
             "explicit save writes the window's preferences and preserves the load-only file-variable key");
 }
 
+void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-history-options.ini";
+    const auto path = TestFiles::Filename(file);
+    const auto recent = TestFiles::Filename(directory / "remembered.txt");
+    SettingsStore seed(path);
+    seed.values.saveRecentFiles = seed.values.saveFindReplace = true;
+    seed.AddRecentFile(recent);
+    seed.values.recentFind = {"remembered"};
+    seed.values.recentReplace = {"remembered replacement"};
+    Require(seed.Save(false), "seed shared histories");
+
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.saveRecentFiles = first.values.saveFindReplace = false;
+    first.values.findReplaceOption ^= FindReplaceOption_TransparentMode;
+    Require(first.Save(false), "first window disables history persistence");
+    second.values.maxRecentFiles = 40;
+    second.AddRecentFile(TestFiles::Filename(directory / "private.txt"));
+    second.values.recentFind.insert(second.values.recentFind.begin(), "private");
+    second.values.recentReplace.insert(second.values.recentReplace.begin(), "private replacement");
+    second.values.findReplaceFlag = 4;
+    second.values.findReplaceOption ^= FindReplaceOption_UseBoostRegex;
+    Require(second.Save(false), "second window changes capacity and regex preference");
+    const SettingsStore restarted(path);
+    Require(!restarted.values.saveRecentFiles && !restarted.values.saveFindReplace &&
+                restarted.values.maxRecentFiles == 40 && restarted.values.findReplaceOption == 0,
+            "automatic save preserves peer history toggles and merges independent dialog bits");
+    IniDocument stored(path);
+    Require(stored.Load() && !stored.FindValue("FindReplaceFlag", "Settings") &&
+                stored.ReadHistory("Recent Find", 32) == seed.values.recentFind &&
+                stored.ReadHistory("Recent Replace", 32) == seed.values.recentReplace &&
+                stored.ReadHistory("Recent Files", 40).size() == 1 &&
+                stored.ReadHistory("Recent Files", 40).front().EndsWith("remembered.txt"),
+            "a stale window does not write new history after persistence was disabled");
+    SettingsStore disabled(path);
+    Require(second.Save(true) && SettingsStore(path).values.saveRecentFiles &&
+                SettingsStore(path).values.saveFindReplace &&
+                SettingsStore(path).values.findReplaceOption == second.values.findReplaceOption,
+            "explicit Save Settings Now still writes local history preferences");
+    disabled.values.findReplaceFlag = 2;
+    disabled.values.wordWrap = !disabled.values.wordWrap;
+    Require(disabled.Save(false) && SettingsStore(path).values.findReplaceFlag == second.values.findReplaceFlag,
+            "a search submitted with history disabled cannot override another window's remembered flags");
+
+    SettingsStore expanded(path);
+    for (int index = 0; index < expanded.values.maxRecentFiles; ++index)
+        expanded.AddRecentFile(TestFiles::Filename(directory / (std::to_string(index) + ".txt")));
+    Require(expanded.Save(false), "populate the expanded file history");
+    seed.values.showToolbar = !seed.values.showToolbar;
+    Require(seed.Save(false) && SettingsStore(path).values.recentFiles.size() == 40,
+            "a window opened with the old capacity cannot truncate another window's expanded list");
+}
+
 void ConcurrentEditingPreferences(const std::filesystem::path& directory) {
     const auto file = directory / "shared-editing.ini";
     TestFiles::WriteBytes(file, "[Settings]");
@@ -731,6 +784,7 @@ public:
             ConcurrentViewPreferences(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
+            ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
             ConcurrentPrintPreferences(file.parent_path());

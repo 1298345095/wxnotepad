@@ -360,10 +360,6 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
                               : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
                                                           RecentFiles::PathKind::Directory),
                           {});
-    document_.WriteInt("SaveRecentFiles",
-                       static_cast<int>((static_cast<unsigned>(values.maxRecentFiles) << 1) |
-                                        static_cast<unsigned>(values.saveRecentFiles)),
-                       RecentFiles::MinimumCapacity << 1);
     document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
                        std::to_underlying(defaults.escapeFunction));
     document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
@@ -384,11 +380,6 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
     DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);
     WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
-    document_.WriteBool("SaveFindReplace", values.saveFindReplace, defaults.saveFindReplace);
-    document_.WriteInt("FindReplaceOption", values.findReplaceOption, defaults.findReplaceOption);
-    // Original FindReplaceOpacityLevel, like OpacityLevel, is Settings2 load-only.
-    document_.WriteInt("FindReplaceFlag", values.saveFindReplace ? values.findReplaceFlag : defaults.findReplaceFlag,
-                       defaults.findReplaceFlag);
     IndentationIO::Write(document_, values.indentation, defaults.indentation,
                          previous ? &previous->indentation : nullptr);
     return true;
@@ -449,16 +440,21 @@ bool SettingsStore::Save(bool explicitSave) {
     // and sections, including settings added by subsequent parity slices.
     if (!update.Load(document_)) return false;
     document_.WriteBool("SaveSettings", values.saveSettings, defaults.saveSettings);
+    HistoryOptions history(values);
+    if (!explicitSave && existing && persistedPreferences_)
+        history.MergeStored(document_, persistedPreferences_->history);
     if (values.saveSettings || explicitSave) {
         if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
+        history.Write(document_, defaults);
     }
     // Original SaveAllSettings merges the MRUs on exit independently of
     // SaveSettings. Save Settings Now writes flags but not MRU sections.
     std::optional<HistoryEntries> mergedFiles;
     if (!explicitSave) {
-        MergeHistory(recentFind_, values.saveFindReplace);
-        MergeHistory(recentReplace_, values.saveFindReplace);
-        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles);
+        const bool saveSearch = values.saveFindReplace && history.saveSearch;
+        MergeHistory(recentFind_, saveSearch);
+        MergeHistory(recentReplace_, saveSearch);
+        mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
     }
     const bool saved = update.Commit(document_);
     if (saved && (values.saveSettings || explicitSave)) {

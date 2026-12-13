@@ -44,14 +44,28 @@ public:
 private:
     IniDocument document_;
     std::optional<OriginalSettings> savedValues_;
+    struct HistoryOptions {
+        explicit HistoryOptions(const OriginalSettings& settings)
+            : saveFiles(settings.saveRecentFiles), capacity(settings.maxRecentFiles),
+              saveSearch(settings.saveFindReplace), dialogOptions(settings.findReplaceOption),
+              searchFlags(settings.findReplaceFlag) {}
+        void MergeStored(const IniDocument& document, const HistoryOptions& previous);
+        void Write(IniDocument& document, const OriginalSettings& defaults) const;
+        bool saveFiles;
+        int capacity;
+        bool saveSearch;
+        int dialogOptions;
+        int searchFlags;
+    };
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
-            : view(settings), editing(settings), printing(settings.printing), indentation(settings.indentation),
-              autoSave(settings.autoSave), completion(settings.completion), encoding(settings.encoding),
-              fileWatching(settings.fileWatching) {}
+            : view(settings), editing(settings), history(settings), printing(settings.printing),
+              indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
+              encoding(settings.encoding), fileWatching(settings.fileWatching) {}
         ViewPreferences view;
         EditingPreferences editing;
+        HistoryOptions history;
         PrintOptions printing;
         IndentationPreferences indentation;
         AutoSaveOptions autoSave;
