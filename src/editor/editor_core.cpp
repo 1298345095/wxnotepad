@@ -597,17 +597,20 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     };
     std::vector<Endpoint> endpoints;
     const bool rectangle = sel.IsRectangular();
+    // The core expands whole-line ranges again before boundary repair.
+    // An empty row just after a lone CR can then select the preceding row.
+    const bool preserveRows = rectangle || sel.selType == core::Selection::SelTypes::lines;
     const size_t count = rectangle ? 1 : sel.Count();
     for (size_t i = 0; i < count; ++i) {
         const auto& range = rectangle ? sel.Rectangular() : sel.Range(i);
-        if (!rectangle && range.Empty() && !range.caret.VirtualSpace()) continue;
+        if (!preserveRows && range.Empty() && !range.caret.VirtualSpace()) continue;
         for (const bool caret : {false, true}) {
             const auto endpoint = caret ? range.caret : range.anchor;
             const auto position = endpoint.Position();
             const auto ch = pdoc->CharAt(position);
-            if (!rectangle && !endpoint.VirtualSpace() && ch != '\r' && ch != '\n') continue;
+            if (!preserveRows && !endpoint.VirtualSpace() && ch != '\r' && ch != '\n') continue;
             const auto line = pdoc->SciLineFromPosition(position);
-            if (rectangle || position == pdoc->LineEnd(line))
+            if (preserveRows || position == pdoc->LineEnd(line))
                 endpoints.push_back({i, caret, line, position - pdoc->LineStart(line), endpoint.VirtualSpace()});
         }
     }
