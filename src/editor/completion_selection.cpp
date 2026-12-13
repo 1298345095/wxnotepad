@@ -37,8 +37,9 @@ bool CompleteLatex(EditorControl& editor) {
     Scintilla::Internal::UTF8FromUTF16(characters, text.data(), text.size());
     editor.Send(SetTargetStart, position);
     editor.Send(SetTargetEnd, caret);
-    editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
-    editor.Send(SetSel, position + text.size(), position + text.size());
+    const auto inserted = editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
+    // Consume Tab even when the edit failed, leaving the input sequence in place.
+    if (inserted == static_cast<intptr_t>(text.size())) editor.Send(SetSel, position + inserted, position + inserted);
     return true;
 }
 

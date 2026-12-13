@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
 
@@ -67,13 +68,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
-    const auto insert = [this](ModifyLinesText& field, intptr_t line, intptr_t position) {
-        const auto text = field.InsertText(line);
-        Send(Message::SetTargetRange, position, position);
-        Send(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
-        return Send(Message::GetTargetEnd) - position;
-    };
-    Send(Message::BeginUndoAction);
+    const LineInsertionGroup group(*this);
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);
@@ -82,8 +77,11 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         // Use the actual byte and line deltas, including rejected insertions.
         const bool multiline = prefix.lineCount || suffix.lineCount;
         const auto lines = multiline ? Send(Message::GetLineCount) : 0;
-        if (!before.empty()) lineEnd += insert(prefix, line, lineStart);
-        if (!after.empty()) insert(suffix, line, lineEnd);
+        if (!before.empty()) {
+            if (!group.Insert(lineStart, prefix.InsertText(line))) return true;
+            lineEnd += Send(Message::GetTargetEnd) - lineStart;
+        }
+        if (!after.empty() && !group.Insert(lineEnd, suffix.InsertText(line))) return true;
         if (multiline) destination += Send(Message::GetLineCount) - lines;
     }
     if (start != end) {
@@ -94,6 +92,5 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         else
             Send(Message::SetSel, anchor, caret);
     }
-    Send(Message::EndUndoAction);
     return true;
 }

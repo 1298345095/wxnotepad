@@ -4,6 +4,7 @@
 #include "search/search_session.h"
 #include "file_helpers.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/latex_input.h"
 #include <ScintillaStructures.h>
 #include <cstdio>
 #include <exception>
@@ -320,6 +321,33 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     Require(retained, "failed replacement insertion reservation keeps the original target");
 }
 
+void CheckRejectedCommands(EditorControl& editor) {
+    const std::string original = "1 \\alpha\nB\né é é é é é";
+    const NativeByteRanges raw{{11, 13}, {14, 16}, {17, 19}, {20, 22}, {23, 25}, {26, 28}};
+    bool retained = true;
+    const auto check = [&](const char* command, intptr_t anchor, intptr_t caret, const auto& invoke) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, anchor, caret);
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(!editor.Send(GetUndoSequence), "a failed command closes its undo group");
+        if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor ||
+            editor.Send(GetCurrentPos) != caret) {
+            std::fprintf(stderr, "Rejected %s: bytes=%lld anchor=%lld caret=%lld\n", command,
+                         static_cast<long long>(editor.Send(GetLength)), static_cast<long long>(editor.Send(GetAnchor)),
+                         static_cast<long long>(editor.Send(GetCurrentPos)));
+            retained = false;
+        }
+    };
+    check("enclosure", 1, 0, [&] { editor.EncloseSelection("(", ")"); });
+    check("line modification", 10, 0, [&] { editor.ModifyLines("[", "]", false); });
+    check("number conversion", 1, 0, [&] { editor.ConvertNumberRadix(16); });
+    check("LaTeX completion", 8, 8, [&] { CompleteLatex(editor); });
+    Require(retained, "rejected edits stop before applying later text or moving the selection");
+}
+
 class NativeByteAllocationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -331,6 +359,7 @@ public:
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
+                CheckRejectedCommands(*frame->Editor());
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {

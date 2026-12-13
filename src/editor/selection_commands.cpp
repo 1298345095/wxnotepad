@@ -7,11 +7,13 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
                                           NativeByteRanges ranges) {
     using enum Scintilla::Message;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
+    Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     Send(SetTargetRange, start, end);
     if (ranges.empty())
         Send(ReplaceTarget, replacement.size(), reinterpret_cast<intptr_t>(replacement.data()));
     else
         ReplaceTargetWithNativeBytes(replacement, std::move(ranges));
+    if (Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok) && !Send(GetReadOnly)) return;
     const auto resultEnd = start + static_cast<intptr_t>(replacement.size());
     Send(SetSel, backwards ? resultEnd : start, backwards ? start : resultEnd);
 }
