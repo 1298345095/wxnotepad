@@ -41,7 +41,7 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal byte outcomes follow pinned EditCompressSpaces/EditReplaceRange,
     // including bytes immediately outside the selected range.
-    const std::array<Fixture, 20> fixtures = {{
+    const std::array<Fixture, 21> fixtures = {{
         {"whole document from caret", " \tA  B\tC \r\n\tD\t \r E \n \t", 4, 4, "A B C\r\nD\rE\n", 0, 11},
         {"whole unterminated document", "A  B \t", 2, 2, "A B", 0, 3},
         {"whole whitespace-only document", " \t  \r\n\t \n \t\r ", 1, 1, "\r\n\n\r", 0, 4},
@@ -54,6 +54,7 @@ void Fixtures(EditorFrame* frame) {
         {"previous CR strips leading portion", "A\r \tB", 4, 2, "A\rB", 2, 2, true, 2},
         {"next LF strips trailing run", "A \t\nB", 1, 3, "A\nB", 1, 1, true, 1},
         {"next CR strips trailing run", "A \t\rB", 3, 1, "A\rB", 1, 1, true, 1},
+        {"removal joins outside CR and LF", "a\r \t\nb", 4, 2, "a\r\nb", 3, 3, true, 3},
         {"outside preceding space survives", "A  \r\nB", 2, 3, "A \r\nB", 2, 2, true, 2},
         {"one Tab changes equal byte count", "A\tB", 2, 1, "A B", 2, 1, true, 1},
         {"space then Tab run", "A \tB", 1, 3, "A B", 1, 2, true, 1},
