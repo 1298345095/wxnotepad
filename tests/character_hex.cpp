@@ -220,11 +220,48 @@ void NativeCommands(EditorFrame* frame) {
     }
     std::puts("PASS: native menu labels and exact Ctrl+Alt+X/C shortcuts");
 }
+#ifdef __WXMSW__
+void EncodeNativeCharacters(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document for character encoding");
+    TestFiles::WriteBytes(path, "\xc3\n\xa9 \x81\n\x81 \xa8\xa6");
+    Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+            "reload isolated GBK bytes and a regular letter");
+    editor.Send(DeleteRange, 5, 1);
+    editor.Send(DeleteRange, 1, 1);
+    // Both the first and last character now look like UTF-8 C3 A9.
+    // Only the first pair is native GBK. The middle pair is not valid UTF-8.
+    const std::string input = "é \x81\x81 é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}};
+    Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw, "join two GBK byte pairs");
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetSel, input.size(), 0);
+    editor.Send(CustomCaseMapping, CustomCaseCommand::CharacterToHex);
+    const std::string expected = R"(\u8305\x20\u4E96\x20\xE9)";
+    if (TestEditor::Text(&editor) != expected) std::println(stderr, "native hex: {}", TestEditor::Text(&editor));
+    Require(TestEditor::Text(&editor) == expected && editor.RawNativeBytes()->empty(),
+            "encode native characters using GBK and unmarked characters using UTF-8");
+    TestEditor::RequireSelection(&editor, static_cast<intptr_t>(expected.size()), 0, "select the hex result backwards");
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(GetModify),
+            "Undo restores both GBK runs");
+    editor.Send(Redo);
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+            "Redo and Save write only the expected ASCII escapes");
+}
+#endif
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("character-hex");
     std::filesystem::create_directory(directory);
 #ifdef __WXMSW__
+    EncodeNativeCharacters(frame, directory / "gbk-hex.txt");
     TestFiles::CheckNativeTransform(frame, directory / "native.txt",
                                     R"(\x41 )"
                                     "\xc2\x81"

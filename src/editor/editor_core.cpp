@@ -1492,7 +1492,8 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
     if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
     const auto command = std::to_underlying(mapping);
     const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
-    if (prepared.empty() && !letterCase &&
+    const bool encodeHex = command == CustomCaseCommand::CharacterToHex && window_.nativeBufferCodePage_;
+    if (prepared.empty() && !letterCase && !encodeHex &&
         !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
         return false;
 
@@ -1511,6 +1512,11 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
             prepared = prepared.subspan(1);
         } else if (source.raw.empty()) {
             result.bytes = CaseMapString(source.bytes, mapping);
+        } else if (encodeHex) {
+            // Character to Hex consumes every character, including marked
+            // native runs. Map the whole selection for the single-scalar annotation.
+            result.bytes =
+                CaseMapString(DecodeNativeSpans(source.bytes, source.raw, *window_.nativeBufferCodePage_), mapping);
         } else {
             result = MapNativeSpans(source, command);
         }

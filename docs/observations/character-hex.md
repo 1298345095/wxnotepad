@@ -10,7 +10,10 @@ supplementary character receives the original additional six-digit U+ annotation
 a larger selection containing it emits its surrogate escapes. Decoding retains
 the original digit limits, odd-digit truncation, scalar bounds, unpaired-surrogate
 replacement and length-aware NUL handling. Unchanged decoding returns the original
-bytes and preserves pending redo.
+bytes and preserves pending redo. Decoding copies bytes outside recognized
+escapes verbatim, including incomplete UTF-8. Character to Hex interprets
+marked native byte runs in the document code page and unmarked text as UTF-8
+before formatting the selection as a whole.
 
 `tests/character_hex_fixtures.h` contains 18 literal byte results captured through
 the retained Windows Notepad4 executable's real CustomCaseMapping message (2139).
