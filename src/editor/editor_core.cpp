@@ -711,9 +711,11 @@ void EditorControl::Core::Character(std::string_view text) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     if (message == Message::NewLine) StyleBeforeInput('\n');
-    const bool mapped = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
-                        (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower));
-    const auto result = mapped ? 0 : ScintillaBase::KeyCommand(message);
+    const bool handled = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
+                         (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
+                         (message == Message::DelWordLeft && DeleteNativeWord(true)) ||
+                         (message == Message::DelWordRight && DeleteNativeWord(false));
+    const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();
