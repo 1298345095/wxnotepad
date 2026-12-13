@@ -493,7 +493,10 @@ void FindReplaceDialog::ReplaceOne() {
     ConfigureSearch();
     CloseAfterAction();
     const auto result = search_.ReplaceNext();
-    if (result.next) reportFind_(*result.next);
+    if (result.editFailed)
+        ShowReplacementFailure(IsShown() ? this : GetParent());
+    else if (result.next)
+        reportFind_(*result.next);
 }
 
 void FindReplaceDialog::ReplaceAll(bool inSelection) {
@@ -504,6 +507,11 @@ void FindReplaceDialog::ReplaceAll(bool inSelection) {
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
+        return;
+    }
+    if (result.status == EditFailed) {
+        replacementResult_->SetLabel({});
+        ShowReplacementFailure(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == ExpansionFailed || result.status == ReadOnly) return;

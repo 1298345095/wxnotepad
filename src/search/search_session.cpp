@@ -6,6 +6,8 @@
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <cstdint>
+#include <expected>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -166,14 +168,14 @@ struct TargetReplacement {
     bool changed;
 };
 
-std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
-                                                        const NativeTextCopy& replacement, bool regex,
-                                                        DeferredUndoAction* undo = nullptr) {
+std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
+                                                                          const NativeTextCopy& replacement, bool regex,
+                                                                          DeferredUndoAction* undo = nullptr) try {
     using enum Scintilla::Message;
     std::optional<NativeTextCopy> expanded;
     if (regex) {
         expanded = editor.ExpandRegexReplacement(replacement);
-        if (!expanded) return std::nullopt;
+        if (!expanded) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
     }
     const auto& output = expanded ? *expanded : replacement;
     const auto& bytes = output.bytes;
@@ -192,11 +194,21 @@ std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, i
         }
     }
     if (undo) undo->Begin();
+    intptr_t inserted;
     if (!output.raw.empty()) {
         auto ranges = expanded ? std::move(expanded->raw) : replacement.raw;
-        return TargetReplacement{editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges)), true};
+        inserted = editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges));
+    } else {
+        inserted = editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     }
-    return TargetReplacement{editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data())), true};
+    // Zero is also a successful deletion. Read the status before the next
+    // search clears it and advances using a length that was never applied.
+    if (editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok))
+        return std::unexpected(ReplaceAllStatus::EditFailed);
+    return TargetReplacement{inserted, true};
+} catch (const std::bad_alloc&) {
+    editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    return std::unexpected(ReplaceAllStatus::EditFailed);
 }
 
 } // namespace
@@ -432,8 +444,11 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     bool changesBytes = false;
     auto after = end;
     if (applyReplacement) {
+        const auto revision = editor_.DocumentRevision();
         const auto result = ReplaceTargetIfChanged(editor_, end - start, ReplacementBytes(), UsesRegex());
-        if (!result) return {};
+        if (!result)
+            return {editor_.DocumentRevision() != revision, std::nullopt,
+                    result.error() == ReplaceAllStatus::EditFailed};
         changesBytes = result->changed;
         if (changesBytes) after = editor_.Send(GetTargetEnd);
     }
@@ -455,6 +470,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
     const auto replacement = ReplacementBytes();
+    const auto revision = editor_.DocumentRevision();
     size_t count = 0;
     // A full-range replacement can collapse both endpoints before repair.
     const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
@@ -484,7 +500,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
             const auto matchLength = match.end - match.start;
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, replacement, regex, &undo);
-            if (!result) return {ReplaceAllStatus::ExpansionFailed, count, undo.Started()};
+            if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
             cursor.position = match.start + result->length;
             ++count;

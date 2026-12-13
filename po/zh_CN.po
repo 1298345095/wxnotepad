@@ -2206,6 +2206,11 @@ msgstr "无法执行文档"
 msgid "Could not export schemes"
 msgstr "无法导出语法高亮设置"
 
+#. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
+#: src/app/dialogs/selection_warning.h
+msgid "Could not finish replacing text. Check the document before continuing."
+msgstr "未能完成文本替换。请先检查文档再继续。"
+
 #: src/app/dialogs/style_customization.cpp
 msgid "Could not import schemes"
 msgstr "无法导入语法高亮设置"

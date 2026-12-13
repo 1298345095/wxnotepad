@@ -2078,6 +2078,11 @@ msgstr ""
 msgid "Could not export schemes"
 msgstr ""
 
+#. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
+#: src/app/dialogs/selection_warning.h
+msgid "Could not finish replacing text. Check the document before continuing."
+msgstr ""
+
 #: src/app/dialogs/style_customization.cpp
 msgid "Could not import schemes"
 msgstr ""

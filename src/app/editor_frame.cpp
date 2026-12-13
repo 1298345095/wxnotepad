@@ -3,6 +3,7 @@
 #endif
 #include "app/editor_frame.h"
 #include "app/dialogs/message_layout.h"
+#include "app/dialogs/selection_warning.h"
 #include "app/paste_board.h"
 #include <wx/app.h>
 #include <wx/settings.h>
@@ -719,7 +720,11 @@ void EditorFrame::ReplaceNext() {
         ShowFind(true);
         return;
     }
-    if (const auto result = search_.ReplaceNext(); result.next) ReportFind(*result.next);
+    const auto result = search_.ReplaceNext();
+    if (result.editFailed)
+        ShowReplacementFailure(this);
+    else if (result.next)
+        ReportFind(*result.next);
 }
 
 void EditorFrame::Search(bool forward, bool extendSelection) {

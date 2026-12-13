@@ -890,7 +890,9 @@ void EditorFrame::UpdateTimestamps() {
     const auto result = editor_->Send(Scintilla::Message::GetSelectionEmpty)
                             ? timestamps.ReplaceAll()
                             : timestamps.ReplaceInSelection(SearchSession::SelectionRepair::AfterUndoGroup);
-    if (result.status == ReplaceAllStatus::RectangularSelection) {
+    if (result.status == ReplaceAllStatus::EditFailed) {
+        ShowReplacementFailure(this);
+    } else if (result.status == ReplaceAllStatus::RectangularSelection) {
         ShowReplaceSelectionWarning(this);
     } else if (result.count) {
         ShowFeedbackMessage(

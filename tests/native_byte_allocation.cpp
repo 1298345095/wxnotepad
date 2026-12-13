@@ -1,5 +1,7 @@
 #include "completion_allocation_fault.h"
 #include "native_completion_helpers.h"
+#include "native_transform_helpers.h"
+#include "search/search_session.h"
 #include "file_helpers.h"
 #include "editor/platform/native_encoding.h"
 #include <cstdio>
@@ -155,6 +157,68 @@ void CheckRejectedFork(EditorFrame* frame) {
     std::puts("PASS: rejected insertion/deletion forks retain redo bytes, provenance and reverse selection");
 }
 
+void CheckRejectedReplacements(EditorControl& editor) {
+    const std::string original = "é é é é é é";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    // Deleting the first match reserves the current ranges, the deleted run
+    // and one spare slot. Fail this reservation before any bytes are changed.
+    const auto size = CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 2) * sizeof(NativeByteRange));
+    SearchSession search(editor);
+    bool retained = true;
+    for (const std::string_view action : {"one", "all", "selection"}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = action == "selection" ? original.size() : 2;
+        editor.Send(SetSel, anchor, 0);
+        search.Configure({wxString::FromUTF8("é"), action == "selection" ? "" : "x", {.matchCase = true}, false});
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(size);
+            if (action == "one") {
+                const auto result = search.ReplaceOne();
+                rejected = result.editFailed && !result.changed && !result.next;
+            } else {
+                const auto result = action == "all" ? search.ReplaceAll() : search.ReplaceInSelection();
+                rejected = result.status == ReplaceAllStatus::EditFailed && !result.changed && !result.count;
+            }
+            injected = failure.Injected();
+        }
+        Require(injected, "replacement reached the provenance allocation");
+        if (!rejected || editor.Send(GetStatus) != BadAlloc ||
+            editor.Send(GetAnchor) != static_cast<intptr_t>(anchor) || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(GetModify) || editor.Send(CanUndo) || *editor.RawNativeBytes() != raw ||
+            TestEditor::Text(&editor) != original) {
+            std::fprintf(stderr, "Rejected replacement (%s): reported failure=%d, status=%lld, bytes=%lld\n",
+                         action.data(), rejected, static_cast<long long>(editor.Send(GetStatus)),
+                         static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+        }
+        editor.Send(SetStatus, Ok);
+    }
+    Require(retained, "failed replacements stop without counting the match or moving the selection");
+
+    // The next deletion needs one fewer range after replacing the first match.
+    search.Configure({wxString::FromUTF8("é"), "x", {.matchCase = true}, false});
+    const auto second = CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+    ReplaceAllResult partial{};
+    bool injected = false;
+    {
+        const CompletionAllocationFault::ScopedFailure failure(second);
+        partial = search.ReplaceAll();
+        injected = failure.Injected();
+    }
+    Require(injected && partial.status == ReplaceAllStatus::EditFailed && partial.changed && partial.count == 1 &&
+                editor.Send(GetStatus) == BadAlloc && TestEditor::Text(&editor) == "x é é é é é",
+            "only the completed replacement counts when the next edit fails");
+    editor.Send(SetStatus, Ok);
+    editor.Send(Undo);
+    Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                !editor.Send(GetModify),
+            "one Undo restores the interrupted batch and its byte origins");
+}
+
 class NativeByteAllocationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -163,6 +227,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native compositor presents the provenance allocation fixture");
+                CheckRejectedReplacements(*frame->Editor());
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {
