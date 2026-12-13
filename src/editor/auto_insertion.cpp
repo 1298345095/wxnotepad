@@ -11,11 +11,10 @@ bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, 
         (style != 0 &&
          (style == styles.noneSingleQuotedStyle || (styles.lexer == SCLEX_HTML && style == SCE_HB_DEFAULT))))
         return false;
-    const auto raw = editor.RawNativeBytes();
     const auto prefixByte = [&](intptr_t pos) {
         // All non-ASCII bytes are word characters here. Use the lead byte
         // so an ASCII-looking trail cannot stand in for punctuation or a prefix.
-        if (MayBeNativeTrail(editor, *raw, pos)) --pos;
+        if (editor.IsNativeTrailByte(pos)) --pos;
         return static_cast<int>(editor.Send(Scintilla::Message::GetCharAt, pos));
     };
     const int previous = prefixByte(position - 2);

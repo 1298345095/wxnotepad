@@ -653,6 +653,27 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
 }
 
+bool EditorControl::IsNativeTrailByte(intptr_t position) {
+    const auto raw = RawNativeBytes();
+    const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
+    if (range == raw->end() || range->start >= position || Send(Message::GetCharAt, position - 1) < 0x80) return false;
+    // Retained byte ranges without a known page can still contain a native pair.
+    if (!nativeBufferCodePage_) return true;
+    const int page = static_cast<int>(*nativeBufferCodePage_);
+    if (!core::IsDBCSCodePage(page)) return false;
+
+    // After a deletion, a marked backslash may follow a complete pair. Its
+    // predecessor alone cannot tell us whether the backslash is a trail.
+    const auto length = position - range->start + 1;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(Send(Message::GetRangePointer, range->start, length));
+    if (!bytes) return true;
+    intptr_t i = 0;
+    while (i < length - 1) {
+        i += core::DBCSIsLeadByte(page, bytes[i]) && core::DBCSIsTrailByte(page, bytes[i + 1]) ? 2 : 1;
+    }
+    return i == length;
+}
+
 std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
     return core_->SelectedBytes(nativeCodePage, format);
 }
