@@ -157,7 +157,7 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     using enum AlignmentResult;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditAlignText.
     using Scintilla::Message;
-    if (Send(Message::SelectionIsRectangle)) return RectangularSelection;
+    if (IsRectangularSelection(*this)) return RectangularSelection;
     const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
     const auto first = Send(Message::LineFromPosition, Send(Message::GetSelectionStart));
     const auto end = Send(Message::GetSelectionEnd);

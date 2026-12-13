@@ -357,6 +357,13 @@ void OriginalEdges(EditorControl* editor) {
 void HistoryAndProtection(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum AlignmentMode;
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            Require(editor->AlignLines(Left) == AlignmentResult::RectangularSelection,
+                    "alignment rejects a thin rectangle");
+        },
+        "alignment preserves thin rectangular carets");
     TestEditor::ResetStream(editor, "a b\nc d", 1, 6);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
     editor->Send(Undo);

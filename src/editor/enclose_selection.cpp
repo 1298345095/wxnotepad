@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
@@ -15,7 +16,7 @@ std::string EnclosureBytes(const wxString& text, Scintilla::EndOfLine mode) {
 bool EditorControl::EncloseSelection(const wxString& before, const wxString& after) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditEncloseSelection.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     if (before.empty() && after.empty()) return true;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);

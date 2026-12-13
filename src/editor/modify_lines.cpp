@@ -59,7 +59,7 @@ struct ModifyLinesText {
 bool EditorControl::ModifyLines(const wxString& before, const wxString& after, bool skipEmpty) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 Edit.cpp::EditModifyLines.
-    if (Send(Message::SelectionIsRectangle)) return false;
+    if (IsRectangularSelection(*this)) return false;
     if (before.empty() && after.empty()) return true;
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
