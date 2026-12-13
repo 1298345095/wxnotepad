@@ -109,6 +109,9 @@ void RtfText(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "before\n\nafter", 7, 7);
     editor.SelectLines();
     Require(RichText(editor) == partial, "an empty line selection leaves the previous RTF clipboard intact");
+    TestEditor::RequireThinRectangleUnchanged(
+        &editor, [&] { Require(RichText(editor) == partial, "RTF copy skips the text between empty column carets"); },
+        "copying a cleared column leaves the editor unchanged");
     Require(correct, "RTF uses complete UTF-16 units and carries text past embedded NULs");
 }
 

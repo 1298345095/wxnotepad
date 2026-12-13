@@ -410,6 +410,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
 } // namespace
 
 void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCodePage) {
+    if (IsRectangularSelection(*this) && Send(GetSelectionEmpty)) return;
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {

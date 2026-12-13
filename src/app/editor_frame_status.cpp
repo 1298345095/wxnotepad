@@ -240,7 +240,7 @@ void EditorFrame::UpdateCaretStatus() {
     const auto selectionStart = editor_->Send(GetSelectionStart);
     const auto selectionEnd = editor_->Send(GetSelectionEnd);
     const bool selected = selectionStart != selectionEnd;
-    const bool rectangle = editor_->Send(SelectionIsRectangle) != 0;
+    const bool rectangle = IsRectangularSelection(*editor_);
     const wxString characters = selected && rectangle ? wxString("--") : Number(editor_->SelectionCharacterCount());
     wxString bytes;
     if (selected && rectangle)

@@ -619,7 +619,7 @@ uint64_t EditorControl::Core::SelectionByteCount() const noexcept {
 }
 
 intptr_t EditorControl::Core::SelectionCharacterCount() {
-    if (WndProc(Message::SelectionIsRectangle, 0, 0)) return 0;
+    if (sel.IsRectangular()) return 0;
     const auto start = WndProc(Message::GetSelectionStart, 0, 0);
     const auto end = WndProc(Message::GetSelectionEnd, 0, 0);
     if (start == end) return 0;

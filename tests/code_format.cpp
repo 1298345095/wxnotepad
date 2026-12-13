@@ -132,6 +132,9 @@ void CapturedCommands(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::JavaScript);
     for (const bool pretty : {false, true}) {
+        TestEditor::RequireThinRectangleUnchanged(
+            editor, [&] { NativeSearch::Command(frame, Command(frame, pretty)); },
+            "formatting cannot rewrite text between empty rectangular carets");
         constexpr auto input = "let x = 1;\n\nif(x){x++;}";
         TestEditor::ResetStream(editor, input, 11, 11);
         editor->SelectLines();

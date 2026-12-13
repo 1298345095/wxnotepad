@@ -234,6 +234,17 @@ void CheckDocumentStatus(EditorFrame* frame) {
         Require(frame->GetStatusBar()->GetStatusText(StatusField::DocumentSize) == size,
                 "document byte count uses singular only for one byte");
     }
+    TestEditor::RequireThinRectangleUnchanged(
+        editor,
+        [&] {
+            NativePaint::Complete(editor);
+            Require(editor->SelectionCharacterCount() == 0 && editor->SelectionByteCount() == 0,
+                    "empty column carets do not count intervening text");
+            Require(frame->GetStatusBar()->GetStatusText(StatusField::Selection) == "Sel -- / --" &&
+                        frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines) == "SelLn 4",
+                    "thin rectangles retain rectangular counts and selected row extent");
+        },
+        "reading rectangular status does not change selection");
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\nz"));
     const auto selectedLines = [&] { return frame->GetStatusBar()->GetStatusText(StatusField::SelectedLines); };
     editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
