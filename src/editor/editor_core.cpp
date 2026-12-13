@@ -739,7 +739,8 @@ void EditorControl::Core::Character(std::string_view text) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     if (message == Message::NewLine) StyleBeforeInput('\n');
-    const bool handled = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
+    const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
+                         (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          (message == Message::DelWordLeft && DeleteNativeWord(true)) ||
                          (message == Message::DelWordRight && DeleteNativeWord(false));

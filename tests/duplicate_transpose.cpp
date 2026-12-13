@@ -62,7 +62,9 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal outcomes from Editor::Duplicate/LineTranspose in pinned 89b8b36.
-    const std::array<Fixture, 22> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {"Transpose", "a\rB\n\nq", 4, 4, "a\r\r\nB\nq", 4, 4},
+        {"Transpose", "a\n\rB\nq", 3, 3, "a\nB\r\n\nq", 5, 5},
         {"Duplicate", "", 0, 0, "\n", 0, 0},
         {"Duplicate", "AB", 1, 1, "AB\nAB", 1, 1},
         {"Duplicate", "AB\nC", 1, 0, "AAB\nC", 1, 0},

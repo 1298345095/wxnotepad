@@ -97,6 +97,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    bool TransposeAcrossMixedEndings();
     bool DeleteNativeWord(bool left);
     intptr_t NativeColumn(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
