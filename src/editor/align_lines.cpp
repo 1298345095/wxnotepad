@@ -61,21 +61,13 @@ struct AlignmentSpacing {
     intptr_t remainder;
 };
 
-AlignmentSpacing MeasureSpacing(const std::vector<std::string_view>& words, AlignmentMode mode, intptr_t width,
+AlignmentSpacing MeasureSpacing(intptr_t wordsLength, intptr_t wordCount, AlignmentMode mode, intptr_t width,
                                 bool nextLineBlank, bool singleLine) {
-    intptr_t wordsLength = 0;
-    // GetColumn measures one column per character between tabs.
-    for (auto word : words) {
-        while (!word.empty()) {
-            word.remove_prefix(Scintilla::Internal::UTF8DrawBytes(word.data(), word.size()));
-            ++wordsLength;
-        }
-    }
-    const auto extraSpaces = width - wordsLength - static_cast<intptr_t>(words.size()) + 1;
+    const auto gaps = wordCount - 1;
+    const auto extraSpaces = width - wordsLength - gaps;
     const bool paragraph = mode == AlignmentMode::JustifyParagraph;
-    const bool justify = (mode == AlignmentMode::Justify || paragraph) && words.size() > 1 && wordsLength >= 2 &&
+    const bool justify = (mode == AlignmentMode::Justify || paragraph) && gaps > 0 && wordsLength >= 2 &&
                          (!paragraph || !nextLineBlank || singleLine || wordsLength * 4 > width * 3);
-    const auto gaps = static_cast<intptr_t>(words.size()) - 1;
     return {extraSpaces, gaps, justify ? (width - wordsLength) / gaps : 1, justify ? (width - wordsLength) % gaps : 0};
 }
 
@@ -137,8 +129,14 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
     }
     const auto words = AlignmentWords(text);
     if (words.empty()) return;
-    const auto spacing =
-        MeasureSpacing(words, mode, columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
+    // Count with the same native character boundaries as GetColumn. Each
+    // skipped space or tab occupies one byte and counts as one character.
+    auto blanks = lineEnd - start;
+    for (const auto word : words)
+        blanks -= static_cast<intptr_t>(word.size());
+    const auto wordsLength = editor.Send(CountCharacters, start, lineEnd) - blanks;
+    const auto spacing = MeasureSpacing(wordsLength, static_cast<intptr_t>(words.size()), mode,
+                                        columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
     // Capture word offsets before indentation changes move the source bytes.
     auto aligned = AlignWords(words, mode, spacing, text, start, *editor.RawNativeBytes());
     auto targetStart = start;
