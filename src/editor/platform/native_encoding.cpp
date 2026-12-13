@@ -108,6 +108,24 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     return std::string(bytes);
 }
 
+void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, intptr_t offset, unsigned page) {
+    using namespace Scintilla::Internal;
+    const bool dbcs = IsDBCSCodePage(page);
+    for (size_t pos = 0; pos < bytes.size();) {
+        const auto start = offset + static_cast<intptr_t>(pos);
+        const auto lead = static_cast<unsigned char>(bytes[pos++]);
+        if (lead <= 0x7f) continue;
+        if (dbcs && DBCSIsLeadByte(page, lead) && pos < bytes.size() &&
+            DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[pos])))
+            ++pos;
+        const auto end = offset + static_cast<intptr_t>(pos);
+        if (!output.empty() && output.back().end == start)
+            output.back().end = end;
+        else
+            output.push_back({start, end});
+    }
+}
+
 size_t NativeUtf16Units(std::string_view bytes, [[maybe_unused]] unsigned page) {
 #ifdef __WXMSW__
     if (!bytes.empty() && bytes.size() <= INT_MAX) {

@@ -841,23 +841,13 @@ void EditorControl::PrepareHexReplacement(NativeTextCopy& replacement) const {
 
     // Keep escaped ASCII syntax such as $0 available to the formatter,
     // except when it belongs to a double-byte character (e.g. GBK 81 5C).
-    const bool dbcs = core::IsDBCSCodePage(page);
+    const std::string_view bytes(replacement.bytes);
     for (const auto& span : escaped) {
-        for (auto pos = span.start; pos < span.end;) {
-            const auto start = pos;
-            const auto lead = static_cast<unsigned char>(replacement.bytes[pos++]);
-            if (lead <= 0x7f) continue;
-            if (dbcs && core::DBCSIsLeadByte(page, lead) && static_cast<size_t>(pos) < replacement.bytes.size()) {
-                // An ASCII trail may be typed directly. Never consume the
-                // first byte of a neighbouring Unicode scalar as a trail.
-                const auto trail = static_cast<unsigned char>(replacement.bytes[pos]);
-                if ((pos < span.end || trail <= 0x7f) && core::DBCSIsTrailByte(page, trail)) ++pos;
-            }
-            if (!replacement.raw.empty() && replacement.raw.back().end == start)
-                replacement.raw.back().end = pos;
-            else
-                replacement.raw.push_back({start, pos});
-        }
+        // An ASCII trail may be typed directly. Never consume the first
+        // byte of a neighbouring Unicode scalar as a trail.
+        auto end = static_cast<size_t>(span.end);
+        if (end < bytes.size() && static_cast<unsigned char>(bytes[end]) <= 0x7f) ++end;
+        AppendNativeCharacters(replacement.raw, bytes.substr(span.start, end - span.start), span.start, page);
     }
 }
 

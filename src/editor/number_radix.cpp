@@ -89,7 +89,7 @@ bool EditorControl::ConvertNumberRadix(unsigned radix) {
     if (Send(Message::SelectionIsRectangle)) return false;
     // A deleted lead byte can leave a marked ASCII letter or underscore.
     // Recheck the pairs so those standalone bytes participate in the scan.
-    auto raw = core_->SelectedNativeRanges(/*separateAscii=*/true);
+    auto raw = core_->SelectedNativeRanges(input);
     std::string output;
     // A native character can end in an ASCII letter or underscore. Keep
     // its bytes out of the identifier and number scanners.

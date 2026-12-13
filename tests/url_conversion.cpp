@@ -347,6 +347,28 @@ void SavedBytes(EditorFrame* frame) {
         Require(editor.ConvertUrl(UrlConversion::Decode) && document.Save().status == SaveStatus::Saved &&
                     TestFiles::Bytes(path) == "\xc3\xa9 \xa8\xa6",
                 "URL Decode saves literal native bytes and decoded Unicode with separate encodings");
+        NativeTextCopy joined{"%4\x{81}A %\x{81}C3%\x{81}A9 \x{81}A", {{2, 4}, {6, 8}, {10, 12}, {14, 16}}};
+        EditorCoreObservation::SetNativeText(editor, joined.bytes, joined.raw);
+        for (const auto lead : {10, 6, 2})
+            editor.Send(Message::DeleteRange, lead, 1);
+        const std::string escaped = "%4A %C3%A9 \x{81}A";
+        const auto original = editor.RawNativeBytes();
+        Require(TestEditor::Text(&editor) == escaped && *original == NativeByteRanges{{2, 3}, {5, 6}, {8, 9}, {11, 13}},
+                "deleting leads leaves marked ASCII inside percent escapes and one intact GBK pair");
+        editor.Send(Message::SetSel, escaped.size(), 0);
+        editor.Send(Message::EmptyUndoBuffer);
+        editor.Send(Message::SetSavePoint);
+        Require(editor.ConvertUrl(UrlConversion::Decode) && TestEditor::Text(&editor) == "J é \x{81}A" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{5, 7}},
+                "decode percent escapes across standalone ASCII marks and preserve the native pair");
+        TestEditor::RequireSelection(&editor, 7, 0, "decoded selection remains reversed");
+        editor.Send(Message::Undo);
+        Require(TestEditor::Text(&editor) == escaped && *editor.RawNativeBytes() == *original &&
+                    !editor.Send(Message::GetModify),
+                "Undo restores the literal escapes and marked bytes");
+        editor.Send(Message::Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "J \xa8\xa6 \x{81}A",
+                "save both the decoded character and untouched GBK pair");
         EditorCoreObservation::SetNativeText(editor, "a b?éé", {{4, 6}});
         editor.Send(Message::SelectAll);
         Require(editor.ConvertUrl(UrlConversion::Encode) && document.Save().status == SaveStatus::Saved &&

@@ -43,7 +43,8 @@ public:
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
-    NativeByteRanges SelectedNativeRanges(bool separateAscii = false);
+    // Pass selected text when parsing ASCII syntax across native byte marks.
+    NativeByteRanges SelectedNativeRanges(std::string_view syntaxText = {});
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;

@@ -18,6 +18,8 @@ std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const N
                                   std::optional<unsigned> codePage = std::nullopt);
 std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges& raw,
                                         std::optional<unsigned> codePage = std::nullopt);
+// Keep high bytes and their DBCS trails, leaving standalone ASCII available to parsers.
+void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, intptr_t offset, unsigned page);
 // Count UTF-16 units without materializing a converted copy of the raw run.
 size_t NativeUtf16Units(std::string_view bytes, unsigned page);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
