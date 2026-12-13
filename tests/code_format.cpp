@@ -248,6 +248,30 @@ public:
                     Require(TestEditor::Text(frame) == std::string("let a=1") + separator + "++b;",
                             "a Unicode line separator in a block comment keeps prefix increment on the next line");
                 }
+                struct Compression {
+                    const char* source;
+                    const char* expected;
+                };
+                const std::array boundaries = {
+                    Compression{"const s = 1 .toString();", "const s=1 .toString();"},
+                    Compression{"const s = 42/**/.toFixed(1);", "const s=42 .toFixed(1);"},
+                    Compression{"const n = a / /b/.test(s);", "const n=a/ /b/.test(s);"},
+                    Compression{"const n = a / /* gap */ /b/.test(s);", "const n=a/ /b/.test(s);"},
+                    Compression{"const ok = /a/ instanceof RegExp;", "const ok=/a/ instanceof RegExp;"},
+                    Compression{"const x = 3.14 / 2;", "const x=3.14/2;"},
+                    Compression{"const y = 1..toString();", "const y=1..toString();"},
+                };
+                bool correct = true;
+                for (const auto& sample : boundaries) {
+                    TestEditor::ResetStream(frame->Editor(), sample.source);
+                    NativeSearch::Command(frame, command);
+                    const auto actual = TestEditor::Text(frame);
+                    if (actual != sample.expected) {
+                        std::println(stderr, "Compressed <{}>, expected <{}>", actual, sample.expected);
+                        correct = false;
+                    }
+                }
+                Require(correct, "JavaScript compression preserves numeric and regular expression token boundaries");
                 CapturedFiles(frame);
                 CapturedCommands(frame);
                 result_ = 0;

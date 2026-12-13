@@ -404,6 +404,14 @@ std::string_view JavaScriptLineTerminator(std::string_view text) {
     return {};
 }
 
+bool KeepJavaScriptSpace(int previousStyle, int previous, int next) {
+    // Removing trivia must not start a comment, turn a property access into
+    // a decimal point, or attach a following keyword as regex flags.
+    if (previous == '/' && (next == '/' || next == '*')) return true;
+    if (previousStyle == SCE_JS_NUMBER && previous >= '0' && previous <= '9' && next == '.') return true;
+    return previousStyle == SCE_JS_REGEX && IsDefaultWordCharacter(next);
+}
+
 std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
                               bool startsDocument, bool endsDocument) {
     auto* styledText = packed.data();
@@ -413,6 +421,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     size_t index = 0;
     int chPrev = 0;
     int stylePrev = static_cast<uint8_t>(styledText[0]);
+    int tokenStyle = SCE_JS_DEFAULT;
     for (size_t offset = 0; offset < textLength; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
@@ -439,8 +448,12 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             pendingBreak.copy(styledText + index, pendingBreak.size());
             index += pendingBreak.size();
             pendingBreak = {};
-        } else if (spaceOption & SpaceOption_SpaceBefore)
+        } else if ((spaceOption & SpaceOption_SpaceBefore) ||
+                   (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
+                    KeepJavaScriptSpace(tokenStyle, chPrev, ch))) {
             styledText[index++] = ' ';
+        }
+        tokenStyle = style;
         chPrev = ch;
         styledText[index++] = static_cast<char>(ch);
         if (spaceOption & SpaceOption_SpaceAfter) {
