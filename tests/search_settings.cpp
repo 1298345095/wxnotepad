@@ -53,8 +53,8 @@ void SubmittedSettings(EditorFrame* frame, const wxString& mode) {
     auto* wholeWord = wxDynamicCast(wxWindow::FindWindowByName("Whole word", frame), wxCheckBox);
     auto* bookmark = wxDynamicCast(wxWindow::FindWindowByName("Bookmark matched line", frame), wxCheckBox);
     if (!restored) {
-        query->SetValue(mode == "controls" ? "next\nstored" : "next");
-        replacement->SetValue(mode == "empty" ? "" : mode == "controls" ? "replacement\nline" : "replacement");
+        query->SetValue(mode == "controls" ? "next\\t\nstored" : "next");
+        replacement->SetValue(mode == "empty" ? "" : mode == "controls" ? "replacement\\x21\nline" : "replacement");
         NativeSearch::Toggle(wholeWord, false);
         auto* dialog = wxDynamicCast(query->GetParent(), wxDialog);
         NativeSearch::Click(dialog, wxID_FORWARD);
