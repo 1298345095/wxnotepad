@@ -190,6 +190,36 @@ void WholeLineSelection(EditorFrame* frame) {
                 editor->Send(GetSelectionMode) == lines,
             "moving an empty final line with a block is a single undo action");
 }
+void RectangularSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto before = "A\nBB\nCC\nD\nE";
+    for (const bool upwards : {true, false}) {
+        for (const bool backwards : {true, false}) {
+            TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+            const auto anchor = backwards ? 5 : 3;
+            const auto caret = backwards ? 3 : 5;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNEnd, backwards ? 0 : 1) == 6,
+                    "the column-zero endpoint includes text on the bottom row");
+            Menu(frame, upwards ? "Move Up" : "Move Down");
+            const auto after = upwards ? "BB\nCC\nA\nD\nE" : "A\nD\nBB\nCC\nE";
+            Require(NativeSearch::Text(editor) == after, "move every row of a rectangle ending at column zero");
+            const auto start = upwards ? 0 : 4;
+            const auto end = start + 6;
+            TestEditor::RequireSelection(editor, backwards ? end : start, backwards ? start : end,
+                                         "select the moved rows in their original vertical direction");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret,
+                    "undo restores the complete original rectangle");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo moves both rows");
+        }
+    }
+}
 void NestedMove(EditorControl* editor) {
     using enum Scintilla::Message;
     Reset(editor, "A\nBB\nlast", 4, 2);
@@ -332,6 +362,7 @@ public:
                 Fixtures(frame);
                 MultipleSelections(frame);
                 WholeLineSelection(frame);
+                RectangularSelection(frame);
                 MoveAtEnd(editor);
                 NestedMove(editor);
                 NoOps(frame);
