@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
 #include "app/window_request.h"
+#include "app/dialogs/auto_save_settings_dialog.h"
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "settings/settings_store.h"
@@ -20,6 +21,7 @@
 #include <functional>
 #include <algorithm>
 #include <vector>
+#include <limits>
 #include <stdexcept>
 #ifdef __WXMSW__
 #include <shlobj.h>
@@ -82,6 +84,30 @@ wxTextCtrl* Period(wxDialog* dialog) {
     Require(control, "native seconds field exists");
     return control;
 }
+void UnchangedIntervals(EditorFrame& frame) {
+    // 0.251 seconds truncates to 250 ms through float. The large signed INI
+    // values can round outside the accepted range even without a text edit.
+    bool preserved = true;
+    constexpr uint32_t maxSignedPeriod = std::numeric_limits<int32_t>::max();
+    constexpr uint32_t negativeOne = std::numeric_limits<uint32_t>::max();
+    for (const uint32_t period : {251U, maxSignedPeriod, negativeOne}) {
+        AutoSaveOptions options{AutoSaveOption::Default, period};
+        DialogDriver driver([](wxDialog* dialog) {
+            Click(Check(dialog, "Periodic backup"));
+            Click(dialog->FindWindow(wxID_OK));
+            if (dialog->GetReturnCode() != wxID_OK) dialog->EndModal(wxID_CANCEL);
+        });
+        const bool accepted = ShowAutoSaveSettingsDialog(&frame, options);
+        if (driver.failure) std::rethrow_exception(driver.failure);
+        if (!accepted || !(options.flags & AutoSaveOption::Periodic) || options.periodMilliseconds != period) {
+            std::println(stderr, "Unchanged period {} accepted={} saved={}", period, accepted,
+                         options.periodMilliseconds);
+            preserved = false;
+        }
+    }
+    Require(preserved, "changing a checkbox accepts and preserves an untouched backup period");
+}
+
 void InitialSettings(EditorFrame& frame, SettingsStore& store, const fs::path& ini) {
     Settings(frame, [](wxDialog* dialog) {
         Require(!Check(dialog, "Periodic backup")->GetValue(), "periodic backups default off");
@@ -599,6 +625,7 @@ public:
         frame->Show();
         CallAfter([this, frame, ini] {
             try {
+                UnchangedIntervals(*frame);
                 InitialSettings(*frame, *store_, ini);
                 RealPeriodicTimer(*frame, ini.parent_path());
                 Rotation(*frame, ini.parent_path());
