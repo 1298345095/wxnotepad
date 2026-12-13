@@ -134,6 +134,34 @@ void Fixtures(EditorFrame* frame) {
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
 }
+void DirectLineMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto before = "A\nBB\nCC\nD\nE";
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool upwards : {true, false}) {
+        const auto after = upwards ? "BB\nCC\nA\nD\nE" : "A\nD\nBB\nCC\nE";
+        for (const bool secondary : {false, true}) {
+            TestEditor::ResetStream(editor, before, 3, 6, Scintilla::EndOfLine::Lf);
+            if (secondary) {
+                editor->Send(AddSelection, 1, 0);
+                editor->Send(SetMainSelection, 0);
+            } else {
+                editor->Send(SetSelectionMode, lines);
+            }
+            editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+            Require(NativeSearch::Text(editor) == after, "direct move preserves all text outside the main block");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && !editor->Send(CanUndo) &&
+                        (secondary ? editor->Send(GetSelections) == 2 : editor->Send(GetSelectionMode) == lines),
+                    "one Undo restores the original selection shape before a direct move");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo of direct line movement preserves adjacent text");
+        }
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
 void MultipleSelections(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -361,6 +389,7 @@ public:
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
                 MultipleSelections(frame);
+                DirectLineMoves(frame->Editor());
                 WholeLineSelection(frame);
                 RectangularSelection(frame);
                 MoveAtEnd(editor);
