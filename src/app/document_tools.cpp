@@ -149,27 +149,12 @@ wxString DocumentArgument(wxString path) {
     if (const auto target = ShellLinks::ReadTarget(path, SLGP_RAWPATH)) return *target;
     return path;
 }
-wxString QuoteArgument(const wxString& argument) {
-    wxString result = "\"";
-    size_t slashes = 0;
-    for (const auto character : argument) {
-        if (character == '\\') {
-            ++slashes;
-            continue;
-        }
-        result += wxString('\\', slashes * (character == '"' ? 2 : 1));
-        slashes = 0;
-        if (character == '"') result += '\\';
-        result += character;
-    }
-    result += wxString('\\', slashes * 2);
-    return result + "\"";
-}
 #endif
 bool LaunchProgram(wxWindow* parent, const wxString& program, const wxString& document, const wxString& directory,
                    wxString& error) {
 #ifdef __WXMSW__
-    const auto argument = document.empty() ? wxString{} : QuoteArgument(DocumentArgument(document));
+    const auto argument =
+        document.empty() ? wxString{} : NativeLaunch::QuoteWindowsArgument(DocumentArgument(document));
     SHELLEXECUTEINFOW launch{};
     launch.cbSize = sizeof(launch);
     launch.fMask = SEE_MASK_FLAG_NO_UI;

@@ -190,7 +190,8 @@ class NotepadApp final : public wxApp {
         // argv spawning preserves the caller's cwd and never adds a shell.
         std::vector<wxString> arguments{wxStandardPaths::Get().GetExecutablePath()};
         for (int i = 1; i < options.fileArgumentsBegin; ++i) {
-            if (wxString(argv[i]) == "--observe") {
+            // A title or search operand can itself be the literal "--observe".
+            if (std::ranges::contains(options.observationSwitches, i)) {
                 ++i; // Each child uses the inherited observation root.
                 continue;
             }

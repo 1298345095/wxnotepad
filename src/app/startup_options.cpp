@@ -119,9 +119,10 @@ struct StartupParser {
             return true;
         }
 #endif
-        if (argument == "--observe")
+        if (argument == "--observe") {
+            options.observationSwitches.push_back(index - 1);
             options.observation = argv[index++];
-        else if (argument == "--startup-file")
+        } else if (argument == "--startup-file")
             options.request.startup = argv[index++];
         else if (argument == "--window-position") {
             options.windowPosition = argv[index++];

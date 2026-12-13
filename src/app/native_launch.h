@@ -5,6 +5,9 @@
 #include <vector>
 
 namespace NativeLaunch {
+#ifdef __WXMSW__
+wxString QuoteWindowsArgument(const wxString& value);
+#endif
 bool SpawnArguments(const std::vector<wxString>& arguments, const wxString& workingDirectory, wxString& error,
                     int startupClipboardDescriptor = -1);
 
