@@ -109,6 +109,26 @@ struct FormattingEdges {
     int afterStyle = 0;
 };
 
+// A nested selector can continue across lines. Look only as far as the
+// first rule boundary, ignoring punctuation inside comments and strings.
+intptr_t CssRuleEnd(EditorControl& editor, intptr_t start) {
+    using enum Scintilla::Message;
+    const auto length = editor.Send(GetLength);
+    while (start < length) {
+        const auto limit = editor.Send(PositionFromLine, editor.Send(LineFromPosition, start) + 1);
+        if (limit <= start) break;
+        if (editor.Send(GetEndStyled) < limit) editor.Send(Colourise, start, limit);
+        const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, limit - start));
+        const std::string_view line(bytes, static_cast<size_t>(limit - start));
+        for (size_t pos = line.find_first_of("{};"); pos != line.npos; pos = line.find_first_of("{};", pos + 1)) {
+            const auto boundary = start + static_cast<intptr_t>(pos);
+            if (editor.Send(GetStyleIndexAt, boundary) == SCE_CSS_OPERATOR) return boundary + 1;
+        }
+        start = limit;
+    }
+    return length;
+}
+
 // Inside a block the CSS lexer can classify "a:hover" as a property and
 // value. A following rule block distinguishes this from a declaration.
 void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& packed, size_t length,
@@ -134,9 +154,9 @@ void RestoreCssPseudoClasses(EditorControl& editor, intptr_t end, std::string& p
     };
     // A partial selection can end in the space before the pseudo-class.
     if (edges.after >= 0) {
-        const auto lineEnd = editor.Send(GetLineEndPosition, editor.Send(LineFromPosition, end));
-        if (lineEnd > end + 1) {
-            const auto tailLength = lineEnd - end - 1;
+        const auto ruleEnd = CssRuleEnd(editor, end);
+        if (ruleEnd > end + 1) {
+            const auto tailLength = ruleEnd - end - 1;
             const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, end + 1, tailLength));
             std::string_view suffix(bytes, static_cast<size_t>(tailLength));
             while (!suffix.empty()) {
