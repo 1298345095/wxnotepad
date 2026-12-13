@@ -2,6 +2,7 @@
 
 #include "editor/editor_control.h"
 #include <ScintillaTypes.h>
+#include <algorithm>
 #include <utility>
 
 // SelectionIsRectangle only reports Rectangle. After a column edit the
@@ -15,15 +16,44 @@ inline bool IsRectangularSelection(EditorControl& editor) {
         static_cast<Scintilla::SelectionMode>(editor.Send(Scintilla::Message::GetSelectionMode)));
 }
 
-inline void RestoreRectangle(EditorControl& editor, Scintilla::SelectionMode mode, intptr_t anchor, intptr_t caret) {
+struct SelectionColumns {
+    intptr_t anchor = 0;
+    intptr_t caret = 0;
+    intptr_t emptyRowSpace = 0;
+};
+
+inline SelectionColumns GetSelectionColumns(EditorControl& editor, Scintilla::SelectionMode mode, intptr_t anchor,
+                                            intptr_t caret) {
+    using enum Scintilla::Message;
+    if (mode != Scintilla::SelectionMode::Thin)
+        return {editor.Send(GetColumn, anchor, -1), editor.Send(GetColumn, caret, -1)};
+    // Either or both corners may be virtual. Use the physical carets
+    // between them, without counting rendered space widths as characters.
+    const auto count = editor.Send(GetSelections);
+    intptr_t column = 0;
+    intptr_t emptyRowSpace = 0;
+    for (intptr_t i = 0; i < count; ++i) {
+        const auto pos = editor.Send(GetSelectionNCaret, i);
+        const auto physical = editor.Send(GetColumn, pos, -1);
+        column = std::max(column, physical);
+        if (!physical) emptyRowSpace = std::max(emptyRowSpace, editor.Send(GetSelectionNCaretVirtualSpace, i));
+    }
+    return {column, column, emptyRowSpace};
+}
+
+inline void RestoreRectangle(EditorControl& editor, Scintilla::SelectionMode mode, intptr_t anchor, intptr_t caret,
+                             intptr_t emptyRowSpace) {
     using enum Scintilla::Message;
     editor.Send(SetRectangularSelectionCaret, caret);
     editor.Send(SetRectangularSelectionAnchor, anchor);
     if (mode != Scintilla::SelectionMode::Thin) return;
     // Use the other corner's rendered position on the short row. The space
     // width need not equal the character width, even at the same column.
-    const auto anchorSpace = editor.Send(GetSelectionNCaretVirtualSpace, 0);
-    const auto caretSpace = editor.Send(GetSelectionNAnchorVirtualSpace, editor.Send(GetSelections) - 1);
+    auto anchorSpace = editor.Send(GetSelectionNCaretVirtualSpace, 0);
+    auto caretSpace = editor.Send(GetSelectionNAnchorVirtualSpace, editor.Send(GetSelections) - 1);
+    // Two empty corners cannot project a column onto each other.
+    if (emptyRowSpace && !editor.Send(GetColumn, anchor, -1) && !editor.Send(GetColumn, caret, -1))
+        anchorSpace = caretSpace = emptyRowSpace;
     if (anchorSpace) editor.Send(SetRectangularSelectionAnchorVirtualSpace, anchorSpace);
     if (caretSpace) editor.Send(SetRectangularSelectionCaretVirtualSpace, caretSpace);
     // Setting either corner switches Thin back to Rectangle.

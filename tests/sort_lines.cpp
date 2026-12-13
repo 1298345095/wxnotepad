@@ -410,6 +410,38 @@ void SelectionAndHistory(EditorFrame* frame) {
     std::puts(
         "PASS: stream bounds/direction, empty and single lines, read-only, unchanged history, NUL, EOL and shuffle");
 }
+void EmptyColumnCorners(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 9 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 9);
+        editor->Send(SetRectangularSelectionAnchorVirtualSpace, 1);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 2);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelections) == 4 && editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "clearing between empty corners leaves middle carets after the first letter");
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "\n\nb1\na2\nTAIL",
+                "column sort uses the middle carets between empty rows");
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 4 &&
+                    editor->Send(GetSelectionNCaret, reverse ? 1 : 2) == 3,
+                "sorting restores the column from an interior row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" &&
+                    editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "Undo restores both empty corners and the middle caret columns");
+        editor->SortLines(SortOption::DontSort);
+        Require(TestEditor::Text(editor) == "\nb1\na2\n\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, reverse ? 2 : 1) == 2,
+                "keeping both empty corners retains the middle caret columns");
+        editor->PadWithSpaces();
+        Require(TestEditor::Text(editor) == " \nb1\na2\n \nTAIL" && editor->Send(GetSelectionEmpty),
+                "padding fills both virtual corners after sorting");
+    }
+}
 void Rectangles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -618,6 +650,7 @@ public:
                 DialogBehavior(frame);
                 SelectionAndHistory(frame);
                 Rectangles(frame);
+                EmptyColumnCorners(frame->Editor());
                 SavedBytes(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
