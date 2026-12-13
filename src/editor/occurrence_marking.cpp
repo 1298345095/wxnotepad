@@ -306,10 +306,15 @@ void OccurrenceMarking::Continue() {
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     const auto previousStatus = wasPending || !(flags_ & FromFindAll) ? editor_.Send(Message::GetStatus) : ok;
     editor_.Send(Message::SetStatus, ok);
+    // The UTF-8 search cannot see native word edges. For automatic marking,
+    // find candidate bytes first and check both ends with the editor's classifier.
+    constexpr auto wholeWord = static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::WholeWord));
+    const bool nativeWords = !(flags_ & FromFindAll) && (flags_ & wholeWord) && editor_.UsesNativeWordBoundaries();
+    const auto searchFlags = nativeWords ? flags_ & ~wholeWord : flags_;
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
-        const auto found = editor_.Send(Message::FindTextFull, flags_, reinterpret_cast<intptr_t>(&find));
+        const auto found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
         if (found < 0) {
             // A failed slice cannot establish a final count. Drop the
             // partial result instead of continuing at the next boundary.
@@ -320,9 +325,10 @@ void OccurrenceMarking::Continue() {
             stop = limit;
             break;
         }
-        ++matchCount_;
         const auto count = find.chrgText.cpMax - found;
-        if (!count) {
+        const bool match = !nativeWords || editor_.Send(Message::IsRangeWord, found, find.chrgText.cpMax);
+        if (match) ++matchCount_;
+        if (!count || !match) {
             if (found == length) {
                 position = length;
                 break;

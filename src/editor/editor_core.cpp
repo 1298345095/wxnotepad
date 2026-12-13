@@ -264,11 +264,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
 #endif
         if (message == Message::BraceMatch && !nativeBytes_.Snapshot()->empty())
             return MatchNativeBrace(static_cast<intptr_t>(wParam), lParam);
-        if ((message == Message::WordStartPosition || message == Message::WordEndPosition) &&
-            core::IsDBCSCodePage(static_cast<int>(window_.nativeBufferCodePage_.value_or(0))) &&
-            !nativeBytes_.Snapshot()->empty())
+        if ((message == Message::WordStartPosition || message == Message::WordEndPosition ||
+             message == Message::IsRangeWord) &&
+            window_.UsesNativeWordBoundaries()) {
+            if (message == Message::IsRangeWord) return IsNativeWordRange(static_cast<intptr_t>(wParam), lParam);
             return NativeWordPosition(static_cast<intptr_t>(wParam), message == Message::WordStartPosition,
                                       lParam != 0);
+        }
         if ((message == Message::PositionBefore || message == Message::PositionAfter ||
              message == Message::FindColumn || message == Message::FindColumnEx || message == Message::GetColumn ||
              message == Message::CountCharactersAndColumns || message == Message::CountCharacters) &&

@@ -166,6 +166,18 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(WordStartPosition, 3, true) == 1 && editor->Send(WordEndPosition, 1, true) == 3 &&
                 editor->Send(WordEndPosition, 0, false) == 1 && editor->Send(WordStartPosition, 4, false) == 3,
             "word and punctuation queries respect native character classes in both directions");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!\x81]!\n\x81]\x81[\n!\x81]!", {{1, 3}, {5, 9}, {11, 13}});
+    editor->Send(SetSel, 1, 3);
+    auto& marks = editor->Occurrences();
+    const auto options = marks.Options();
+    marks.SetOptions(MarkOccurrenceOption_Enabled | MarkOccurrenceOption_WholeWord);
+    const auto matches = marks.MatchCount();
+    marks.SetOptions(options);
+    Require(editor->Send(IsRangeWord, 1, 3) && !editor->Send(IsRangeWord, 5, 7) && !editor->Send(IsRangeWord, 1, 2) &&
+                editor->Send(IsRangeWord, 5, 9),
+            "whole-word checks reject partial pairs and prefixes of native words");
+    Require(matches == 2, "whole-word marking finds both standalone native pairs and excludes the longer word");
     editor->Send(SetSavePoint);
 
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
