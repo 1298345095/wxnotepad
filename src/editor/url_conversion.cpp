@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/native_byte_runs.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <algorithm>
@@ -16,6 +17,71 @@ namespace {
 constexpr std::string_view trimSet = " \a\b\f\n\r\t\v";
 size_t OriginalAllocation(size_t length) {
     return ((length + 1 + 15) & ~size_t{15}) * 3;
+}
+bool SchemeCharacter(char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' ||
+           ch == '.';
+}
+std::string ReadScheme(std::string_view text, size_t& prefixLength) {
+    const auto colon = text.find(':');
+    const auto prefix = text.substr(0, colon);
+    std::string scheme;
+    if (colon != std::string::npos && colon > 1 && std::all_of(prefix.begin(), prefix.end(), SchemeCharacter)) {
+        prefixLength = colon + 1;
+        scheme = text.substr(0, colon);
+        for (auto& ch : scheme)
+            if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+    }
+    return scheme;
+}
+bool StartsFileFragment(std::string_view path) {
+    // UrlEscapeW treats '#' as part of the filename except immediately
+    // after certain document extensions (see original-url-conversion.md).
+    constexpr std::string_view extensions[] = {".doc", ".docx", ".dot",  ".rtf", ".xls", ".xlsx",
+                                               ".xlt", ".ppt",  ".pptx", ".pps", ".pot", ".xps",
+                                               ".xml", ".html", ".htm",  ".pdf", ".hta"};
+    for (const auto ext : extensions) {
+        if (path.size() >= ext.size() &&
+            std::ranges::equal(path.substr(path.size() - ext.size()), ext, {}, Ascii::Lower))
+            return true;
+    }
+    return false;
+}
+bool NormalizeSeparators(std::string_view scheme) {
+    return scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" || scheme == "news" ||
+           scheme == "snews" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
+}
+struct UrlParts {
+    std::string scheme;
+    std::string_view path;
+    std::string_view query;
+    std::string_view fragment;
+    bool opaque = false;
+};
+UrlParts SplitUrl(std::string_view text) {
+    size_t prefixLength = 0;
+    UrlParts parts;
+    parts.scheme = ReadScheme(text, prefixLength);
+    const auto& scheme = parts.scheme;
+    const auto rest = text.substr(prefixLength);
+    parts.path = rest;
+    if (scheme == "mailto" || scheme == "about" || scheme == "javascript" || scheme == "vbscript" ||
+        scheme == "shell") {
+        parts.opaque = true;
+        return parts;
+    }
+    const auto query = rest.find('?');
+    auto fragment = rest.find('#');
+    if (scheme == "file") {
+        while (fragment < query && !StartsFileFragment(rest.substr(0, fragment)))
+            fragment = rest.find('#', fragment + 1);
+    }
+    parts.path = rest.substr(0, std::min(query, fragment));
+    if (query != std::string_view::npos)
+        parts.query = rest.substr(query, fragment > query ? fragment - query : std::string_view::npos);
+    if (fragment != std::string_view::npos)
+        parts.fragment = rest.substr(fragment, query > fragment ? query - fragment : std::string_view::npos);
+    return parts;
 }
 #ifdef __WXMSW__
 std::string Convert(std::string_view text, UrlConversion command, size_t length) {
@@ -59,35 +125,6 @@ std::string Escape(std::string_view text, bool component, bool slash = false, bo
     }
     return result;
 }
-bool SchemeCharacter(char ch) {
-    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '+' || ch == '-' ||
-           ch == '.';
-}
-std::string ReadScheme(const std::string& text, size_t& prefixLength) {
-    const auto colon = text.find(':');
-    const auto prefix = std::string_view(text).substr(0, colon);
-    std::string scheme;
-    if (colon != std::string::npos && colon > 1 && std::all_of(prefix.begin(), prefix.end(), SchemeCharacter)) {
-        prefixLength = colon + 1;
-        scheme = text.substr(0, colon);
-        for (auto& ch : scheme)
-            if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
-    }
-    return scheme;
-}
-bool StartsFileFragment(std::string_view path) {
-    // UrlEscapeW treats '#' as part of the filename except immediately
-    // after certain document extensions (see original-url-conversion.md).
-    constexpr std::string_view extensions[] = {".doc", ".docx", ".dot",  ".rtf", ".xls", ".xlsx",
-                                               ".xlt", ".ppt",  ".pptx", ".pps", ".pot", ".xps",
-                                               ".xml", ".html", ".htm",  ".pdf", ".hta"};
-    for (const auto ext : extensions) {
-        if (path.size() >= ext.size() &&
-            std::ranges::equal(path.substr(path.size() - ext.size()), ext, {}, Ascii::Lower))
-            return true;
-    }
-    return false;
-}
 std::string EncodeFilePath(std::string_view path) {
     const auto escapePath = [](std::string_view value) { return Escape(value, false, false, true); };
     // UrlEscapeW accepts drive letters both directly and after a slash
@@ -110,10 +147,7 @@ std::string EncodeFilePath(std::string_view path) {
     return "///" + escapePath(path);
 }
 std::string EncodePath(std::string_view scheme, std::string path) {
-    const bool normalize = scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" ||
-                           scheme == "news" || scheme == "snews" || scheme == "nntp" || scheme == "gopher" ||
-                           scheme == "telnet";
-    if (normalize) std::replace(path.begin(), path.end(), '\\', '/');
+    if (NormalizeSeparators(scheme)) std::replace(path.begin(), path.end(), '\\', '/');
     if (scheme == "file") return EncodeFilePath(path);
     if (scheme == "mk") {
         // A help moniker keeps the @ prefix through the first forward slash.
@@ -139,23 +173,12 @@ std::string EncodePath(std::string_view scheme, std::string path) {
 }
 std::string Encode(const std::string& text, bool component) {
     if (component) return Escape(text, true);
-    size_t prefixLength = 0;
-    const auto scheme = ReadScheme(text, prefixLength);
-    std::string result = scheme.empty() ? "" : scheme + ':';
-    auto rest = std::string_view(text).substr(prefixLength);
-    if (scheme == "mailto" || scheme == "about" || scheme == "javascript" || scheme == "vbscript" || scheme == "shell")
-        return result + Escape(rest, false, true, true);
-    const auto query = rest.find('?');
-    auto fragment = rest.find('#');
-    if (scheme == "file") {
-        while (fragment < query && !StartsFileFragment(rest.substr(0, fragment)))
-            fragment = rest.find('#', fragment + 1);
-    }
-    result += EncodePath(scheme, std::string(rest.substr(0, std::min(query, fragment))));
-    if (query != std::string_view::npos)
-        result += rest.substr(query, fragment > query ? fragment - query : std::string_view::npos);
-    if (fragment != std::string_view::npos)
-        result += rest.substr(fragment, query > fragment ? query - fragment : std::string_view::npos);
+    const auto parts = SplitUrl(text);
+    std::string result = parts.scheme.empty() ? "" : parts.scheme + ':';
+    if (parts.opaque) return result + Escape(parts.path, false, true, true);
+    result += EncodePath(parts.scheme, std::string(parts.path));
+    result += parts.query;
+    result += parts.fragment;
     return result;
 }
 std::string Convert(std::string_view text, UrlConversion command, size_t length) {
@@ -182,24 +205,72 @@ std::string Convert(std::string_view text, UrlConversion command, size_t length)
 }
 #endif
 
+void AppendWithNativeBytes(NativeTextCopy& output, std::string_view text, const NativeByteRanges& raw,
+                           const auto& convert) {
+    size_t offset = 0;
+    const auto convertUntil = [&](size_t end) {
+        if (end > offset) output.bytes += convert(text.substr(offset, end - offset));
+    };
+    for (const auto& range : raw) {
+        convertUntil(range.start);
+        const auto start = static_cast<intptr_t>(output.bytes.size());
+        output.bytes += text.substr(range.start, range.end - range.start);
+        output.raw.push_back({start, static_cast<intptr_t>(output.bytes.size())});
+        offset = range.end;
+    }
+    convertUntil(text.size());
+}
+
+void RestoreUrlLiterals(NativeTextCopy& output, std::string_view selection, std::string_view input,
+                        const NativeByteRanges& raw) {
+    if (raw.empty()) return;
+    const auto parts = SplitUrl(input);
+    if (parts.opaque) return;
+    // Keep the platform encoder's path and scheme. Restore native spans only
+    // where the encoder actually copied a field without escaping it.
+    const auto appendLiteral = [&](std::string_view field) {
+        if (field.empty()) return;
+        const auto start = field.data() - selection.data();
+        NativeByteRanges ranges;
+        NativeByteRuns::CopyRanges(ranges, raw, start, start + field.size(), 0);
+        AppendWithNativeBytes(output, field, ranges, WindowsUtf8::ReplaceInvalid);
+    };
+    const auto prefix = static_cast<size_t>(parts.path.data() - input.data());
+    const bool moniker = parts.scheme == "mk" && parts.path.starts_with('@');
+    if (prefix > output.bytes.size()) return;
+    if (moniker || output.bytes.compare(prefix, 2, "//") == 0) {
+        const auto separators = NormalizeSeparators(parts.scheme) ? "/\\" : "/";
+        const auto first = moniker ? 0 : parts.path.find_first_not_of(separators);
+        if (first != std::string_view::npos) {
+            auto host = parts.path.substr(first);
+            host = host.substr(0, host.find_first_of(separators));
+            const auto normalized = WindowsUtf8::ReplaceInvalid(host);
+            const auto dest = prefix + (moniker ? 0 : 2);
+            if (output.bytes.compare(dest, normalized.size(), normalized) == 0) {
+                auto tail = output.bytes.substr(dest + normalized.size());
+                output.bytes.resize(dest);
+                appendLiteral(host);
+                output.bytes += tail;
+            }
+        }
+    }
+    // A query can move before the fragment. Map each from its original
+    // selection offset, even if both contain identical text.
+    const auto suffix = WindowsUtf8::ReplaceInvalid(parts.query) + WindowsUtf8::ReplaceInvalid(parts.fragment);
+    if (output.bytes.ends_with(suffix)) {
+        output.bytes.resize(output.bytes.size() - suffix.size());
+        appendLiteral(parts.query);
+        appendLiteral(parts.fragment);
+    }
+}
+
 NativeTextCopy DecodeSelection(std::string_view input, const NativeByteRanges& raw) {
     // A decoded NUL triggers the original whole-selection allocation behavior.
     if (raw.empty() || input.contains("%00")) return {Convert(input, UrlConversion::Decode, input.size()), {}};
     NativeTextCopy result;
-    size_t offset = 0;
-    const auto decodeUntil = [&](size_t end) {
-        if (end > offset)
-            result.bytes += Convert(input.substr(offset, end - offset), UrlConversion::Decode, end - offset);
-    };
     // Literal native bytes cannot participate in an ASCII percent escape.
-    for (const auto& range : raw) {
-        decodeUntil(range.start);
-        const auto start = static_cast<intptr_t>(result.bytes.size());
-        result.bytes += input.substr(range.start, range.end - range.start);
-        result.raw.push_back({start, static_cast<intptr_t>(result.bytes.size())});
-        offset = range.end;
-    }
-    decodeUntil(input.size());
+    AppendWithNativeBytes(result, input, raw,
+                          [](std::string_view part) { return Convert(part, UrlConversion::Decode, part.size()); });
     return result;
 }
 } // namespace
@@ -236,6 +307,7 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
     auto output = command == UrlConversion::Decode
                       ? DecodeSelection(input, core_->SelectedNativeRanges())
                       : NativeTextCopy{Convert(input, command, static_cast<size_t>(length)), {}};
+    if (command == UrlConversion::Encode) RestoreUrlLiterals(output, text, input, core_->SelectedNativeRanges());
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     ReplaceRangeAndSelect(start, end, output.bytes, std::move(output.raw));
