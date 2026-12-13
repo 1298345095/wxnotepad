@@ -4,10 +4,13 @@
 #include "native_key_helpers.h"
 #include "escape_text_fixtures.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
 #include "syntax_menu_helpers.h"
 #include <array>
+#include <tuple>
 #include <wx/wx.h>
 
 namespace {
@@ -256,6 +259,26 @@ void SavedBytes(EditorFrame* frame) {
                     "escape conversion retains document encoding, BOM, EOL mode and saved state");
         }
     }
+#ifdef __WXMSW__
+    for (const auto [mapping, before, after] :
+         {std::tuple{CustomCaseCommand::EscapeC, "\t\xc2\x81\n",
+                     R"(\t)"
+                     "\xc2\x81"
+                     R"(\n)"},
+          std::tuple{CustomCaseCommand::UnescapeC,
+                     R"(\t)"
+                     "\xc2\x81"
+                     R"(\n)",
+                     "\t\xc2\x81\n"},
+          std::tuple{CustomCaseCommand::EscapeHtml, "<\xc2\x81>", "&lt;\xc2\x81&gt;"},
+          std::tuple{CustomCaseCommand::UnescapeHtml, "&lt;\xc2\x81&gt;", "<\xc2\x81>"}}) {
+        TestFiles::CheckNativeTransform(frame, directory / "native.txt", before, after,
+                                        [mapping](EditorControl& editor) {
+                                            editor.Send(Message::SelectAll);
+                                            editor.Send(Message::CustomCaseMapping, mapping);
+                                        });
+    }
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: all four escape commands save literal UTF-8, GBK and UTF-16 bytes through Undo/Redo");
 }

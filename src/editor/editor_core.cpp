@@ -257,6 +257,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        if (message == Message::CustomCaseMapping && MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
+            RememberCurrentSelectionForRedoOntoStack();
+            return 0;
+        }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
         if (pdoc != previousDocument)
@@ -612,7 +616,9 @@ void EditorControl::Core::Character(std::string_view text) {
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
-    const auto result = ScintillaBase::KeyCommand(message);
+    const bool mapped = (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
+                        (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower));
+    const auto result = mapped ? 0 : ScintillaBase::KeyCommand(message);
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();
@@ -1164,6 +1170,81 @@ void EditorControl::Core::UpdateNotificationState(const Scintilla::NotificationD
 std::unique_ptr<core::CaseFolder> EditorControl::Core::CaseFolderForEncoding() const {
     // The document always contains UTF-8, including when disk encoding differs.
     return std::make_unique<core::CaseFolderUnicode>();
+}
+
+namespace {
+NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
+    NativeTextCopy result;
+    const auto appendMapped = [&](std::string_view part) {
+        if (part.empty()) return;
+        if (command != CustomCaseCommand::Upper && command != CustomCaseCommand::Lower) {
+            result.bytes += MapCustomCase(part, command);
+            return;
+        }
+        // The pinned converter rejects a full buffer. A single span can
+        // expand threefold without filling the complete selection buffer.
+        const auto offset = result.bytes.size();
+        const auto capacity = part.size() * core::maxExpansionCaseConversion + 1;
+        result.bytes.resize(offset + capacity);
+        const auto conversion =
+            command == CustomCaseCommand::Upper ? core::CaseConversion::upper : core::CaseConversion::lower;
+        const auto count =
+            core::CaseConvertString(result.bytes.data() + offset, capacity, part.data(), part.size(), conversion);
+        result.bytes.resize(offset + count);
+    };
+    const std::string_view text = source.bytes;
+    intptr_t offset = 0;
+    for (const auto range : source.raw) {
+        appendMapped(text.substr(offset, range.start - offset));
+        const auto first = static_cast<intptr_t>(result.bytes.size());
+        result.bytes += text.substr(range.start, range.end - range.start);
+        result.raw.push_back({first, static_cast<intptr_t>(result.bytes.size())});
+        offset = range.end;
+    }
+    appendMapped(text.substr(offset));
+    return result;
+}
+} // namespace
+
+bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping) {
+    if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
+    const auto command = std::to_underlying(mapping);
+    const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
+    if (!letterCase && command != CustomCaseCommand::Invert &&
+        !(command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::UnescapeHtml))
+        return false;
+
+    // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
+    // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
+    const core::UndoGroup undo(pdoc);
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto current = sel.Range(i);
+        const auto start = current.Start().Position();
+        const auto end = current.End().Position();
+        if (start == end) continue;
+        const auto source = CopyDocumentRange(start, end);
+        const auto result = source.raw.empty() ? NativeTextCopy{CaseMapString(source.bytes, mapping), {}}
+                                               : MapNativeSpans(source, command);
+        if (result.bytes == source.bytes) continue;
+        core::Range range(start, end);
+        std::string_view replacement = result.bytes;
+        pdoc->TrimReplacement(replacement, range);
+        const auto prefix = range.start - start;
+        NativeByteRanges raw;
+        const auto length = static_cast<intptr_t>(replacement.size());
+        NativeByteRuns::CopyRanges(raw, result.raw, prefix, prefix + length, 0);
+        nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        const auto removed = range.end - range.start;
+        pdoc->DeleteChars(range.start, removed);
+        const auto inserted = pdoc->InsertString(range.start, replacement);
+        if (current.anchor > current.caret)
+            current.anchor.Add(inserted - removed);
+        else
+            current.caret.Add(inserted - removed);
+        sel.Range(i) = current;
+    }
+    return true;
 }
 
 std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMapping mapping) const {
