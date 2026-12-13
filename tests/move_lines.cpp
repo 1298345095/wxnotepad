@@ -152,6 +152,27 @@ void NestedMove(EditorControl* editor) {
                 editor->Send(GetCurrentPos) == 1,
             "a nested move preserves the outer group's final selection");
 }
+void MoveAtEnd(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    const auto check = [&](const char* before, intptr_t anchor, intptr_t caret, Scintilla::EndOfLine mode, bool upwards,
+                           const char* after, intptr_t newAnchor, intptr_t newCaret) {
+        TestEditor::ResetStream(editor, before, anchor, caret, mode);
+        editor->MoveLines(upwards);
+        Require(TestEditor::Text(editor) == after, "move preserves blank lines beside an unterminated last line");
+        TestEditor::RequireSelection(editor, newAnchor, newCaret, "move selects the final rotated block");
+        Require(editor->Send(GetEOLMode) == std::to_underlying(mode), "move retains the document EOL mode");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores terminal separators");
+        TestEditor::RequireSelection(editor, anchor, caret, "Undo restores the original selected lines");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo restores terminal separators");
+        TestEditor::RequireSelection(editor, newAnchor, newCaret, "Redo restores the moved selection");
+    };
+    check("a\rB\n", 2, 4, Lf, false, "a\r\r\nB", 4, 5);
+    check("p\n\nB\nq", 5, 2, Cr, false, "p\nq\r\n\nB", 7, 5);
+    check("a\rB\n\nq", 4, 6, CrLf, true, "a\r\r\nq\r\nB", 2, 7);
+}
 void NoOps(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -253,6 +274,7 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                MoveAtEnd(editor);
                 NestedMove(editor);
                 NoOps(frame);
                 Reset(editor, "A\nBB\nlast", 3, 4);

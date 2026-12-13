@@ -1,18 +1,19 @@
 #include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
 #include "editor/target_edit.h"
+#include <wx/scopeguard.h>
 #include <algorithm>
 
 using Scintilla::Message;
 
 namespace {
-bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards) {
+bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards, Scintilla::EndOfLine& mode) {
     using enum Scintilla::Message;
     // The core rotates two adjacent blocks, deleting the selected one
     // before finding its destination by line number. Keep each of the
     // three new boundaries from joining CR to LF during that rotation.
     const auto after = upwards ? last + 1 : last + 2;
-    if (after >= editor.Send(GetLineCount) || editor.Send(GetReadOnly)) return true;
+    if (editor.Send(GetReadOnly)) return true;
     const auto left = editor.Send(PositionFromLine, upwards ? first - 1 : first);
     const auto right = editor.Send(PositionFromLine, upwards ? first : last + 1);
     const auto end = editor.Send(PositionFromLine, after);
@@ -22,6 +23,14 @@ bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool 
     const TargetEditGroup edit(editor, false);
     if (joins(left, right)) {
         if (!edit.Insert(right, "\r")) return false;
+    } else if (after == editor.Send(GetLineCount)) {
+        // At EOF the core drops the left block's last separator and
+        // generates one after the right block in the current mode.
+        using enum Scintilla::EndOfLine;
+        if (!upwards && ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
+                         (mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n')))
+            mode = CrLf;
+        return true;
     } else if (joins(end, left)) {
         if (!edit.Insert(end, "\n")) return false;
     } else if (joins(right, end)) {
@@ -82,7 +91,9 @@ void EditorControl::MoveLines(bool upwards) {
         SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
-        if (!PrepareLineMove(*this, first, last, upwards)) return;
+        auto& mode = core_->pdoc->eolMode;
+        wxON_BLOCK_EXIT_SET(mode, mode);
+        if (!PrepareLineMove(*this, first, last, upwards, mode)) return;
         if (upwards) {
             Send(Message::MoveSelectedLinesUp);
             --first;
