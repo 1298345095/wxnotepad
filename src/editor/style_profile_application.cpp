@@ -206,11 +206,15 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
         editor.Send(MarkerSetForeTranslucent, std::to_underlying(id), 0xff000000U | markerFill);
     editor.Send(CallTipSetBack, editor.Send(StyleGetBack, std::to_underlying(Scintilla::StylesCommon::CallTip)));
     editor.Send(CallTipSetFore, editor.Send(StyleGetFore, std::to_underlying(Scintilla::StylesCommon::CallTip)));
+    // Style_SetLexer copies the Link hotspot along with its visual attributes.
+    // Caret-based Open Selection uses it to find the full destination span.
+    constexpr auto link = std::to_underlying(Scintilla::StylesCommon::Link);
+    editor.Send(StyleSetHotSpot, link, true);
     InstallTokens(editor, language, baseSize);
     const auto lexer = SyntaxFor(language).lexer;
     if (lexer == SCLEX_MARKDOWN) {
-        for (const auto id : {SCE_MARKDOWN_PLAIN_LINK, SCE_MARKDOWN_PAREN_LINK, SCE_MARKDOWN_ANGLE_LINK})
-            ApplyStyleText(editor, id, global("Link"), baseSize);
+        editor.Send(CopyStyles, link,
+                    SCE_MARKDOWN_PLAIN_LINK | (SCE_MARKDOWN_PAREN_LINK << 8) | (SCE_MARKDOWN_ANGLE_LINK << 16));
         InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
     }
     if (lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT) {
@@ -220,9 +224,7 @@ void ApplyStyleProfile(EditorControl& editor, SyntaxLanguage language) {
         if (lexer == SCLEX_PHPSCRIPT) InstallTokens(editor, SyntaxLanguage::Html, baseSize, 0, SCE_H_QUESTION);
     }
     if (lexer == SCLEX_REBOL) {
-        // Pinned Styles.cpp copies the complete global link style to URL/email tokens.
-        editor.Send(CopyStyles, std::to_underlying(Scintilla::StylesCommon::Link),
-                    SCE_REBOL_URL | (SCE_REBOL_EMAIL << 8));
+        editor.Send(CopyStyles, link, SCE_REBOL_URL | (SCE_REBOL_EMAIL << 8));
     }
     ApplyChangeHistory(editor);
     editor.SetBookmarkMarginVisible(editor.BookmarkMarginVisible());

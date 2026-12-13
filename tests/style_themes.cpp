@@ -334,7 +334,8 @@ private:
             Require(editor->Send(Message::StyleGetFore, style) == 0x563412 &&
                         editor->Send(Message::StyleGetBack, style) == 0x896745 &&
                         editor->Send(Message::StyleGetBold, style) && editor->Send(Message::StyleGetItalic, style) &&
-                        editor->Send(Message::StyleGetUnderline, style),
+                        editor->Send(Message::StyleGetUnderline, style) &&
+                        editor->Send(Message::StyleGetHotSpot, style),
                     "Rebol URL/email copy the complete global Link style as in the original");
     }
     void Whitespace(EditorFrame* frame) {
