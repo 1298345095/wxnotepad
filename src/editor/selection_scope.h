@@ -19,8 +19,16 @@ inline void RestoreRectangle(EditorControl& editor, Scintilla::SelectionMode mod
     using enum Scintilla::Message;
     editor.Send(SetRectangularSelectionCaret, caret);
     editor.Send(SetRectangularSelectionAnchor, anchor);
+    if (mode != Scintilla::SelectionMode::Thin) return;
+    // Use the other corner's rendered position on the short row. The space
+    // width need not equal the character width, even at the same column.
+    const auto anchorSpace = editor.Send(GetSelectionNCaretVirtualSpace, 0);
+    const auto caretSpace = editor.Send(GetSelectionNAnchorVirtualSpace, editor.Send(GetSelections) - 1);
+    if (anchorSpace) editor.Send(SetRectangularSelectionAnchorVirtualSpace, anchorSpace);
+    if (caretSpace) editor.Send(SetRectangularSelectionCaretVirtualSpace, caretSpace);
     // Setting either corner switches Thin back to Rectangle.
-    if (mode == Scintilla::SelectionMode::Thin) editor.Send(ChangeSelectionMode, std::to_underlying(mode));
+    editor.Send(ChangeSelectionMode, std::to_underlying(mode));
+    if (!editor.Send(GetSelectionEmpty)) editor.Send(SetCurrentPos, caret);
 }
 
 // LineSelectionRange ends before the last line break. On an empty line

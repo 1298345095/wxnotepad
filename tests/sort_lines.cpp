@@ -434,6 +434,33 @@ void Rectangles(EditorFrame* frame) {
                 "column sorting after deletion retains all thin carets and their direction");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "b2\na1\nc0\nTAIL", "undo only the column sort");
+        TestEditor::ResetStream(editor, "abcXz\n\nabcXa\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 11 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 11);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "abcz\n\nabca\nTAIL" && editor->Send(GetSelectionEmpty),
+                "clearing a column spanning an empty row leaves no selected characters");
+        const auto virtualColumn = editor->Send(GetSelectionNCaretVirtualSpace, 1);
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "\nabca\nabcz\nTAIL", "empty row sorts before populated rows");
+        Require(editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 4,
+                "sorting an empty line to a corner must not select text between thin carets");
+        Require(editor->Send(reverse ? GetRectangularSelectionCaretVirtualSpace
+                                     : GetRectangularSelectionAnchorVirtualSpace) == virtualColumn,
+                "the empty corner retains its virtual column");
+        editor->PadWithSpaces();
+        Require(TestEditor::Text(editor) == "   \nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, 1) == 7,
+                "padding after sorting fills only the virtual column and keeps the carets");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "\nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionNCaret, 1) == 4,
+                "undo padding restores the sorted thin carets");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "   \nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionNCaret, 1) == 7,
+                "redo padding restores the thin carets without selecting text");
     }
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "b2\na1\nc0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
