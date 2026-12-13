@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/window_request.h"
 #include <print>
 #include <array>
 #include "editor/editor_control.h"
@@ -518,6 +519,26 @@ void CheckWriteDuringReload(EditorFrame* frame, const std::filesystem::path& dir
     std::puts("PASS: a later write during reload is not acknowledged before its bytes are displayed");
 }
 
+void CheckRequestedWatchDuringOpen(EditorFrame* frame, const std::filesystem::path& directory) {
+    for (const bool forwarded : {false, true}) {
+        const auto path = directory / (forwarded ? "forwarded-watch.txt" : "startup-watch.txt");
+        TestFiles::WriteBytes(path, FirstReloadText);
+        frame->SetFileWatchingOptions({forwarded ? FileWatchingMode::ShowMessage : FileWatchingMode::None, 20, 50,
+                                       FileWatchingOption_LogFile, forwarded});
+        WindowRequest request;
+        request.startup = TestFiles::Filename(path);
+        request.changeNotify = true;
+        WriteDuringReload writer(*frame, path);
+        const auto status = forwarded ? frame->ReceiveWindowRequest(request)
+                                      : frame->OpenRequestedDocument(request, request.startup, false).status;
+        Require(status == OpenStatus::Opened && TestFiles::Bytes(path) == LatestReloadText &&
+                    frame->FileWatching().mode == FileWatchingMode::AutoReload && frame->FileWatching().resetOnNewFile,
+                "a requested watch is active after an independent write during Open");
+        Wait([frame] { return TestEditor::Text(frame) == LatestReloadText; });
+        Require(!frame->DocumentIsModified(), "requested monitoring reloads the independent write cleanly");
+    }
+}
+
 void CheckContinuousLogAndShutdown(EditorFrame*& frame, const std::filesystem::path& directory,
                                    ChangeDecision& decision, FileWatchingOptions& options) {
     const auto stream = directory / "stream.txt";
@@ -705,6 +726,7 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckResetTransitions(frame, directory, firstSave, decision, options);
     CheckRecreatedDuringPrompt(frame, directory, decision);
     CheckWriteDuringReload(frame, directory);
+    CheckRequestedWatchDuringOpen(frame, directory);
     CheckWatchBaseline(frame, directory, decision);
     CheckReadVersion(frame, directory, decision);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
