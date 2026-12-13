@@ -54,12 +54,20 @@ State ReadState(std::istringstream& row) {
             "read frozen original formatter state");
     return state;
 }
-void Check(EditorControl* editor, const State& state) {
+void Check(EditorControl* editor, State state) {
+    auto expected = Unhex(state.bytes);
+    // The captured formatter turns this media condition into an and() function.
+    // Keep the historical bytes frozen and account for the one required space.
+    if (expected.starts_with("@media screen and(min-width:")) {
+        const auto gap = expected.find('(');
+        expected.insert(gap, 1, ' ');
+        if (state.anchor > static_cast<intptr_t>(gap)) ++state.anchor;
+        if (state.caret > static_cast<intptr_t>(gap)) ++state.caret;
+    }
     const auto actual = TestEditor::Text(editor);
-    if (actual != Unhex(state.bytes))
-        std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", Unhex(state.bytes), actual);
-    Require(actual == Unhex(state.bytes), "formatter retains original exact bytes");
-    TestEditor::RequireSelection(editor, state.anchor, state.caret, "formatter retains original anchor/caret");
+    if (actual != expected) std::println(stderr, "Formatter bytes: expected [{}], actual [{}]", expected, actual);
+    Require(actual == expected, "formatter matches expected bytes");
+    TestEditor::RequireSelection(editor, state.anchor, state.caret, "formatter matches expected anchor/caret");
     Require(bool(editor->Send(GetModify)) == state.modified && bool(editor->Send(CanUndo)) == state.undo &&
                 bool(editor->Send(CanRedo)) == state.redo,
             "original modified/save-point and single Undo/Redo result");
@@ -253,6 +261,35 @@ public:
                 Require(TestEditor::Text(frame) == "{\n  \"a\": 1\n}\n", "original JSON pretty bytes");
                 Availability(frame);
                 Choose(frame, SyntaxLanguage::Css);
+                bool conditionsCorrect = true;
+                for (const auto& [directive, keyword] : {
+                         std::pair{"@media screen and", "and"},
+                         std::pair{"@supports not", "not"},
+                         std::pair{"@container card", "card"},
+                     }) {
+                    const auto input = std::string(directive) + "   (width: 40em) { .test { color: red; } }";
+                    const auto start = static_cast<intptr_t>(std::string_view(directive).size());
+                    for (const auto& [first, last] : {std::pair<intptr_t, intptr_t>{0, 0},
+                                                      {start, start + 3},
+                                                      {0, start + 3},
+                                                      {start, static_cast<intptr_t>(input.size())}}) {
+                        for (const auto id : {command, pretty}) {
+                            TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
+                            NativeSearch::Command(frame, id);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.contains(std::string(keyword) + " (") &&
+                                !actual.contains(std::string(keyword) + "   (")) {
+                                std::println(stderr, "CSS {} {}..{} changed condition to <{}>",
+                                             id == pretty ? "Pretty" : "Compress", first, last, actual);
+                                conditionsCorrect = false;
+                            }
+                            if (actual != input) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == input, "one Undo restores the CSS condition");
+                        }
+                    }
+                }
+                Require(conditionsCorrect,
+                        "CSS condition keywords and container names must not become function tokens");
                 bool selectorsCorrect = true;
                 for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
                                             "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {

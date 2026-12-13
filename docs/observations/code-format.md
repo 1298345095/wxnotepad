@@ -44,6 +44,11 @@ long comments/lines, empty and equal-length
 cases, forward/reversed/partial selections, rectangles, multiple selections,
 empty main selections, read-only and tabs. The receipt is adjacent to the TSV.
 
+The captured media query loses the space between `and` and `(`, turning the
+keyword into a function token. Both formatters retain this separator, including
+at partial selection boundaries. The replay adds the required space to the
+expected output and adjusts selection offsets without changing the capture.
+
 The companion file fixture captures 46 original UTF-8/BOM, UTF-16LE/BE BOM,
 GBK, Big5, Windows-1252, save/reopen and explicit equal-length no-op cases.
 `original_code_format` replays both fixtures through native application menus;

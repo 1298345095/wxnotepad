@@ -80,7 +80,9 @@ size_t BracedIdentifierEscapeLength(std::string_view text) {
     return end + 1;
 }
 
-bool CssDescendantSpace(int previous, int next, int style) {
+bool KeepCssSpace(int previous, int next, int style) {
+    // Joining a condition keyword or container name with '(' creates a function token.
+    if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     // Whitespace between simple selectors is itself a combinator. A comment
     // without surrounding whitespace does not introduce one.
     if (!(IsDefaultWordCharacter(previous) || previous == ')' || previous == ']' || previous == '*' ||
@@ -117,7 +119,7 @@ public:
             const bool onlyGap = first == std::string_view::npos;
             const int next = onlyGap ? edges.after : static_cast<uint8_t>(textBuffer[first]);
             const int style = onlyGap ? edges.afterStyle : styledText[first];
-            if (syntax.lexer == SCLEX_JAVASCRIPT || CssDescendantSpace(edges.before, next, style))
+            if (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(edges.before, next, style))
                 CopyGap(0, std::min(first, textLength));
             if (onlyGap) return;
         }
@@ -149,7 +151,7 @@ public:
             if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
             if (cssSpace && style > syntax.original.commentStyleMarker) {
-                if (CssDescendantSpace(chPrevNonWhite, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
+                if (KeepCssSpace(chPrevNonWhite, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
                 cssSpace = false;
             }
             if (pendingBreak) {
@@ -164,7 +166,7 @@ public:
         }
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
         if (edges.after >= 0 &&
-            (syntax.lexer == SCLEX_JAVASCRIPT || CssDescendantSpace(chPrevNonWhite, edges.after, edges.afterStyle))) {
+            (syntax.lexer == SCLEX_JAVASCRIPT || KeepCssSpace(chPrevNonWhite, edges.after, edges.afterStyle))) {
             const auto last = styles.find_last_not_of('\0');
             size_t start = last == std::string_view::npos ? 0 : last + 1;
             // A semicolon or closing brace already emitted a newline. Keep
@@ -572,7 +574,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         if (!pendingBreak.empty()) {
             emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) ||
-                   (cssSpace && CssDescendantSpace(index ? chPrev : edges.before, ch, style)) ||
+                   (cssSpace && KeepCssSpace(index ? chPrev : edges.before, ch, style)) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
                     needsSeparator(ch, index == 0))) {
             styledText[index++] = ' ';
@@ -591,7 +593,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
     } else if (edges.after >= 0 &&
-               ((cssSpace && CssDescendantSpace(index ? chPrev : edges.before, edges.after, edges.afterStyle)) ||
+               ((cssSpace && KeepCssSpace(index ? chPrev : edges.before, edges.after, edges.afterStyle)) ||
                 (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
                  needsSeparator(edges.after, true)))) {
         styledText[index++] = ' ';
