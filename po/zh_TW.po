@@ -2227,6 +2227,11 @@ msgstr "複製為富文字(&R)"
 msgid "Could not access %s"
 msgstr "無法存取 %s"
 
+#. TRANSLATORS: Allocation or size limit failure while preparing the document for loading or saving.
+#: src/document/document_session.cpp
+msgid "Could not allocate enough memory for the document."
+msgstr "無法為文件配置足夠的記憶體。"
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
 #, c-format

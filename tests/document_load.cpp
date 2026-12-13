@@ -1,4 +1,5 @@
 #include "document_load.h"
+#include "completion_allocation_fault.h"
 #include "document/document_session.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
@@ -94,6 +95,70 @@ void ParentAfterLink(EditorControl& editor) {
     Require(opened && saved && reloaded && rejected, "resolve a parent only after traversing the preceding directory");
 }
 #endif
+
+void DocumentBufferFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    constexpr auto badAlloc = std::to_underlying(Scintilla::Status::BadAlloc);
+    TestFiles::TemporaryRoot root;
+    const auto current = root.Path() / "current.txt";
+    const auto incoming = root.Path() / "incoming.txt";
+    const auto destination = root.Path() / "existing.txt";
+    const auto target = TestFiles::Filename(destination);
+    DocumentSession document(editor);
+    OpenFixture(document, current, "seed");
+    const std::string payload(2081, 'x');
+    TestFiles::WriteBytes(incoming, payload);
+    TestFiles::WriteBytes(destination, "retain");
+    Append(editor, payload);
+    editor.Send(SetSel, 17, 4);
+    const State before(document, editor);
+    bool safe = true;
+    const auto reject = [&](const char* name, size_t length, const auto& operation) {
+        const auto storage = std::string(length, ' ').capacity() + 1;
+        const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+        editor.Send(SetStatus, ok);
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                rejected = operation();
+            } catch (const std::bad_alloc&) {
+                std::fprintf(stderr, "Uncaught document allocation in %s\n", name);
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor.Send(GetStatus) != badAlloc || State(document, editor) != before ||
+            TestFiles::Bytes(current) != "seed" || TestFiles::Bytes(destination) != "retain") {
+            std::fprintf(stderr, "Rejected %s: injected=%d handled=%d\n", name, injected, rejected);
+            safe = false;
+        }
+    };
+    reject("open", payload.size(), [&] {
+        const auto result = document.Load(DocumentLoad::Open{TestFiles::Filename(incoming)});
+        return result.status == OpenStatus::Failed && !result.error.empty();
+    });
+    const auto buffer = before.text.size() + 1;
+    for (const std::string_view command : {"save", "save as", "copy"}) {
+        reject(command.data(), buffer, [&] {
+            const auto result = command == "save"   ? document.Save()
+                                : command == "copy" ? document.SaveCopy(target)
+                                                    : document.SaveAs(target);
+            return result.status == SaveStatus::Failed && !result.error.empty();
+        });
+    }
+    reject("backup", buffer, [&] {
+        document.SaveBackup();
+        return true;
+    });
+    reject("large file", buffer, [&] { return !document.ConvertToLargeFileMode(); });
+    reject("encoding", buffer,
+           [&] { return !document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true)); });
+    editor.Send(SetStatus, ok);
+    Require(safe && document.Save().status == SaveStatus::Saved && TestFiles::Bytes(current) == before.text,
+            "whole-document buffer failures preserve live state and disk contents for retry");
+}
 
 void RelativeSaveDestinations(EditorControl& editor) {
     const auto first = TestFiles::TemporaryDirectory("save-origin");
@@ -408,6 +473,7 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
 #ifndef __WXMSW__
     ParentAfterLink(editor);
 #endif
+    DocumentBufferFailures(editor);
     RelativeSaveDestinations(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);

@@ -15,6 +15,9 @@
 #include <wx/log.h>
 #include <algorithm>
 #include <array>
+#include <expected>
+#include <new>
+#include <stdexcept>
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
@@ -22,6 +25,20 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+
+// Keep allocation handling before publication or document replacement.
+// User callbacks and changes to the live session stay outside this boundary.
+template <typename Prepare> auto PrepareDocumentData(EditorControl& editor, Prepare prepare) -> decltype(prepare()) {
+    try {
+        return prepare();
+    } catch (const std::bad_alloc&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    } catch (const std::length_error&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
+    }
+    // TRANSLATORS: Allocation or size limit failure while preparing the document for loading or saving.
+    return std::unexpected(_("Could not allocate enough memory for the document."));
+}
 
 std::string ReadDocumentBytes(EditorControl& editor, size_t length) {
     std::string bytes(length + 1, '\0');
@@ -189,23 +206,22 @@ struct ReadCandidate {
 
 // Preparing a candidate never changes the live document. The caller can repeat
 // this read if the discard/save decision rewrites the selected source.
-std::variant<ReadCandidate, wxString> ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decoding,
-                                                   const EncodingOptions& options,
-                                                   std::optional<EncodingChoice> weakEncoding,
-                                                   std::optional<unsigned> currentNativeCodePage) {
-    if (!path.FileExists()) return wxString(_("Choose an existing file to open."));
+std::expected<ReadCandidate, wxString>
+ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decoding, const EncodingOptions& options,
+             std::optional<EncodingChoice> weakEncoding, std::optional<unsigned> currentNativeCodePage) {
+    if (!path.FileExists()) return std::unexpected(_("Choose an existing file to open."));
     wxFile file(path.GetFullPath(), wxFile::read);
-    if (!file.IsOpened()) return wxString(_("Could not open the file for reading."));
+    if (!file.IsOpened()) return std::unexpected(_("Could not open the file for reading."));
     // The path may be replaced while decoding or waiting for a discard
     // decision. Keep the identity of the file supplying these bytes.
     const auto version = DocumentFiles::ReadVersion(file);
     const auto length = file.Length();
-    if (length < 0) return wxString(_("Could not determine the file size."));
+    if (length < 0) return std::unexpected(_("Could not determine the file size."));
     LoadedDocument loaded;
     auto& bytes = loaded.text;
     bytes.assign(static_cast<size_t>(length), '\0');
     if (file.Read(bytes.data(), bytes.size()) != length || !file.Close())
-        return wxString(_("Could not read the complete file."));
+        return std::unexpected(_("Could not read the complete file."));
     std::optional<FileEncoding> encoding;
     const auto* sourceEncoding = std::get_if<EncodingChoice>(&decoding);
     if (sourceEncoding)
@@ -218,9 +234,9 @@ std::variant<ReadCandidate, wxString> ReadDocument(const wxFileName& path, const
                           : quick ? DetectQuickReloadEncoding(bytes, *quick, options)
                                   : DetectEncoding(path.GetFullPath(), bytes, encoding, options, weakEncoding);
     if (!detected.encoding)
-        return wxString::Format(
-            _("The selected encoding (code page %u) is not migrated. The document was not changed."),
-            *detected.unsupportedCodePage);
+        return std::unexpected(
+            wxString::Format(_("The selected encoding (code page %u) is not migrated. The document was not changed."),
+                             *detected.unsupportedCodePage));
     loaded.encoding = *detected.encoding;
     loaded.bom = detected.bom;
     loaded.systemDefault = sourceEncoding ? sourceEncoding->systemDefault : detected.systemDefault;
@@ -228,7 +244,7 @@ std::variant<ReadCandidate, wxString> ReadDocument(const wxFileName& path, const
     const auto error = DecodeLoadedDocument(
         loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage,
         detected.utf8Validated);
-    if (!error.empty()) return error;
+    if (!error.empty()) return std::unexpected(error);
     return ReadCandidate{std::move(loaded), version};
 }
 
@@ -387,14 +403,18 @@ std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool 
     using enum Scintilla::Message;
     const auto length = static_cast<size_t>(editor_.Send(GetLength));
     if (!length || (automatic && !IsModified())) return {};
-    auto bytes = ReadDocumentBytes(editor_, length);
     // In Notepad4 an ANSI document is held in its native code page. Recover
     // that buffer using the editor's preserved native bytes and current text.
     const auto bufferEncoding = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
     const auto codePage = FindFileEncodingInfo(bufferEncoding).codePage;
-    if (bufferEncoding != FileEncoding::Utf8)
-        bytes = NativeBytesFromRanges(bytes, 0, *editor_.RawNativeBytes(), codePage);
-    return DocumentBackups::Write(path_, bytes, automatic, codePage,
+    const auto bytes = PrepareDocumentData(editor_, [&]() -> std::expected<std::string, wxString> {
+        auto text = ReadDocumentBytes(editor_, length);
+        if (bufferEncoding != FileEncoding::Utf8)
+            return NativeBytesFromRanges(text, 0, *editor_.RawNativeBytes(), codePage);
+        return text;
+    });
+    if (!bytes) return {};
+    return DocumentBackups::Write(path_, *bytes, automatic, codePage,
                                   static_cast<Scintilla::EndOfLine>(editor_.Send(GetEOLMode)));
 }
 
@@ -437,9 +457,11 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
         }
     }
     const auto length = static_cast<size_t>(editor_.Send(Scintilla::Message::GetLength));
-    const auto raw = editor_.RawNativeBytes();
     const auto encoding = CurrentEncoding();
-    const auto encoded = EncodeDocument(ReadDocumentBytes(editor_, length), encoding, *raw);
+    const auto encoded = PrepareDocumentData(editor_, [&] {
+        const auto raw = editor_.RawNativeBytes();
+        return EncodeDocument(ReadDocumentBytes(editor_, length), encoding, *raw);
+    });
     if (!encoded) return {SaveStatus::Failed, encoded.error()};
     std::optional<DocumentFiles::FileVersion> expected;
     if (encoded->loss) {
@@ -547,24 +569,26 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
             options.noFileVariables = false;
             options.noEncodingTags = false;
         }
-        return ReadDocument(loadPath, plan.decoding, options, plan.weakEncoding, plan.currentNativeCodePage);
+        return PrepareDocumentData(editor_, [&] {
+            return ReadDocument(loadPath, plan.decoding, options, plan.weakEncoding, plan.currentNativeCodePage);
+        });
     };
     const bool wasModified = IsModified();
     if (plan.decisionTiming == LoadDecisionTiming::BeforeRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
     auto candidate = readDocument();
-    if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
+    if (!candidate) return {OpenStatus::Failed, candidate.error()};
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && !plan.ConfirmReplacement())
         return {OpenStatus::Cancelled, {}};
     // Save may have rewritten the selected source (including a newly chosen
     // first-save destination). Read it again after that explicit Save succeeds.
     if (plan.decisionTiming == LoadDecisionTiming::AfterRead && wasModified && !IsModified()) {
         // Release the old decoded text before allocating another whole-file read.
-        candidate.emplace<wxString>();
+        candidate = std::unexpected(wxString{});
         candidate = readDocument();
-        if (const auto* error = std::get_if<wxString>(&candidate)) return {OpenStatus::Failed, *error};
+        if (!candidate) return {OpenStatus::Failed, candidate.error()};
     }
-    auto& [loaded, version] = std::get<ReadCandidate>(candidate);
+    auto& [loaded, version] = *candidate;
     auto result = Replace(loaded.text, loadPath.GetFullPath(),
                           EncodingChoice(loaded.encoding, loaded.bom, loaded.systemDefault, loaded.systemOem), samePath,
                           std::move(loaded.raw), plan.largeFileMode, std::move(loaded.variables));
@@ -665,11 +689,14 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const bool textModified = editor_.Send(GetModify) != 0;
     const auto length = editor_.Send(GetLength);
     const auto options = editor_.Send(GetDocumentOptions) | std::to_underlying(Scintilla::DocumentOption::TextLarge);
-    const auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
+    const auto text = PrepareDocumentData(editor_, [&]() -> std::expected<std::string, wxString> {
+        return ReadDocumentBytes(editor_, static_cast<size_t>(length));
+    });
+    if (!text) return false;
     const auto raw = editor_.RawNativeBytes();
     const auto xOffset = editor_.Send(GetXOffset);
     const auto scrollWidth = editor_.Send(GetScrollWidth);
-    const auto history = InstallDocument(editor_, text, options, true);
+    const auto history = InstallDocument(editor_, *text, options, true);
     if (!history) return false;
     if (!raw->empty()) editor_.SetInitialNativeBytes(raw);
     editor_.Send(SetUndoCollection, 1);
@@ -722,21 +749,26 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     const auto source = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
     const auto target = choice.systemDefault ? choice.encoding : FileEncoding::Utf8;
     if (source != target && length < NativeConversionLimit) {
-        auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
-        if (source != FileEncoding::Utf8) {
-            const auto raw = editor_.RawNativeBytes();
-            if (!raw->empty() || !IsUtf8(text)) {
-                // Binary edits may also introduce unmarked native bytes.
-                const auto page = FindFileEncodingInfo(source).codePage;
-                text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw, page), page);
-                if (!IsUtf8(text)) return false;
+        const auto prepared = PrepareDocumentData(editor_, [&]() -> std::expected<std::string, wxString> {
+            auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
+            if (source != FileEncoding::Utf8) {
+                const auto raw = editor_.RawNativeBytes();
+                if (!raw->empty() || !IsUtf8(text)) {
+                    // Binary edits may also introduce unmarked native bytes.
+                    const auto page = FindFileEncodingInfo(source).codePage;
+                    text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw, page), page);
+                    if (!IsUtf8(text)) return std::unexpected(wxString{});
+                }
             }
-        }
-        if (target != FileEncoding::Utf8) {
-            auto converted = NativeDefaultEncodingRoundTrip(text, FindFileEncodingInfo(target).codePage);
-            if (!converted) return false;
-            text = std::move(*converted);
-        }
+            if (target != FileEncoding::Utf8) {
+                auto converted = NativeDefaultEncodingRoundTrip(text, FindFileEncodingInfo(target).codePage);
+                if (!converted) return std::unexpected(wxString{});
+                text = std::move(*converted);
+            }
+            return text;
+        });
+        if (!prepared) return false;
+        const auto& text = *prepared;
         const bool restoreLexer = !text.empty() && editor_.Send(GetLexer);
         const auto history = InstallDocument(editor_, text, editor_.Send(GetDocumentOptions), true);
         if (!history) return false;

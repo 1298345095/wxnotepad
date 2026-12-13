@@ -2006,6 +2006,11 @@ msgstr ""
 msgid "Could not access %s"
 msgstr ""
 
+#. TRANSLATORS: Allocation or size limit failure while preparing the document for loading or saving.
+#: src/document/document_session.cpp
+msgid "Could not allocate enough memory for the document."
+msgstr ""
+
 #. TRANSLATORS: New IDD_SYSTEM_INTEGRATION Apply failure; %s contains the detailed errors.
 #: src/app/windows_system_integration.cpp
 #, c-format
