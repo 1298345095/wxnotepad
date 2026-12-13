@@ -774,7 +774,25 @@ void LostRecoveryPoints(EditorControl& editor) {
     const auto changed = paths.back();
     schedule.Save(true);
     const bool retried = paths.back() != changed;
+    const auto directory = paths.back();
+    fs::remove(directory);
+    fs::create_directory(directory);
+    schedule.Save(true);
+    Require(paths.back() != directory && TestFiles::Bytes(paths.back()) == "draft",
+            "a directory replacing the managed copy leaves the current revision eligible");
+#ifndef __WXMSW__
+    const auto link = paths.back();
+    fs::remove(link);
+    fs::create_symlink(changed, link);
+    schedule.Save(true);
+    Require(paths.back() != link && TestFiles::Bytes(paths.back()) == "draft",
+            "a replacement link does not suppress the next backup");
+#endif
     schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(fs::is_directory(directory), "cleanup preserves the replacement directory");
+#ifndef __WXMSW__
+    Require(fs::is_symlink(link), "cleanup preserves the replacement link");
+#endif
     Require(TestFiles::Bytes(changed) == "independent edit", "a changed recovery point belongs to its new writer");
 
     paths.clear();
@@ -785,8 +803,11 @@ void LostRecoveryPoints(EditorControl& editor) {
     for (size_t i = 0; i < AutoSaveOption::MaximumManagedBackups; ++i)
         advance();
     fs::remove(paths.at(1));
+    fs::remove(paths.at(2));
+    fs::create_directory(paths.at(2));
     advance();
-    const bool retained = fs::exists(paths.front());
+    advance();
+    const bool retained = fs::exists(paths.front()) && fs::is_directory(paths.at(2));
     schedule.Reset(BackupSchedule::Retention::CleanManaged);
     if (!recreated || !retried || !retained)
         std::println(stderr, "Recovery points: missing={} changed={} oldest={}", recreated, retried, retained);
