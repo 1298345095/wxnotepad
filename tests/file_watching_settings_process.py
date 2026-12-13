@@ -71,6 +71,13 @@ def main():
             expected = b"independently changed startup document\n"
             fixture.write_bytes(expected)
             app.state = wait_state(folder, app.process, lambda state: int(state["length"]) == len(expected))
+            # Keep the byte count, caret and clean state fixed across the second reload.
+            before = app.state["eol_mode"]
+            expected = b"independently changed startup content\r\n"
+            assert len(expected) == int(app.state["length"])
+            fixture.write_bytes(expected)
+            app.state = wait_state(folder, app.process, lambda state: state["eol_mode"] != before)
+            assert int(app.state["length"]) == len(expected), app.state
             app.named_menu("File", "Save")
             assert fixture.read_bytes() == expected and int(app.state["length"]) == len(expected), app.state
             app.close()
