@@ -778,20 +778,34 @@ void EditorControl::UpdateLineNumberMargin() {
     }
 }
 
-std::optional<EditorControl::RegexReplacement> EditorControl::ExpandRegexReplacement(const std::string& replacement) {
-    Sci::Position length = static_cast<Sci::Position>(replacement.size());
+std::optional<NativeTextCopy> EditorControl::ExpandRegexReplacement(const NativeTextCopy& replacement) {
     const auto raw = RawNativeBytes();
+    NativeTextCopy result;
     std::vector<core::RegexCapture> captures;
-    const char* expanded =
-        core_->pdoc->SubstituteByPosition(replacement.c_str(), &length, raw->empty() ? nullptr : &captures);
-    if (!expanded) return std::nullopt;
-    RegexReplacement result{std::string(expanded, static_cast<size_t>(length)), std::nullopt};
-    if (!captures.empty()) {
-        auto& ranges = result.captured.emplace();
+    size_t offset = 0;
+    const auto expandUntil = [&](size_t end) {
+        if (offset == end) return true;
+        auto length = static_cast<Sci::Position>(end - offset);
+        captures.clear();
+        const auto* expanded = core_->pdoc->SubstituteByPosition(replacement.bytes.c_str() + offset, &length,
+                                                                 raw->empty() ? nullptr : &captures);
+        if (!expanded) return false;
         for (const auto& capture : captures)
-            NativeByteRuns::CopyRanges(ranges, *raw, capture.start, capture.start + capture.length,
-                                       static_cast<intptr_t>(capture.offset));
+            NativeByteRuns::CopyRanges(result.raw, *raw, capture.start, capture.start + capture.length,
+                                       static_cast<intptr_t>(result.bytes.size() + capture.offset));
+        result.bytes.append(expanded, static_cast<size_t>(length));
+        return true;
+    };
+    // High bytes cannot be part of the formatter's ASCII escape or capture
+    // syntax. Expand the intervening templates with the same current match.
+    for (const auto& span : replacement.raw) {
+        if (!expandUntil(span.start)) return std::nullopt;
+        NativeByteRuns::CopyRanges(result.raw, replacement.raw, span.start, span.end,
+                                   static_cast<intptr_t>(result.bytes.size()));
+        result.bytes.append(replacement.bytes, span.start, span.end - span.start);
+        offset = span.end;
     }
+    if (!expandUntil(replacement.bytes.size())) return std::nullopt;
     return result;
 }
 

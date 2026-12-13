@@ -46,7 +46,7 @@ void AppendUnicodeEscape(std::string_view input, size_t& index, int value, std::
     }
 }
 
-bool TransformEscape(std::string_view input, size_t& index, std::string& output) {
+bool TransformEscape(std::string_view input, size_t& index, std::string& output, NativeByteRanges* raw) {
     const char next = input[index + 1];
     constexpr std::string_view escapes = "\\abefnrtv";
     constexpr std::string_view values = "\\\a\b\x{1b}\f\n\r\t\v";
@@ -61,21 +61,28 @@ bool TransformEscape(std::string_view input, size_t& index, std::string& output)
     const int value = ReadHexEscape(input, index + 2, digits);
     if (value < 0) return false;
     index += digits + 1;
-    if (next == 'x')
+    if (next == 'x') {
+        if (raw && value > 0x7f) {
+            const auto position = static_cast<intptr_t>(output.size());
+            if (!raw->empty() && raw->back().end == position)
+                ++raw->back().end;
+            else
+                raw->push_back({position, position + 1});
+        }
         output.push_back(static_cast<char>(value));
-    else
+    } else
         AppendUnicodeEscape(input, index, value, output);
     return true;
 }
 
-std::string TransformBackslashes(const wxString& text, bool transform) {
+std::string TransformBackslashes(const wxString& text, bool transform, NativeByteRanges* raw = nullptr) {
     const auto utf8 = text.utf8_str();
     std::string input(utf8.data(), utf8.length());
     if (!transform) return input;
     std::string output;
     for (size_t index = 0; index < input.size() && input[index]; ++index) {
         const char ch = input[index];
-        if (ch == '\\' && index + 1 < input.size() && TransformEscape(input, index, output)) continue;
+        if (ch == '\\' && index + 1 < input.size() && TransformEscape(input, index, output, raw)) continue;
         output.push_back(ch);
     }
     return output;
@@ -160,16 +167,16 @@ struct TargetReplacement {
 };
 
 std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, intptr_t matchLength,
-                                                        const std::string& replacement, bool regex,
+                                                        const NativeTextCopy& replacement, bool regex,
                                                         DeferredUndoAction* undo = nullptr) {
     using enum Scintilla::Message;
-    std::optional<EditorControl::RegexReplacement> expanded;
-    std::string_view bytes = replacement;
+    std::optional<NativeTextCopy> expanded;
     if (regex) {
         expanded = editor.ExpandRegexReplacement(replacement);
         if (!expanded) return std::nullopt;
-        bytes = expanded->bytes;
     }
+    const auto& output = expanded ? *expanded : replacement;
+    const auto& bytes = output.bytes;
     if (bytes.size() == static_cast<size_t>(matchLength)) {
         std::string matched(bytes.size() + 1, '\0');
         editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
@@ -178,16 +185,17 @@ std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, i
             // Literal replacement text carries no native ranges, even when
             // its UTF-8 bytes happen to match a marked sequence exactly.
             const auto raw = editor.RawNativeBytes();
-            if (raw->empty()) return TargetReplacement{matchLength, false};
             NativeByteRanges original;
-            NativeByteRuns::CopyRanges(original, *raw, editor.Send(GetTargetStart), editor.Send(GetTargetEnd), 0);
-            const bool sameRanges = expanded && expanded->captured ? original == *expanded->captured : original.empty();
-            if (sameRanges) return TargetReplacement{matchLength, false};
+            if (!raw->empty())
+                NativeByteRuns::CopyRanges(original, *raw, editor.Send(GetTargetStart), editor.Send(GetTargetEnd), 0);
+            if (original == output.raw) return TargetReplacement{matchLength, false};
         }
     }
     if (undo) undo->Begin();
-    if (expanded && expanded->captured && !expanded->captured->empty())
-        return TargetReplacement{editor.ReplaceTargetWithNativeBytes(bytes, std::move(*expanded->captured)), true};
+    if (!output.raw.empty()) {
+        auto ranges = expanded ? std::move(expanded->raw) : replacement.raw;
+        return TargetReplacement{editor.ReplaceTargetWithNativeBytes(bytes, std::move(ranges)), true};
+    }
     return TargetReplacement{editor.Send(ReplaceTarget, bytes.size(), reinterpret_cast<intptr_t>(bytes.data())), true};
 }
 
@@ -198,8 +206,11 @@ std::string SearchSession::QueryBytes() const {
     return request_.options.wildcardSearch ? EscapeWildcards(bytes) : bytes;
 }
 
-std::string SearchSession::ReplacementBytes() const {
-    return TransformBackslashes(request_.replacement, request_.options.transformBackslashes);
+NativeTextCopy SearchSession::ReplacementBytes() const {
+    NativeTextCopy result;
+    result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes,
+                                        editor_.UsesLegacyBuffer() ? &result.raw : nullptr);
+    return result;
 }
 
 bool SearchSession::UsesRegex() const {

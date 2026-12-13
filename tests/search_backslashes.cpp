@@ -130,6 +130,31 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
         editor.Send(Redo);
         saved("\xa8\xa6 \xa8\xa6");
     }
+    for (const bool wildcard : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, "éX éX", {{0, 2}, {4, 6}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SelectAll);
+        const auto replacement = wildcard ? R"($0\xC3\xA9\u00E9$0)" : R"(\xC3\xA9\u00E9)";
+        search.Configure(
+            {wxString::FromUTF8("éX"), replacement, {.transformBackslashes = true, .wildcardSearch = wildcard}, false});
+        const auto replaced = search.ReplaceInSelection();
+        Require(replaced.changed && replaced.count == 2, "both transformed replacement targets changed");
+        const std::string literal = "\xc3\xa9\xa8\xa6";
+        const std::string capture = "\xc3\xa9X";
+        const auto word = wildcard ? capture + literal + capture : literal;
+        saved(word + " " + word);
+        editor.Send(Undo);
+        saved(capture + " " + capture);
+        editor.Send(Redo);
+        saved(word + " " + word);
+    }
+    EditorCoreObservation::SetNativeText(editor, "é", {{0, 2}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    search.Configure({R"(\xC3\xA9)", R"(\xC3\xA9)", {.transformBackslashes = true}, false});
+    const auto identical = search.ReplaceAll();
+    Require(identical.count == 1 && !identical.changed && !editor.Send(CanUndo) && !editor.Send(GetModify),
+            "replacing raw hex escapes with themselves preserves native bytes and history");
     std::filesystem::remove(path);
 }
 

@@ -23,6 +23,12 @@ embedded NUL and keep document positions in UTF-8 bytes independently of file
 encoding. Literal transforms leave `$1` and `\1` literal; regex capture formatting
 remains the original core's separate operation.
 
+In a legacy ANSI buffer, high bytes from `\xHH` in replacement text keep
+their exact values on disk even when adjacent escapes form valid UTF-8.
+For example, in GBK, `\xC3\xA9` saves as `C3 A9`, while `\u00E9` saves as
+`A8 A6`. Wildcard replacements can combine these escapes with captured
+text. Undo and Redo restore the byte ranges as well as the visible text.
+
 `tests/search_backslashes.cpp` uses the actual editor and native controls. It
 checks multiline query positions, every control form, raw hex/NUL, Unicode and
 surrogate forms, incomplete escapes, replacement bytes, selection ranges,

@@ -9,6 +9,7 @@
 #include <vector>
 
 class EditorControl;
+struct NativeTextCopy;
 class wxCommandEvent;
 
 struct SearchOptions {
@@ -94,7 +95,7 @@ private:
     EditorControl& editor_;
     SearchRequest request_;
     std::string QueryBytes() const;
-    std::string ReplacementBytes() const;
+    NativeTextCopy ReplacementBytes() const;
     std::vector<wxString> recentFind_;
     std::vector<wxString> recentReplace_;
     bool lastReplaceEmpty_ = false;

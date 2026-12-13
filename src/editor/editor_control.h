@@ -198,14 +198,10 @@ public:
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
     void FlushPendingUIUpdate();
-    // Requires a freshly revalidated match. Captures keep their source byte provenance.
-    struct RegexReplacement {
-        std::string bytes;
-        // Engaged for backreferences in a document with native bytes. Even a purely
-        // Unicode capture can replace an identical-looking native range.
-        std::optional<NativeByteRanges> captured;
-    };
-    std::optional<RegexReplacement> ExpandRegexReplacement(const std::string& replacement);
+    bool UsesLegacyBuffer() const { return nativeBufferCodePage_ && *nativeBufferCodePage_ != Scintilla::CpUtf8; }
+    // Requires a freshly revalidated match. Keep native bytes from both
+    // captured text and high-byte hex escapes in the replacement.
+    std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
 private:
