@@ -17,9 +17,12 @@ struct PaddingSelection {
     intptr_t anchorLine = 0;
     intptr_t caretColumn = 0;
     intptr_t anchorColumn = 0;
+    Scintilla::SelectionMode mode;
     bool rectangular;
 
-    explicit PaddingSelection(EditorControl& editor) : rectangular(editor.Send(Message::SelectionIsRectangle)) {
+    explicit PaddingSelection(EditorControl& editor)
+        : mode(static_cast<Scintilla::SelectionMode>(editor.Send(Message::GetSelectionMode))),
+          rectangular(IsRectangularSelection(mode)) {
         using enum Scintilla::Message;
         if (!rectangular) {
             selectionStart = editor.Send(GetSelectionStart);
@@ -65,8 +68,7 @@ struct PaddingSelection {
         } else if (rectangular) {
             const auto caret = editor.Send(FindColumn, caretLine, caretColumn);
             const auto anchor = editor.Send(FindColumn, anchorLine, anchorColumn);
-            editor.Send(SetRectangularSelectionCaret, caret);
-            editor.Send(SetRectangularSelectionAnchor, anchor);
+            RestoreRectangle(editor, mode, anchor, caret);
         }
     }
 };

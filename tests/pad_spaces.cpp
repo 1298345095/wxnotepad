@@ -117,6 +117,8 @@ void Rectangle(EditorControl* editor, intptr_t anchor, intptr_t caret, intptr_t 
 }
 void Rectangles(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::RequireThinRectangleUnchanged(
+        editor, [&] { Menu(frame); }, "padding a cleared first column leaves the blank rows and carets intact");
     const char* before = "LLLLLL\nabcd\nx\nabcde\nZ\nTAIL";
     const char* after = "LLLLLL\nabcd\nx   \nabcde\nZ   \nTAIL";
     for (const bool reverse : {false, true}) {

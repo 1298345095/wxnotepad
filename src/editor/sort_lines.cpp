@@ -185,8 +185,8 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
-void RestoreSortRectangle(EditorControl& editor, intptr_t caretLine, intptr_t anchorLine, intptr_t caretColumn,
-                          intptr_t anchorColumn, size_t eolLength) {
+void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, intptr_t caretLine,
+                          intptr_t anchorLine, intptr_t caretColumn, intptr_t anchorColumn, size_t eolLength) {
     using enum Scintilla::Message;
     const auto targetStart = editor.Send(GetTargetStart);
     auto targetEnd = editor.Send(GetTargetEnd);
@@ -202,8 +202,7 @@ void RestoreSortRectangle(EditorControl& editor, intptr_t caretLine, intptr_t an
     const auto caret = editor.Send(FindColumn, anchorLine > caretLine ? firstLine : lastLine, caretColumn);
     const auto anchor = editor.Send(FindColumn, anchorLine > caretLine ? lastLine : firstLine, anchorColumn);
     if (caret != anchor) {
-        editor.Send(SetRectangularSelectionCaret, caret);
-        editor.Send(SetRectangularSelectionAnchor, anchor);
+        RestoreRectangle(editor, selectionMode, anchor, caret);
     } else {
         editor.Send(SetSel, targetStart, targetStart);
     }
@@ -223,7 +222,8 @@ void EditorControl::SortLines(unsigned options) {
     const auto caret = Send(Message::GetCurrentPos);
     const auto anchor = Send(Message::GetAnchor);
     if (caret == anchor) return;
-    const bool rectangular = Send(Message::SelectionIsRectangle);
+    const auto selectionMode = static_cast<Scintilla::SelectionMode>(Send(Message::GetSelectionMode));
+    const bool rectangular = IsRectangularSelection(selectionMode);
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const auto caretColumn = Send(Message::GetColumn, caret, caretLine);
@@ -278,6 +278,6 @@ void EditorControl::SortLines(unsigned options) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
-        RestoreSortRectangle(*this, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
+        RestoreSortRectangle(*this, selectionMode, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
     }
 }

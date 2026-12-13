@@ -6,9 +6,21 @@
 
 // SelectionIsRectangle only reports Rectangle. After a column edit the
 // core switches to Thin, whose limits still span multiple separate carets.
-inline bool IsRectangularSelection(EditorControl& editor) {
-    const auto mode = static_cast<Scintilla::SelectionMode>(editor.Send(Scintilla::Message::GetSelectionMode));
+inline bool IsRectangularSelection(Scintilla::SelectionMode mode) {
     return mode == Scintilla::SelectionMode::Rectangle || mode == Scintilla::SelectionMode::Thin;
+}
+
+inline bool IsRectangularSelection(EditorControl& editor) {
+    return IsRectangularSelection(
+        static_cast<Scintilla::SelectionMode>(editor.Send(Scintilla::Message::GetSelectionMode)));
+}
+
+inline void RestoreRectangle(EditorControl& editor, Scintilla::SelectionMode mode, intptr_t anchor, intptr_t caret) {
+    using enum Scintilla::Message;
+    editor.Send(SetRectangularSelectionCaret, caret);
+    editor.Send(SetRectangularSelectionAnchor, anchor);
+    // Setting either corner switches Thin back to Rectangle.
+    if (mode == Scintilla::SelectionMode::Thin) editor.Send(ChangeSelectionMode, std::to_underlying(mode));
 }
 
 // LineSelectionRange ends before the last line break. On an empty line

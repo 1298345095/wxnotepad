@@ -414,6 +414,27 @@ void Rectangles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->SetIndentationWidths(4, 4);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "bx2\nax1\ncx0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        editor->Send(Clear);
+        constexpr auto thin = std::to_underlying(Scintilla::SelectionMode::Thin);
+        Require(editor->Send(GetSelectionMode) == thin && TestEditor::Text(editor) == "b2\na1\nc0\nTAIL",
+                "deleting the second column leaves three rectangular carets");
+        Dialog(frame, [](wxDialog* dialog) {
+            auto* column = Check(dialog, "Column sort (rectangular selection).");
+            Require(column->IsEnabled() && column->GetValue(), "a cleared column still enables column sort");
+            NativeSearch::Click(dialog, wxID_CANCEL);
+        });
+        editor->SortLines(SortOption::Column);
+        Require(TestEditor::Text(editor) == "c0\na1\nb2\nTAIL" && editor->Send(GetSelectionMode) == thin &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 7 : 1) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 7),
+                "column sorting after deletion retains all thin carets and their direction");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "b2\na1\nc0\nTAIL", "undo only the column sort");
+    }
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "b2\na1\nc0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 8 : 1);
