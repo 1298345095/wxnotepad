@@ -114,7 +114,8 @@ public:
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage);
     wxString CaptureTitleExcerpt(std::optional<unsigned> nativeCodePage);
-    void InsertDateTime(DateTimeInsertion command, const wxString& format = {});
+    // False if formatting failed before any edit was attempted.
+    bool InsertDateTime(DateTimeInsertion command, const wxString& format = {});
     void InsertGuid();
     void InsertEncodingIdentifier(std::string_view name, const SyntaxDefinition& syntax);
     void InsertScriptShebangLine(const SyntaxDefinition& syntax);

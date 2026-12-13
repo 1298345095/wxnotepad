@@ -729,8 +729,9 @@ void EditorFrame::AppendLineSelectionCommands(wxMenu* edit) {
 
 void EditorFrame::InsertDateTime(bool shortDate) {
     const auto& preferences = Preferences();
-    editor_->InsertDateTime(shortDate ? DateTimeInsertion::Short : DateTimeInsertion::Long,
-                            shortDate ? preferences.dateTimeShort : preferences.dateTimeLong);
+    if (!editor_->InsertDateTime(shortDate ? DateTimeInsertion::Short : DateTimeInsertion::Long,
+                                 shortDate ? preferences.dateTimeShort : preferences.dateTimeLong))
+        wxMessageBox(_("Invalid date/time format."), "wxnotepad", wxOK | wxICON_WARNING, this);
 }
 
 void EditorFrame::InsertFileName(FileNamePart part) {
