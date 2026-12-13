@@ -140,11 +140,6 @@ bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path
     }
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
-    const bool backwards = Send(Message::GetAnchor) > Send(Message::GetCurrentPos);
-    Send(Message::SetTargetStart, start);
-    Send(Message::SetTargetEnd, end);
-    ReplaceTargetWithNativeBytes(output, std::move(raw));
-    const auto outputEnd = start + static_cast<intptr_t>(output.size());
-    Send(Message::SetSel, backwards ? outputEnd : start, backwards ? start : outputEnd);
+    ReplaceRangeAndSelect(start, end, output, std::move(raw));
     return true;
 }

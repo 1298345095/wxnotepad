@@ -3,6 +3,13 @@
 #include "editor/editor_control.h"
 #include <string_view>
 
+inline bool DeleteTextRange(EditorControl& editor, intptr_t start, intptr_t end) {
+    if (start >= end) return true;
+    const auto revision = editor.DocumentRevision();
+    editor.Send(Scintilla::Message::DeleteRange, start, end - start);
+    return editor.DocumentRevision() != revision;
+}
+
 // Delimiter and line commands repair selections even on read-only documents.
 // A failed writable insertion must stop the command before it uses offsets
 // calculated for text that was never inserted.

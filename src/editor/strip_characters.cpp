@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/target_edit.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
@@ -14,13 +14,13 @@ bool EditorControl::StripFirstCharacter() {
         if (start > Send(Message::PositionFromLine, firstLine)) ++firstLine;
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
-    Send(Message::BeginUndoAction);
+    const TargetEditGroup group(*this);
     for (auto line = firstLine; line <= lastLine; ++line) {
         const auto position = Send(Message::PositionFromLine, line);
-        if (Send(Message::GetLineEndPosition, line) > position)
-            Send(Message::DeleteRange, position, Send(Message::PositionAfter, position) - position);
+        if (Send(Message::GetLineEndPosition, line) > position &&
+            !DeleteTextRange(*this, position, Send(Message::PositionAfter, position)))
+            break;
     }
-    Send(Message::EndUndoAction);
     return true;
 }
 
@@ -36,15 +36,14 @@ bool EditorControl::StripLastCharacter() {
         if (start >= Send(Message::GetLineEndPosition, firstLine)) ++firstLine;
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
-    Send(Message::BeginUndoAction);
+    const TargetEditGroup group(*this);
     for (auto line = firstLine; line <= lastLine; ++line) {
         const auto lineStart = Send(Message::PositionFromLine, line);
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
             const auto position = Send(Message::PositionBefore, lineEnd);
-            Send(Message::DeleteRange, position, lineEnd - position);
+            if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    Send(Message::EndUndoAction);
     return true;
 }

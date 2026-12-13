@@ -364,6 +364,14 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("LaTeX completion", 8, 8, [&] { CompleteLatex(editor); });
     const auto first = static_cast<intptr_t>(original.find("  b"));
     const auto last = static_cast<intptr_t>(original.find("d\n"));
+    check("Base64", first + 4, first, [&] { editor.ConvertBase64(Base64Conversion::Encode); });
+    check("strip first character", first, last, [&] { editor.StripFirstCharacter(); });
+    check("strip last character", last, first, [&] { editor.StripLastCharacter(); });
+    auto alignment = AlignmentResult::Complete;
+    check("left alignment", first + 1, last, [&] { alignment = editor.AlignLines(AlignmentMode::Left); });
+    Require(alignment == AlignmentResult::EditFailed, "failed line replacement interrupts left alignment");
+    check("right alignment", last, first + 1, [&] { alignment = editor.AlignLines(AlignmentMode::Right); });
+    Require(alignment == AlignmentResult::EditFailed, "failed indentation interrupts right alignment");
     check("strip leading", first, last, [&] { editor.StripLeadingBlanks(); });
     check("strip trailing", last, first, [&] { editor.StripTrailingBlanks(); });
     check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });

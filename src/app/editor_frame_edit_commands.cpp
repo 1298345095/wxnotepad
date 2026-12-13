@@ -502,6 +502,8 @@ void EditorFrame::AppendLineCommands(wxMenu* edit) {
                 const auto result = editor_->AlignLines(alignmentMode_);
                 if (result == AlignmentResult::RectangularSelection)
                     ShowRectangularSelectionWarning(this);
+                else if (result == AlignmentResult::EditFailed)
+                    ShowReplacementFailure(this);
                 else if (result == AlignmentResult::LinesTooLong)
                     wxMessageBox(_("This operation can't be performed (lines too long)."), "wxnotepad",
                                  wxOK | wxICON_INFORMATION, this);

@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <algorithm>
 #include <string>
@@ -104,6 +105,11 @@ NativeTextCopy AlignWords(const std::vector<std::string_view>& words, AlignmentM
     return output;
 }
 
+bool AlignmentFailed(EditorControl& editor) {
+    using enum Scintilla::Message;
+    return editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok) && !editor.Send(GetReadOnly);
+}
+
 void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, AlignmentColumns columns, bool singleLine,
                const auto& replace) {
     using enum Scintilla::Message;
@@ -137,11 +143,12 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
     auto targetStart = start;
     if (mode == AlignmentMode::Right || mode == AlignmentMode::Center) {
         editor.Send(SetLineIndentation, line, columns.minimumIndent);
+        if (AlignmentFailed(editor)) return;
         targetStart = editor.Send(GetLineIndentPosition, line);
     }
     editor.Send(SetTargetRange, targetStart, editor.Send(GetLineEndPosition, line));
     replace(std::move(aligned));
-    if (mode != AlignmentMode::Right && mode != AlignmentMode::Center)
+    if (mode != AlignmentMode::Right && mode != AlignmentMode::Center && !AlignmentFailed(editor))
         editor.Send(SetLineIndentation, line, columns.minimumIndent);
 }
 } // namespace
@@ -158,17 +165,19 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     if (end <= Send(Message::PositionFromLine, last) && last - first >= 1) --last;
     const auto columns = MeasureLines(*this, first, last);
     const auto result = columns.maximumColumn < AlignmentBufferUnits ? Complete : LinesTooLong;
+    const TargetEditGroup group(*this, result == Complete);
     if (result == Complete) {
-        Send(Message::BeginUndoAction);
+        Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
         const auto replace = [this](NativeTextCopy aligned) {
             ReplaceTargetWithNativeBytes(aligned.bytes, std::move(aligned.raw));
         };
-        for (auto line = first; line <= last; ++line)
+        for (auto line = first; line <= last; ++line) {
             AlignLine(*this, line, mode, columns, first == last, replace);
+            if (AlignmentFailed(*this)) return EditFailed;
+        }
     }
     const auto selectionStart = Send(Message::PositionFromLine, first);
     const auto selectionEnd = Send(Message::PositionFromLine, last + 1);
     Send(Message::SetSel, reversed ? selectionEnd : selectionStart, reversed ? selectionStart : selectionEnd);
-    if (result == Complete) Send(Message::EndUndoAction);
     return result;
 }
