@@ -673,6 +673,7 @@ bool EditorControl::CanFormatCode(const SyntaxDefinition& syntax) {
 void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& syntax) {
     using enum Scintilla::Message;
     if (!CanFormatCode(syntax)) return;
+    if (IsRectangularSelection(*this) && Send(GetSelectionEmpty)) return;
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     const bool wholeDocument = start == end;
