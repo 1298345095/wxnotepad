@@ -253,6 +253,35 @@ void Rectangles(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->SetIndentationWidths(4, 4);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "p\rab\nab\n\nq", 0, 0);
+        Rectangle(editor, reverse ? 7 : 3, reverse ? 3 : 7);
+        Command(frame, false);
+        Require(TestEditor::Text(editor) == "p\r\n\nq", "rectangle filtering keeps the next empty row");
+        Range(editor, 3, 3);
+        History(editor, "p\rab\nab\n\nq", "p\r\n\nq");
+        Range(editor, 3, 3);
+        for (const bool merge : {false, true}) {
+            Reset(editor, "p\rabX\nabX\n\nq", 0, 0);
+            Rectangle(editor, reverse ? 9 : 4, reverse ? 4 : 9);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "p\rab\nab\n\nq" && editor->Send(GetSelections) == 2,
+                    "clearing a column leaves two duplicate rows");
+            Command(frame, merge);
+            const auto expected = merge ? "p\rab\n\nq" : "p\r\n\nq";
+            const auto after = merge ? 4 : 3;
+            Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == 1,
+                    "filtering column carets preserves the following unselected blank row");
+            Range(editor, after, after);
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "p\rab\nab\n\nq" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                    "Undo restores both column carets");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "Redo preserves the outside row");
+            Range(editor, after, after);
+        }
+    }
     for (const bool reverse : {false, true})
         for (const bool merge : {true, false})
             RectangleDirection(frame, reverse, merge);
