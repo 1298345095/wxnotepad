@@ -60,6 +60,7 @@ void Status(EditorFrame* frame, const wxString& expected) {
         std::println(stderr, "Status: {}; expected {}", actual.utf8_str().data(), expected.utf8_str().data());
     Require(actual == expected, "status must describe the active logical caret");
 }
+void PressRight(EditorControl* editor, bool shift = false);
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -103,6 +104,16 @@ void NativeColumns(EditorFrame* frame) {
     Require(check("1", "8", 4), "standalone bracket counts as a column after deleting its lead byte");
     editor->Send(Undo);
     Require(check("1", "8", 5), "Undo restores the original column mapping");
+    editor->Send(SetSel, 3, 3);
+    editor->SetFocus();
+    PressRight(editor, true);
+    TestEditor::RequireSelection(editor, 3, 5, "Shift+Right selects the entire GBK character");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "\tabx", "deleting a keyboard selection leaves no dangling GBK trail");
+    editor->Send(Undo);
+    editor->Send(SetSel, 5, 5);
+    editor->Send(CharLeftExtend);
+    TestEditor::RequireSelection(editor, 5, 3, "Shift+Left selects the entire GBK character in reverse");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
     Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
@@ -111,6 +122,22 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(PositionAfter, 4) == 6 && editor->Send(PositionBefore, 6) == 4 &&
                 editor->Send(PositionAfter, 6) == 9 && editor->Send(PositionBefore, 9) == 6,
             "position queries preserve CRLF and unmarked Unicode alongside native pairs");
+    editor->Send(SetSel, 0, 0);
+    editor->Send(CharRight);
+    TestEditor::RequireSelection(editor, 2, 2, "Right steps to the boundary between adjacent native pairs");
+    editor->Send(CharLeft);
+    TestEditor::RequireSelection(editor, 0, 0, "Left returns to the first pair");
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(AddSelection, 6, 6);
+    editor->Send(CharRightExtend);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 9,
+            "each caret extends by one character in mixed native and Unicode text");
+    editor->Send(CharLeft);
+    Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
+            "unshifted Left collapses the two ranges to their starts");
+    editor->Send(SetMultipleSelection, multiple);
     editor->Send(SetSavePoint);
 
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
@@ -121,11 +148,17 @@ void NativeColumns(EditorFrame* frame) {
     editor->ReplaceTargetWithNativeBytes("é", {{0, 2}});
     Require(editor->Send(PositionAfter, 0) == 1 && editor->Send(PositionBefore, 2) == 1,
             "CP1252 position queries count individual marked bytes");
+    editor->Send(SetSel, 0, 0);
+    PressRight(editor);
+    TestEditor::RequireSelection(editor, 1, 1, "Right advances one marked CP1252 byte");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(CharLeft);
+    TestEditor::RequireSelection(editor, 1, 1, "Left advances one marked CP1252 byte");
     Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
     editor->Send(SetSel, 0, 2);
     Status(frame, "Ln 1, Col 3 | Sel 2");
 }
-void PressRight(EditorControl* editor, bool shift = false) {
+void PressRight(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__
     BYTE previous[256];
     Require(GetKeyboardState(previous), "read owned thread keyboard state");

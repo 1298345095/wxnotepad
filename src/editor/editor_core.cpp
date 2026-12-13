@@ -875,7 +875,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
-                         DeleteNativeWordOrLine(message);
+                         DeleteNativeWordOrLine(message) || MoveNativeCharacter(message);
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
     if (deleting) RepairJoinedLineEndings(window_, lines);
     // Virtual columns consume inserted bytes, which may split CRLF or a character.
