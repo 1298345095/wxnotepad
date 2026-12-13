@@ -586,35 +586,40 @@ EditorControl::Core::~Core() {
 void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     // Inserting at the start of a selection moves that endpoint past the
     // insertion. A selected newline must still start at the same line end.
-    struct LineEnd {
+    // Thin ranges move with each edit, but the core only tracks the two
+    // outer corners for a full rectangle. Save both corners by row and byte.
+    struct Endpoint {
         size_t index;
         bool caret;
         Sci::Line line;
+        Sci::Position offset;
         Sci::Position virtualSpace;
     };
-    std::vector<LineEnd> ends;
+    std::vector<Endpoint> endpoints;
     const bool rectangle = sel.IsRectangular();
     const size_t count = rectangle ? 1 : sel.Count();
     for (size_t i = 0; i < count; ++i) {
         const auto& range = rectangle ? sel.Rectangular() : sel.Range(i);
-        if (range.Empty() && !range.caret.VirtualSpace()) continue;
+        if (!rectangle && range.Empty() && !range.caret.VirtualSpace()) continue;
         for (const bool caret : {false, true}) {
             const auto endpoint = caret ? range.caret : range.anchor;
             const auto position = endpoint.Position();
             const auto ch = pdoc->CharAt(position);
-            if (ch != '\r' && ch != '\n') continue;
+            if (!rectangle && !endpoint.VirtualSpace() && ch != '\r' && ch != '\n') continue;
             const auto line = pdoc->SciLineFromPosition(position);
-            if (position == pdoc->LineEnd(line)) ends.push_back({i, caret, line, endpoint.VirtualSpace()});
+            if (rectangle || position == pdoc->LineEnd(line))
+                endpoints.push_back({i, caret, line, position - pdoc->LineStart(line), endpoint.VirtualSpace()});
         }
     }
     const core::UndoGroup group(pdoc);
     ScintillaBase::WndProc(Message::ConvertEOLs, mode, 0);
     if (errorStatus != Scintilla::Status::Ok) return;
     bool changed = false;
-    for (const auto& end : ends) {
+    for (const auto& end : endpoints) {
         auto& range = rectangle ? sel.Rectangular() : sel.Range(end.index);
         auto& endpoint = end.caret ? range.caret : range.anchor;
-        const core::SelectionPosition restored(pdoc->LineEnd(end.line), end.virtualSpace);
+        const auto position = std::min(pdoc->LineStart(end.line) + end.offset, pdoc->LineEnd(end.line));
+        const core::SelectionPosition restored(position, end.virtualSpace);
         if (endpoint == restored) continue;
         endpoint = restored;
         changed = true;

@@ -76,6 +76,37 @@ void ReadOnlyConversions(EditorFrame* frame) {
     }
 }
 
+void ColumnConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        for (const bool expand : {false, true}) {
+            Load(editor, expand ? "aX1\nbX2\ncX3" : "aX1\r\nbX2\r\ncX3");
+            const int bottom = expand ? 10 : 12;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : bottom);
+            editor->Send(Clear);
+            const auto check = [&](bool wide) {
+                const int last = wide ? 9 : 7;
+                Require(NativeSearch::Text(editor) == (wide ? "a1\r\nb2\r\nc3" : "a1\nb2\nc3") &&
+                            editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                        "line ending conversion retains three column carets");
+                Require(editor->Send(GetRectangularSelectionAnchor) == (reverse ? last : 1) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : last) &&
+                            editor->Send(GetSelectionNCaret, 1) == (wide ? 5 : 4),
+                        "column endpoints follow their original rows across EOL conversion");
+            };
+            check(!expand);
+            Convert(frame, expand ? "CRLF" : "LF");
+            check(expand);
+            editor->Send(Undo);
+            check(!expand);
+            editor->Send(Redo);
+            check(expand);
+        }
+    }
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -124,6 +155,23 @@ void History(EditorFrame* frame) {
                 editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
                 editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
             "conversion keeps a virtual caret relative to its original line end");
+    Load(editor, "a\r");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+    Convert(frame, "CRLF");
+    const auto checkFinal = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\n" && editor->Send(GetCurrentPos) == 3 &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+                "appending LF to the final CR must not consume a virtual column on the empty last row");
+    };
+    checkFinal();
+    editor->Send(Undo);
+    Require(editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "Undo restores the final virtual column");
+    editor->Send(Redo);
+    checkFinal();
     const std::string source = "中文\r\nsecond\nthird\rlast";
     Load(editor, source.c_str());
     Convert(frame, "LF");
@@ -342,6 +390,7 @@ public:
                 }
                 ReadOnlyConversions(frame);
                 History(frame);
+                ColumnConversions(frame);
                 FoldedSelection(frame);
                 Files(frame, directory);
                 SearchRevalidation(frame);
