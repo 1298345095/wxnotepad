@@ -234,6 +234,18 @@ void SelectionScopes(EditorFrame* frame, const std::filesystem::path& directory)
                 NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
                 editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNCaret, 1) == 6,
             "save cleanup keeps secondary carets outside converted CRLF sequences");
+    Load(editor, "aX1 \rbX2 \rcX3 ");
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 12);
+    editor->Send(Clear);
+    const auto file = directory / "column.txt";
+    Require(frame->SaveAs(Filename(file)).status == SaveStatus::Saved && Bytes(file) == "a1\r\nb2\r\nc3",
+            "save normalizes line endings and strips trailing spaces after a column edit");
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                editor->Send(GetRectangularSelectionAnchor) == 1 && editor->Send(GetRectangularSelectionCaret) == 9 &&
+                editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 5,
+            "both cleanup passes leave the column carets in place");
 }
 
 #ifdef __WXMSW__

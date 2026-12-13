@@ -88,6 +88,52 @@ void Selections(EditorFrame* frame) {
     }
     std::puts("PASS: selection-limited regex, partial lines, endpoint direction and one-step history");
 }
+void ColumnCarets(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool leading : {true, false}) {
+        for (const bool reverse : {false, true}) {
+            Set(editor, " aX1 \n bX2 \n cX3 ");
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 15 : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 15);
+            editor->Send(Clear);
+            const auto check = [&](int top, int bottom) {
+                Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : top) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? top : bottom) &&
+                            editor->Send(GetSelectionNCaret, 1) == (top + bottom) / 2,
+                        "the column corners must follow all three carets through whitespace removal");
+            };
+            check(2, 12);
+            NativeSearch::Command(frame, Command(frame, leading));
+            Require(TestEditor::Text(editor) == (leading ? "a1 \nb2 \nc3 " : " a1\n b2\n c3"),
+                    "column carets retain the whole-document cleanup scope");
+            const int top = leading ? 1 : 2;
+            check(top, top + 8);
+            editor->Send(Undo);
+            check(2, 12);
+            editor->Send(Redo);
+            check(top, top + 8);
+        }
+    }
+    Set(editor, " aX1\na X2\n aX3");
+    editor->Send(SetRectangularSelectionAnchor, 2);
+    editor->Send(SetRectangularSelectionCaret, 13);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == " a1\na 2\n a3", "remove the same column across uneven indents");
+    NativeSearch::Command(frame, Command(frame, true));
+    const auto checkUneven = [&] {
+        Require(TestEditor::Text(editor) == "a1\na 2\na3" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                    editor->Send(GetSelectionNCaret, 1) == 5 && editor->Send(GetSelectionNCaret, 2) == 8,
+                "uneven indentation keeps each caret next to its original text");
+    };
+    checkUneven();
+    editor->Send(Undo);
+    editor->Send(Redo);
+    checkUneven();
+}
 void NativeKey(EditorFrame* frame, bool shift = false, bool control = false) {
     auto* editor = frame->Editor();
 #ifdef __WXMSW__
@@ -289,6 +335,7 @@ public:
                             "one Undo restores blanks and separate line endings");
                 }
                 Selections(frame);
+                ColumnCarets(frame);
                 NativeAndProtection(frame);
                 SearchState(frame);
                 SavedBytes(frame);
