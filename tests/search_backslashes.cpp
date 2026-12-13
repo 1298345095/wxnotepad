@@ -276,6 +276,25 @@ void CheckHistoryEscapes(EditorControl& editor) {
     search.Configure({search.RecentFind().front(), search.RecentReplace().front(), wildcard, false});
     Require(search.ReplaceAll().count == 1 && Text(editor) == "ab\t",
             "wildcard history retains the replacement formatter's full match reference");
+
+    for (bool boost : {true, false}) {
+        const SearchOptions options{.regularExpression = true, .boostRegex = boost};
+        for (const char control : {'\b', '\v'}) {
+            const std::string value(1, control);
+            Load(editor, "a\n" + value + "b" + value);
+            search.Configure({wxString::FromUTF8(value), "", options, false});
+            const auto direct = search.Find(SearchDirection::Forward);
+            Require(direct.status == FindStatus::Found && direct.start == 2 && direct.end == 3,
+                    "literal backspace and vertical tab each match one byte");
+            search.Remember(false);
+            const auto saved = search.RecentFind().front();
+            editor.Send(Message::SetSel, 0, 0);
+            search.Configure({saved, "", options, false});
+            const auto found = search.Find(SearchDirection::Forward);
+            Require(found.status == FindStatus::Found && found.start == direct.start && found.end == direct.end,
+                    "regex history recalls the control byte instead of a word boundary or line ending");
+        }
+    }
 }
 class BackslashApp final : public wxApp {
 public:
@@ -436,6 +455,14 @@ public:
                 nativeSearch.ReplaceNext();
                 Require(Text(*editor) == "\\t$1\n",
                         "unsubmitted selection seeds cannot reinterpret a literal replacement");
+                Load(*editor, "\b\v a\n\b\v");
+                editor->Send(Message::SetSel, 0, 2);
+                nativeSearch.Configure({"", "", {.regularExpression = true}, false});
+                dialog->Present(false, SelectOption_CopySelectionAsFindText);
+                NativeSearch::Click(dialog, wxID_FORWARD);
+                Require(nativeResult.status == FindStatus::Found && nativeResult.start == 5 && nativeResult.end == 7,
+                        "regex prefill finds literal backspace and vertical tab instead of the preceding newline");
+                NativeSearch::Click(dialog, wxID_CANCEL);
                 Load(*editor, "中\n文 中\n文");
                 editor->Send(Message::SetSel, 0, 7);
                 SearchSession seededSearch(*editor);

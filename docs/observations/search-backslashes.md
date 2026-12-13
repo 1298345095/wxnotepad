@@ -15,6 +15,11 @@ contain escapes. wxnotepad preserves these when encoding tabs and line endings
 for the INI file so a recalled query still matches the same bytes. Wildcard
 replacements also retain capture references such as `\0`.
 
+In regex queries, prefill and history encode literal backspace and vertical
+tab as `\x08` and `\x0B`. This keeps them distinct from Boost's word boundary
+and vertical whitespace expressions. Explicitly typed `\b` and `\v` keep
+their regex meanings.
+
 | Input | Prepared bytes |
 | --- | --- |
 | `\a`, `\b`, `\e`, `\f`, `\n`, `\r`, `\t`, `\v` | Bell, backspace, escape, form feed, LF, CR, tab, vertical tab |

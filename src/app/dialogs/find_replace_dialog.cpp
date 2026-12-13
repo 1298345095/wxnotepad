@@ -420,9 +420,10 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
         wxTheClipboard->Close();
     }
     if (firstTime && !text.empty()) {
-        const auto escaped = EscapeFindText(text);
+        const bool regex = search_.Request().options.regularExpression;
+        const auto escaped = EscapeFindText(text, {.regexPattern = regex});
         // Seeding a draft must not reinterpret the previous F3/F4 request on Cancel.
-        seededTransform_ = escaped.controls && !search_.Request().options.regularExpression;
+        seededTransform_ = escaped.controls && !regex;
         transformBackslashes_->SetValue(*seededTransform_);
         query_->ChangeValue(escaped.text);
     }
