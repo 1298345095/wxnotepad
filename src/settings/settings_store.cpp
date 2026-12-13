@@ -24,6 +24,8 @@
 #endif
 
 namespace {
+constexpr int MissingRunWidth = -1;
+
 wxString WindowPositionSection(wxSize screen) {
     return wxString::Format("Window Position %dx%d", screen.x, screen.y);
 }
@@ -138,7 +140,8 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const auto favorites = document_.ReadString("Favorites", {});
     if (!favorites.empty())
         values.favoritesDirectory = RecentFiles::ExpandPath(favorites, RecentFiles::PathKind::Directory);
-    values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
+    if (const int width = document_.ReadInt("RunDlgSizeX", MissingRunWidth, "wxnotepad"); width >= 0)
+        values.runCommandWidthDIP = width;
     values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
     values.reuseWindow = document_.ReadBool("ReuseWindow", defaults.reuseWindow, "Settings2");
@@ -365,7 +368,8 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     if (!tools || values.openWithDirectory != tools->openWith) writeDirectory("OpenWithDir", values.openWithDirectory);
     if (!tools || values.favoritesDirectory != tools->favorites) writeDirectory("Favorites", values.favoritesDirectory);
     if (!tools || values.runCommandWidthDIP != tools->runWidth)
-        document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
+        document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP.value_or(MissingRunWidth), MissingRunWidth,
+                           "wxnotepad");
     WriteSchemePreferences(previous ? &previous->schemes : nullptr);
     DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
     EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
@@ -606,8 +610,8 @@ bool SettingsStore::ClearWindowPositionHistory() {
     latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!update.Commit(latest)) return false;
     document_ = std::move(latest);
-    RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, 0);
-    if (persistedPreferences_) persistedPreferences_->tools.runWidth = 0;
+    RememberWrittenPreference(&OriginalSettings::runCommandWidthDIP, std::optional<int>{});
+    if (persistedPreferences_) persistedPreferences_->tools.runWidth.reset();
     windowPosition_.reset();
     findReplaceEdits_.clear();
     return true;

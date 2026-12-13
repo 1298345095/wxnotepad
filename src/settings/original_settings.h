@@ -16,6 +16,7 @@
 #include <ScintillaTypes.h>
 #include <wx/string.h>
 #include <array>
+#include <optional>
 #include <vector>
 
 enum class ColorMode { System = 0, Light = 1, Dark = 2 };
@@ -36,7 +37,8 @@ struct OriginalSettings : ViewPreferences, EditingPreferences {
     wxString openWithDirectory;
     wxString favoritesDirectory;
     wxString defaultDirectory;
-    int runCommandWidthDIP = 0;
+    // Missing imports the original dialog units. Zero selects the native template width.
+    std::optional<int> runCommandWidthDIP;
     uint16_t uiLanguage = UILanguage::System;
     int opacityLevel = 75;
     wxString toolbarImage;

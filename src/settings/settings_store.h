@@ -73,7 +73,7 @@ private:
         bool saveBeforeRunning;
         wxString openWith;
         wxString favorites;
-        int runWidth;
+        std::optional<int> runWidth;
     };
 
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.

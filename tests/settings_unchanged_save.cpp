@@ -1000,7 +1000,7 @@ void ClearedWindowHistory(const std::filesystem::path& directory) {
                 "a failed clear keeps the last readable window history available in memory");
     }
     Require(settings.values.runCommandWidthDIP == 450 && settings.ClearWindowPositionHistory() &&
-                SettingsStore(path).values.runCommandWidthDIP == 0,
+                !settings.values.runCommandWidthDIP && !SettingsStore(path).values.runCommandWidthDIP,
             "clearing window history persists the width reset");
     IniDocument stored(path);
     Require(stored.Load() && !stored.FindValue("WindowSizeX", "Window Position 800x600") &&
