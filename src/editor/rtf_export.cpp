@@ -1,6 +1,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/clipboard.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/platform/utf8_scalar.h"
 #include "Scintilla.h"
 #include <algorithm>
 #include <array>
@@ -292,7 +293,7 @@ private:
     unsigned highlight_ = 0;
     const RtfStyle* previous_ = nullptr;
 };
-std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Position start) {
+std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const std::string_view packed = range.packed;
     const auto length = range.length;
     const bool unicode = range.codePage == Scintilla::CpUtf8;
@@ -331,11 +332,15 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
             if (character == '\r' && offset + 1 < length && text[offset + 1] == '\n') ++offset;
             const auto nextLine = std::ranges::upper_bound(range.lineStarts, offset) - range.lineStarts.begin();
             paragraphs.EndLine(output, paragraphAt(static_cast<size_t>(nextLine) + 1));
+        } else if (character == '\0') {
+            // Native readers can stop at a literal NUL in the clipboard format.
+            AppendUnicode(output, 0);
         } else if (unicode && static_cast<unsigned char>(character) >= 0x80) {
-            Sci_Position width = 0;
-            const auto scalar = editor.Send(GetCharacterAndWidth, start + offset, reinterpret_cast<intptr_t>(&width));
-            AppendUnicode(output, static_cast<unsigned>(scalar));
-            offset += static_cast<size_t>(std::max<Sci_Position>(width, 1) - 1);
+            // Decode only the selected bytes. A partial or malformed scalar
+            // must not borrow the next character or emit an unpaired surrogate.
+            const auto scalar = WindowsUtf8::ReadScalar(text.substr(offset));
+            AppendUnicode(output, scalar.value);
+            offset += scalar.consumed - 1;
         } else {
             if (character == '\\' || character == '{' || character == '}') output += '\\';
             output += character;
@@ -361,5 +366,5 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
-    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
+    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range));
 }
