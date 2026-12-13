@@ -102,8 +102,8 @@ public:
 private:
     EditorControl& editor_;
     SearchRequest request_;
-    std::string QueryBytes() const;
-    NativeTextCopy ReplacementBytes() const;
+    std::optional<std::string> QueryBytes() const;
+    std::optional<NativeTextCopy> ReplacementBytes() const;
     std::vector<wxString> recentFind_;
     std::vector<wxString> recentReplace_;
     bool lastReplaceEmpty_ = false;

@@ -9,6 +9,7 @@
 #include <expected>
 #include <new>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -217,18 +218,36 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
     return std::unexpected(ReplaceAllStatus::EditFailed);
 }
 
+// Prepare before searching or editing. An empty replacement is a valid
+// deletion and must remain distinct from a failed conversion.
+template <typename Prepare>
+auto PrepareSearchText(EditorControl& editor, Prepare prepare) -> std::optional<decltype(prepare())> {
+    try {
+        return prepare();
+    } catch (const std::bad_alloc&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::BadAlloc));
+    } catch (const std::length_error&) {
+        editor.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Failure));
+    }
+    return std::nullopt;
+}
 } // namespace
 
-std::string SearchSession::QueryBytes() const {
-    const auto bytes = TransformBackslashes(request_.query, request_.options.transformBackslashes);
-    return request_.options.wildcardSearch ? EscapeWildcards(bytes) : bytes;
+std::optional<std::string> SearchSession::QueryBytes() const {
+    return PrepareSearchText(editor_, [this] {
+        auto bytes = TransformBackslashes(request_.query, request_.options.transformBackslashes);
+        if (request_.options.wildcardSearch) return EscapeWildcards(bytes);
+        return bytes;
+    });
 }
 
-NativeTextCopy SearchSession::ReplacementBytes() const {
-    NativeTextCopy result;
-    result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes, &result.raw);
-    editor_.PrepareHexReplacement(result);
-    return result;
+std::optional<NativeTextCopy> SearchSession::ReplacementBytes() const {
+    return PrepareSearchText(editor_, [this] {
+        NativeTextCopy result;
+        result.bytes = TransformBackslashes(request_.replacement, request_.options.transformBackslashes, &result.raw);
+        editor_.PrepareHexReplacement(result);
+        return result;
+    });
 }
 
 bool SearchSession::UsesRegex() const {
@@ -327,14 +346,16 @@ std::optional<size_t> SearchSession::MatchCount() {
 FindAllResult SearchSession::FindAll(bool selectAll) {
     using enum FindStatus;
     using Scintilla::Message;
-    const auto query = QueryBytes();
-    if (!query.length()) return {EmptyQuery};
+    auto query = QueryBytes();
+    if (!query) return {Failed};
+    if (query->empty()) return {EmptyQuery};
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
     const bool multiline =
         (request_.options.regularExpression && request_.options.boostRegex && request_.options.dotAll) ||
         ((!request_.options.regularExpression || request_.options.transformBackslashes) &&
-         query.find_first_of("\r\n") != std::string::npos);
-    editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
+         query->find_first_of("\r\n") != std::string::npos);
+    editor_.Occurrences().FindAll(std::move(*query), SearchFlags(), multiline, request_.bookmarkMatchedLines,
+                                  selectAll);
     if (const auto count = editor_.Occurrences().FindAllCount()) return {Found, *count};
     return {UnmatchedSearchStatus(editor_)};
 }
@@ -364,11 +385,12 @@ FindResult SearchSession::Find(SearchDirection direction, bool extendSelection) 
 FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, bool allowWrap) {
     const bool forward = direction == SearchDirection::Forward;
     const auto query = QueryBytes();
-    if (!query.length()) return {FindStatus::EmptyQuery};
+    if (!query) return {FindStatus::Failed};
+    if (query->empty()) return {FindStatus::EmptyQuery};
     using Scintilla::Message;
     const auto flags = SearchFlags();
     const auto length = editor_.Send(Message::GetLength);
-    const auto search = [this, &query, flags](intptr_t from, intptr_t to) {
+    const auto search = [this, &query = *query, flags](intptr_t from, intptr_t to) {
         using enum Scintilla::Message;
         editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
         editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
@@ -447,7 +469,9 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     auto after = end;
     if (applyReplacement) {
         const auto revision = editor_.DocumentRevision();
-        const auto result = ReplaceTargetIfChanged(editor_, end - start, ReplacementBytes(), UsesRegex());
+        const auto replacement = ReplacementBytes();
+        if (!replacement) return {false, std::nullopt, true};
+        const auto result = ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex());
         if (!result)
             return {editor_.DocumentRevision() != revision, std::nullopt,
                     result.error() == ReplaceAllStatus::EditFailed};
@@ -471,14 +495,17 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     using enum Scintilla::Message;
     if (editor_.Send(GetReadOnly)) return {ReplaceAllStatus::ReadOnly};
     const auto query = QueryBytes();
+    if (!query) return {ReplaceAllStatus::EditFailed};
+    if (query->empty()) return {ReplaceAllStatus::Completed};
     const auto replacement = ReplacementBytes();
+    if (!replacement) return {ReplaceAllStatus::EditFailed};
     const auto revision = editor_.DocumentRevision();
     size_t count = 0;
     // A full-range replacement can collapse both endpoints before repair.
     const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
     const bool regex = UsesRegex();
-    const bool regexStartOfLine = regex && query.starts_with('^');
-    const bool mayHaveAlternatives = regexStartOfLine && query.contains('|');
+    const bool regexStartOfLine = regex && query->starts_with('^');
+    const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
@@ -488,11 +515,11 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
         // once a replacement reaches the updated document end.
-        while (query.length() && (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit))) {
+        while (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit)) {
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             editor_.Send(SetTargetStart, cursor.position);
             editor_.Send(SetTargetEnd, cursor.limit);
-            if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) < 0) {
+            if (editor_.Send(SearchInTarget, query->length(), reinterpret_cast<intptr_t>(query->data())) < 0) {
                 const auto status = UnmatchedSearchStatus(editor_);
                 if (status == FindStatus::InvalidPattern)
                     return {ReplaceAllStatus::InvalidPattern, count, undo.Started()};
@@ -503,7 +530,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
             const auto matchLength = match.end - match.start;
-            const auto result = ReplaceTargetIfChanged(editor_, matchLength, replacement, regex, &undo);
+            const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
             cursor.position = match.start + result->length;

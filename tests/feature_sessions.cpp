@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "document/document_session.h"
+#include "completion_allocation_fault.h"
 #include "document_load.h"
 #include "document_files.h"
 #include "editor/editor_control.h"
@@ -11,6 +12,8 @@
 #include <cstdio>
 #include <print>
 #include <optional>
+#include <new>
+#include <utility>
 #include <stdexcept>
 
 namespace {
@@ -340,6 +343,54 @@ void EncodingSelection(EditorControl& editor) {
     std::puts("PASS: session encoding confirmation, retained history and live state after decisions");
 }
 
+void SearchPreparationFailures(EditorControl& editor) {
+    using enum Scintilla::Message;
+    SearchSession search(editor);
+    Load(editor, "one one");
+    editor.Send(InsertText, 7, reinterpret_cast<intptr_t>("!"));
+    editor.Send(Undo);
+    editor.Send(SetSel, 3, 0);
+    const std::string payload(1041, 'x');
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(payload.capacity() + 1);
+    bool safe = true;
+    const auto reject = [&](const char* name, const auto& operation) {
+        editor.Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool rejected = false;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                rejected = operation();
+            } catch (const std::bad_alloc&) {
+                std::fprintf(stderr, "Uncaught search allocation in %s\n", name);
+            }
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor.Send(GetStatus) != std::to_underlying(Scintilla::Status::BadAlloc) ||
+            Text(editor) != "one one" || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(CanUndo) || !editor.Send(CanRedo) || editor.Send(GetModify)) {
+            std::fprintf(stderr, "Rejected %s: injected=%d handled=%d\n", name, injected, rejected);
+            safe = false;
+        }
+    };
+    search.Configure({wxString::FromUTF8(payload), "x", {}, false});
+    reject("find", [&] { return search.Find(SearchDirection::Forward).status == FindStatus::Failed; });
+    reject("select all", [&] { return search.FindAll(true).status == FindStatus::Failed; });
+    const auto rejectedRange = [](ReplaceAllResult result) {
+        return result.status == ReplaceAllStatus::EditFailed && !result.changed && !result.count;
+    };
+    reject("replace all query", [&] { return rejectedRange(search.ReplaceAll()); });
+    search.Configure({"one", wxString::FromUTF8(payload), {}, false});
+    reject("replace", [&] {
+        const auto result = search.ReplaceOne();
+        return result.editFailed && !result.changed && !result.next;
+    });
+    reject("replace all", [&] { return rejectedRange(search.ReplaceAll()); });
+    reject("replace selection", [&] { return rejectedRange(search.ReplaceInSelection()); });
+    Require(safe && search.ReplaceInSelection().count == 1 && Text(editor) == payload + " one",
+            "failed search preparation preserves the selection and Redo and permits retry");
+}
+
 class SessionApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -462,6 +513,7 @@ public:
                             Text(*editor).empty() && search.Request().query == "(",
                         "New resets document identity/language while retaining search preferences");
                 std::puts("PASS: independent DocumentSession language transitions and saved bytes");
+                SearchPreparationFailures(*editor);
                 EncodingSelection(*editor);
                 CheckDocumentLoadIntents(*editor);
                 CheckDocumentFileTransactions();
