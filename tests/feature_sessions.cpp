@@ -253,6 +253,25 @@ void RejectedEncodingDecisionEdits(EditorControl& editor, EncodingChoice native)
     Require(Text(editor) == "old" && !document.IsModified(), "the decision's edit retains its original Undo step");
 }
 
+void EncodingWithRawBytes(EditorControl& editor, EncodingChoice native) {
+    if (native.encoding == FileEncoding::Utf8) return;
+    using enum Scintilla::Message;
+    DocumentSession document(editor);
+    document.New();
+    // Byte escapes and binary decoding can insert incomplete UTF-8 without a native range.
+    constexpr std::string_view bytes("ab\0\x{ff}cd", 6);
+    editor.Send(AppendText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+    Require(document.SelectEncoding(native) && Text(editor).starts_with(std::string_view("ab\0", 3)) &&
+                Text(editor).ends_with("cd") && IsUtf8(Text(editor)),
+            "switching to ANSI preserves the text surrounding invalid UTF-8 and embedded NUL");
+    editor.Send(ClearAll);
+    editor.Send(AppendText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Utf8)) &&
+                Text(editor).starts_with(std::string_view("ab\0", 3)) && Text(editor).ends_with("cd") &&
+                IsUtf8(Text(editor)),
+            "switching from ANSI decodes unmarked native bytes into valid UTF-8");
+}
+
 void EncodingSelection(EditorControl& editor) {
     const auto native = NativeEncodingChoice();
     if (!native) {
@@ -265,6 +284,7 @@ void EncodingSelection(EditorControl& editor) {
     EncodingTextAfterDecision(editor, *native);
     EncodingIdentityAfterDecision(editor, *native);
     RejectedEncodingDecisionEdits(editor, *native);
+    EncodingWithRawBytes(editor, *native);
     std::puts("PASS: session encoding confirmation, retained history and live state after decisions");
 }
 

@@ -15,10 +15,12 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
     const int units = MultiByteToWideChar(source, flags, input.data(), length, nullptr, 0);
     if (!units) return std::nullopt;
     std::wstring wide(static_cast<size_t>(units), L'\0');
-    MultiByteToWideChar(source, flags, input.data(), length, wide.data(), units);
+    if (MultiByteToWideChar(source, flags, input.data(), length, wide.data(), units) != units) return std::nullopt;
     const int size = WideCharToMultiByte(target, 0, wide.data(), units, nullptr, 0, nullptr, nullptr);
+    if (!size) return std::nullopt;
     std::string output(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(target, 0, wide.data(), units, output.data(), size, nullptr, nullptr);
+    if (WideCharToMultiByte(target, 0, wide.data(), units, output.data(), size, nullptr, nullptr) != size)
+        return std::nullopt;
     return output;
 }
 
@@ -83,8 +85,10 @@ std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr
                                   [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
     if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8)
-        return NativeByteRuns::Encode(text, start, ranges,
-                                      [native](auto part) { return *Convert(part, CP_UTF8, native, 0); });
+        return NativeByteRuns::Encode(text, start, ranges, [native](auto part) {
+            auto converted = Convert(part, CP_UTF8, native, 0);
+            return converted ? std::move(*converted) : std::string(part);
+        });
 #endif
     return std::string(text);
 }
@@ -131,7 +135,20 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes) {
 
 std::string NativeDefaultEncodingUnicode(std::string_view bytes) {
 #ifdef __WXMSW__
-    if (GetACP() != CP_UTF8) return *Convert(bytes, CP_ACP, CP_UTF8, 0);
+    if (GetACP() != CP_UTF8) {
+        if (auto text = Convert(bytes, CP_ACP, CP_UTF8, 0)) return std::move(*text);
+    }
 #endif
     return std::string(bytes);
+}
+
+std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text) {
+#ifdef __WXMSW__
+    // EditConvertText uses explicit byte lengths and substitutes malformed sequences.
+    const auto bytes = Convert(text, CP_UTF8, CP_ACP, 0);
+    if (!bytes) return std::nullopt;
+    return Convert(*bytes, CP_ACP, CP_UTF8, 0);
+#else
+    return std::string(text);
+#endif
 }

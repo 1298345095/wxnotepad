@@ -636,10 +636,15 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     const auto native = NativeEncodingChoice();
     if (crossesAnsi && native && native->encoding != FileEncoding::Utf8 && length < NativeConversionLimit) {
         auto text = ReadDocumentBytes(editor_, static_cast<size_t>(length));
-        if (choice.systemDefault)
-            text = NativeDefaultEncodingText(wxString::FromUTF8(text.data(), text.size())).utf8_string();
-        else if (const auto raw = editor_.RawNativeBytes(); !raw->empty())
+        if (choice.systemDefault) {
+            auto converted = NativeDefaultEncodingRoundTrip(text);
+            if (!converted) return false;
+            text = std::move(*converted);
+        } else if (const auto raw = editor_.RawNativeBytes(); !raw->empty() || !IsUtf8(text)) {
+            // Binary edits may also introduce unmarked native bytes.
             text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw));
+            if (!IsUtf8(text)) return false;
+        }
         editor_.Send(SetReadOnly, 0);
         editor_.Send(Cancel);
         const auto history = PauseDocumentHistory(editor_);

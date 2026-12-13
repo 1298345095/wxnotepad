@@ -21,6 +21,8 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes);
 // Original EditConvertText(CP_ACP, CP_UTF8) boundary after an accepted encoding change.
 std::string NativeDefaultEncodingUnicode(std::string_view bytes);
+// Convert UTF-8 through the system code page after an accepted ANSI warning.
+std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text);
 
 inline wxString NativeDefaultEncodingText(const wxString& text, size_t* nativeLength = nullptr) {
 #ifdef __WXMSW__
