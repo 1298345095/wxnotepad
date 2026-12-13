@@ -152,9 +152,14 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
     // fallback folder. Keep a recognizable prefix and the full path in metadata.
     constexpr size_t PrefixCharacters = 32;
     wxString prefix;
+    size_t characters = 0;
     for (const wxUniChar character : wxFileName(source).GetFullName()) {
-        if (prefix.size() >= PrefixCharacters) break;
+        if (characters == PrefixCharacters) break;
         prefix += character;
+        // Windows iterates UTF-16 units. Count a surrogate pair only
+        // after its second unit so the filename remains valid Unicode.
+        const bool highSurrogate = character.GetValue() >= 0xd800 && character.GetValue() <= 0xdbff;
+        if (!highSurrogate) ++characters;
     }
     const auto compact = wxFileName(directory, prefix + " " + BackupPath("Recovery", true)).GetFullPath();
     return CreateBackup(compact, bytes, header).backup;

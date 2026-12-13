@@ -667,7 +667,7 @@ void FallbackBuffer() {
 void LongBackupNames() {
     const auto folder = BackupFixtureDirectory("long");
     fs::create_directory(folder);
-    const auto check = [&](const fs::path& leaf, bool automatic) {
+    const auto check = [&](const fs::path& leaf, bool automatic, const wxString& expectedPrefix = {}) {
         const auto source = folder / leaf;
         TestFiles::WriteBytes(source, "original");
         Require(TestFiles::Bytes(source) == "original", "the long source name itself is valid");
@@ -675,8 +675,17 @@ void LongBackupNames() {
         const auto backup =
             DocumentBackups::Write(name, "draft", automatic, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
         Require(backup.has_value(), "a long source name must still allow a recovery copy");
+#ifdef __WXMSW__
+        const fs::path path(backup->path.ToStdWstring());
+#else
         const auto path = TestFiles::Utf8Path(backup->path.utf8_string());
+#endif
         const OwnedBackups owned({path});
+        Require(wxString::FromUTF8(backup->path.utf8_string()) == backup->path,
+                "long backup paths round-trip through UTF-8");
+        if (!expectedPrefix.empty())
+            Require(TestFiles::Filename(path.filename()).StartsWith(expectedPrefix + " Recovery "),
+                    "the compact backup name retains the complete supplementary character at its boundary");
         const auto bytes = TestFiles::Bytes(path);
         Require((path.parent_path() == folder && bytes == "draft") ||
                     (path.parent_path() == FallbackDirectory() &&
@@ -687,6 +696,11 @@ void LongBackupNames() {
     // Repeating the compound extension alone exceeds a 255-unit component.
     for (const bool automatic : {false, true})
         check(std::string(automatic ? "auto." : "manual.") + std::string(128, 'z') + ".txt", automatic);
+    for (const bool automatic : {false, true}) {
+        const auto prefix = std::string(31, automatic ? 'p' : 'm') + "😀";
+        check(TestFiles::Utf8Path(prefix + "." + std::string(128, 'z') + ".txt"), automatic,
+              wxString::FromUTF8(prefix));
+    }
 #ifndef __WXMSW__
     std::string multibyte;
     for (int i = 0; i < 83; ++i)
