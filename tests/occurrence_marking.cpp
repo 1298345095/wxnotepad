@@ -65,6 +65,40 @@ void Ranges(EditorControl* editor, const std::vector<std::pair<intptr_t, intptr_
     }
     Require(actual == expected, message);
 }
+void CheckPendingSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    auto& marks = editor->Occurrences();
+    constexpr intptr_t prefixBytes = 3 * 1024 * 1024;
+    std::string text(prefixBytes, ' ');
+    for (size_t i = 1023; i < text.size(); i += 1024)
+        text[i] = '\n';
+    text += "late\n";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto start = [&] {
+        editor->Send(SetSel, prefixBytes, prefixBytes + 4);
+        editor->FlushPendingUIUpdate();
+        Require(marks.Pending() && !marks.MatchCount(), "the first slice precedes the selected word");
+    };
+    start();
+    editor->Send(SetSel, prefixBytes, prefixBytes);
+    editor->FlushPendingUIUpdate();
+    Require(!marks.Pending(), "collapsing a selection cancels the unfinished scan before its first match");
+    start();
+    editor->Send(AppendText, 4, reinterpret_cast<intptr_t>("late"));
+    editor->FlushPendingUIUpdate();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (marks.Pending() && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!marks.Pending() && marks.MatchCount() == 2 && editor->Send(IndicatorValueAt, 8, prefixBytes) &&
+                editor->Send(IndicatorValueAt, 8, prefixBytes + 5),
+            "an edit while the first match is pending restarts automatic marking");
+    editor->Send(SetSavePoint);
+}
+
 class OccurrenceApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -148,6 +182,10 @@ public:
                     editor->Send(SetSel, anchor, caret);
                     NativePaint::Complete(editor);
                 };
+                load("one two", 0, 3);
+                editor->Send(Message::AppendText, 4, reinterpret_cast<intptr_t>(" one"));
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{0, 3}, {8, 11}}, "an append refreshes a completed scan without moving the selection");
                 load("a  b  c", 1, 3);
                 Ranges(editor, {{1, 3}, {4, 6}}, "whitespace is a valid automatic needle");
                 load("one\none\n", 0, 4);
@@ -215,6 +253,7 @@ public:
                             !editor->Send(Message::IndicatorValueAt, 8, lastNeedle + 3) && Text(editor) == large &&
                             !editor->Send(Message::GetModify) && !editor->Send(Message::CanUndo),
                         "original incremental marking reaches beyond 1 MiB without changing large-document state");
+                CheckPendingSelection(editor);
                 Require(frame->NewDocument(), "new document succeeds");
                 NativePaint::Complete(editor);
                 Ranges(editor, {}, "new document stops and clears occurrence work");

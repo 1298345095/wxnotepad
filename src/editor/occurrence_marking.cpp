@@ -156,20 +156,24 @@ void OccurrenceMarking::SetOptions(int options) {
 
 void OccurrenceMarking::Update(Scintilla::Update updated) {
     using enum Scintilla::Update;
-    const auto value = static_cast<unsigned>(std::to_underlying(updated));
+    // The pinned core reports edits as Text, including appends that leave
+    // the current selection untouched.
+    const bool changed = Scintilla::FlagSet(updated, Text | Content);
     if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
-    if (value & static_cast<unsigned>(std::to_underlying(Selection))) {
+    if (Scintilla::FlagSet(updated, Selection)) {
         if (ignoreSelectionUpdate_) {
             ignoreSelectionUpdate_ = false;
             return;
         }
         if (!(options_ & MarkOccurrenceOption_Enabled)) return;
         if (!editor_.Send(Message::GetSelectionEmpty)) {
-            MarkSelection(value & static_cast<unsigned>(std::to_underlying(Content)));
+            MarkSelection(changed);
             return;
         }
-        if (matchCount_) Clear();
-    } else if ((value & static_cast<unsigned>(std::to_underlying(Content))) && matchCount_) {
+        // The selected word can lie beyond the first slice. A zero count
+        // does not mean the scan is finished.
+        if (matchCount_ || pending_) Clear();
+    } else if (changed && (matchCount_ || pending_)) {
         MarkSelection(true);
     }
 }
