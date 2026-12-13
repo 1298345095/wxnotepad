@@ -21,6 +21,12 @@ field without rewriting it. Native unavailable-path fallback and Linux handling
 of imported Windows paths are documented in
 [DefaultDirectory observations](observations/default-directory.md).
 
+On Linux, a recent file name containing a line break is stored as an absolute
+local file URL so it occupies one INI line. The Open With and Favorites
+directories use the same format for line breaks, quotes, trailing whitespace
+and literal `$` or `%` characters. These URLs bypass environment expansion.
+Other paths retain their normal portable or absolute spelling.
+
 `[Settings2] ToolbarImage` is the original load-only external toolbar BMP path.
 Environment variables use `%NAME%`; relative paths resolve beside the active INI,
 including a custom `--config` file. Imported backslashes are adapted on Linux.

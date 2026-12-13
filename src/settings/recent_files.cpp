@@ -63,6 +63,10 @@ std::optional<wxString> RecentFiles::RemoveAt(std::vector<wxString>& history, si
 }
 
 wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
+#ifndef __WXMSW__
+    // Literal file URLs bypass portable tokens and environment expansion.
+    if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
+#endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
     int flags = wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
     if (path.StartsWith(documentsToken)) {
@@ -71,9 +75,7 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
         path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
     if (kind == PathKind::Directory) {
-#ifdef __WXMSW__
         path = ExpandWindowsEnvironment(path);
-#endif
         flags |= wxPATH_NORM_ENV_VARS;
     } else if (path.StartsWith("%") || path.StartsWith("$")) {
         // Portable file history substitutes only a leading directory. The
@@ -87,6 +89,14 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
 }
 
 wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind) {
+#ifndef __WXMSW__
+    // A line break cannot occur inside an INI record. Directory preferences
+    // also trim whitespace and expand environment references on loading.
+    if (path.find_first_of("\r\n") != wxString::npos ||
+        (kind == PathKind::Directory &&
+         (path.find_first_of(R"($%")") != wxString::npos || path.Strip(wxString::both) != path)))
+        return wxFileName::FileNameToURL(wxFileName(path));
+#endif
     if (!relative) return path;
     const wxString application = ApplicationDirectory();
     const wxString documents = DocumentsDirectory();
@@ -121,8 +131,8 @@ wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool por
     }
     if (filename.MakeRelativeTo(application)) {
         const wxString relativePath = filename.GetFullPath();
-        if (kind == PathKind::File &&
-            (relativePath.StartsWith("$") || relativePath.StartsWith("%") || relativePath.StartsWith("~")))
+        if (relativePath.StartsWith("$") || relativePath.StartsWith("%") || relativePath.StartsWith("~") ||
+            (kind == PathKind::Directory && relativePath.Strip(wxString::both) != relativePath))
             return "./" + relativePath;
         return relativePath;
     }

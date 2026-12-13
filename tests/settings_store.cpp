@@ -291,6 +291,50 @@ void CheckHistorySections(const wxString& path) {
             "clearing file history retains adjacent sections and search history");
 }
 
+#ifndef __WXMSW__
+void CheckLiteralPaths() {
+    const auto root = TestFiles::TemporaryDirectory();
+    const auto file = root / "报告 #1%20\nsecond line.txt";
+    const auto programs = root / "open with ";
+    const auto quoted = root / R"("quoted")";
+    const auto multiline = root / "line\r\nbreak";
+    std::filesystem::create_directory(quoted);
+    std::filesystem::create_directory(multiline);
+    const auto favorites = root / "literal-$HOME-%HOME%";
+    TestFiles::WriteBytes(file, "document");
+    std::filesystem::create_directory(programs);
+    std::filesystem::create_directory(favorites);
+    bool correct = true;
+    for (const bool relative : {false, true}) {
+        const auto path = TestFiles::Filename(root / (relative ? "relative.ini" : "absolute.ini"));
+        WriteSettings(path, wxString::Format("[Settings]\nSaveRecentFiles=65\n[Settings2]\nRelativeFileMRU=%d\n",
+                                             static_cast<int>(relative)));
+        SettingsStore settings(path);
+        settings.AddRecentFile(TestFiles::Filename(file));
+        settings.values.openWithDirectory = TestFiles::Filename(programs);
+        settings.values.favoritesDirectory = TestFiles::Filename(favorites);
+        Require(settings.Save(false), "save literal POSIX paths");
+        const SettingsStore restarted(path);
+        const bool files = restarted.values.recentFiles == settings.values.recentFiles;
+        const bool tools = restarted.values.openWithDirectory == settings.values.openWithDirectory;
+        const bool folders = restarted.values.favoritesDirectory == settings.values.favoritesDirectory;
+        if (!files || !tools || !folders) {
+            std::println(stderr, "relative {}: recent {}, open with {}, favorites {}", relative, files, tools, folders);
+            correct = false;
+        }
+        settings.values.openWithDirectory = TestFiles::Filename(quoted);
+        settings.values.favoritesDirectory = TestFiles::Filename(multiline);
+        Require(settings.Save(true), "save literal directory names explicitly");
+        const SettingsStore saved(path);
+        Require(saved.values.openWithDirectory == settings.values.openWithDirectory &&
+                    saved.values.favoritesDirectory == settings.values.favoritesDirectory &&
+                    saved.values.recentFiles == settings.values.recentFiles,
+                "quoted and multiline directory names round-trip without adding INI lines");
+    }
+    Require(correct, "newlines, trailing spaces and environment-like names survive a settings restart");
+}
+#endif
+
 void CheckBulkFields(const wxString& path) {
     const auto referencePath = TestFiles::Filename(TestFiles::TemporaryDirectory("sequential-fields.ini"));
     const wxString original = "; preamble\n [STYLES] \n ; keep\nComment=old\ncomment=lower-case\n"
@@ -403,6 +447,9 @@ public:
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistorySections(path);
+#ifndef __WXMSW__
+            CheckLiteralPaths();
+#endif
             CheckBulkFields(path);
             CheckStyleFileIsolation(path);
             std::puts("PASS: settings INI semantics, history replacement and profile file isolation");

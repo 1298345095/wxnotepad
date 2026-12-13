@@ -1,7 +1,6 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
 #include "settings/document_options_io.h"
-#include "settings/environment_expansion.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
 #include "settings/word_completion_io.h"
@@ -137,8 +136,7 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
         values.openWithDirectory = RecentFiles::ExpandPath(openWith, RecentFiles::PathKind::Directory);
     const auto favorites = document_.ReadString("Favorites", {});
     if (!favorites.empty())
-        values.favoritesDirectory =
-            RecentFiles::ExpandPath(ExpandWindowsEnvironment(favorites), RecentFiles::PathKind::Directory);
+        values.favoritesDirectory = RecentFiles::ExpandPath(favorites, RecentFiles::PathKind::Directory);
     values.runCommandWidthDIP = std::max(0, document_.ReadInt("RunDlgSizeX", defaults.runCommandWidthDIP, "wxnotepad"));
     values.printing = PrintOptionsIO::Read(document_);
     values.uiLanguage = UILanguage::Normalize(document_.ReadInt("UILanguage", defaults.uiLanguage, "Settings2"));
