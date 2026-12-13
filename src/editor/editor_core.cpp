@@ -267,9 +267,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
             !nativeBytes_.Snapshot()->empty())
             return NativeColumn(message, wParam, lParam);
-        // The pinned CR <-> LF loop retries the same byte forever when both
-        // insertion and deletion are refused. Keep protected selections intact.
-        if (message == Message::ConvertEOLs && pdoc->IsReadOnly()) return 0;
+        // On a protected document conversion can retry forever, Join retries
+        // the same separator for every remaining byte, and Split lays out
+        // every target line for insertions that cannot succeed.
+        if ((message == Message::ConvertEOLs || message == Message::LinesJoin || message == Message::LinesSplit) &&
+            pdoc->IsReadOnly())
+            return 0;
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;

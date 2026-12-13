@@ -310,9 +310,8 @@ public:
             Arm();
         }
     }
-    void NotifyModifyAttempt(core::Document*, void*) noexcept override {
-        // Injection is armed by committed edits or Undo, outside read-only modification attempts.
-    }
+    size_t ModifyAttempts() const noexcept { return attempts_; }
+    void NotifyModifyAttempt(core::Document*, void*) noexcept override { ++attempts_; }
     void NotifyModified(core::Document*, core::DocModification modification, void*) override {
         if (point_ == DocumentFailurePoint::BeforeInsertion &&
             Scintilla::FlagSet(modification.modificationType, Scintilla::ModificationFlags::BeforeInsert)) {
@@ -349,9 +348,24 @@ private:
     }
     EditorControl& editor_;
     DocumentFailurePoint point_;
+    size_t attempts_ = 0;
     size_t skip_;
     std::optional<CompletionAllocationFault::ScopedFailure> failure_;
 };
+
+void CheckProtectedReflow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string text = "a\n" + std::string(8192, 'x');
+    TestEditor::ResetStream(editor, text.c_str(), text.size(), 0);
+    editor->Send(SetReadOnly, 1);
+    const CommittedModificationFailure observer(*editor, DocumentFailurePoint::Disarmed);
+    editor->JoinLines();
+    editor->SplitLines();
+    editor->Send(SetReadOnly, 0);
+    Require(observer.ModifyAttempts() == 0 && TestEditor::Text(editor) == text && !editor->Send(CanUndo),
+            "protected Join and Split avoid repeated rejected edits");
+    TestEditor::RequireSelection(editor, text.size(), 0, "protected reflow preserves the selection");
+}
 
 void CheckCommittedModificationRecovery(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -889,6 +903,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);
+    CheckProtectedReflow(frame->Editor());
 }
 
 class SurfaceInitializationApp final : public wxApp {
