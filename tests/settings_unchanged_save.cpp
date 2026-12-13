@@ -333,6 +333,47 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentDisplayOptions(const std::filesystem::path& directory) {
+    const auto file = directory / "shared-display.ini";
+    TestFiles::WriteBytes(file, "[Settings]");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.pathNameFormat = TitlePathNameFormat::FullPath;
+    first.values.escapeFunction = EscapeFunction::Minimize;
+    first.values.windowLayoutRTL = true;
+    first.values.bidirectional = Scintilla::Bidirectional::R2L;
+#ifdef __WXMSW__
+    first.values.renderingTechnology = std::to_underlying(Scintilla::Technology::Default);
+    first.values.fontQuality = std::to_underlying(Scintilla::FontQuality::QualityDefault);
+    first.values.useInlineIME = false;
+    first.values.editLayoutRTL = true;
+#endif
+    Require(first.Save(false), "first window saves display and input options");
+    second.values.showLineNumbers = !second.values.showLineNumbers;
+    Require(second.Save(false), "another window changes the line number margin");
+    const SettingsStore merged(path);
+    Require(merged.values.pathNameFormat == first.values.pathNameFormat &&
+                merged.values.escapeFunction == first.values.escapeFunction && merged.values.windowLayoutRTL &&
+                merged.values.bidirectional == first.values.bidirectional,
+            "a margin change must preserve peer title, Escape and layout preferences");
+#ifdef __WXMSW__
+    Require(merged.values.renderingTechnology == first.values.renderingTechnology &&
+                merged.values.fontQuality == first.values.fontQuality && !merged.values.useInlineIME &&
+                merged.values.editLayoutRTL,
+            "a margin change must preserve the other window's rendering and input settings");
+#endif
+    second.values.saveSettings = false;
+    second.values.pathNameFormat = TitlePathNameFormat::NameOnly;
+    Require(second.Save(false) && SettingsStore(path).values.pathNameFormat == first.values.pathNameFormat,
+            "disabled preference saving defers the title format");
+    second.values.saveSettings = true;
+    Require(second.Save(false) && SettingsStore(path).values.pathNameFormat == second.values.pathNameFormat &&
+                SettingsStore(path).values.windowLayoutRTL,
+            "merge deferred title changes with the stored layout");
+    Require(second.Save(true) && !SettingsStore(path).values.windowLayoutRTL, "explicit save writes the local layout");
+}
+
 void ConcurrentAutoSaveOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-auto-save.ini";
     TestFiles::WriteBytes(file, "[Settings]\nAutoSavePeriod=60000\n");
@@ -831,6 +872,7 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentDisplayOptions(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
             ConcurrentHistoryCleanup(file.parent_path());

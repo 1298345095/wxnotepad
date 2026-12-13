@@ -20,7 +20,6 @@
 
 enum class ColorMode { System = 0, Light = 1, Dark = 2 };
 
-enum class TitlePathNameFormat { NameOnly = 0, NameFirst = 1, FullPath = 2 };
 enum class SelectionAction : unsigned char { Google, Bing, Wikipedia, Custom1, Custom2 };
 
 struct OriginalSettings : ViewPreferences, EditingPreferences {
@@ -41,8 +40,6 @@ struct OriginalSettings : ViewPreferences, EditingPreferences {
     uint16_t uiLanguage = UILanguage::System;
     int opacityLevel = 75;
     wxString toolbarImage;
-    EscapeFunction escapeFunction = EscapeFunction::None;
-    TitlePathNameFormat pathNameFormat = TitlePathNameFormat::NameFirst;
     bool simpleIndentGuides = false;
     bool autoSelect = true;
     int defaultScheme = 0;
@@ -54,12 +51,6 @@ struct OriginalSettings : ViewPreferences, EditingPreferences {
     FileWatchingOptions fileWatching;
     AutoSaveOptions autoSave;
     EncodingOptions encoding;
-    int renderingTechnology = std::to_underlying(Scintilla::Technology::DirectWrite);
-    Scintilla::Bidirectional bidirectional = Scintilla::Bidirectional::Disabled;
-    int fontQuality = std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized);
-    bool editLayoutRTL = false;
-    bool windowLayoutRTL = false;
-    bool useInlineIME = true;
     WordCompletionSettings completion;
     bool saveFindReplace = false;
     bool saveRecentFiles = false;

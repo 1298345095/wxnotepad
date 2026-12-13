@@ -9,10 +9,20 @@
 
 class IniDocument;
 
+enum class TitlePathNameFormat { NameOnly = 0, NameFirst = 1, FullPath = 2 };
+
 // Defaults and INI names follow Notepad4 89b8b36, Notepad4.cpp::LoadSettings.
 struct ViewPreferences {
     static constexpr auto DefaultToolbarButtons =
         "22 3 0 1 27 2 0 4 18 19 0 5 6 0 7 8 9 20 0 10 11 0 12 0 24 0 13 14 0 15 16 0 17";
+    EscapeFunction escapeFunction = EscapeFunction::None;
+    TitlePathNameFormat pathNameFormat = TitlePathNameFormat::NameFirst;
+    int renderingTechnology = std::to_underlying(Scintilla::Technology::DirectWrite);
+    Scintilla::Bidirectional bidirectional = Scintilla::Bidirectional::Disabled;
+    int fontQuality = std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized);
+    bool editLayoutRTL = false;
+    bool windowLayoutRTL = false;
+    bool useInlineIME = true;
     bool showMenu = true;
     bool showToolbar = true;
     bool showStatusbar = true;

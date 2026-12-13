@@ -160,12 +160,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     const int opacity = document_.ReadInt("OpacityLevel", defaults.opacityLevel, "Settings2");
     values.opacityLevel = opacity >= 0 && opacity <= 100 ? opacity : defaults.opacityLevel;
     values.toolbarImage = document_.ReadString("ToolbarImage", {}, "Settings2");
-    values.escapeFunction = static_cast<EscapeFunction>(
-        std::clamp(document_.ReadInt("EscFunction", std::to_underlying(defaults.escapeFunction)),
-                   std::to_underlying(EscapeFunction::None), std::to_underlying(EscapeFunction::Exit)));
-    values.pathNameFormat = static_cast<TitlePathNameFormat>(std::clamp(
-        document_.ReadInt("PathNameFormat", std::to_underlying(defaults.pathNameFormat)),
-        std::to_underlying(TitlePathNameFormat::NameOnly), std::to_underlying(TitlePathNameFormat::FullPath)));
     values.simpleIndentGuides = document_.ReadBool("SimpleIndentGuides", defaults.simpleIndentGuides, "Settings2");
     values.autoSelect = document_.ReadBool("AutoSelect", defaults.autoSelect, "Styles");
     values.defaultScheme = document_.ReadInt("DefaultScheme", defaults.defaultScheme, "Styles");
@@ -176,20 +170,6 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     EditingPreferencesIO::Read(document_, values);
     values.fileWatching = DocumentOptionsIO::ReadFileWatching(document_);
     values.encoding = DocumentOptionsIO::ReadEncoding(document_);
-    values.renderingTechnology = std::clamp(document_.ReadInt("RenderingTechnology", defaults.renderingTechnology),
-                                            std::to_underlying(Scintilla::Technology::Default),
-                                            std::to_underlying(Scintilla::Technology::DirectWrite1));
-    values.bidirectional = static_cast<Scintilla::Bidirectional>(std::clamp(
-        document_.ReadInt("Bidirectional", std::to_underlying(defaults.bidirectional)),
-        std::to_underlying(Scintilla::Bidirectional::Disabled), std::to_underlying(Scintilla::Bidirectional::R2L)));
-    values.fontQuality = std::clamp(document_.ReadInt("FontQuality", defaults.fontQuality),
-                                    std::to_underlying(Scintilla::FontQuality::QualityDefault),
-                                    std::to_underlying(Scintilla::FontQuality::QualityLcdOptimized));
-    values.useInlineIME = document_.ReadBool("UseInlineIME", defaults.useInlineIME);
-#ifdef __WXMSW__
-    values.editLayoutRTL = document_.ReadBool("EditLayoutRTL", defaults.editLayoutRTL);
-#endif
-    values.windowLayoutRTL = document_.ReadBool("WindowLayoutRTL", defaults.windowLayoutRTL);
     values.completion = WordCompletionIO::Read(document_);
     values.saveFindReplace = document_.ReadBool("SaveFindReplace", defaults.saveFindReplace);
     values.findReplaceOption = document_.ReadInt("FindReplaceOption", defaults.findReplaceOption);
@@ -360,23 +340,10 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
                               : RecentFiles::PortablePath(values.favoritesDirectory, true, values.portableMyDocs,
                                                           RecentFiles::PathKind::Directory),
                           {});
-    document_.WriteInt("EscFunction", std::to_underlying(values.escapeFunction),
-                       std::to_underlying(defaults.escapeFunction));
-    document_.WriteInt("PathNameFormat", std::to_underlying(values.pathNameFormat),
-                       std::to_underlying(defaults.pathNameFormat));
     document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
     document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
     document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
     DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
-#ifdef __WXMSW__
-    document_.WriteInt("RenderingTechnology", values.renderingTechnology, defaults.renderingTechnology);
-    document_.WriteInt("FontQuality", values.fontQuality, defaults.fontQuality);
-    document_.WriteBool("UseInlineIME", values.useInlineIME, defaults.useInlineIME);
-    document_.WriteBool("EditLayoutRTL", values.editLayoutRTL, defaults.editLayoutRTL);
-#endif
-    document_.WriteInt("Bidirectional", std::to_underlying(values.bidirectional),
-                       std::to_underlying(defaults.bidirectional));
-    document_.WriteBool("WindowLayoutRTL", values.windowLayoutRTL, defaults.windowLayoutRTL);
     EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
     DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);
     WordCompletionIO::Write(document_, values.completion, previous ? &previous->completion : nullptr);
