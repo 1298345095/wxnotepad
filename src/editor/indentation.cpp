@@ -1,5 +1,5 @@
 #include "editor/editor_control.h"
-#include "editor/editor_ids.h"
+#include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
 #include <cstring>
@@ -86,10 +86,7 @@ void TypingAssistance::IndentNewLine() {
     if (line <= 0) return;
     const auto previousStart = editor_.Send(Message::PositionFromLine, line - 1);
     const auto previousEnd = editor_.Send(Message::GetLineEndPosition, line - 1);
-    if (previousEnd == previousStart && (editor_.Send(Message::MarkerGet, line - 1) & EditorMarker::BookmarkMask)) {
-        editor_.Send(Message::MarkerDelete, line - 1, EditorMarker::Bookmark);
-        editor_.Send(Message::MarkerAdd, line, EditorMarker::Bookmark);
-    }
+    if (previousEnd == previousStart && EditorBookmarks::Remove(editor_, line - 1)) EditorBookmarks::Add(editor_, line);
     const auto length = editor_.Send(Message::LineLength, line - 1);
     if (length < 2) return;
     std::string previous(static_cast<size_t>(length) + 1, '\0');

@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "editor/editor_ids.h"
 #include "ILoader.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
@@ -146,6 +147,30 @@ void CheckDetachedDocuments(EditorFrame* frame) {
     editor.Send(ReleaseDocument, 0, loaded);
     Require(Text(&editor) == "new\ntext" && editor.Send(GetLineVisible, 1),
             "the new document has its own unfolded view");
+}
+
+void CheckBookmarkReuse(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    marks.SetOptions(0);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one one\none\nmanual"));
+    const auto manual = editor.Send(MarkerAdd, 0, EditorMarker::Bookmark);
+    const auto other = editor.Send(MarkerAdd, 2, EditorMarker::Bookmark);
+    const auto select = [&] { marks.FindAll("one", Scintilla::FindOption::MatchCase, false, true, true); };
+    select();
+    const auto first = editor.Send(MarkerHandleFromLine, 1, 0);
+    const bool reused =
+        editor.Send(MarkerHandleFromLine, 0, 0) == manual && editor.Send(MarkerNumberFromLine, 0, 1) < 0;
+    select();
+    const bool stable = editor.Send(MarkerHandleFromLine, 1, 0) == first && editor.Send(MarkerNumberFromLine, 1, 1) < 0;
+    if (!reused || !stable) std::println(stderr, "Bookmark reuse: manual={} repeated={}", reused, stable);
+    Require(reused && stable && first >= 0 && editor.Send(MarkerHandleFromLine, 2, 0) == other,
+            "Select All reuses existing manual and matching bookmarks without stacking new handles");
+    editor.Send(MarkerDelete, 1, EditorMarker::Bookmark);
+    select();
+    Require((editor.Send(MarkerGet, 1) & EditorMarker::BookmarkMask) && editor.Send(GetSelections) == 3,
+            "a repeated Select All still restores a missing bookmark and selects every match");
 }
 
 void CheckBatchChanges(EditorFrame* frame) {
@@ -473,6 +498,7 @@ public:
                 CheckDocumentTransitions(frame);
                 CheckDetachedDocuments(frame);
                 CheckBatchChanges(frame);
+                CheckBookmarkReuse(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

@@ -5,6 +5,7 @@
 #include "editor/platform/windows_els.h"
 #endif
 #include "editor/display_units.h"
+#include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/latex_input.h"
 #include "editor/native_byte_runs.h"
@@ -1382,9 +1383,7 @@ void EditorControl::Core::UpdateNotificationState(const Scintilla::NotificationD
     if (notification.nmhdr.code == Scintilla::Notification::MarginClick &&
         notification.margin == EditorMargin::Bookmark && window_.BookmarkMarginVisible()) {
         const auto line = window_.Send(Message::LineFromPosition, notification.position);
-        window_.Send((window_.Send(Message::MarkerGet, line) & EditorMarker::BookmarkMask) ? Message::MarkerDelete
-                                                                                           : Message::MarkerAdd,
-                     line, EditorMarker::Bookmark);
+        EditorBookmarks::Toggle(window_, line);
     }
     using enum Scintilla::Notification;
     switch (notification.nmhdr.code) {

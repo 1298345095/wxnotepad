@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include <utility>
 #include <ScintillaTypes.h>
@@ -6,11 +7,29 @@
 
 using Scintilla::Message;
 
+void EditorBookmarks::Add(EditorControl& editor, intptr_t line) {
+    if (!(editor.Send(Message::MarkerGet, line) & EditorMarker::BookmarkMask))
+        editor.Send(Message::MarkerAdd, line, EditorMarker::Bookmark);
+}
+
+bool EditorBookmarks::Remove(EditorControl& editor, intptr_t line) {
+    // Joining lines merges their marker handles. Scintilla deletes just
+    // one handle per MarkerDelete, while the UI shows one bookmark per line.
+    bool removed = false;
+    while (editor.Send(Message::MarkerGet, line) & EditorMarker::BookmarkMask) {
+        editor.Send(Message::MarkerDelete, line, EditorMarker::Bookmark);
+        removed = true;
+    }
+    return removed;
+}
+
+void EditorBookmarks::Toggle(EditorControl& editor, intptr_t line) {
+    if (!Remove(editor, line)) editor.Send(Message::MarkerAdd, line, EditorMarker::Bookmark);
+}
+
 void EditorControl::ToggleBookmark() {
     // Original EditToggleBookmarkAt at 89b8b36; the marker is shared with Find All.
-    const auto line = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
-    Send((Send(Message::MarkerGet, line) & EditorMarker::BookmarkMask) ? Message::MarkerDelete : Message::MarkerAdd,
-         line, EditorMarker::Bookmark);
+    EditorBookmarks::Toggle(*this, Send(Message::LineFromPosition, Send(Message::GetCurrentPos)));
 }
 
 void EditorControl::GoToBookmark(bool forwards) {

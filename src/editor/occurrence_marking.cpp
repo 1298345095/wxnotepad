@@ -1,5 +1,6 @@
 #include "editor/occurrence_marking.h"
 #include <utility>
+#include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/editor_control.h"
 #include "editor/platform/utf8_scalar.h"
@@ -102,7 +103,7 @@ void MarkRanges(EditorControl& editor, const std::array<Range, 240>& ranges, siz
         const auto last = flags & Multiline ? editor.Send(LineFromPosition, range.start + range.length - 1) : line;
         line = std::max(line, bookmarkLine + 1);
         for (; line <= last; ++line)
-            editor.Send(MarkerAdd, line, EditorMarker::Bookmark);
+            EditorBookmarks::Add(editor, line);
         bookmarkLine = last;
     }
 }

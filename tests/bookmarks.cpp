@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/editor_ids.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
 #include "native_paint_helpers.h"
@@ -265,6 +266,20 @@ void RunBookmarkCases(EditorFrame* frame) {
     const auto next = BookmarkCommand(frame, "Goto Next");
     const auto previous = BookmarkCommand(frame, "Goto Previous");
     const auto clear = BookmarkCommand(frame, "Clear All");
+    {
+        using enum Scintilla::Message;
+        auto* editor = frame->Editor();
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("a\nb"));
+        editor->Send(MarkerAdd, 0, EditorMarker::Bookmark);
+        editor->Send(MarkerAdd, 1, EditorMarker::Bookmark);
+        editor->Send(DeleteRange, 1, 1);
+        editor->Send(GotoPos, 0);
+        Require(Text(editor) == "ab" && (editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "merge two bookmarked lines");
+        Command(frame, toggle);
+        Require(!(editor->Send(MarkerGet, 0) & EditorMarker::BookmarkMask),
+                "one Toggle clears a bookmark after merging marked lines");
+    }
     BookmarkMenus(frame, toggle, next, previous, clear);
     const auto select = BookmarkCommand(frame, "Select All");
     WholeLineSelections(frame, toggle, clear, select);
