@@ -589,16 +589,16 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
     return core_->RawNativeBytes();
 }
 
-std::string EditorControl::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
-    return core_->SelectedBytes(nativeDefaultEncoding, format);
+std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
+    return core_->SelectedBytes(nativeCodePage, format);
 }
 
 std::string EditorControl::NativeSelectedBytes(bool binary) {
-    return core_->NativeSelectedBytes(binary);
+    return core_->NativeSelectedBytes(binary, std::nullopt);
 }
 
-std::string EditorControl::NativeBytesAfter(intptr_t position) {
-    return core_->NativeBytesAfter(position);
+std::string EditorControl::NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) {
+    return core_->NativeBytesAfter(position, codePage);
 }
 
 intptr_t EditorControl::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {

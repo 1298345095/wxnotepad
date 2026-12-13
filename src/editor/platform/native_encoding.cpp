@@ -108,12 +108,11 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     return std::string(bytes);
 }
 
-uint32_t NativeDefaultEncodingCharacter(std::string_view bytes) {
+uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]] unsigned page) {
     if (bytes.empty()) return 0;
     const auto first = static_cast<unsigned char>(bytes.front());
     if (first <= 0x7f) return first;
 #ifdef __WXMSW__
-    const auto page = GetACP();
     if (page != CP_UTF8) {
         // Same character-width rule as the pinned Document::GetCharacterAndWidth.
         const int width = bytes.size() > 1 && Scintilla::Internal::DBCSIsLeadByte(page, first) &&
@@ -133,10 +132,10 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes) {
         Scintilla::Internal::UnicodeFromUTF8(reinterpret_cast<const unsigned char*>(bytes.data())));
 }
 
-std::string NativeDefaultEncodingUnicode(std::string_view bytes) {
+std::string NativeDefaultEncodingUnicode(std::string_view bytes, [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
-    if (GetACP() != CP_UTF8) {
-        if (auto text = Convert(bytes, CP_ACP, CP_UTF8, 0)) return std::move(*text);
+    if (const auto page = codePage.value_or(GetACP()); page != CP_UTF8) {
+        if (auto text = Convert(bytes, page, CP_UTF8, 0)) return std::move(*text);
     }
 #endif
     return std::string(bytes);

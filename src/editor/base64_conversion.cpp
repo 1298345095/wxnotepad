@@ -116,11 +116,12 @@ std::string ImageExtension(const wxString& path) {
 }
 } // namespace
 
-bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path, bool defaultEncoding) {
+bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path,
+                                  std::optional<unsigned> nativeCodePage) {
     using Scintilla::Message;
     const bool encode = command == Base64Conversion::Encode || command == Base64Conversion::UrlSafeEncode ||
                         command == Base64Conversion::HtmlEmbeddedImage;
-    const auto input = SelectedBytes(defaultEncoding, encode ? SelectionFormat::Binary : SelectionFormat::Text);
+    const auto input = SelectedBytes(nativeCodePage, encode ? SelectionFormat::Binary : SelectionFormat::Text);
     if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
     std::string output;
@@ -134,8 +135,8 @@ bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path
         if (output.empty()) return true;
         if (command == Base64Conversion::DecodeAsHex)
             output = Hex(output, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
-        else if (defaultEncoding)
-            output = NativeDefaultEncodingBuffer(output, raw);
+        else if (nativeCodePage)
+            output = NativeDefaultEncodingBuffer(output, raw, nativeCodePage);
     }
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);

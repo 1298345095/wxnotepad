@@ -228,8 +228,7 @@ struct PlanDocumentLoad {
         // Current native UTF-8 owns arbitrary bytes too. Supply its actual
         // current codec only for LargeReload; the legacy ANSI source alias
         // has separate recoding semantics and explicit UTF-8 stays strict.
-        const auto native =
-            current.systemDefault ? std::optional(FindFileEncodingInfo(current.encoding).codePage) : std::nullopt;
+        const auto native = document.NativeBufferCodePage();
         return {CurrentPath(), current, {}, &intent.beforeReplace, LoadDecisionTiming::BeforeRead, true, native};
     }
 };

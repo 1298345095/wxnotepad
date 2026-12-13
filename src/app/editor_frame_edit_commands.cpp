@@ -905,7 +905,7 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            if (!ShowHexCode(*editor_, document_.IsDefaultEncoding())) ShowRectangularSelectionWarning(this);
+            if (!ShowHexCode(*editor_, document_.NativeBufferCodePage())) ShowRectangularSelectionWarning(this);
         },
         showHex);
     Bind(
@@ -916,7 +916,7 @@ void EditorFrame::AppendSpecialCommands(wxMenu* edit) {
     Bind(
         wxEVT_MENU,
         [this](wxCommandEvent&) {
-            const auto technical = CharacterInformation(*editor_, document_.IsDefaultEncoding());
+            const auto technical = CharacterInformation(*editor_, document_.NativeBufferCodePage());
             const auto payload = wxString::FromUTF8(technical);
             editor_->Send(Scintilla::Message::CopyText, technical.size(), reinterpret_cast<intptr_t>(technical.data()));
             wxDialog dialog(this, wxID_ANY, _("Character Info"));

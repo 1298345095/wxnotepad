@@ -346,7 +346,9 @@ void SelectionAndHistory(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "\xc3\xbf\n\xff",
             "merging duplicates distinguishes raw FF from Unicode U+00FF");
     TestEditor::ResetStream(editor, "b\nA/w==", 3, 7, Scintilla::EndOfLine::Lf);
-    Require(editor->ConvertBase64(Base64Conversion::Decode, {}, true), "decode one byte in the native encoding");
+    const auto page = NativeEncodingChoice().value_or(EncodingChoice(FileEncoding::Utf8));
+    Require(editor->ConvertBase64(Base64Conversion::Decode, {}, FindFileEncodingInfo(page.encoding).codePage),
+            "decode one byte in the native encoding");
     const auto beforeSort = TestEditor::Text(editor);
     const auto beforeRanges = *editor->RawNativeBytes();
     auto sortedRanges = beforeRanges;

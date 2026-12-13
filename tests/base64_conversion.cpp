@@ -279,6 +279,47 @@ void CommandStates(EditorFrame* frame) {
     std::puts(
         "PASS: Base64 command availability, original empty/read-only/rectangle/zero-result and pending Redo rules");
 }
+#ifdef __WXMSW__
+void DocumentCodePages(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    const auto path = TestFiles::TemporaryDirectory("base64-page.txt");
+    const auto showHex = frame->GetMenuBar()->FindMenuItem("Edit", "Show Hex Code");
+    struct Sample {
+        FileEncoding encoding;
+        const char* text;
+        const char* encoded;
+        const char* hex;
+        const char* bytes;
+    };
+    for (const auto& sample : {Sample{FileEncoding::Windows1252, "é", "6Q==", "[E9]", "\xe9"},
+                               Sample{FileEncoding::Gbk, "中", "1tA=", "[D6 D0]", "\xd6\xd0"}}) {
+        editor->Send(Message::SetSavePoint);
+        TestFiles::WriteBytes(path, "");
+        const EncodingChoice native(sample.encoding, false, true);
+        Require(frame->OpenRestartDocument(TestFiles::Filename(path), native, std::nullopt, false, 0, 0).status ==
+                    OpenStatus::Opened,
+                "select the document ANSI buffer encoding");
+        TestEditor::ResetStream(editor, sample.encoded, 0, 4);
+        Menu(frame, "Decode");
+        Require(TestEditor::Text(editor) == sample.text && frame->Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == sample.bytes,
+                "Base64 decode follows the document ANSI page and saves its original bytes");
+        editor->Send(Message::SelectAll);
+        NativeSearch::Command(frame, showHex);
+        Require(TestEditor::Text(editor) == std::string(sample.text) + sample.hex,
+                "Show Hex uses the same native bytes as Save");
+        editor->Send(Message::Undo);
+        editor->Send(Message::SelectAll);
+        Menu(frame, "Standard Encode");
+        Require(TestEditor::Text(editor) == sample.encoded, "Base64 encode follows the document ANSI page");
+        TestEditor::ResetStream(editor, "中", 0, 3);
+        const auto info = ObserveCharacterInfo(frame);
+        Require(info.starts_with(sample.encoding == FileEncoding::Gbk ? "Unicode: U+4E2D" : "Unicode: U+003F"),
+                "character information reflects the document ANSI conversion");
+    }
+}
+#endif
+
 void NativeAnsiBytes(EditorFrame* frame) {
     // Only the second UTF-8 spelling of é is marked as a literal native byte range.
     const auto mixed = EncodeDocument("éé\x{ff}中é", EncodingChoice(FileEncoding::Windows1252, false, true), {{2, 4}});
@@ -477,6 +518,9 @@ public:
                 CommandStates(frame);
                 Progress("native ANSI byte preservation");
                 NativeAnsiBytes(frame);
+#ifdef __WXMSW__
+                DocumentCodePages(frame);
+#endif
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

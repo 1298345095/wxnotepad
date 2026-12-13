@@ -1028,9 +1028,9 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     ScintillaBase::NotifyModified(document, modification, userData);
 }
 
-std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format) {
+std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
     const bool binary = format == SelectionFormat::Binary;
-    if (nativeDefaultEncoding) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary);
+    if (nativeCodePage) return sel.Empty() ? std::string{} : NativeSelectedBytes(binary, nativeCodePage);
     core::SelectionText selected;
     selected.asBinary = binary;
     if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
@@ -1061,23 +1061,23 @@ NativeByteRanges EditorControl::Core::SelectedNativeRanges() {
     return result;
 }
 
-std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
+std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<unsigned> codePage) {
     std::string result;
     const auto raw = nativeBytes_.Snapshot();
     ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
-        result += NativeBytesFromRanges(RangeText(start, end), start, *raw);
+        result += NativeBytesFromRanges(RangeText(start, end), start, *raw, codePage);
         result += separator;
     });
     if (!binary) std::replace(result.begin(), result.end(), '\0', ' ');
     return result;
 }
 
-std::string EditorControl::Core::NativeBytesAfter(intptr_t position) const {
+std::string EditorControl::Core::NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const {
     // A native DBCS scalar consumes at most two bytes, each possibly stored as
     // a four-byte UTF-8 scalar in the migrated core.
     constexpr intptr_t characterLookaheadBytes = 8;
     const auto end = std::min(position + characterLookaheadBytes, pdoc->Length());
-    return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot());
+    return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot(), codePage);
 }
 
 NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {

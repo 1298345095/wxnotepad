@@ -39,10 +39,10 @@ public:
     intptr_t SelectionCharacterCount();
     bool CanPasteText(bool clipboardHasText) const noexcept;
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
-    std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);
-    std::string NativeSelectedBytes(bool binary);
+    std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
+    std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
     NativeByteRanges SelectedNativeRanges();
-    std::string NativeBytesAfter(intptr_t position) const;
+    std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
     void RequestDamage(const wxRect* rect) noexcept;

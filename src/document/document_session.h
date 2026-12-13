@@ -139,6 +139,11 @@ public:
     FileEncoding Encoding() const { return currentEncoding_.encoding; }
     bool HasBom() const { return currentEncoding_.bom; }
     bool IsDefaultEncoding() const { return currentEncoding_.systemDefault; }
+    // An ANSI reload can use a legacy code page even on a UTF-8 system.
+    std::optional<unsigned> NativeBufferCodePage() const {
+        if (!IsDefaultEncoding()) return std::nullopt;
+        return FindFileEncodingInfo(Encoding()).codePage;
+    }
     bool IsOemEncoding() const { return currentEncoding_.systemOem; }
     EncodingChoice CurrentEncoding() const { return currentEncoding_; }
     // Last successful disk read/write format; unlike the save point this

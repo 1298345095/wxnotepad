@@ -147,7 +147,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateToolsMenu() {
         Bind(
             wxEVT_MENU,
             [this, command](wxCommandEvent&) {
-                if (!editor_->ConvertBase64(command, document_.Path(), document_.IsDefaultEncoding()))
+                if (!editor_->ConvertBase64(command, document_.Path(), document_.NativeBufferCodePage()))
                     ShowRectangularSelectionWarning(this);
             },
             id);

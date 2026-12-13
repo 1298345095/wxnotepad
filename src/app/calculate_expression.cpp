@@ -71,10 +71,10 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
         ShowRectangularSelectionWarning(this);
         return;
     }
-    const bool nativeDefaultEncoding = document_.IsDefaultEncoding();
-    auto selected = editor_->SelectedBytes(nativeDefaultEncoding, SelectionFormat::Text);
+    const auto nativeCodePage = document_.NativeBufferCodePage();
+    auto selected = editor_->SelectedBytes(nativeCodePage, SelectionFormat::Text);
     const auto originalSourceBytes = selected.size() + 1;
-    if (nativeDefaultEncoding) selected = NativeDefaultEncodingUnicode(selected);
+    if (nativeCodePage) selected = NativeDefaultEncodingUnicode(selected, nativeCodePage);
     constexpr size_t OriginalMinimumCharacters = 1024;
     constexpr size_t OriginalAllocationAlignment = 16;
     const auto allocated = std::max(OriginalMinimumCharacters, (originalSourceBytes + OriginalAllocationAlignment - 1) &

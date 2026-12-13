@@ -307,10 +307,10 @@ void NativeByteConversion() {
     // depending on the process ANSI code page. Retain their actual byte widths.
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("wg==\noA=="));
     editor->Send(SetSel, 0, 4);
-    editor->ConvertBase64(Base64Conversion::Decode, {}, true);
+    editor->ConvertBase64(Base64Conversion::Decode, {}, FindFileEncodingInfo(native->encoding).codePage);
     const auto secondLine = editor->Send(PositionFromLine, 1);
     editor->Send(SetSel, secondLine, editor->Send(GetLineEndPosition, 1));
-    editor->ConvertBase64(Base64Conversion::Decode, {}, true);
+    editor->ConvertBase64(Base64Conversion::Decode, {}, FindFileEncodingInfo(native->encoding).codePage);
     const auto firstLineEnd = editor->Send(GetLineEndPosition, 0);
     editor->Send(DeleteRange, firstLineEnd, secondLine - firstLineEnd);
     const auto raw = *editor->RawNativeBytes();
@@ -373,7 +373,7 @@ void NativeCurrentReload(EditorFrame& frame) {
     auto* editor = frame.Editor();
     editor->Send(SetText, 0, reinterpret_cast<intptr_t>("gQ=="));
     editor->Send(SetSel, 0, 4);
-    editor->ConvertBase64(Base64Conversion::Decode, {}, true);
+    editor->ConvertBase64(Base64Conversion::Decode, {}, FindFileEncodingInfo(native->encoding).codePage);
     const auto source = TestFiles::TemporaryDirectory("large-mode-native-current.txt");
     Require(frame.SaveFirst(TestFiles::Filename(source)).status == SaveStatus::Saved &&
                 TestFiles::Bytes(source) == "\x{81}",

@@ -228,7 +228,7 @@ std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool
         length = editor_.SelectionByteCount();
     }
     if (length == 0 || length > maxBytes) return std::nullopt;
-    const auto bytes = editor_.SelectedBytes(false, SelectionFormat::Text);
+    const auto bytes = editor_.SelectedBytes(std::nullopt, SelectionFormat::Text);
     if (bytes.empty()) return std::nullopt;
     // EditSaveSelectionAsFindText checks the original byte count, then converts
     // with replacement for malformed UTF-8, including joined selections.
