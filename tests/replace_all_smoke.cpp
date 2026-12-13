@@ -142,6 +142,12 @@ public:
                 unchanged("missing", "X", "0 replacements");
                 unchanged("one", "one", "3 replacements");
                 unchanged("", "X", "3 replacements");
+                query->SetValue("one ");
+                editor->Send(Message::GotoPos, 0);
+                Click(dialog, wxID_FORWARD);
+                Require(result->GetLabel().empty(), "submitting another search clears the previous replacement count");
+                editor->Send(Message::SetSel, 11, 8);
+                unchanged("one", "one", "3 replacements");
                 Require(frame->NewDocument(), "New must succeed after a no-op replacement");
                 NativePaint::Complete(editor);
                 Require(result->GetLabel().empty(), "New clears the prior document's no-op replacement count");

@@ -91,7 +91,9 @@ private:
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
     bool HandleSearchKey(const wxKeyEvent& event);
-    void ConfigureSearch();
+    enum class Submission { Single, FindAll, ReplaceAll };
+    void ConfigureSearch(Submission action);
+    void ClearReplacementResult();
     wxBoxSizer* AddHistory(wxTextCtrl& input, bool replacement);
     void RefreshHistory();
     void CloseAfterAction(bool forwardFind = false);
@@ -99,7 +101,7 @@ private:
     void FindSelection(SearchDirection direction);
     void FindAll(bool selectAll = false);
     void UpdateFindAllCount(size_t count);
-    bool PrepareReplacement();
+    bool PrepareReplacement(Submission action);
     void ReplaceOne();
     void ReplaceAll(bool inSelection = false);
 };
