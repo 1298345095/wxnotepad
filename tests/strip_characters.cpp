@@ -73,7 +73,7 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow Notepad4 89b8b36 Edit.cpp:3548-3617 and its
     // PositionAfter/PositionBefore operations, including independent combining marks.
-    const std::array<Fixture, 24> fixtures = {{
+    const std::array<Fixture, 26> fixtures = {{
         {"first caret uses current line", "abc\ndef", 2, 2, true, "bc\ndef", 1, 1},
         {"last caret uses current line", "abc\ndef", 1, 1, false, "ab\ndef", 1, 1},
         {"first single-line reversed selection", "abc\ndef", 3, 1, true, "bc\ndef", 2, 0},
@@ -98,6 +98,9 @@ void Fixtures(EditorFrame* frame) {
         {"last removes independent combining mark", "xe\u{0301}\n", 0, 5, false, "xe\n", 0, 3},
         {"first current line with supplementary caret", "😀x", 4, 4, true, "x", 0, 0},
         {"last current line with supplementary caret", "x😀", 5, 5, false, "x", 1, 1},
+        // Removing X joins CR and LF. The last selected line is still BC, never DEF.
+        {"first stays inside selection when EOLs join", "A\rX\nBC\nDEF", 0, 6, true, "\r\nC\nDEF", 0, 3},
+        {"last stays inside reverse selection when EOLs join", "A\rX\nBC\nDEF", 6, 0, false, "\r\nB\nDEF", 3, 0},
     }};
     for (const auto& fixture : fixtures) {
         using enum Scintilla::Message;
@@ -118,8 +121,7 @@ void Fixtures(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores complete strip group");
     }
-    std::puts(
-        "PASS: 24 literal current-line/boundary/direction/EOL/Unicode fixtures with one-step Undo/Redo and save point");
+    std::puts("PASS: 26 current-line/boundary/direction/EOL/Unicode fixtures with one-step Undo/Redo and save point");
 }
 class RectangleFeedback final : public wxModalDialogHook {
 public:

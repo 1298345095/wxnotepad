@@ -16,7 +16,8 @@ bool EditorControl::StripFirstCharacter() {
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    // Removing a lone character between CR and LF renumbers all later lines.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto position = Send(Message::PositionFromLine, line);
         if (Send(Message::GetLineEndPosition, line) <= position) continue;
         // Adjacent native pairs can accidentally form a valid UTF-8 scalar.
@@ -42,7 +43,8 @@ bool EditorControl::StripLastCharacter() {
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
-    for (auto line = firstLine; line <= lastLine; ++line) {
+    // As above, keep unvisited line numbers stable when CR and LF join.
+    for (auto line = lastLine; line >= firstLine; --line) {
         const auto lineStart = Send(Message::PositionFromLine, line);
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {

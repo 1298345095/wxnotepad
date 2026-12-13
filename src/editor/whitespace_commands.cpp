@@ -73,8 +73,10 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
         return;
     }
     editor.Send(BeginUndoAction);
-    const auto lines = editor.Send(GetLineCount);
-    for (intptr_t line = 0; line < lines; ++line) {
+    // Keep the save cleanup order. Clearing a whitespace-only line can join
+    // CR and LF, shifting every remaining line up by one.
+    for (auto remaining = editor.Send(GetLineCount); remaining > 0; --remaining) {
+        const auto line = editor.Send(GetLineCount) - remaining;
         const auto start = editor.Send(PositionFromLine, line);
         if (leading) {
             const auto end = editor.Send(GetLineIndentPosition, line);

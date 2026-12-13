@@ -152,6 +152,7 @@ void Policies(EditorFrame* frame, const std::filesystem::path& directory) {
     for (const auto& policy : policies) {
         CheckPolicy(frame, directory, source, policy);
     }
+    CheckPolicy(frame, directory, "a\r \t\nb \t\nc \t", {false, true, "a\r\nb\nc"});
     Options(frame, false, false);
     Options(frame, true, true, false);
     Load(editor, source);
