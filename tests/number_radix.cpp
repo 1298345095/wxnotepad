@@ -198,6 +198,34 @@ void SavedBytes(EditorFrame* frame) {
                                          "Redo and Save restore independent converted disk bytes"});
     }
 #ifdef __WXMSW__
+    {
+        using enum Scintilla::Message;
+        const auto path = directory / "native-trails.txt";
+        EditorControl control(frame);
+        DocumentSession document(control);
+        TestFiles::WriteBytes(path, "seed");
+        const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+                "open a native GBK document for numeric conversion");
+        NativeTextCopy source{"\x81Z15 \x81_16 id17", {{0, 1}, {5, 6}}};
+        control.PrepareHexReplacement(source);
+        Require(source.raw == NativeByteRanges{{0, 2}, {5, 7}}, "GBK lead bytes consume their ASCII trails");
+        EditorCoreObservation::SetNativeText(control, source.bytes, source.raw);
+        control.Send(EmptyUndoBuffer);
+        control.Send(SetSavePoint);
+        control.Send(SelectAll);
+        const std::string expected = "\x81Z0xf \x81_0x10 id17";
+        Require(control.ConvertNumberRadix(16) && TestEditor::Text(&control) == expected &&
+                    *control.RawNativeBytes() == NativeByteRanges{{0, 2}, {6, 8}},
+                "GBK letter and underscore trails do not hide adjacent numbers");
+        control.Send(Undo);
+        Require(TestEditor::Text(&control) == source.bytes && *control.RawNativeBytes() == source.raw &&
+                    !control.Send(GetModify),
+                "Undo restores numbers and their native neighbors");
+        control.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save retain GBK bytes alongside converted numbers");
+    }
     TestFiles::CheckNativeTransform(frame, directory / "native.txt", "255 \xc2\x81", "0xff \xc2\x81",
                                     [](EditorControl& editor) {
                                         editor.Send(Message::SelectAll);

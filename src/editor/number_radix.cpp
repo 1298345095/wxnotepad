@@ -1,10 +1,10 @@
 #include "editor/editor_control.h"
 #include "editor/ascii_character.h"
 #include "editor/editor_core.h"
-#include "editor/native_byte_runs.h"
 #include <array>
 #include <charconv>
 #include <string>
+#include <string_view>
 #include <utility>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -36,82 +36,49 @@ void ConvertNumRadix(std::string& output, uint64_t num, unsigned radix) {
         output += buffer.data() + index;
     }
 }
-uint64_t ReadHexadecimal(const char*& p) {
+uint64_t ReadNumber(std::string_view& input, unsigned radix) {
     uint64_t value = 0;
-    while (*p) {
-        if (*p == '_') {
-            ++p;
-        } else {
-            const int hex = Ascii::HexDigit(*p);
-            if (hex < 0) break;
-            value = (value << 4) | static_cast<unsigned>(hex);
-            ++p;
+    while (!input.empty()) {
+        if (input.front() != '_') {
+            const int digit = Ascii::HexDigit(input.front());
+            if (digit < 0 || static_cast<unsigned>(digit) >= radix) break;
+            value = value * radix + static_cast<unsigned>(digit);
         }
+        input.remove_prefix(1);
     }
     return value;
 }
-uint64_t ReadOctal(const char*& p) {
-    uint64_t value = 0;
-    while (*p) {
-        if (*p >= '0' && *p <= '7') {
-            value <<= 3;
-            value += (*p++ - '0');
-        } else if (*p == '_') {
-            ++p;
-        } else {
-            break;
-        }
-    }
-    return value;
-}
-uint64_t ReadBinary(const char*& p) {
-    uint64_t value = 0;
-    while (*p) {
-        if (*p == '0') {
-            value <<= 1;
-            ++p;
-        } else if (*p == '1') {
-            value <<= 1;
-            value |= 1;
-            ++p;
-        } else if (*p == '_') {
-            ++p;
-        } else {
-            break;
-        }
-    }
-    return value;
-}
-uint64_t ReadDecimal(const char*& p) {
-    uint64_t value = *p++ - '0';
-    while (*p) {
-        if (*p >= '0' && *p <= '9') {
-            value *= 10;
-            value += (*p++ - '0');
-        } else if (*p == '_') {
-            ++p;
-        } else {
-            break;
-        }
-    }
-    return value;
-}
-void ConvertLeadingZero(std::string& output, const char*& p, unsigned radix) {
-    ++p;
-    const char prefix = static_cast<char>(*p | 0x20);
-    if (prefix == 'x' && radix != 16) {
-        ++p;
-        ConvertNumRadix(output, ReadHexadecimal(p), radix);
-    } else if (prefix == 'o' && radix != 8) {
-        ++p;
-        ConvertNumRadix(output, ReadOctal(p), radix);
-    } else if (prefix == 'b' && radix != 2) {
-        ++p;
-        ConvertNumRadix(output, ReadBinary(p), radix);
-    } else if ((*p >= '0' && *p <= '9') && radix != 10) {
-        ConvertNumRadix(output, ReadDecimal(p), radix);
-    } else {
+
+void ConvertLeadingZero(std::string& output, std::string_view& input, unsigned radix) {
+    input.remove_prefix(1);
+    const char prefix = input.empty() ? '\0' : static_cast<char>(Ascii::Lower(input.front()));
+    const unsigned base = prefix == 'x' ? 16 : prefix == 'o' ? 8 : prefix == 'b' ? 2 : 10;
+    if (base == radix || (base == 10 && (prefix < '0' || prefix > '9'))) {
         output += '0';
+        return;
+    }
+    if (base != 10) input.remove_prefix(1);
+    ConvertNumRadix(output, ReadNumber(input, base), radix);
+}
+
+void ConvertNumbers(std::string& output, std::string_view input, unsigned radix) {
+    // Preserve the pinned EditConvertNumRadix scanner, including unsigned wrap,
+    // incomplete prefixes, underscores and the already-matching radix shortcut.
+    while (!input.empty()) {
+        const auto ch = input.front();
+        if (ch == '0') {
+            ConvertLeadingZero(output, input, radix);
+        } else if (ch >= '1' && ch <= '9' && radix != 10) {
+            ConvertNumRadix(output, ReadNumber(input, 10), radix);
+        } else {
+            size_t count = 1;
+            if (IsAlphaNumeric(ch) || ch == '_') {
+                while (count < input.size() && (IsAlphaNumeric(input[count]) || input[count] == '_'))
+                    ++count;
+            }
+            output += input.substr(0, count);
+            input.remove_prefix(count);
+        }
     }
 }
 } // namespace
@@ -120,31 +87,26 @@ bool EditorControl::ConvertNumberRadix(unsigned radix) {
     const auto input = SelectedBytes(std::nullopt, SelectionFormat::Text);
     if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    const auto raw = core_->SelectedNativeRanges();
-    NativeByteRuns::OrderedCopy copied(raw);
+    auto raw = core_->SelectedNativeRanges();
     std::string output;
-    // Preserve the pinned EditConvertNumRadix scanner, including unsigned wrap,
-    // incomplete prefixes, underscores and the already-matching radix shortcut.
-    const char* p = input.c_str();
-    while (*p) {
-        if (*p == '0') {
-            ConvertLeadingZero(output, p, radix);
-        } else if ((*p >= '1' && *p <= '9') && radix != 10) {
-            ConvertNumRadix(output, ReadDecimal(p), radix);
-        } else {
-            const auto first = p++;
-            if (IsAlphaNumeric(*first) || *first == '_') {
-                while (IsAlphaNumeric(*p) || *p == '_')
-                    ++p;
-            }
-            copied.Copy(first - input.data(), output.size(), p - first);
-            output.append(first, p);
-        }
+    // A native character can end in an ASCII letter or underscore. Keep
+    // its bytes out of the identifier and number scanners.
+    const std::string_view text(input);
+    size_t offset = 0;
+    for (auto& range : raw) {
+        const auto start = static_cast<size_t>(range.start);
+        const auto end = static_cast<size_t>(range.end);
+        ConvertNumbers(output, text.substr(offset, start - offset), radix);
+        range.start = static_cast<intptr_t>(output.size());
+        output += text.substr(start, end - start);
+        range.end = static_cast<intptr_t>(output.size());
+        offset = end;
     }
+    ConvertNumbers(output, text.substr(offset), radix);
     // Original EditReplaceMainSelection: GetSelText may concatenate multiple
     // selections, but replacement and direction use only the main selection.
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
-    ReplaceRangeAndSelect(start, end, output, std::move(copied.output));
+    ReplaceRangeAndSelect(start, end, output, std::move(raw));
     return true;
 }
