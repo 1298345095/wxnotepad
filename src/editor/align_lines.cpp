@@ -1,7 +1,9 @@
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <UniConversion.h>
 
@@ -73,9 +75,11 @@ AlignmentSpacing MeasureSpacing(const std::vector<std::string_view>& words, Alig
     return {extraSpaces, gaps, justify ? (width - wordsLength) / gaps : 1, justify ? (width - wordsLength) % gaps : 0};
 }
 
-std::string AlignWords(const std::vector<std::string_view>& words, AlignmentMode mode,
-                       const AlignmentSpacing& spacing) {
-    std::string aligned;
+NativeTextCopy AlignWords(const std::vector<std::string_view>& words, AlignmentMode mode,
+                          const AlignmentSpacing& spacing, std::string_view line, intptr_t start,
+                          const NativeByteRanges& source) {
+    NativeTextCopy output;
+    auto& aligned = output.bytes;
     if (mode == AlignmentMode::Right && spacing.extra > 0) aligned.append(static_cast<size_t>(spacing.extra), ' ');
     auto oddSpaces = spacing.extra % 2;
     if (mode == AlignmentMode::Center && spacing.extra - oddSpaces > 0)
@@ -85,16 +89,20 @@ std::string AlignWords(const std::vector<std::string_view>& words, AlignmentMode
             if (spacing.perGap > 0) aligned.append(static_cast<size_t>(spacing.perGap), ' ');
             if (static_cast<intptr_t>(i) > spacing.gaps - spacing.remainder) aligned += ' ';
         }
+        const auto first = start + (words[i].data() - line.data());
+        NativeByteRuns::CopyRanges(output.raw, source, first, first + static_cast<intptr_t>(words[i].size()),
+                                   static_cast<intptr_t>(aligned.size()));
         aligned += words[i];
         if (mode == AlignmentMode::Center && words.size() > 1 && oddSpaces > 0 && i + 1 >= words.size() / 2) {
             aligned += ' ';
             --oddSpaces;
         }
     }
-    return aligned;
+    return output;
 }
 
-void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, AlignmentColumns columns, bool singleLine) {
+void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, AlignmentColumns columns, bool singleLine,
+               const auto& replace) {
     using enum Scintilla::Message;
     const auto start = editor.Send(PositionFromLine, line);
     const auto lineEnd = editor.Send(GetLineEndPosition, line);
@@ -116,14 +124,15 @@ void AlignLine(EditorControl& editor, intptr_t line, AlignmentMode mode, Alignme
                                                                              editor.Send(GetLineEndPosition, line + 1));
     const auto spacing =
         MeasureSpacing(words, mode, columns.maximumColumn - columns.minimumIndent, nextLineBlank, singleLine);
-    const auto aligned = AlignWords(words, mode, spacing);
+    // Capture word offsets before indentation changes move the source bytes.
+    auto aligned = AlignWords(words, mode, spacing, text, start, *editor.RawNativeBytes());
     auto targetStart = start;
     if (mode == AlignmentMode::Right || mode == AlignmentMode::Center) {
         editor.Send(SetLineIndentation, line, columns.minimumIndent);
         targetStart = editor.Send(GetLineIndentPosition, line);
     }
     editor.Send(SetTargetRange, targetStart, editor.Send(GetLineEndPosition, line));
-    editor.Send(ReplaceTarget, aligned.size(), reinterpret_cast<intptr_t>(aligned.data()));
+    replace(std::move(aligned));
     if (mode != AlignmentMode::Right && mode != AlignmentMode::Center)
         editor.Send(SetLineIndentation, line, columns.minimumIndent);
 }
@@ -143,8 +152,11 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     const auto result = columns.maximumColumn < 1024 ? Complete : LinesTooLong;
     if (result == Complete) {
         Send(Message::BeginUndoAction);
+        const auto replace = [this](NativeTextCopy aligned) {
+            ReplaceTargetWithNativeBytes(aligned.bytes, std::move(aligned.raw));
+        };
         for (auto line = first; line <= last; ++line)
-            AlignLine(*this, line, mode, columns, first == last);
+            AlignLine(*this, line, mode, columns, first == last, replace);
     }
     const auto selectionStart = Send(Message::PositionFromLine, first);
     const auto selectionEnd = Send(Message::PositionFromLine, last + 1);

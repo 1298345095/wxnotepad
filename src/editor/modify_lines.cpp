@@ -71,21 +71,20 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         const auto text = field.InsertText(line);
         Send(Message::SetTargetRange, position, position);
         Send(Message::ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.c_str()));
+        return Send(Message::GetTargetEnd) - position;
     };
     Send(Message::BeginUndoAction);
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
         auto lineEnd = Send(Message::GetLineEndPosition, destination);
         if (skipEmpty && lineStart == lineEnd) continue;
-        if (!before.empty()) {
-            destination += prefix.lineCount;
-            insert(prefix, line, lineStart);
-        }
-        if (!after.empty()) {
-            if (!before.empty()) lineEnd = Send(Message::GetLineEndPosition, destination);
-            destination += suffix.lineCount;
-            insert(suffix, line, lineEnd);
-        }
+        // A field's leading LF or trailing CR can join a document separator.
+        // Use the actual byte and line deltas, including rejected insertions.
+        const bool multiline = prefix.lineCount || suffix.lineCount;
+        const auto lines = multiline ? Send(Message::GetLineCount) : 0;
+        if (!before.empty()) lineEnd += insert(prefix, line, lineStart);
+        if (!after.empty()) insert(suffix, line, lineEnd);
+        if (multiline) destination += Send(Message::GetLineCount) - lines;
     }
     if (start != end) {
         const auto anchor = Send(Message::PositionFromLine, firstLine);

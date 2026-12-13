@@ -75,6 +75,14 @@ void ScopeAndMultiline(EditorControl* editor) {
             "multiline prefix and suffix advance destination lines without revisiting inserted lines");
     TestEditor::RequireSelection(editor, 5, 0,
                                  "multiline result retains original unadjusted whole-line extent and reversal");
+    TestEditor::ResetStream(editor, "x\ny\nz", 0, 5, Scintilla::EndOfLine::Lf);
+    editor->ModifyLines("", "\r");
+    Require(TestEditor::Text(editor) == "x\r\ny\r\nz\r",
+            "a suffix CR joining an existing LF must not skip the next line");
+    TestEditor::ResetStream(editor, "x\ry\rz", 0, 5, Scintilla::EndOfLine::Cr);
+    editor->ModifyLines("\n", "$(N)");
+    Require(TestEditor::Text(editor) == "\nx1\r\ny2\r\nz3",
+            "a prefix LF joining an existing CR still numbers every original line");
     struct EolFixture {
         Scintilla::EndOfLine mode;
         const char* expected;

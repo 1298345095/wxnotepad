@@ -257,6 +257,21 @@ void CheckNativeWhitespaceEdits(EditorFrame* frame, const std::filesystem::path&
     check("x ");
     editor.Send(Undo);
     check("x   ");
+    for (auto mode : {AlignmentMode::Left, AlignmentMode::Right, AlignmentMode::Center, AlignmentMode::Justify,
+                      AlignmentMode::JustifyParagraph}) {
+        editor.Send(SelectAll);
+        Require(editor.AlignLines(mode) == AlignmentResult::Complete, "align the line with a native byte pair");
+        const std::string_view prefix = mode == AlignmentMode::Left     ? "x "
+                                        : mode == AlignmentMode::Right  ? "  x "
+                                        : mode == AlignmentMode::Center ? " x "
+                                                                        : "x   ";
+        check(prefix);
+        editor.Send(Undo);
+        check("x   ");
+        editor.Send(Redo);
+        check(prefix);
+        editor.Send(Undo);
+    }
 }
 #endif
 void SavedBytes(EditorFrame* frame) {
