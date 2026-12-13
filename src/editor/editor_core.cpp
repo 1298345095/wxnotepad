@@ -1173,7 +1173,41 @@ std::unique_ptr<core::CaseFolder> EditorControl::Core::CaseFolderForEncoding() c
 }
 
 namespace {
+NativeTextCopy MapNativeSelection(const NativeTextCopy& source, int command) {
+    // Keep sentence boundaries, word context and the original comparison
+    // through the first NUL across the whole selection. These mappings
+    // preserve the UTF-8 SUBSTITUTE control, including literal occurrences.
+    constexpr char substitute = '\x1a';
+    auto masked = source.bytes;
+    for (const auto range : source.raw)
+        std::fill(masked.begin() + range.start, masked.begin() + range.end, substitute);
+    NativeTextCopy result{MapCustomCase(masked, command), {}};
+    if (result.bytes == masked ||
+        std::ranges::count(result.bytes, substitute) != std::ranges::count(masked, substitute))
+        return source;
+
+    size_t input = 0;
+    size_t output = 0;
+    for (const auto range : source.raw) {
+        // Skip literal substitutes before this run in both strings.
+        while ((input = masked.find(substitute, input)) < static_cast<size_t>(range.start)) {
+            ++input;
+            output = result.bytes.find(substitute, output) + 1;
+        }
+        output = result.bytes.find(substitute, output);
+        const auto length = static_cast<size_t>(range.end - range.start);
+        if (result.bytes.compare(output, length, masked, input, length) != 0) return source;
+        result.bytes.replace(output, length, source.bytes, input, length);
+        result.raw.push_back({static_cast<intptr_t>(output), static_cast<intptr_t>(output + length)});
+        input += length;
+        output += length;
+    }
+    return result;
+}
+
 NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
+    if (command >= CustomCaseCommand::Sentence && command <= CustomCaseCommand::Katakana)
+        return MapNativeSelection(source, command);
     NativeTextCopy result;
     const auto appendMapped = [&](std::string_view part) {
         if (part.empty()) return;
@@ -1210,9 +1244,7 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping) {
     if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
     const auto command = std::to_underlying(mapping);
     const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
-    if (!letterCase && command != CustomCaseCommand::Invert &&
-        !(command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::UnescapeHtml))
-        return false;
+    if (!letterCase && !(command >= CustomCaseCommand::EscapeC && command <= CustomCaseCommand::Katakana)) return false;
 
     // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
     // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
