@@ -310,6 +310,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
+            sel.IsRectangular() && sel.Count() > 1 && DeleteColumn(message))
+            return 0;
+        if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
             sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1) {
             const auto& range = sel.RangeMain();
             const auto rows = LineSelectionRange(range.caret, range.anchor, true);
@@ -334,23 +337,6 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::Clear && DeletionMayJoinLines(message)) {
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
-            if (sel.selType == core::Selection::SelTypes::thin && sel.Count() > 1 && sel.Empty()) {
-                // Clear realizes virtual space before skipping the EOL. At
-                // column carets, only rows with a real character can change.
-                for (size_t i = 0; i < sel.Count(); ++i) {
-                    const auto caret = sel.Range(i).caret;
-                    const auto pos = caret.Position();
-                    if (!caret.VirtualSpace() && !pdoc->IsPositionInLineEnd(pos) &&
-                        !RangeContainsProtected(pos, pos + 1))
-                        DeleteCharacterAt(pos, false);
-                }
-                RepairJoinedLineEndings(window_, lines);
-                ThinRectangularRange();
-                ShowCaretAtCurrentPosition();
-                SetLastXChosen();
-                EnsureCaretVisible();
-                return 0;
-            }
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
             RepairJoinedLineEndings(window_, lines);
             return result;
@@ -869,6 +855,40 @@ void EditorControl::Core::Character(std::string_view text) {
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
+}
+
+bool EditorControl::Core::DeleteColumn(Message message) {
+    const bool carets = sel.Empty();
+    if (carets && (message != Message::Clear || sel.selType != core::Selection::SelTypes::thin)) return false;
+    if (pdoc->IsReadOnly()) return false;
+
+    const core::UndoGroup group(pdoc);
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto range = sel.Range(i);
+        auto start = range.Start().Position();
+        // Clear realizes virtual space before skipping the EOL. Only rows
+        // with a real character at the column caret can change.
+        if (carets && (range.caret.VirtualSpace() || pdoc->IsPositionInLineEnd(start))) continue;
+        const auto end = carets ? window_.Send(Message::PositionAfter, start) : range.End().Position();
+        if (end <= start || RangeContainsProtected(start, end)) continue;
+        // When clearing the entire row, finish the preceding CR first so
+        // the retained LF cannot disappear into it. Nonempty ranges move
+        // past the insertion automatically, empty carets stay before it.
+        if (start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n') {
+            if (!pdoc->InsertString(start, "\n")) return true;
+            if (carets) sel.Range(i) = core::SelectionRange(++start);
+        }
+        if (carets) DeleteCharacterAt(start, false);
+    }
+    if (!carets) {
+        ScintillaBase::WndProc(message, 0, 0);
+    } else {
+        ThinRectangularRange();
+        ShowCaretAtCurrentPosition();
+        SetLastXChosen();
+        EnsureCaretVisible();
+    }
+    return true;
 }
 
 bool EditorControl::Core::DeleteSelectedCaretLine() {

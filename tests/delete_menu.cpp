@@ -179,6 +179,32 @@ void RepeatedColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
     for (const bool reverse : {false, true}) {
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+            TestEditor::ResetStream(editor, "a\rb\nc\nTAIL");
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                    "deleting a whole column keeps the row between CR and LF");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\rb\nc\nTAIL" && editor->Send(SelectionIsRectangle) &&
+                        !editor->Send(CanUndo),
+                    "Undo restores the mixed endings and rectangle together");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                    "Redo retains each mixed-ending row");
+        }
+        TestEditor::ResetStream(editor, "Xa\rXb\nXc\nTAIL");
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 7 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 7);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "a\rb\nc\nTAIL", "first column deletion keeps the second column");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                "repeated column deletion also keeps the row between CR and LF");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rb\nc\nTAIL" && editor->Send(GetSelections) == 3,
+                "Undo restores the second column");
         TestEditor::ResetStream(editor, "abcX1\n\nx\nabcX2\nTAIL");
         editor->Send(SetRectangularSelectionAnchor, reverse ? 13 : 3);
         editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 13);
