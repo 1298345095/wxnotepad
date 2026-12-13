@@ -32,12 +32,13 @@ void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t care
     }
 }
 
-void RepairJoinedLineEndings(EditorControl& editor) {
+namespace {
+void AdjustSelections(EditorControl& editor, const auto& adjust) {
     using enum Scintilla::Message;
     if (editor.Send(SelectionIsRectangle)) {
         const auto anchor = editor.Send(GetRectangularSelectionAnchor);
         const auto caret = editor.Send(GetRectangularSelectionCaret);
-        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
+        const auto [fixedAnchor, fixedCaret] = adjust(anchor, caret);
         if (fixedAnchor != anchor) editor.Send(SetRectangularSelectionAnchor, fixedAnchor);
         if (fixedCaret != caret) editor.Send(SetRectangularSelectionCaret, fixedCaret);
         return;
@@ -46,10 +47,23 @@ void RepairJoinedLineEndings(EditorControl& editor) {
     for (intptr_t i = 0; i < count; ++i) {
         const auto anchor = editor.Send(GetSelectionNAnchor, i);
         const auto caret = editor.Send(GetSelectionNCaret, i);
-        const auto [fixedAnchor, fixedCaret] = OutsideJoinedLineEndings(editor, anchor, caret);
+        const auto [fixedAnchor, fixedCaret] = adjust(anchor, caret);
         if (fixedAnchor != anchor) editor.Send(SetSelectionNAnchor, i, fixedAnchor);
         if (fixedCaret != caret) editor.Send(SetSelectionNCaret, i, fixedCaret);
     }
+}
+} // namespace
+
+void RepairJoinedLineEndings(EditorControl& editor) {
+    AdjustSelections(editor,
+                     [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedLineEndings(editor, anchor, caret); });
+}
+
+void FixSelectionBoundaries(EditorControl& editor) {
+    AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
+        return std::pair{SnapToCharacterBoundary(editor, anchor, BoundaryDirection::Forward),
+                         SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward)};
+    });
 }
 
 // Original Edit.cpp::EditReplaceRange; callers retain their own no-change rules.

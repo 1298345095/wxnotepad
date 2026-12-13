@@ -78,6 +78,23 @@ void ReadOnlyConversions(EditorFrame* frame) {
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    Load(editor, "a\rb\rc");
+    editor->Send(SetSel, 2, 2);
+    editor->Send(AddSelection, 4, 4);
+    Convert(frame, "CRLF");
+    const auto checkStarts = [&] {
+        Require(NativeSearch::Text(editor) == "a\r\nb\r\nc" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 3 && editor->Send(GetSelectionNCaret, 0) == 3 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 6 && editor->Send(GetSelectionNCaret, 1) == 6,
+                "CRLF conversion keeps both carets at the starts of their lines");
+    };
+    checkStarts();
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "a\rb\rc" && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetSelectionNCaret, 1) == 4,
+            "undoing conversion restores both original carets");
+    editor->Send(Redo);
+    checkStarts();
     const std::string source = "中文\r\nsecond\nthird\rlast";
     Load(editor, source.c_str());
     Convert(frame, "LF");
