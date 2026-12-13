@@ -207,7 +207,8 @@ void OccurrenceMarking::MarkSelection(bool changed) {
             return;
         }
     }
-    auto text = editor_.SelectedBytes(std::nullopt, SelectionFormat::Text);
+    // Match the selected bytes directly. Clipboard text maps embedded NULs to spaces.
+    auto text = editor_.SelectedBytes(std::nullopt, SelectionFormat::Binary);
     if (text.empty()) {
         Clear();
         return;
