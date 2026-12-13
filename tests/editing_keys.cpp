@@ -11,6 +11,7 @@
 #include <print>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace {
 using Scintilla::Message;
@@ -245,6 +246,28 @@ void NativeClipboardKeys(EditorFrame* frame) {
     Reset(editor, "first\r\nsecond", 2);
     NativeKey(editor, 'X', "ctrl+shift+x", true, true);
     Require(Text(editor) == "second", "Ctrl+Shift+X cuts a whole original line");
+    editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    for (const auto command : {Message::Cut, Message::CutAllowLine, Message::LineCut}) {
+        Reset(editor, "a\rB\n\nq", 2);
+        editor->SelectLines();
+        if (command == Message::Cut)
+            editor->Cut();
+        else if (command == Message::LineCut)
+            editor->CutLine();
+        else
+            editor->Send(command);
+        Require(Text(editor) == "a\r\n\nq" && editor->Send(Message::GetCurrentPos) == 3,
+                "cutting a selected line preserves the following blank row and leaves the caret outside CRLF");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "a\rB\n\nq" && !editor->Send(Message::CanUndo) &&
+                    editor->Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines),
+                "one Undo restores the cut line selection");
+        editor->Send(Message::Redo);
+        Require(Text(editor) == "a\r\n\nq" && editor->Send(Message::GetCurrentPos) == 3,
+                "Redo restores the cut and the caret");
+        editor->Send(Message::Paste);
+        Require(Text(editor) == "a\r\nB\r\n\nq", "cut publishes the entire line with its separator");
+    }
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
 void TabEscapeAndParagraphKeys(EditorFrame* frame) {
