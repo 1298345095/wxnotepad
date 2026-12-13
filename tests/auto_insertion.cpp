@@ -3,7 +3,7 @@
 #include "native_search_helpers.h"
 #include "syntax/syntax_scheme.h"
 #include "document/document_session.h"
-#include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include <wx/wx.h>
 #include <wx/timer.h>
 #include <initializer_list>
@@ -41,6 +41,27 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+void CheckNativeEnclosure(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    const NativeByteRanges before{{1, 3}, {6, 8}};
+    EditorCoreObservation::SetNativeText(*editor, "AéB CéD", before);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 4, 0);
+    editor->Send(AddSelection, 9, 5);
+    Character(editor, '(');
+    const NativeByteRanges after{{2, 4}, {9, 11}};
+    if (NativeSearch::Text(editor) != "(AéB) (CéD)" || *editor->RawNativeBytes() != after)
+        throw std::runtime_error("typing parentheses retains the native bytes in both directed selections");
+    editor->Send(Undo);
+    if (NativeSearch::Text(editor) != "AéB CéD" || *editor->RawNativeBytes() != before || editor->Send(CanUndo))
+        throw std::runtime_error("Undo restores native bytes before typed enclosure");
+    editor->Send(Redo);
+    if (*editor->RawNativeBytes() != after) throw std::runtime_error("Redo retains native bytes in both enclosures");
+    editor->Send(SetSel, 0, 0);
+}
+
 void CheckBeforePaint(EditorControl* editor) {
     using enum Scintilla::Message;
     struct Scene {
@@ -97,7 +118,17 @@ private:
         try {
             using enum Scintilla::Message;
             auto* editor = frame_->Editor();
-            if (!next_) CheckBeforePaint(editor);
+            if (!next_) {
+                CheckBeforePaint(editor);
+                CheckNativeEnclosure(editor);
+#ifdef __WXMSW__
+                TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",
+                                                "\"a\xc2\x81z\"", [](EditorControl& control) {
+                                                    control.Send(SelectAll);
+                                                    Character(&control, '"');
+                                                });
+#endif
+            }
             const auto& item = AutoInsertionReference::cases[next_];
             std::println("case {:d} language={:d} ch={:d}", next_++,
                          static_cast<int>(std::to_underlying(item.language)), item.character);

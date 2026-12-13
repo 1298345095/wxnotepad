@@ -1,7 +1,7 @@
 #include "editor/editor_control.h"
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
-#include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include "file_command_driver.h"
 #include "native_paint_helpers.h"
 #include "native_focus_helpers.h"
@@ -782,6 +782,39 @@ void SelfDrags(wxFrame* frame, EditorControl* editor) {
                 !editor->HasCapture(),
             "cancelled native drag must preserve source text, selection, save point and release capture");
     std::puts("PASS: Ctrl copy, self-drop and cancelled drag");
+
+    const NativeByteRanges before{{2, 4}};
+    EditorCoreObservation::SetNativeText(*editor, "abé more", before);
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSavePoint);
+    for (const bool copy : {false, true}) {
+        editor->Send(Message::SetSel, 0, 4);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, 9), copy ? "ctrl" : "");
+        const auto after = copy ? NativeByteRanges{{2, 4}, {11, 13}} : NativeByteRanges{{7, 9}};
+        Require(Text(editor) == (copy ? "abé moreabé" : " moreabé") && *editor->RawNativeBytes() == after,
+                "native self-drag preserves the byte identity of moved or copied text");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "abé more" && *editor->RawNativeBytes() == before && !editor->Send(Message::CanUndo),
+                "one Undo restores the native drag source");
+        editor->Send(Message::Redo);
+        Require(*editor->RawNativeBytes() == after, "Redo restores native drag ranges");
+        editor->Send(Message::Undo);
+    }
+
+    const auto eol = editor->Send(Message::GetEOLMode);
+    editor->Send(Message::SetEOLMode, static_cast<uintptr_t>(Scintilla::EndOfLine::CrLf));
+    EditorCoreObservation::SetNativeText(*editor, "ab\nq\x{81}Z more", {{4, 5}});
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSel, 0, 6);
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 1), At(editor, 11));
+    Require(Text(editor) == " moreab\r\nq\x{81}Z" && *editor->RawNativeBytes() == NativeByteRanges{{10, 11}},
+            "a self-drop keeps malformed bytes and adjusts their offsets for converted line endings");
+    editor->Send(Message::Undo);
+    Require(Text(editor) == "ab\nq\x{81}Z more" && *editor->RawNativeBytes() == NativeByteRanges{{4, 5}},
+            "Undo restores the original line ending and malformed byte");
+    editor->Send(Message::SetEOLMode, eol);
 }
 void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
     using Scintilla::Message;

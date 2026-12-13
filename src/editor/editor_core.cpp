@@ -9,6 +9,7 @@
 #include "editor/latex_input.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/platform/utf8_scalar.h"
 #include "editor/platform/native_drawing_error.h"
 #include "editor/platform/print_surface.h"
 #include "editor/platform/clipboard.h"
@@ -1375,9 +1376,40 @@ bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point n
 #endif
 }
 
+NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
+    // A native text offer can replace malformed UTF-8. A self-drop still
+    // owns the original selection, including its raw byte offsets.
+    const bool internal = inDragDrop == DragDrop::dragging;
+    if (internal) value = drag.AsView();
+    auto text = core::Document::TransformLineEnds(value, pdoc->eolMode);
+    if (!internal || dragNativeRanges_.empty()) return {std::move(text), {}};
+    if (text == value) return {std::move(text), std::move(dragNativeRanges_)};
+
+    // Only the inserted line endings differ. Map each unchanged span once.
+    NativeByteRuns::OrderedCopy ranges(dragNativeRanges_);
+    size_t start = 0;
+    size_t destination = 0;
+    while (start < value.size()) {
+        const auto end = value.find_first_of("\r\n", start);
+        const auto length = (end == std::string_view::npos ? value.size() : end) - start;
+        if (length) ranges.Copy(start, destination, length);
+        if (end == std::string_view::npos) break;
+        destination += length + pdoc->EOLString().size();
+        start = end + (value.substr(end).starts_with("\r\n") ? 2 : 1);
+    }
+    return {std::move(text), std::move(ranges.output)};
+}
+
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
+    dragNativeRanges_ = SelectedNativeRanges();
+    auto offer = drag.AsView();
+    std::string repaired;
+    if (!core::UTF8IsValid(offer)) {
+        repaired = WindowsUtf8::ReplaceInvalid(offer);
+        offer = repaired;
+    }
     inDragDrop = DragDrop::dragging;
     dropWentOutside = true;
 #ifdef __WXGTK__
@@ -1385,10 +1417,10 @@ void EditorControl::Core::StartDrag() {
     // acknowledges asynchronous transfers. Retain native GTK ownership
     // through drag-end, including failed and cancelled drops.
     const wxWeakRef<EditorControl> source(&window_);
-    const auto result = gtkDragDrop_->Start(drag.AsView());
+    const auto result = gtkDragDrop_->Start(offer);
     if (!source) return;
 #else
-    wxTextDataObject data(wxString::FromUTF8(drag.Data(), drag.Length()));
+    wxTextDataObject data(wxString::FromUTF8(offer.data(), offer.size()));
     wxDropSource source(&window_);
     source.SetData(data);
     const auto result = source.DoDragDrop(wxDrag_DefaultMove);
@@ -1397,6 +1429,7 @@ void EditorControl::Core::StartDrag() {
     inDragDrop = DragDrop::none;
     ClearDropFeedback();
     drag.Clear();
+    dragNativeRanges_.clear();
 }
 
 bool EditorControl::Core::FineTickerRunning(TickReason reason) const noexcept {

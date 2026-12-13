@@ -110,6 +110,7 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
+    NativeByteRanges dragNativeRanges_;
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;
     void NotifyCaretMove() const noexcept override;
@@ -118,6 +119,7 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     void Copy(bool) const override;
+    NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
     Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
     void CopyToClipboard(const Scintilla::Internal::SelectionText& text) const override;
