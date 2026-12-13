@@ -180,6 +180,32 @@ void RepeatedColumnDeletion(EditorControl* editor) {
     TestEditor::UseFixedWidthFont(editor);
     const auto backspace = editor->Send(GetBackSpaceUnIndents);
     editor->SetIndentationWidths(8, 4);
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut}) {
+            TestEditor::ResetStream(editor, "012345A\n\tXYZ\n012345B");
+            const auto bottom = editor->Send(PositionFromLine, 2) + 6;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 2);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 2 : bottom);
+            Require(editor->Send(GetSelectionNStart, 1) == 8 && editor->Send(GetSelectionNEnd, 1) == 9,
+                    "the selected column spans only the tab in the middle row");
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "01A\nXYZ\n01B" && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 4,
+                        "the middle caret stays at the start of the deleted tab");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "012345A\n\tXYZ\n012345B" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : 2),
+                    "Undo restores the selected column across the tab");
+            editor->Send(Redo);
+            check();
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "01\nYZ\n01",
+                    "the next Delete removes the character adjacent to each cleared range");
+        }
+    }
     for (const int policy : {2, 1}) {
         editor->Send(SetBackSpaceUnIndents, policy);
         TestEditor::ResetStream(editor, "abcd\r    \n1234\nTAIL");

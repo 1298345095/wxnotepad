@@ -930,22 +930,22 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         }
         if (forward) DeleteCharacterAt(start, false);
     }
-    if (message == Message::Cut) {
-        // PrepareCut already published the original column.
-        ClearSelection();
-    } else if (!carets) {
-        ScintillaBase::WndProc(message, 0, 0);
-    } else if (!forward) {
+    if (!forward) {
         {
-            // Backspace in a rectangle never crosses a line start. Run
-            // the same unindent logic without snapping to the first row
-            // when a tab has a different width on another row.
+            // Keep the actual start of each cleared range until we can
+            // check whether a single column still represents every caret.
             auto& mode = sel.selType;
             wxON_BLOCK_EXIT_SET(mode, mode);
             wxON_BLOCK_EXIT_SET(additionalSelectionTyping, additionalSelectionTyping);
             mode = core::Selection::SelTypes::stream;
             additionalSelectionTyping = true;
-            ScintillaBase::WndProc(Message::DeleteBackNotLine, 0, 0);
+            if (message == Message::Cut) {
+                // PrepareCut already published the original column.
+                ClearSelection(true);
+            } else {
+                // Rectangular Backspace never crosses a line start.
+                ScintillaBase::WndProc(carets ? Message::DeleteBackNotLine : message, 0, 0);
+            }
         }
         SyncColumnCarets();
     } else {
