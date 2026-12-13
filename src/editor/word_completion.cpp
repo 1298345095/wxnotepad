@@ -6,6 +6,7 @@
 #include "editor/completion_keywords.h"
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
+#include "editor/native_byte_runs.h"
 #include "editor/completion_styles.h"
 #include <ScintillaTypes.h>
 #include <ILexer.h>
@@ -402,9 +403,12 @@ class Collector final {
         if (ch >= 0x80 || iStartWordPos <= iLineStartPos) return;
         const Sci_Position before = Call(Message::PositionBefore, iStartWordPos);
         if (before + 1 != iStartWordPos) return;
+        // A native trail byte can look like a LaTeX or emoji command prefix.
+        const auto raw = editor_.RawNativeBytes();
+        if (NativeByteRuns::Contains(*raw, before)) return;
         chPrev = CharacterAt(before);
         if (const Sci_Position before2 = Call(Message::PositionBefore, before);
-            before2 >= iLineStartPos && before2 + 1 == before)
+            before2 >= iLineStartPos && before2 + 1 == before && !NativeByteRuns::Contains(*raw, before2))
             chPrev2 = CharacterAt(before2);
         // Word after an escape character or format specifier.
         if (chPrev == '%' || (chPrev == definition_.original.escapeCharacterStart &&

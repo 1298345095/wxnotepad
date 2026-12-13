@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "file_helpers.h"
 #include "native_completion_helpers.h"
+#include "native_transform_helpers.h"
 #include "syntax_menu_helpers.h"
 #include "settings/settings_store.h"
 #include <cstring>
@@ -134,6 +135,39 @@ void CheckWithoutPopup(EditorFrame* frame) {
     editor->SetCompletionSettings(saved);
 }
 
+void CheckNativeBackslash(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    // The backslash is the trail of a GBK character inserted by a hex replacement.
+    const std::string pair = "\x81\\";
+    const NativeByteRanges raw{{0, 2}};
+    const auto prepare = [&](const std::string& input) {
+        editor->Send(AutoCCancel);
+        EditorCoreObservation::SetNativeText(*editor, input, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, input.size(), static_cast<intptr_t>(input.size()));
+    };
+    prepare(pair + "i");
+    Character(frame, 'n');
+    const bool popup = editor->Send(AutoCActive);
+    editor->Send(AutoCCancel);
+    prepare(pair + "alpha");
+    ::Tab(frame);
+    const bool intact = TestEditor::Text(editor) == pair + "alpha\t" && *editor->RawNativeBytes() == raw;
+    if (popup || !intact) std::println(stderr, "GBK trail: popup={}, intact={}", popup, intact);
+    Require(!popup && intact, "a native backslash trail neither starts LaTeX completion nor gets replaced on Tab");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == pair + "alpha" && *editor->RawNativeBytes() == raw && !editor->Send(GetModify),
+            "Undo removes just the ordinary Tab");
+    prepare(pair + "\\alpha");
+    ::Tab(frame);
+    Require(TestEditor::Text(editor) == pair + "α" && *editor->RawNativeBytes() == raw,
+            "a literal backslash after a GBK character still starts a command");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == pair + "\\alpha" && *editor->RawNativeBytes() == raw,
+            "Undo restores the literal command after a GBK character");
+}
 void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();
     Reset(editor, "selected command", 16);
@@ -185,6 +219,7 @@ public:
                 Toggle(frame, id, true);
                 Check(frame, true);
                 CheckWithoutPopup(frame);
+                CheckNativeBackslash(frame);
                 Require(TestFiles::Bytes(config) == OriginalSettings,
                         "opening Settings and toggling input do not write configuration");
                 Reset(frame->Editor(), "\\i", 2);

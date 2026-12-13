@@ -2,6 +2,7 @@
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/editor_control.h"
 #include "editor/latex_input.h"
+#include "editor/native_byte_runs.h"
 #include "editor/platform/core_headers.h"
 #include <LaTeXInput.h>
 #include <array>
@@ -27,7 +28,8 @@ bool CompleteLatex(EditorControl& editor) {
         --ptr;
         *ptr = ch;
     } while (position >= 0 && ptr != buffer.data());
-    if (ch != '\\') return false;
+    // The original DBCS check excludes a backslash that is a trail byte.
+    if (ch != '\\' || NativeByteRuns::Contains(*editor.RawNativeBytes(), position)) return false;
     const auto length = buffer.data() + buffer.size() - 1 - ptr;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;
