@@ -305,11 +305,14 @@ bool FindReplaceDialog::HandleSearchKey(const wxKeyEvent& event) {
     return true;
 }
 
+void FindReplaceDialog::ClearReplacementResult() {
+    replacementResult_->SetLabel({});
+    replacementResultRevision_.reset();
+}
+
 void FindReplaceDialog::UpdateSearchResults() {
-    if (replacementResultRevision_ && *replacementResultRevision_ != editor_.DocumentRevision()) {
-        replacementResult_->SetLabel({});
-        replacementResultRevision_.reset();
-    }
+    if (replacementResultRevision_ && *replacementResultRevision_ != editor_.DocumentRevision())
+        ClearReplacementResult();
     if (const auto count = search_.MatchCount(); count.has_value()) {
         UpdateFindAllCount(*count);
     } else if (!findAllErrorRevision_.has_value() || *findAllErrorRevision_ != editor_.DocumentRevision()) {
@@ -320,7 +323,7 @@ void FindReplaceDialog::UpdateSearchResults() {
 
 void FindReplaceDialog::FindAll(bool selectAll) {
     if (query_->IsEmpty()) return;
-    ConfigureSearch();
+    ConfigureSearch(Submission::FindAll);
     CloseAfterAction();
     const auto result = search_.FindAll(selectAll);
     const bool failed = result.status == FindStatus::InvalidPattern || result.status == FindStatus::Failed;
@@ -434,7 +437,7 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
     return selected;
 }
 
-void FindReplaceDialog::ConfigureSearch() {
+void FindReplaceDialog::ConfigureSearch(Submission action) {
     auto request = search_.Request();
     request.query = query_->GetValue();
     if (replace_) request.replacement = replacement_->GetValue();
@@ -447,6 +450,13 @@ void FindReplaceDialog::ConfigureSearch() {
     request.wrapAround = wrapAround_->GetValue();
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
     (replace_ ? request.closeAfterReplace : request.closeAfterFind) = closeAfterAction_->GetValue();
+    // A failed search may never move the selection. Retire the old
+    // highlights on submission, while Find All manages its own bookmarks.
+    const auto& previous = search_.Request();
+    if (request.query != previous.query || request.options != previous.options) {
+        if (action != Submission::FindAll && search_.MatchCount()) editor_.Occurrences().Clear();
+        if (action != Submission::ReplaceAll) ClearReplacementResult();
+    }
     search_.Configure(std::move(request));
     search_.Remember(replace_, seededTransform_.has_value());
     seededTransform_.reset();
@@ -486,24 +496,24 @@ void FindReplaceDialog::FindSelection(SearchDirection direction) {
 
 void FindReplaceDialog::Find(SearchDirection direction, bool extendSelection, FindOrigin origin) {
     if (query_->IsEmpty()) return;
-    ConfigureSearch();
+    ConfigureSearch(Submission::Single);
     // Original IDOK remains open in Replace even with Shift held, while
     // IDACC_SELTONEXT closes. Extension and the action's origin are independent.
     CloseAfterAction(direction == SearchDirection::Forward && origin == FindOrigin::Standard);
     reportFind_(search_.Find(direction, extendSelection));
 }
 
-bool FindReplaceDialog::PrepareReplacement() {
+bool FindReplaceDialog::PrepareReplacement(Submission action) {
     // Accelerators can bypass the disabled buttons. Check before committing
     // the draft or applying the close-after-replace preference.
     if (!replace_ || query_->IsEmpty() || editor_.Send(Scintilla::Message::GetReadOnly)) return false;
-    ConfigureSearch();
+    ConfigureSearch(action);
     CloseAfterAction();
     return true;
 }
 
 void FindReplaceDialog::ReplaceOne() {
-    if (!PrepareReplacement()) return;
+    if (!PrepareReplacement(Submission::Single)) return;
     const auto result = search_.ReplaceNext();
     if (result.editFailed)
         ShowReplacementFailure(IsShown() ? this : GetParent());
@@ -513,15 +523,14 @@ void FindReplaceDialog::ReplaceOne() {
 
 void FindReplaceDialog::ReplaceAll(bool inSelection) {
     using enum ReplaceAllStatus;
-    if (!PrepareReplacement()) return;
+    if (!PrepareReplacement(Submission::ReplaceAll)) return;
     const auto result = inSelection ? search_.ReplaceInSelection() : search_.ReplaceAll();
     if (result.status == RectangularSelection) {
         ShowReplaceSelectionWarning(IsShown() ? this : GetParent());
         return;
     }
     if (result.status == EditFailed) {
-        replacementResult_->SetLabel({});
-        replacementResultRevision_.reset();
+        ClearReplacementResult();
         ShowReplacementFailure(IsShown() ? this : GetParent());
         return;
     }

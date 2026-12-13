@@ -174,6 +174,16 @@ public:
                 run();
                 Require((editor->Send(Message::MarkerGet, 0) & 1) && (editor->Send(Message::MarkerGet, 1) & 1),
                         "Find All bookmarks each matched line");
+                Toggle(regex, true);
+                query->SetValue("[");
+                Require(marked(0) && result->GetLabel() == "3 matches", "draft edits keep the submitted results");
+                Click(query->GetParent(), wxID_FORWARD);
+                NativePaint::Complete(editor);
+                Require(!marked(0) && result->GetLabel().empty() && (editor->Send(Message::MarkerGet, 0) & 1),
+                        "a failed Find Next clears the old query's count and marks but keeps bookmarks");
+                Toggle(regex, false);
+                query->SetValue("one");
+                run();
                 query->SetValue("one ");
                 Require(marked(0) && result->GetLabel() == "3 matches",
                         "editing the query retains submitted Find All state until a dialog action");
