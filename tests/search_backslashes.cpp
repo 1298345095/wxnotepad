@@ -303,6 +303,19 @@ void CheckHistoryEscapes(EditorControl& editor) {
 
     for (bool boost : {true, false}) {
         const SearchOptions options{.regularExpression = true, .boostRegex = boost};
+        for (size_t slashes = 1; slashes <= 4; ++slashes) {
+            const auto pattern = "a" + std::string(slashes, '\\') + "\tb";
+            const auto value = "a" + std::string(slashes / 2, '\\') + "\tb";
+            Load(editor, value);
+            search.Configure({wxString::FromUTF8(pattern), "", options, false});
+            Require(search.Find(SearchDirection::Forward).status == FindStatus::Found,
+                    "a backslash can quote a literal tab in a regex");
+            search.Remember(false);
+            editor.Send(Message::SetSel, 0, 0);
+            search.Configure({search.RecentFind().front(), "", options, false});
+            Require(search.Find(SearchDirection::Forward).status == FindStatus::Found,
+                    "recalling a regex with a quoted tab keeps the same number of literal backslashes");
+        }
         for (const char control : {'\b', '\v'}) {
             const std::string value(1, control);
             Load(editor, "a\n" + value + "b" + value);

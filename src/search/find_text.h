@@ -21,9 +21,14 @@ inline EscapedFindText EscapeFindText(const wxString& input, FindEscapeOptions o
     bool unpairedSlash = false;
     for (const auto value : text) {
         const auto ch = value.GetValue();
-        // Submitted expressions already contain escapes. Only an
-        // odd trailing slash would swallow the escape for a following control.
-        if (unpairedSlash && (ch < ' ' || ch == 0x7f)) result.text += '\\';
+        // A regex consumes an odd slash quoting the control. The backslash
+        // transformer and replacement formatter retain it as a literal.
+        if (unpairedSlash && (ch < ' ' || ch == 0x7f)) {
+            if (options.regexPattern)
+                result.text.RemoveLast();
+            else
+                result.text += '\\';
+        }
         unpairedSlash = options.preserveEscapes && ch == '\\' && !unpairedSlash;
         // In Boost patterns \b is a word boundary and \v matches vertical whitespace.
         const bool useHex = options.regexPattern && (ch == '\b' || ch == '\v');
