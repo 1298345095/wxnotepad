@@ -3,6 +3,7 @@
 #include "search/find_text.h"
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
@@ -584,7 +585,7 @@ ReplaceAllResult SearchSession::ReplaceAll() {
 }
 
 ReplaceAllResult SearchSession::ReplaceInSelection(SelectionRepair repair) {
-    if (editor_.Send(Scintilla::Message::SelectionIsRectangle)) return {ReplaceAllStatus::RectangularSelection};
+    if (IsRectangularSelection(editor_)) return {ReplaceAllStatus::RectangularSelection};
     return ReplaceRange(true, repair);
 }
 

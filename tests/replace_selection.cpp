@@ -223,6 +223,16 @@ public:
                 editor->Send(SetSelectionMode,
                              static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream)));
                 std::puts("PASS: native rectangular-selection warning without edits");
+                RectangleWarning thinWarning;
+                TestEditor::RequireThinRectangleUnchanged(
+                    editor,
+                    [&] {
+                        query->SetValue("A");
+                        replacement->SetValue("updated");
+                        NativeSearch::Click(dialog, button->GetId());
+                    },
+                    "In Selection must not replace text between rectangular carets");
+                Require(thinWarning.observed, "In Selection warns after clearing a column");
 
                 const auto path = TestFiles::TemporaryDirectory() /
                                   ("wxnotepad-selection-" + std::to_string(wxGetProcessId()) + ".txt");
