@@ -70,7 +70,13 @@ public:
                             "Open applies indentation without changing loaded bytes or history");
                 };
                 open("width-only.txt", "# tab-width: 7\nplain\n", 7, 7, false);
+                open("zero-indent.txt", "# c-basic-offset: 0\nplain\n", 4, 0, false);
+                TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
+                Check(frame->Editor(), 2, 0, true);
+                TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+                Check(frame->Editor(), 4, 0, false);
                 open("indent-only.txt", "# c-basic-offset: 3\nplain\n", 3, 3, false);
+                open("negative-indent.txt", "# c-basic-indent: -2\nplain\n", 4, 0, false);
                 open("clamped.txt", "# tab-width: 999; c-basic-indent: -5; indent-tabs-mode: nil\n", 256, 0, true);
                 open("grammar.txt", "# atab-width: 9; tab-width = '6'; x-basic-indent: 2; indent-tabs-mode = false\n",
                      6, 2, true);
