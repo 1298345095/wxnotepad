@@ -156,6 +156,40 @@ void MultipleSelections(EditorFrame* frame) {
     }
     editor->Send(SetMultipleSelection, multiple);
 }
+void WholeLineSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const bool upwards : {true, false}) {
+        for (const bool blank : {false, true}) {
+            const auto before = blank ? "A\nBB\n\nD\nE" : "A\nBB\nCC\nD\nE";
+            const auto after =
+                upwards ? (blank ? "BB\n\nA\nD\nE" : "BB\nCC\nA\nD\nE") : (blank ? "A\nD\nBB\n\nE" : "A\nD\nBB\nCC\nE");
+            const auto last = blank ? 5 : 6;
+            TestEditor::ResetStream(editor, before, upwards ? last : 3, upwards ? 3 : last, Scintilla::EndOfLine::Lf);
+            editor->Send(SetSelectionMode, lines);
+            const auto anchor = editor->Send(GetAnchor);
+            const auto caret = editor->Send(GetCurrentPos);
+            Menu(frame, upwards ? "Move Up" : "Move Down");
+            Require(NativeSearch::Text(editor) == after, "whole-line movement retains the next unselected line");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && editor->Send(GetSelectionMode) == lines &&
+                        editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret,
+                    "undo restores the directed whole-line selection");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "redo retains the neighboring line");
+        }
+    }
+    TestEditor::ResetStream(editor, "A\nBB\n", 2, 5, Scintilla::EndOfLine::Lf);
+    editor->Send(SetSelectionMode, lines);
+    Menu(frame, "Move Up");
+    Require(NativeSearch::Text(editor) == "BB\n\nA", "an explicitly selected empty final line moves with the block");
+    TestEditor::RequireSelection(editor, 0, 4, "the moved block includes the blank line");
+    editor->Send(Undo);
+    Require(NativeSearch::Text(editor) == "A\nBB\n" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelectionMode) == lines,
+            "moving an empty final line with a block is a single undo action");
+}
 void NestedMove(EditorControl* editor) {
     using enum Scintilla::Message;
     Reset(editor, "A\nBB\nlast", 4, 2);
@@ -297,6 +331,7 @@ public:
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
                 MultipleSelections(frame);
+                WholeLineSelection(frame);
                 MoveAtEnd(editor);
                 NestedMove(editor);
                 NoOps(frame);

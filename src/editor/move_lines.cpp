@@ -76,9 +76,10 @@ void EditorControl::MoveLines(bool upwards) {
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const bool singleLine = caretLine == anchorLine;
+    const bool wholeLines = Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines);
     auto first = std::min(caretLine, anchorLine);
     auto last = std::max(caretLine, anchorLine);
-    if (!singleLine && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
+    if (!singleLine && !wholeLines && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
     const CommandUndoGroup group(*core_);
@@ -91,15 +92,28 @@ void EditorControl::MoveLines(bool upwards) {
         SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
-        // MoveSelectedLines copies only the main block, but its ClearSelection
-        // deletes every active range. Keep the full selection in the undo group.
-        if (Send(Message::GetSelections) > 1 && !Send(Message::SelectionIsRectangle))
+        const bool finalBlank = wholeLines && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
+        // Line mode would expand the core's exclusive end to include the
+        // following line. Select the exact block once, including empty lines.
+        if (wholeLines) {
+            Send(Message::SetSel, Send(Message::PositionFromLine, first), Send(Message::PositionFromLine, last + 1));
+        } else if (Send(Message::GetSelections) > 1 && !Send(Message::SelectionIsRectangle)) {
+            // ClearSelection would delete all ranges while copying only the main block.
             Send(Message::SetSel, anchor, caret);
+        }
         auto& mode = core_->pdoc->eolMode;
         wxON_BLOCK_EXIT_SET(mode, mode);
-        if (!PrepareLineMove(*this, first, last, upwards, mode)) return;
+        // An empty final line has no bytes to include in the stream range.
+        // Move the preceding part first, then swap the final two lines.
+        if (!PrepareLineMove(*this, first, finalBlank ? last - 1 : last, upwards, mode)) return;
         if (upwards) {
+            if (finalBlank) Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
             Send(Message::MoveSelectedLinesUp);
+            if (finalBlank && !Send(Message::GetReadOnly)) {
+                if (Send(Message::GetStatus) != std::to_underlying(Scintilla::Status::Ok)) return;
+                Send(Message::GotoLine, last);
+                Send(Message::LineTranspose);
+            }
             --first;
         } else {
             Send(Message::MoveSelectedLinesDown);
