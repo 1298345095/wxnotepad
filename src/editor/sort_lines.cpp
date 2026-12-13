@@ -185,8 +185,8 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
-void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, intptr_t caretLine,
-                          intptr_t anchorLine, intptr_t caretColumn, intptr_t anchorColumn, size_t eolLength) {
+void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, bool backwards,
+                          SelectionColumns columns, size_t eolLength) {
     using enum Scintilla::Message;
     const auto targetStart = editor.Send(GetTargetStart);
     auto targetEnd = editor.Send(GetTargetEnd);
@@ -200,10 +200,10 @@ void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode select
     targetEnd -= static_cast<intptr_t>(eolLength);
     const auto firstLine = editor.Send(LineFromPosition, targetStart);
     const auto lastLine = editor.Send(LineFromPosition, targetEnd);
-    const auto caret = editor.Send(FindColumn, anchorLine > caretLine ? firstLine : lastLine, caretColumn);
-    const auto anchor = editor.Send(FindColumn, anchorLine > caretLine ? lastLine : firstLine, anchorColumn);
+    const auto caret = editor.Send(FindColumn, backwards ? firstLine : lastLine, columns.caret);
+    const auto anchor = editor.Send(FindColumn, backwards ? lastLine : firstLine, columns.anchor);
     if (caret != anchor) {
-        RestoreRectangle(editor, selectionMode, anchor, caret);
+        RestoreRectangle(editor, selectionMode, anchor, caret, columns.emptyRowSpace);
     } else if (selectionMode == Scintilla::SelectionMode::Thin) {
         // A single surviving row still has a column caret.
         editor.Send(SetSel, caret, caret);
@@ -230,10 +230,7 @@ void EditorControl::SortLines(unsigned options) {
     const bool rectangular = IsRectangularSelection(selectionMode);
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
-    auto caretColumn = Send(Message::GetColumn, caret, caretLine);
-    auto anchorColumn = Send(Message::GetColumn, anchor, anchorLine);
-    if (selectionMode == Scintilla::SelectionMode::Thin)
-        anchorColumn = caretColumn = std::max(anchorColumn, caretColumn);
+    const auto columns = GetSelectionColumns(*this, selectionMode, anchor, caret);
     const auto firstLine = std::min(caretLine, anchorLine);
     auto lastLine = std::max(caretLine, anchorLine);
     if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
@@ -243,7 +240,7 @@ void EditorControl::SortLines(unsigned options) {
     if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
     const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
-    const auto column = rectangular ? std::min(caretColumn, anchorColumn) : caretColumn;
+    const auto column = rectangular ? std::min(columns.caret, columns.anchor) : columns.caret;
     const auto raw = RawNativeBytes();
     std::vector<SortLine> lines;
     lines.reserve(static_cast<size_t>(lastLine - firstLine + 1));
@@ -286,6 +283,6 @@ void EditorControl::SortLines(unsigned options) {
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
         const auto trailingBytes = unterminated && selectionMode == Scintilla::SelectionMode::Thin ? 0 : eol.size();
-        RestoreSortRectangle(*this, selectionMode, caretLine, anchorLine, caretColumn, anchorColumn, trailingBytes);
+        RestoreSortRectangle(*this, selectionMode, anchorLine > caretLine, columns, trailingBytes);
     }
 }
