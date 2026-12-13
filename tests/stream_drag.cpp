@@ -782,7 +782,9 @@ void SelfDrags(wxFrame* frame, EditorControl* editor) {
                 !editor->HasCapture(),
             "cancelled native drag must preserve source text, selection, save point and release capture");
     std::puts("PASS: Ctrl copy, self-drop and cancelled drag");
-
+}
+void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
+    using Scintilla::Message;
     const NativeByteRanges before{{2, 4}};
     EditorCoreObservation::SetNativeText(*editor, "abé more", before);
     editor->Send(Message::EmptyUndoBuffer);
@@ -1216,9 +1218,13 @@ private:
         auto run = [this, frame, editor, peer](bool ready) {
             try {
                 Require(ready, "owned drag surface must be ready for native input");
+                // Keep the cancelled self-drag immediately before the peer's
+                // read-only drop. On Wayland a preceding successful move can
+                // still report its action during the rejection handshake.
                 SelfDrags(frame, editor);
                 IncomingPeerDrags(frame, editor, peer);
                 OutgoingPeerDrags(frame, editor, peer);
+                NativeByteDrags(frame, editor);
                 DragScrollCancellation(frame, editor);
                 IndependentProcessDrags(frame, editor);
             } catch (const std::exception& error) {
