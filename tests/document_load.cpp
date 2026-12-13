@@ -1,6 +1,7 @@
 #include "document_load.h"
 #include "completion_allocation_fault.h"
 #include "document/document_session.h"
+#include "document/file_blocks.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
 #include <wx/utils.h>
@@ -95,6 +96,34 @@ void ParentAfterLink(EditorControl& editor) {
     Require(opened && saved && reloaded && rejected, "resolve a parent only after traversing the preceding directory");
 }
 #endif
+
+void LargeFileTransfers(EditorControl& editor) {
+    constexpr size_t block = DocumentFiles::FileBlockBytes;
+    if constexpr (sizeof(size_t) > 4) {
+        // Exercise transfer accounting past the 32-bit limit without a multi-GB fixture.
+        constexpr auto length = (uint64_t{1} << 32) + 17;
+        size_t next = 0;
+        const auto complete = DocumentFiles::TransferFileBlocks(length, [&](size_t offset, size_t count) {
+            if (offset != next || !count || count > block) return false;
+            next += count;
+            return true;
+        });
+        Require(complete && next == length, "all transfer offsets and the final partial block fit a large file");
+    }
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "blocks.txt";
+    std::string text(block * 2 + 17, 'x');
+    for (size_t index = 79; index < text.size(); index += 80)
+        text[index] = '\n';
+    text.replace(block - 1, 3, "文");
+    text.replace(block * 2 - 1, 2, "\r\n");
+    DocumentSession document(editor);
+    OpenFixture(document, path, text);
+    Require(Text(editor) == text, "read through UTF-8 and CRLF block boundaries and the last partial block");
+    Append(editor, "!");
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == text + "!",
+            "save every byte across multiple blocks");
+}
 
 void DocumentBufferFailures(EditorControl& editor) {
     using enum Scintilla::Message;
@@ -473,6 +502,7 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
 #ifndef __WXMSW__
     ParentAfterLink(editor);
 #endif
+    LargeFileTransfers(editor);
     DocumentBufferFailures(editor);
     RelativeSaveDestinations(editor);
     PathlessIntents(editor);

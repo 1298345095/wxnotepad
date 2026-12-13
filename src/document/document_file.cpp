@@ -1,4 +1,5 @@
 #include "document/document_file.h"
+#include "document/file_blocks.h"
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -212,7 +213,10 @@ wxString WriteSafely(const wxString& destination, std::string_view bytes, Pendin
     // through a displaced handle or leave an unexpected tail in the saved bytes.
     if (!temporary.OwnedVersion()) return _("Could not open the destination for writing.");
     temporary.expectedSize.reset();
-    if (temporary.file.Write(bytes.data(), bytes.size()) != bytes.size() || !temporary.file.Flush())
+    const bool written = DocumentFiles::TransferFileBlocks(bytes.size(), [&](size_t offset, size_t count) {
+        return temporary.file.Write(bytes.data() + offset, count) == count;
+    });
+    if (!written || !temporary.file.Flush())
         return _("Could not write the complete file. Check free space and access permissions.");
 #ifndef __WXMSW__
     if (struct stat existing{}; ::lstat(destination.utf8_str(), &existing) == 0) {

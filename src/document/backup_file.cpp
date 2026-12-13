@@ -1,4 +1,5 @@
 #include "document/backup_file.h"
+#include "document/file_blocks.h"
 #include "editor/platform/native_encoding.h"
 #include <wx/datetime.h>
 #include <wx/file.h>
@@ -67,7 +68,7 @@ struct BackupCreation {
     OpenFailure failure = OpenFailure::None;
 };
 
-BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
+BackupCreation CreateBackup(const wxString& path, std::string_view bytes, std::string_view header = {}) {
 #ifdef __WXMSW__
     const auto file = CreateFileW(path.wc_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                   nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
@@ -78,19 +79,29 @@ BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
             error == ERROR_FILENAME_EXCED_RANGE || wxFileName(path).GetFullName().size() > MaximumComponentUnits;
         return {std::nullopt, tooLong ? OpenFailure::NameTooLong : OpenFailure::Other};
     }
-    DWORD written = 0;
-    const bool complete = bytes.size() <= MAXDWORD &&
-                          WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
-                          written == bytes.size();
-    // CREATE_NEW denies delete sharing until close. Capture the identity
-    // while the name is reserved, then read the final last-write timestamp.
-    const auto writtenVersion = DocumentFiles::ReadEntryVersion(path);
-    CloseHandle(file);
 #else
     wxFile file;
     if (!file.Create(path, false))
         return {std::nullopt, file.GetLastError() == ENAMETOOLONG ? OpenFailure::NameTooLong : OpenFailure::Other};
-    const bool written = file.Write(bytes.data(), bytes.size()) == bytes.size();
+#endif
+    const auto write = [&](std::string_view part) {
+        return DocumentFiles::TransferFileBlocks(part.size(), [&](size_t offset, size_t count) {
+#ifdef __WXMSW__
+            DWORD transferred = 0;
+            return WriteFile(file, part.data() + offset, static_cast<DWORD>(count), &transferred, nullptr) &&
+                   transferred == count;
+#else
+            return file.Write(part.data() + offset, count) == count;
+#endif
+        });
+    };
+    const bool written = write(header) && write(bytes);
+#ifdef __WXMSW__
+    // CREATE_NEW denies delete sharing until close. Capture the identity
+    // while the name is reserved, then read the final last-write timestamp.
+    const auto writtenVersion = DocumentFiles::ReadEntryVersion(path);
+    const bool complete = CloseHandle(file) && written;
+#else
     const auto writtenVersion = DocumentFiles::ReadVersion(file);
     const bool complete = file.Close() && written;
 #endif
@@ -107,7 +118,7 @@ BackupCreation CreateBackup(const wxString& path, std::string_view bytes) {
         wxRemoveFile(path);
         return {};
     }
-    if (current->size != bytes.size()) return {};
+    if (current->size != header.size() + bytes.size()) return {};
     return {DocumentBackups::CreatedBackup{path, *current}};
 }
 
@@ -132,10 +143,9 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
     wxFileName::Mkdir(directory, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
     const auto backup = wxFileName(directory, wxFileName(sibling).GetFullName()).GetFullPath();
     if (untitled) return CreateBackup(backup, bytes).backup;
-    auto output = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);
-    output += BackupMetadataEnding(lineEnding);
-    output += bytes;
-    const auto result = CreateBackup(backup, output);
+    auto header = NativeBytesFromRanges(("AutoSave for " + source).utf8_string(), 0, {}, bufferCodePage);
+    header += BackupMetadataEnding(lineEnding);
+    const auto result = CreateBackup(backup, bytes, header);
     if (result.failure != OpenFailure::NameTooLong) return result.backup;
 
     // Repeating the extension can overflow a single filename even in the
@@ -147,7 +157,7 @@ std::optional<CreatedBackup> Write(const wxString& source, std::string_view byte
         prefix += character;
     }
     const auto compact = wxFileName(directory, prefix + " " + BackupPath("Recovery", true)).GetFullPath();
-    return CreateBackup(compact, output).backup;
+    return CreateBackup(compact, bytes, header).backup;
 }
 
 } // namespace DocumentBackups

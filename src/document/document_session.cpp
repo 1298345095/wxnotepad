@@ -1,6 +1,7 @@
 #include "document/document_session.h"
 #include "document/backup_file.h"
 #include "document/document_file.h"
+#include "document/file_blocks.h"
 #include <utility>
 #include "editor/editor_control.h"
 #include "editor/editor_ids.h"
@@ -216,12 +217,14 @@ ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decodin
     // decision. Keep the identity of the file supplying these bytes.
     const auto version = DocumentFiles::ReadVersion(file);
     const auto length = file.Length();
-    if (length < 0) return std::unexpected(_("Could not determine the file size."));
+    if (!std::in_range<size_t>(length)) return std::unexpected(_("Could not determine the file size."));
     LoadedDocument loaded;
     auto& bytes = loaded.text;
     bytes.assign(static_cast<size_t>(length), '\0');
-    if (file.Read(bytes.data(), bytes.size()) != length || !file.Close())
-        return std::unexpected(_("Could not read the complete file."));
+    const bool complete = DocumentFiles::TransferFileBlocks(bytes.size(), [&](size_t offset, size_t count) {
+        return file.Read(bytes.data() + offset, count) == static_cast<wxFileOffset>(count);
+    });
+    if (!complete || !file.Close()) return std::unexpected(_("Could not read the complete file."));
     std::optional<FileEncoding> encoding;
     const auto* sourceEncoding = std::get_if<EncodingChoice>(&decoding);
     if (sourceEncoding)

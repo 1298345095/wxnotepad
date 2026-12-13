@@ -1,6 +1,8 @@
 #include "diagnostics/print.h"
+#include "completion_allocation_fault.h"
 #include "app/editor_frame.h"
 #include "document/backup_file.h"
+#include "document/file_blocks.h"
 #include "document/backup_schedule.h"
 #include "editor/editor_control.h"
 #include "editor_test_helpers.h"
@@ -448,11 +450,11 @@ void BackupKeepsWatcher(EditorFrame& frame) {
 #ifndef __WXMSW__
 class ShortWriteLimit {
 public:
-    ShortWriteLimit() {
+    explicit ShortWriteLimit(rlim_t maximum = 1) {
         Require(getrlimit(RLIMIT_FSIZE, &original_) == 0, "query original test process file size limit");
         previousSignal_ = std::signal(SIGXFSZ, SIG_IGN);
         Require(previousSignal_ != SIG_ERR, "configure isolated write failure signal");
-        const rlimit limit{1, original_.rlim_max};
+        const rlimit limit{maximum, original_.rlim_max};
         if (setrlimit(RLIMIT_FSIZE, &limit) != 0) {
             std::signal(SIGXFSZ, previousSignal_);
             throw std::runtime_error("configure one-byte write limit for owned test process");
@@ -491,6 +493,14 @@ void BackupWriteFailure(EditorFrame& frame) {
     wxYield();
     Require(MatchingNames(directory, "source ").empty(), "partial backup bytes are deleted after a real short write");
     Require(MatchingNames(fallback, "source ").empty(), "successful creation followed by write failure does not retry");
+    const std::string payload(2 * DocumentFiles::FileBlockBytes, 'x');
+    {
+        const ShortWriteLimit limit(DocumentFiles::FileBlockBytes + 1024);
+        const auto missing = TestFiles::Filename(directory / "missing" / "source");
+        Require(!DocumentBackups::Write(missing, payload, true, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf),
+                "a short write after the metadata and first block rejects the backup");
+    }
+    Require(MatchingNames(fallback, "source ").empty(), "a later short write leaves no partial recovery file");
     Require(TestFiles::Bytes(source) == input && TestEditor::Text(&frame) == input && !frame.DocumentIsModified() &&
                 frame.DocumentPath() == path,
             "failed backup keeps the original file and live document intact");
@@ -628,6 +638,30 @@ void NativeEncodingBackups(EditorFrame& frame) {
 }
 #endif
 
+void FallbackBuffer() {
+    const auto prefix = BackupFixtureDirectory().filename();
+    const auto source = TestFiles::Filename(BackupFixtureDirectory("missing") / prefix) + ".txt";
+    const auto header = "AutoSave for " + source.utf8_string() + "\r\n";
+    std::string payload(2 * DocumentFiles::FileBlockBytes + 17, 'x');
+    payload[payload.size() / 2] = '\0';
+    payload.back() = '!';
+    const auto expected = header + payload;
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(expected.capacity() + 1);
+    for (const bool automatic : {false, true}) {
+        std::optional<DocumentBackups::CreatedBackup> backup;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            backup = DocumentBackups::Write(source, payload, automatic, Scintilla::CpUtf8, Scintilla::EndOfLine::CrLf);
+        }
+        Require(backup.has_value(), "fallback backup needs no second full document buffer");
+        const auto path = TestFiles::Utf8Path(backup->path.utf8_string());
+        const OwnedBackups owned({path});
+        Require(path.parent_path() == FallbackDirectory() && TestFiles::Bytes(path) == expected &&
+                    backup->version.size == expected.size(),
+                "fallback backup retains the complete header and binary body across blocks");
+    }
+}
+
 void LongBackupNames() {
     const auto folder = BackupFixtureDirectory("long");
     fs::create_directory(folder);
@@ -723,6 +757,7 @@ public:
         frame->Show();
         CallAfter([this, frame, ini] {
             try {
+                FallbackBuffer();
                 LongBackupNames();
                 BackupOwnership(*frame->Editor());
                 NamedBackup(*frame);
