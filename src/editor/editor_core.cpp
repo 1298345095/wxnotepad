@@ -888,7 +888,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     if (message == Message::Cut && carets) return false;
     const bool forward = carets && message == Message::Clear;
 
-    const core::UndoGroup group(pdoc);
+    const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i);
         auto start = range.Start().Position();
@@ -933,12 +933,25 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     if (message == Message::Cut) {
         // PrepareCut already published the original column.
         ClearSelection();
-    } else if (!forward) {
+    } else if (!carets) {
         ScintillaBase::WndProc(message, 0, 0);
+    } else if (!forward) {
+        {
+            // Backspace in a rectangle never crosses a line start. Run
+            // the same unindent logic without snapping to the first row
+            // when a tab has a different width on another row.
+            auto& mode = sel.selType;
+            wxON_BLOCK_EXIT_SET(mode, mode);
+            wxON_BLOCK_EXIT_SET(additionalSelectionTyping, additionalSelectionTyping);
+            mode = core::Selection::SelTypes::stream;
+            additionalSelectionTyping = true;
+            ScintillaBase::WndProc(Message::DeleteBackNotLine, 0, 0);
+        }
+        SyncColumnCarets();
     } else {
         const auto mode = sel.selType;
-        ThinRectangularRange();
-        sel.selType = mode;
+        SyncColumnCarets();
+        if (sel.IsRectangular()) sel.selType = mode;
         ShowCaretAtCurrentPosition();
         SetLastXChosen();
         EnsureCaretVisible();

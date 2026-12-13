@@ -261,6 +261,23 @@ void ColumnInputAcrossTabs(EditorControl* editor) {
     const auto tabWidth = editor->Send(GetTabWidth);
     editor->Send(SetTabWidth, 8);
     for (const bool reverse : {false, true}) {
+        Reset(editor, "   ABC\n\tXYZ\n   DEF", 0);
+        const auto bottom = editor->Send(PositionFromLine, 2) + 3;
+        editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : bottom);
+        Require(editor->Send(GetSelectionNCaret, 1) == 7 && editor->Send(GetSelectionEmpty),
+                "the middle Delete starts before the wide tab");
+        editor->Send(Clear);
+        Require(Text(editor) == "   BC\nXYZ\n   EF", "Delete removes the tab on the middle row");
+        editor->Send(Clear);
+        Require(Text(editor) == "   C\nYZ\n   F", "the next Delete removes the character immediately after the tab");
+        editor->Send(Undo);
+        Require(Text(editor) == "   BC\nXYZ\n   EF" && editor->Send(GetSelectionNCaret, 1) == 6,
+                "Undo restores the caret at the original tab position");
+        editor->Send(Redo);
+        Require(Text(editor) == "   C\nYZ\n   F", "Redo removes the same characters across the tab");
+    }
+    for (const bool reverse : {false, true}) {
         Reset(editor, "    A\n\tB\n    C", 0);
         editor->Send(CopyText, 8, reinterpret_cast<intptr_t>("        "));
         editor->Send(SetRectangularSelectionAnchor, reverse ? 12 : 3);
@@ -296,6 +313,23 @@ void ColumnInputAcrossTabs(EditorControl* editor) {
     editor->Send(SetRectangularSelectionCaret, editor->Send(PositionFromLine, 2) + beforeStop);
     Require(editor->Send(GetSelectionNCaret, 1) == afterTab && editor->Send(GetSelectionEmpty),
             "a caret in the right half of a tab starts after it");
+    const auto unindent = editor->Send(GetBackSpaceUnIndents);
+    editor->Send(SetBackSpaceUnIndents, 0);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        editor->Send(command);
+        const auto checkBackspace = [&] {
+            const auto middle = editor->Send(PositionFromLine, 1);
+            Require(Text(editor).substr(middle, 2) == "B\n" && editor->Send(GetSelectionNCaret, 1) == middle &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                    "column Backspace keeps the caret before the text following the removed tab");
+        };
+        checkBackspace();
+        editor->Send(Undo);
+        editor->Send(Redo);
+        checkBackspace();
+        editor->Send(Undo);
+    }
+    editor->Send(SetBackSpaceUnIndents, unindent);
     editor->Send(Paste);
     const auto checkTabStop = [&] {
         const auto middle = editor->Send(PositionFromLine, 1);
