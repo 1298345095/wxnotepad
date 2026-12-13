@@ -278,6 +278,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
+        if (message == Message::LineCut) {
+            CutLines(wParam != 0);
+            return 0;
+        }
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;

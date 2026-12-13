@@ -428,6 +428,23 @@ void Shapes(EditorFrame* frame, EditorControl* editor, Peer& peer, bool readines
     Require(Text(editor) == "cd34" && peer.Request("shape-read") == "line" && peer.SavedText() == "ab12\n",
             "LineCut preserves line tags and removes copied line");
     undo("ab12\ncd34");
+    for (const bool tagged : {false, true}) {
+        load("a\nbb\ncc\nlast", 6, 3);
+        constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+        editor->Send(Message::SetSelectionMode, lines);
+        Gesture(editor);
+        editor->Send(Message::LineCut, tagged);
+        Require(Text(editor) == "a\nlast", "direct LineCut stops before the first unselected row");
+        Require(peer.Request("shape-read") == (tagged ? "line" : "stream") && peer.SavedText() == "bb\ncc\n",
+                "direct LineCut honors the caller's tag and includes exactly the selected rows");
+        editor->Send(Message::Undo);
+        Require(Text(editor) == "a\nbb\ncc\nlast" && editor->Send(Message::GetSelectionMode) == lines &&
+                    !editor->Send(Message::CanUndo),
+                "one Undo restores the whole-line selection before direct LineCut");
+        TestEditor::RequireSelection(editor, 7, 2, "direct LineCut undo restores the reversed endpoints");
+        editor->Send(Message::Redo);
+        Require(Text(editor) == "a\nlast", "direct LineCut redo preserves the next line");
+    }
     load("ab12\ncd34", 1, 3);
     editor->Send(Message::SetReadOnly, 1);
     paste("shape-line");
