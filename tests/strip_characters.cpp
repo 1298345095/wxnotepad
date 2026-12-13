@@ -1,5 +1,7 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "native_transform_helpers.h"
+#include "document/document_session.h"
 #include <print>
 #include <array>
 #include <utility>
@@ -190,10 +192,62 @@ void Protection(EditorFrame* frame) {
     std::puts(
         "PASS: empty/no-eligible scopes, enabled read-only menus, rectangle-first feedback and preserved redo/history");
 }
+void StripNativePairs(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document for stripping");
+    // E4 B8 AD looks like a single UTF-8 character but straddles two GBK
+    // pairs at the start of the second line and the end of the third line.
+    const std::string input = "\x81\\\r\n\xe4\xb8\xad\\\n\x81\xe4\xb8\xad";
+    const NativeByteRanges raw{{0, 2}, {4, 8}, {9, 13}};
+    bool passed = true;
+    for (const bool first : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(SetSel, input.size(), 0);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const std::string expected = first ? "\r\n\xad\\\n\xb8\xad" : "\r\n\xe4\xb8\n\x81\xe4";
+        Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a native selection");
+        if (TestEditor::Text(&editor) != expected || *editor.RawNativeBytes() != NativeByteRanges{{2, 4}, {5, 7}}) {
+            std::println(stderr, "GBK strip first={} bytes={} expected={}", first, editor.Send(GetLength),
+                         expected.size());
+            passed = false;
+            continue;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(GetModify) &&
+                    !editor.Send(CanUndo),
+                "one Undo restores all native pairs and mixed line endings");
+        editor.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo and Save retain complete native characters");
+    }
+    Require(passed, "strip exactly one GBK character at either end of each line");
+
+    // In a single-byte document the two bytes of UTF-8 é are separate characters.
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
+            "open a native single-byte document for stripping");
+    for (const bool first : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, "é", {{0, 2}});
+        editor.Send(SelectAll);
+        const std::string expected = first ? "\xa9" : "\xc3";
+        Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a single native byte");
+        Require(*editor.RawNativeBytes() == NativeByteRanges{{0, 1}} && document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == expected,
+                "strip one CP1252 byte when two marked bytes look like UTF-8");
+    }
+}
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-strip-characters");
     std::filesystem::create_directory(directory);
+    StripNativePairs(frame, directory / "native-pairs.txt");
     struct Fixture {
         const char* name;
         FileEncoding encoding;

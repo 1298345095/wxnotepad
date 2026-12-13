@@ -1,4 +1,5 @@
 #include "editor/target_edit.h"
+#include "editor/native_byte_runs.h"
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
@@ -17,9 +18,13 @@ bool EditorControl::StripFirstCharacter() {
     const TargetEditGroup group(*this);
     for (auto line = firstLine; line <= lastLine; ++line) {
         const auto position = Send(Message::PositionFromLine, line);
-        if (Send(Message::GetLineEndPosition, line) > position &&
-            !DeleteTextRange(*this, position, Send(Message::PositionAfter, position)))
-            break;
+        if (Send(Message::GetLineEndPosition, line) <= position) continue;
+        // Adjacent native pairs can accidentally form a valid UTF-8 scalar.
+        const bool native =
+            nativeBufferCodePage_ && NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1);
+        const auto after =
+            native ? position + (IsNativeTrailByte(position + 1) ? 2 : 1) : Send(Message::PositionAfter, position);
+        if (!DeleteTextRange(*this, position, after)) break;
     }
     return true;
 }
@@ -41,7 +46,10 @@ bool EditorControl::StripLastCharacter() {
         const auto lineStart = Send(Message::PositionFromLine, line);
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
-            const auto position = Send(Message::PositionBefore, lineEnd);
+            const bool native =
+                nativeBufferCodePage_ && NativeByteRuns::Intersects(*RawNativeBytes(), lineEnd - 1, lineEnd);
+            const auto position =
+                native ? lineEnd - (IsNativeTrailByte(lineEnd - 1) ? 2 : 1) : Send(Message::PositionBefore, lineEnd);
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
