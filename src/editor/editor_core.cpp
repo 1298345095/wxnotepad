@@ -191,13 +191,9 @@ public:
         const auto& value = static_cast<wxTextDataObject*>(data->GetObject(data->GetReceivedFormat()))->GetText();
         const auto utf8 = value.ToUTF8();
         if (utf8.length() == 0) return wxDragNone;
-        if (!editor_.RunNativeOperation([&] {
-                const auto position =
-                    editor_.SPositionFromLocation(core::Point(x, y), false, false, editor_.UserVirtualSpace());
-                editor_.DropAt(position, std::string_view(utf8.data(), utf8.length()), action == wxDragMove, false);
-            }))
-            return wxDragNone;
-        return action;
+        return editor_.DropTextAt(x, y, std::string_view(utf8.data(), utf8.length()), action == wxDragMove)
+                   ? action
+                   : wxDragNone;
     }
 
 private:
@@ -384,22 +380,16 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
     WndProc(Message::SetUndoSelectionHistory, history, 0);
 #ifdef __WXGTK__
     gtkDragDrop_ = std::make_unique<GtkTextDragDrop>(
-        window_,
-        GtkTextDragDrop::Callbacks{[this] { return pdoc->IsReadOnly(); },
-                                   [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
-                                   [this] { ClearDropFeedback(); },
-                                   [this](int x, int y, std::string_view text, bool move) {
-                                       return RunNativeOperation([&] {
-                                           const auto position = SPositionFromLocation(core::Point(x, y), false, false,
-                                                                                       UserVirtualSpace());
-                                           DropAt(position, text, move, false);
-                                       });
-                                   },
-                                   [this](const wxString& path) {
-                                       auto* event = new wxDropFilesEvent(wxEVT_DROP_FILES, 1, new wxString[1]{path});
-                                       event->SetEventObject(&window_);
-                                       wxQueueEvent(window_.GetEventHandler(), event);
-                                   }});
+        window_, GtkTextDragDrop::Callbacks{
+                     [this] { return pdoc->IsReadOnly(); },
+                     [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
+                     [this] { ClearDropFeedback(); },
+                     [this](int x, int y, std::string_view text, bool move) { return DropTextAt(x, y, text, move); },
+                     [this](const wxString& path) {
+                         auto* event = new wxDropFilesEvent(wxEVT_DROP_FILES, 1, new wxString[1]{path});
+                         event->SetEventObject(&window_);
+                         wxQueueEvent(window_.GetEventHandler(), event);
+                     }});
 #else
     window_.SetDropTarget(new TextDropTarget(*this));
 #endif
@@ -1376,17 +1366,35 @@ bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point n
 #endif
 }
 
+bool EditorControl::Core::DragSourceUnchanged() const {
+    // The native drag loop can dispatch a reload or a selection change
+    // before either a self-drop or an external move deletes the source.
+    return dragSource_ && window_.DocumentRevision() == dragSource_->revision &&
+           sel.ToString() == dragSource_->selection;
+}
+
+bool EditorControl::Core::DropTextAt(int x, int y, std::string_view text, bool move) {
+    bool accepted = false;
+    return RunNativeOperation([&] {
+               if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
+               const auto position = SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
+               DropAt(position, text, move, false);
+               accepted = true;
+           }) &&
+           accepted;
+}
+
 NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
     // A native text offer can replace malformed UTF-8. A self-drop still
     // owns the original selection, including its raw byte offsets.
-    const bool internal = inDragDrop == DragDrop::dragging;
+    const bool internal = inDragDrop == DragDrop::dragging && dragSource_.has_value();
     if (internal) value = drag.AsView();
     auto text = core::Document::TransformLineEnds(value, pdoc->eolMode);
-    if (!internal || dragNativeRanges_.empty()) return {std::move(text), {}};
-    if (text == value) return {std::move(text), std::move(dragNativeRanges_)};
+    if (!internal || dragSource_->raw.empty()) return {std::move(text), {}};
+    if (text == value) return {std::move(text), std::move(dragSource_->raw)};
 
     // Only the inserted line endings differ. Map each unchanged span once.
-    NativeByteRuns::OrderedCopy ranges(dragNativeRanges_);
+    NativeByteRuns::OrderedCopy ranges(dragSource_->raw);
     size_t start = 0;
     size_t destination = 0;
     while (start < value.size()) {
@@ -1403,7 +1411,7 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
-    dragNativeRanges_ = SelectedNativeRanges();
+    dragSource_ = DragSource{window_.DocumentRevision(), sel.ToString(), SelectedNativeRanges()};
     auto offer = drag.AsView();
     std::string repaired;
     if (!core::UTF8IsValid(offer)) {
@@ -1425,11 +1433,11 @@ void EditorControl::Core::StartDrag() {
     source.SetData(data);
     const auto result = source.DoDragDrop(wxDrag_DefaultMove);
 #endif
-    if (result == wxDragMove && dropWentOutside) ClearSelection();
+    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged()) ClearSelection();
     inDragDrop = DragDrop::none;
     ClearDropFeedback();
     drag.Clear();
-    dragNativeRanges_.clear();
+    dragSource_.reset();
 }
 
 bool EditorControl::Core::FineTickerRunning(TickReason reason) const noexcept {

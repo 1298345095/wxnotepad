@@ -896,6 +896,42 @@ void OutgoingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
             "read-only source must retain its text and history after a completed native transfer");
     editor->Send(SetReadOnly, 0);
     std::puts("PASS: original read-only source retention");
+
+    // Both OLE and GTK can dispatch other edits before a successful Move
+    // returns. The current selection may no longer be the offered text.
+    bool retained = true;
+    for (const bool replaceDocument : {false, true}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+        editor->Send(SetSel, 0, 3);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        peer->Assign({});
+        bool changed = false;
+        peer->changed = [&] {
+            if (changed || peer->value.empty()) return;
+            changed = true;
+            if (replaceDocument) {
+                editor->Send(SetText, 0, reinterpret_cast<intptr_t>("new doc"));
+                editor->Send(SetSel, 0, 3);
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+            } else {
+                editor->Send(SetSel, 4, 7);
+            }
+        };
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), wxPoint(850, 40));
+        peer->changed = {};
+        Require(changed && peer->value == "one", "peer received the original selection during the nested edit");
+        if (Text(editor) != (replaceDocument ? "new doc" : "one two") || editor->Send(CanUndo) ||
+            editor->Send(GetModify) || editor->Send(GetSelectionStart) != (replaceDocument ? 0 : 4) ||
+            editor->Send(GetSelectionEnd) != (replaceDocument ? 3 : 7)) {
+            std::println(stderr, "move deleted a changed {}: {}", replaceDocument ? "document" : "selection",
+                         Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "an outgoing move cannot delete a new selection or a replacement document");
 }
 void DragScrollCancellation(wxFrame* frame, EditorControl* editor) {
     using enum Scintilla::Message;

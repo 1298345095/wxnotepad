@@ -110,7 +110,14 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
-    NativeByteRanges dragNativeRanges_;
+    struct DragSource {
+        uint64_t revision;
+        std::string selection;
+        NativeByteRanges raw;
+    };
+    std::optional<DragSource> dragSource_;
+    bool DragSourceUnchanged() const;
+    bool DropTextAt(int x, int y, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;
     void NotifyCaretMove() const noexcept override;
