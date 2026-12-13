@@ -62,6 +62,21 @@ void CheckNativeEnclosure(EditorControl* editor) {
     editor->Send(SetSel, 0, 0);
 }
 
+void CheckNativeBraceInsertion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::PlainText);
+    EditorCoreObservation::SetNativeText(*editor, "\x81]", {{0, 2}});
+    editor->Send(GotoPos, 0);
+    Character(editor, '[');
+    if (NativeSearch::Text(editor) != "[]\x81]" || *editor->RawNativeBytes() != NativeByteRanges{{2, 4}})
+        throw std::runtime_error("a native trail cannot supply the closing bracket");
+    EditorCoreObservation::SetNativeText(*editor, "\x81{ }", {{0, 2}});
+    editor->Send(GotoPos, 2);
+    Character(editor, '{');
+    if (NativeSearch::Text(editor) != "\x81{{ }" || *editor->RawNativeBytes() != NativeByteRanges{{0, 2}})
+        throw std::runtime_error("a native trail cannot claim an existing closing brace");
+}
+
 void CheckQuoteEscapes(EditorControl* editor) {
     using enum Scintilla::Message;
     ApplySyntaxLanguage(*editor, SyntaxLanguage::Cpp);
@@ -178,6 +193,7 @@ private:
                 CheckBeforePaint(editor);
                 CheckQuoteEscapes(editor);
                 CheckSingleQuotePrefixes(editor);
+                CheckNativeBraceInsertion(editor);
                 CheckNativeEnclosure(editor);
 #ifdef __WXMSW__
                 TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",

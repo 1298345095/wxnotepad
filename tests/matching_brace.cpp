@@ -120,6 +120,32 @@ std::pair<int, int> BasicBraceCases(EditorFrame* frame) {
     std::puts("PASS: original delimiter set, caret precedence, no-ops, selection extent/orientation and UTF-8");
     return {find, select};
 }
+void NativeBraceCases(EditorFrame* frame, int find, int select) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto check = [&](const std::string& text, intptr_t lead, intptr_t caret, int command, intptr_t anchor,
+                           intptr_t end) {
+        const NativeByteRanges raw{{lead, lead + 2}};
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(text, raw);
+        editor->Send(SetSel, caret, caret);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        NativeSearch::Command(frame, command);
+        Position(editor, anchor, end, "native trail bytes must not start, end or nest a brace match");
+        Require(NativeSearch::Text(editor) == text && *editor->RawNativeBytes() == raw && !editor->Send(GetModify) &&
+                    !editor->Send(CanUndo),
+                "brace commands preserve native bytes and history");
+    };
+    check("[\x81]x]", 1, 0, find, 4, 4);
+    check("[\x81[x]", 1, 4, find, 0, 0);
+    check("{\x81{x}", 1, 0, select, 0, 5);
+    check("{\x81}x}", 1, 4, select, 5, 0);
+    check("\x81[x]", 0, 2, find, 2, 2);
+    check("[x\x81]", 2, 3, select, 3, 3);
+    check("[[\x81]x]]", 2, 0, find, 6, 6);
+    check("[\x81]", 1, 0, select, 0, 0);
+}
 void BraceShortcuts(EditorFrame* frame, int find, int select) {
     auto* editor = frame->Editor();
     const std::unique_ptr<wxAcceleratorEntry> findAccelerator(frame->GetMenuBar()->FindItem(find)->GetAccel());
@@ -253,6 +279,7 @@ public:
         CallAfter([this, frame] {
             try {
                 const auto [find, select] = BasicBraceCases(frame);
+                NativeBraceCases(frame, find, select);
                 BraceShortcuts(frame, find, select);
                 LexerStyleMatching(frame, find, select);
                 BraceHistoryAndProtection(frame, find, select);

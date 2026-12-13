@@ -656,22 +656,23 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
 bool EditorControl::IsNativeTrailByte(intptr_t position) {
     const auto raw = RawNativeBytes();
     const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
-    if (range == raw->end() || range->start >= position || Send(Message::GetCharAt, position - 1) < 0x80) return false;
+    const auto* doc = core_->pdoc;
+    if (range == raw->end() || range->start >= position || doc->UCharAt(position - 1) < 0x80) return false;
     // Retained byte ranges without a known page can still contain a native pair.
     if (!nativeBufferCodePage_) return true;
     const int page = static_cast<int>(*nativeBufferCodePage_);
     if (!core::IsDBCSCodePage(page)) return false;
 
-    // After a deletion, a marked backslash may follow a complete pair. Its
-    // predecessor alone cannot tell us whether the backslash is a trail.
-    const auto length = position - range->start + 1;
-    const auto* bytes = reinterpret_cast<const unsigned char*>(Send(Message::GetRangePointer, range->start, length));
-    if (!bytes) return true;
-    intptr_t i = 0;
-    while (i < length - 1) {
-        i += core::DBCSIsLeadByte(page, bytes[i]) && core::DBCSIsTrailByte(page, bytes[i + 1]) ? 2 : 1;
+    // After a deletion a marked delimiter may follow a complete pair.
+    // An ASCII byte cannot lead a DBCS pair. Restart just after the last
+    // one so checking successive punctuation in a long run stays linear.
+    auto i = position;
+    while (i > range->start && doc->UCharAt(i - 1) >= 0x80)
+        --i;
+    while (i < position) {
+        i += core::DBCSIsLeadByte(page, doc->UCharAt(i)) && core::DBCSIsTrailByte(page, doc->UCharAt(i + 1)) ? 2 : 1;
     }
-    return i == length;
+    return i > position;
 }
 
 std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
