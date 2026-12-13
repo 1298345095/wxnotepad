@@ -51,6 +51,13 @@ at partial selection boundaries. Pretty also keeps the nested selector
 first colon. The replay accounts for these two spaces and their effects on
 selection offsets without changing the capture.
 
+The menu regressions also check partial CSS selections. Compress keeps
+adjacent values separate when removing the only gap or comment between
+them. Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
+even when the selection ends immediately after `&`. To distinguish a nested
+pseudo-class from a declaration, both commands check the next rule boundary
+across line breaks and ignore punctuation in comments and strings.
+
 The companion file fixture captures 46 original UTF-8/BOM, UTF-16LE/BE BOM,
 GBK, Big5, Windows-1252, save/reopen and explicit equal-length no-op cases.
 `original_code_format` replays both fixtures through native application menus;

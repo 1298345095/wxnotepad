@@ -336,6 +336,24 @@ public:
                     });
                 }
                 bool selectorsCorrect = true;
+                for (const auto* selector : {"&#main", "&[hidden]", "&&", "&.card", "&:hover", "& #main", "& [hidden]",
+                                             "& .card", "& :hover", "& span"}) {
+                    const auto rule = std::string(".parent { ") + selector + " { color : red; } }";
+                    const auto ampersand = rule.find('&');
+                    for (const auto id : {command, pretty}) {
+                        for (const auto end : {size_t{0}, ampersand + 1}) {
+                            TestEditor::ResetStream(frame->Editor(), rule.c_str(), end, 0);
+                            NativeSearch::Command(frame, id);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.contains(selector)) {
+                                std::println(stderr, "Nested CSS <{}> end={} produced <{}>", selector, end, actual);
+                                selectorsCorrect = false;
+                            }
+                            if (actual != rule) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == rule, "Undo restores the nested selector");
+                        }
+                    }
+                }
                 for (const auto* newline : {"\n", "\r\n", "\r"}) {
                     const auto rule = std::string("@media print { a   :hover") + newline + "{ color: red; } }";
                     CheckCssSpacing(frame, rule, [](const std::string& text) {
