@@ -388,7 +388,17 @@ public:
                 Require(nativeResult.start == 0 && nativeResult.end == 2,
                         "unchecking transform searches input backslashes literally");
                 std::puts("PASS: native Find/Replace transform control, regex exclusion and enabled/off behavior");
-                dialog->Hide();
+                editor->Send(Message::SetSel, 2, 3);
+                dialog->Present(true, SelectOption_CopySelectionAsFindText);
+                Require(!transform->GetValue(), "returning to the existing literal draft keeps transform disabled");
+                NativeSearch::Click(dialog, wxID_CANCEL);
+                dialog->Present(false, SelectOption_CopySelectionAsFindText);
+                Require(transform->GetValue(), "a newly seeded newline enables the draft transform");
+                NativeSearch::Click(dialog, wxID_CANCEL);
+                editor->Send(Message::SetSel, 0, 2);
+                nativeSearch.ReplaceNext();
+                Require(Text(*editor) == "\\t$1\n",
+                        "unsubmitted selection seeds cannot reinterpret a literal replacement");
                 Load(*editor, "中\n文 中\n文");
                 editor->Send(Message::SetSel, 0, 7);
                 SearchSession seededSearch(*editor);
@@ -405,6 +415,9 @@ public:
                 Require(seededQuery && seededTransform && seededQuery->GetValue() == wxString::FromUTF8("中\\n文") &&
                             seededTransform->GetValue(),
                         "selected multiline query seeds original escaping and enables transform");
+                seededDialog->Present(true, SelectOption_CopySelectionAsFindText, true);
+                Require(seededTransform->GetValue(), "mode switches retain the seeded draft's transform");
+                seededDialog->Present(false, SelectOption_CopySelectionAsFindText, true);
                 NativeSearch::Click(seededDialog, wxID_FORWARD);
                 Require(seededResult.status == FindStatus::Found && seededResult.start == 8 && seededResult.end == 15,
                         "seeded escaped query finds the next actual multiline UTF-8 range");

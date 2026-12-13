@@ -267,11 +267,6 @@ void SearchSession::SeedFindText(const wxString& query) {
     replacementPrepared_ = true;
 }
 
-void SearchSession::SeedFindOptions(bool transformBackslashes) {
-    request_.options.transformBackslashes = transformBackslashes;
-    replacementPrepared_ = true;
-}
-
 std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool selectWord) {
     if (selectWord && !editor_.SelectionByteCount()) editor_.SelectWord();
     const auto bytes = editor_.SelectionUtf8(maxBytes);
@@ -288,7 +283,8 @@ bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
     request_.options.regularExpression = false;
     request_.options.boostRegex = true;
     request_.options.dotAll = false;
-    SeedFindOptions(false);
+    request_.options.transformBackslashes = false;
+    replacementPrepared_ = true;
     hasFindText_ = true;
     return true;
 }
@@ -304,12 +300,12 @@ void SearchSession::RestoreHistory(std::vector<wxString> find, std::vector<wxStr
     lastReplaceEmpty_ = lastReplaceEmpty;
 }
 
-void SearchSession::Remember(bool replacement) {
+void SearchSession::Remember(bool replacement, bool seeded) {
     if (request_.query.empty()) return;
     // History is optional. A failed allocation must not leave the submitted
     // replacement using the previous request's initialization or empty flag.
     hasFindText_ = true;
-    replacementPrepared_ = replacementPrepared_ || request_.options != SearchOptions{};
+    replacementPrepared_ = replacementPrepared_ || seeded || request_.options != SearchOptions{};
     if (replacement) {
         lastReplaceEmpty_ = request_.replacement.empty();
         replacementInitialized_ = true;

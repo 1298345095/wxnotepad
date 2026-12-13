@@ -351,6 +351,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         // Both controls survive mode switches. Keep even empty drafts here
         // without changing the last submitted F3/F4 request.
         if (opening) {
+            seededTransform_.reset();
             query_->ChangeValue(request.query);
             replacement_->ChangeValue(request.replacement);
             if (query_->IsEmpty() && !search_.RecentFind().empty()) query_->ChangeValue(search_.RecentFind().front());
@@ -363,7 +364,7 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
         boostRegex_->SetValue(request.preferBoostRegex);
         dotAll_->SetValue(request.options.dotAll);
-        transformBackslashes_->SetValue(request.options.transformBackslashes);
+        transformBackslashes_->SetValue(seededTransform_.value_or(request.options.transformBackslashes));
         wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
         bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
@@ -418,12 +419,12 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
         }
         wxTheClipboard->Close();
     }
-    if (!text.empty()) {
+    if (firstTime && !text.empty()) {
         const auto escaped = EscapeFindText(text);
-        transformBackslashes_->SetValue(escaped.controls && !search_.Request().options.regularExpression);
-        search_.SeedFindOptions(transformBackslashes_->GetValue());
-        // APPM_COPYDATA in the original leaves the existing query control alone.
-        if (firstTime) query_->ChangeValue(escaped.text);
+        // Seeding a draft must not reinterpret the previous F3/F4 request on Cancel.
+        seededTransform_ = escaped.controls && !search_.Request().options.regularExpression;
+        transformBackslashes_->SetValue(*seededTransform_);
+        query_->ChangeValue(escaped.text);
     }
     return selected;
 }
@@ -442,7 +443,8 @@ void FindReplaceDialog::ConfigureSearch() {
     request.bookmarkMatchedLines = bookmarkMatchedLines_->GetValue();
     (replace_ ? request.closeAfterReplace : request.closeAfterFind) = closeAfterAction_->GetValue();
     search_.Configure(std::move(request));
-    search_.Remember(replace_);
+    search_.Remember(replace_, seededTransform_.has_value());
+    seededTransform_.reset();
     RefreshHistory();
     if (!search_.MatchCount().has_value()) {
         findAllResult_->SetLabel("");
@@ -463,6 +465,7 @@ void FindReplaceDialog::UpdateButtons() {
 
 void FindReplaceDialog::SaveFindText() {
     if (!search_.SaveSelectionAsFindText(true)) return;
+    seededTransform_.reset();
     query_->ChangeValue(search_.Request().query);
     regularExpression_->SetValue(false);
     dotAll_->SetValue(false);

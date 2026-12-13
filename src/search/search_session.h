@@ -77,14 +77,13 @@ public:
     const SearchRequest& Request() const { return request_; }
     void Configure(SearchRequest request);
     void SeedFindText(const wxString& query);
-    void SeedFindOptions(bool transformBackslashes);
     std::optional<wxString> SelectionAsFindText(size_t maxBytes, bool selectWord = false);
     bool SaveSelectionAsFindText(bool selectWord);
     std::optional<FindResult> FindSelection(SearchDirection direction);
     FindResult Find(SearchDirection direction, bool extendSelection = false);
     void SetWrapConfirmation(std::function<bool(SearchDirection)> confirm);
     void RestoreHistory(std::vector<wxString> find, std::vector<wxString> replace, bool lastReplaceEmpty);
-    void Remember(bool replacement);
+    void Remember(bool replacement, bool seeded = false);
     void ClearHistory(bool replacement);
     const std::vector<wxString>& RecentFind() const { return recentFind_; }
     const std::vector<wxString>& RecentReplace() const { return recentReplace_; }

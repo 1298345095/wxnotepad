@@ -372,6 +372,17 @@ void InitializedEmptyReplacement(EditorFrame* frame) {
     RequireSelection(editor, 8, 11, "frame F4 advances to the second match without deleting it");
     Require(TestEditor::Text(editor) == "dog cat dog" && !editor->Send(CanUndo),
             "none of the fresh empty Replace routes creates an edit");
+
+    NativeSearch::Command(frame, wxID_REPLACE);
+    NativeSearch::Click(query->GetParent(), wxID_CANCEL);
+    NativeKeys::Shortcut(frame, WXK_F4, false);
+    Require(TestEditor::Text(editor) == "dog cat dog" && !editor->Send(CanUndo),
+            "cancelling a selection seed cannot turn an empty F4 continuation into deletion");
+    RequireSelection(editor, 0, 3, "F4 still advances after a cancelled seed");
+    NativeSearch::Command(frame, wxID_REPLACE);
+    NativeSearch::Click(query->GetParent(), wxID_REPLACE);
+    Require(TestEditor::Text(editor) == " cat dog", "submitting the seeded query prepares empty replacement");
+    NativeSearch::Click(query->GetParent(), wxID_CANCEL);
 }
 
 void SavedEmptyHistory(const OriginalSettings& saved) {
