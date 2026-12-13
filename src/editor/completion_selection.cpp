@@ -1,7 +1,6 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
 #include "editor/editor_control.h"
-#include "editor/completion_escape.h"
 #include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
 #include <LaTeXInput.h>
@@ -29,7 +28,7 @@ bool CompleteLatex(EditorControl& editor) {
         *ptr = ch;
     } while (position >= 0 && ptr != buffer.data());
     // The original DBCS check excludes a backslash that is a trail byte.
-    if (ch != '\\' || MayBeNativeTrail(editor, *editor.RawNativeBytes(), position)) return false;
+    if (ch != '\\' || editor.IsNativeTrailByte(position)) return false;
     const auto length = buffer.data() + buffer.size() - 1 - ptr;
     const uint32_t character = GetLaTeXInputUnicodeCharacter(ptr, length);
     if (!character) return false;

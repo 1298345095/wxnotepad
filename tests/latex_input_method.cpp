@@ -1,4 +1,5 @@
 #include "diagnostics/print.h"
+#include "encoded_file_helpers.h"
 #include "file_helpers.h"
 #include "native_completion_helpers.h"
 #include "native_transform_helpers.h"
@@ -187,6 +188,39 @@ void CheckNativeBackslash(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "\\alpha" && *editor->RawNativeBytes() == NativeByteRanges{{0, 1}},
             "Undo restores the standalone backslash");
 }
+#ifdef __WXMSW__
+void CheckJoinedNativePairs(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("gbk-command.txt"), FileEncoding::Gbk);
+    auto* editor = frame->Editor();
+    const auto prepare = [&](const std::string& command) {
+        editor->Send(AutoCCancel);
+        NativeTextCopy original{"\x81\x81\x81\\" + command, {{0, 4}}};
+        editor->PrepareHexReplacement(original);
+        EditorCoreObservation::SetNativeText(*editor, original.bytes, original.raw);
+        Require(editor->IsNativeTrailByte(1) && !editor->IsNativeTrailByte(2) && editor->IsNativeTrailByte(3),
+                "two adjacent GBK characters have distinct lead and trail bytes");
+        editor->Send(DeleteRange, 2, 1);
+        Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 3}}, "retain both the pair and orphan trail");
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+    };
+    prepare("i");
+    Character(frame, 'n');
+    const bool popup = editor->Send(AutoCActive);
+    prepare("alpha");
+    ::Tab(frame);
+    const bool converted =
+        TestEditor::Text(editor) == "\x81\x81α" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}};
+    if (!popup || !converted) std::println(stderr, "joined native pairs: popup={}, converted={}", popup, converted);
+    Require(popup && converted, "a complete GBK pair cannot consume the following standalone backslash");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\x81\x81\\alpha" && *editor->RawNativeBytes() == NativeByteRanges{{0, 3}} &&
+                !editor->Send(GetModify),
+            "Undo restores the command and the full native span");
+}
+#endif
 void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();
     Reset(editor, "selected command", 16);
@@ -249,6 +283,9 @@ public:
                 Check(frame, false);
                 Toggle(frame, id, true);
                 Check(frame, true);
+#ifdef __WXMSW__
+                CheckJoinedNativePairs(frame);
+#endif
                 std::puts("PASS: native LaTeX Settings toggle, literal/converted Tab, selection, Undo and ordinary "
                           "completion in both states");
                 result_ = 0;

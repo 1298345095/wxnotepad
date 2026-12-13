@@ -406,10 +406,10 @@ class Collector final {
         const Sci_Position before = Call(Message::PositionBefore, iStartWordPos);
         if (before + 1 != iStartWordPos) return;
         // A native trail byte can look like a LaTeX or emoji command prefix.
-        if (MayBeNativeTrail(editor_, *raw_, before)) return;
+        if (editor_.IsNativeTrailByte(before)) return;
         chPrev = CharacterAt(before);
         if (const Sci_Position before2 = Call(Message::PositionBefore, before);
-            before2 >= iLineStartPos && before2 + 1 == before && !MayBeNativeTrail(editor_, *raw_, before2))
+            before2 >= iLineStartPos && before2 + 1 == before && !editor_.IsNativeTrailByte(before2))
             chPrev2 = CharacterAt(before2);
         // Word after an escape character or format specifier.
         if (chPrev == '%' || (chPrev == definition_.original.escapeCharacterStart &&
