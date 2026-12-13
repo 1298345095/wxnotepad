@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
+#include "app/dialogs/recent_files_dialog.h"
 #include "editor/editor_control.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
@@ -151,6 +152,36 @@ public:
 #endif
     }
 };
+void CheckLongRecentPath(EditorFrame* frame, const std::filesystem::path& directory) {
+    namespace fs = std::filesystem;
+#ifdef __WXMSW__
+    const fs::path root(L"\\\\?\\" + directory.native());
+#else
+    const auto& root = directory;
+#endif
+    const auto fixture = root / "long-path";
+    auto parent = fixture;
+    // Keep each component short, but exceed wxMSW's 512-unit list item buffer.
+    for (int index = 0; index < 5; ++index)
+        parent /= std::string(100, 'a');
+    fs::create_directories(parent);
+    const auto file = parent / "selected.txt";
+    TestFiles::WriteBytes(file, "long recent path");
+    const auto name = TestFiles::Filename(file);
+    Require(wxFileExists(name), "the full recent path is accessible before opening the chooser");
+    OriginalSettings options;
+    options.recentFiles = {name};
+    RecentFilesDialog dialog(frame, options, [] {}, [&](size_t) { options.recentFiles.clear(); });
+    RemoveMissing remove;
+    SelectHistory choose(0, true);
+    const auto selected = dialog.Choose();
+    choose.Stop();
+    remove.Stop();
+    fs::remove_all(fixture);
+    Require(selected == name && remove.prompts == 0 && options.recentFiles.size() == 1,
+            "the chooser opens the complete path without offering to remove a truncated entry");
+}
+
 class HistorySnapshot final : public wxTimer {
 public:
     HistorySnapshot() { Start(20); }
@@ -230,6 +261,7 @@ private:
         try {
             std::puts("recent-files: file actions");
             std::filesystem::create_directory(directory);
+            CheckLongRecentPath(frame, directory);
             const auto first = directory / "first.txt";
             std::ofstream(first) << "first";
             const int recent = frame->GetMenuBar()->FindMenuItem("File", "Recent (History)...");
