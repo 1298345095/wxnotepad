@@ -533,6 +533,60 @@ void NativeClipboardKeys(EditorFrame* frame) {
     editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
+void EnterInColumn(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool reverse : {false, true}) {
+        for (const int width : {0, 1}) {
+            Reset(editor, "aX1\nbX2\ncX3", 0);
+            const int bottom = 9 + width;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : bottom);
+            editor->Send(SetReadOnly, 1);
+            editor->Send(NewLine);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo) &&
+                        Text(editor) == "aX1\nbX2\ncX3",
+                    "read-only Enter preserves the rectangle");
+            editor->Send(SetReadOnly, 0);
+            editor->Send(NewLine);
+            const auto check = [&] {
+                const auto expected = reverse ? (width ? "a\n1\nbX2\ncX3" : "a\nX1\nbX2\ncX3")
+                                              : (width ? "aX1\nbX2\nc\n3" : "aX1\nbX2\nc\nX3");
+                Require(Text(editor) == expected, "Enter splits only the main row of the rectangle");
+                Require(editor->Send(GetSelections) == 1 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetCurrentPos) == (reverse ? 2 : 10) &&
+                            editor->Send(GetAnchor) == editor->Send(GetCurrentPos),
+                        "Enter leaves a single caret at the new line start");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "aX1\nbX2\ncX3" && editor->Send(GetSelections) == 3 &&
+                        editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : 1) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : bottom),
+                    "Undo restores the column before Enter");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    const bool autoIndent = editor->AutoIndentEnabled();
+    editor->SetAutoIndent(true);
+    Reset(editor, "  aX1\n  bX2\n  cX3", 0);
+    editor->Send(SetRectangularSelectionAnchor, 3);
+    editor->Send(SetRectangularSelectionCaret, 16);
+    editor->Send(Clear);
+    Key(editor, WXK_RETURN);
+    Require(Text(editor) == "  a1\n  b2\n  c\n  3" && editor->Send(GetCurrentPos) == 16 &&
+                editor->Send(GetSelections) == 1,
+            "Enter after a column edit indents the new row at the main caret");
+    editor->Send(Undo);
+    Require(Text(editor) == "  a1\n  b2\n  c3" && editor->Send(GetSelections) == 3 &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+            "Undo restores all column carets before the indented newline");
+    editor->SetAutoIndent(autoIndent);
+    editor->Send(SetEOLMode, mode);
+}
 void TabEscapeAndParagraphKeys(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -581,6 +635,7 @@ public:
                 WordAndLineEditing(frame);
                 ApplicationAccelerators(frame);
                 NativeClipboardKeys(frame);
+                EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
