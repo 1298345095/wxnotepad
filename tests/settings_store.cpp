@@ -307,7 +307,40 @@ void CheckHistorySections(const wxString& path) {
             "clearing file history retains adjacent sections and search history");
 }
 
-#ifndef __WXMSW__
+#ifdef __WXMSW__
+void CheckLiteralPaths() {
+    const auto root = TestFiles::TemporaryDirectory();
+    const auto path = TestFiles::Filename(root / "literal.ini");
+    Require(wxSetEnv("WXNOTEPAD_TEST_TOKEN", "expanded"), "set directory environment fixture");
+    const auto programs = root / "tools-%WXNOTEPAD_TEST_TOKEN%";
+    const auto favorites = root / "favorites-$WXNOTEPAD_TEST_TOKEN";
+    std::filesystem::create_directory(programs);
+    std::filesystem::create_directory(favorites);
+    auto parent = std::filesystem::path(L"\\\\?\\" + root.native());
+    for (int i = 0; i < 5; ++i)
+        parent /= std::string(100, 'a');
+    const auto name = TestFiles::Filename(parent / "selected.txt");
+    for (const bool relative : {false, true}) {
+        WriteSettings(path, wxString::Format("[Settings]\nSaveRecentFiles=65\n[Settings2]\nRelativeFileMRU=%d\n",
+                                             static_cast<int>(relative)));
+        SettingsStore settings(path);
+        settings.AddRecentFile(name);
+        settings.values.openWithDirectory = TestFiles::Filename(programs);
+        settings.values.favoritesDirectory = TestFiles::Filename(favorites);
+        Require(settings.Save(false), "save literal Windows paths");
+        const SettingsStore restarted(path);
+        Require(restarted.values.recentFiles == std::vector<wxString>{name},
+                "extended recent file paths survive a settings round trip");
+        Require(restarted.values.openWithDirectory == settings.values.openWithDirectory &&
+                    restarted.values.favoritesDirectory == settings.values.favoritesDirectory,
+                "Open With and Favorites preserve literal percent and dollar references after restart");
+    }
+    WriteSettings(path, "[Settings]\nFavorites=%WXNOTEPAD_TEST_TOKEN%\n");
+    Require(wxFileName(SettingsStore(path).values.favoritesDirectory).GetFullName() == "expanded",
+            "a configured directory still expands environment variables");
+    wxUnsetEnv("WXNOTEPAD_TEST_TOKEN");
+}
+#else
 void CheckLiteralPaths() {
     const auto root = TestFiles::TemporaryDirectory();
     const auto file = root / "报告 #1%20\nsecond line.txt";
@@ -557,9 +590,7 @@ public:
             CheckSchemeIndentation(path);
             CheckHistoryCapacity(path);
             CheckHistorySections(path);
-#ifndef __WXMSW__
             CheckLiteralPaths();
-#endif
             CheckBulkFields(path);
             CheckSharedStyleDestination();
             CheckStyleBounds();
