@@ -949,10 +949,11 @@ bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
 }
 
 void EditorControl::Core::Paste(bool) {
-    PasteWithEncoding(false);
+    PasteWithEncoding(std::nullopt);
 }
 
-void EditorControl::Core::PasteWithEncoding(bool defaultEncoding, std::optional<intptr_t> selectFrom) {
+void EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
+                                            std::optional<intptr_t> selectFrom) {
     // Swap supplies the document's encoding context to the same native Paste
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
@@ -963,7 +964,7 @@ void EditorControl::Core::PasteWithEncoding(bool defaultEncoding, std::optional<
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
-    if (text) PasteText(*text, defaultEncoding, PastePlacement::Selection);
+    if (text) PasteText(*text, nativeCodePage, PastePlacement::Selection);
     if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
 }
 
@@ -972,12 +973,14 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     auto text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); });
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
-    PasteText(text.value, false, pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines);
+    PasteText(text.value, std::nullopt, pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines);
     return StartupClipboardResult::Imported;
 }
 
-void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement) {
-    if (defaultEncoding) text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text)).ToStdString(wxConvUTF8);
+void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage,
+                                    PastePlacement placement) {
+    if (nativeCodePage)
+        text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text), *nativeCodePage).ToStdString(wxConvUTF8);
     const bool append = placement != PastePlacement::Selection;
     const bool autoIndent = window_.AutoIndentEnabled();
     if (append) window_.SetAutoIndent(false);

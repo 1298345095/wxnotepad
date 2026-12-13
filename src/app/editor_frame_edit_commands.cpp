@@ -50,7 +50,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
         wxID_SELECTALL);
     const int swap = wxWindow::NewControlId();
     edit->Append(swap, _("S&wap\tCtrl+K"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SwapClipboard(document_.IsDefaultEncoding()); }, swap);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->SwapClipboard(document_.NativeBufferCodePage()); }, swap);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) {
@@ -121,7 +121,7 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     const int copyRtf = wxWindow::NewControlId();
     // TRANSLATORS: Copies styled text to the clipboard in Rich Text Format (IDM_EDIT_COPYRTF).
     clipboard->Append(copyRtf, _("Copy as &RTF"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.IsDefaultEncoding()); }, copyRtf);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.NativeBufferCodePage()); }, copyRtf);
     Bind(
         wxEVT_UPDATE_UI,
         [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
@@ -733,7 +733,7 @@ void EditorFrame::InsertDateTime(bool shortDate) {
 
 void EditorFrame::InsertFileName(FileNamePart part) {
     auto text = document_.FileNameText(part);
-    if (document_.IsDefaultEncoding()) text = NativeDefaultEncodingText(text);
+    if (const auto page = document_.NativeBufferCodePage()) text = NativeDefaultEncodingText(text, *page);
     const auto bytes = text.ToStdString(wxConvUTF8);
     editor_->Send(Scintilla::Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(bytes.c_str()));
 }

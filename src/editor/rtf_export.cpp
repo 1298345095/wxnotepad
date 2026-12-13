@@ -69,7 +69,7 @@ void ConvertAnsi(StyledRange& range, Sci_Position start, unsigned codePage, cons
             if (inRaw)
                 converted += bytes;
             else
-                converted += NativeDefaultEncodingBytes(bytes);
+                converted += NativeBytesFromRanges(bytes, 0, {}, codePage);
             convertedStyles.append(converted.size() - before, styles[offset]);
             offset = end;
         }
@@ -347,7 +347,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
 }
 } // namespace
 
-void EditorControl::CopyAsRtf([[maybe_unused]] bool nativeAnsi) {
+void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCodePage) {
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {
@@ -358,9 +358,8 @@ void EditorControl::CopyAsRtf([[maybe_unused]] bool nativeAnsi) {
     Send(Colourise, 0, end);
     auto range = ReadRange(*this, start, end);
 #ifdef __WXMSW__
-    const auto ansi = ::GetACP();
-    if (nativeAnsi && range.codePage == Scintilla::CpUtf8 && ansi != Scintilla::CpUtf8)
-        ConvertAnsi(range, start, ansi, *RawNativeBytes());
+    if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
+        ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
     EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
 }

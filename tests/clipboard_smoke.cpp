@@ -2565,6 +2565,18 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         RtfFont(editor, "Microsoft YaHei UI");
         copy("ansi", true);
     }
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("rtf-page.txt"), page);
+        TestEditor::ResetStream(editor, "AéZ", 0, 4);
+        Gesture(editor);
+        Menu(frame, item);
+        Require(peer.Request("rtf-read") == "rtf", "independent peer receives native ANSI RTF");
+        const auto bytes = peer.SavedText();
+        const bool gbk = page == FileEncoding::Gbk;
+        Require(bytes.contains(gbk ? R"(\ansicpg936)" : R"(\ansicpg1252)") &&
+                    bytes.contains(gbk ? "A\xa8\xa6Z" : "A\xe9Z"),
+                "RTF header and text use the same document ANSI code page");
+    }
 #endif
 }
 
@@ -2590,6 +2602,23 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             SwapDefaultCaretEncoding(frame, editor, peer);
         else if (shapes == "swap-encoding") {
             SwapDefaultEncoding(frame, editor, peer);
+#ifdef __WXMSW__
+            for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+                const auto path = TestFiles::TemporaryDirectory("swap-ansi-page.txt");
+                TestFiles::OpenEmptyAnsi(frame, path, page);
+                for (const bool selected : {false, true}) {
+                    TestEditor::ResetStream(editor, selected ? "AoldZ" : "AZ", 1, selected ? 4 : 1);
+                    peer.OfferText("中");
+                    Gesture(editor);
+                    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", "Swap"));
+                    Require(Text(editor) == (page == FileEncoding::Gbk ? "A中Z" : "A?Z"),
+                            "Swap at the caret and over a selection uses the document ANSI code page");
+                    Require(frame->Save([] { return EncodingLossChoice::Cancel; }).status == SaveStatus::Saved &&
+                                TestFiles::Bytes(path) == (page == FileEncoding::Gbk ? "A\xd6\xd0Z" : "A?Z"),
+                            "Swap saves the converted bytes without another loss prompt");
+                }
+            }
+#endif
             SwapDefaultCaretEncoding(frame, editor, peer);
             SwapExplicitGbk(frame, editor, peer);
             SwapDefaultReadOnly(frame, editor, peer);

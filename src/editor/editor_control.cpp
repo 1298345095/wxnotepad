@@ -330,20 +330,21 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
     return core_->ImportStartupClipboard(true);
 }
 
-void EditorControl::SwapClipboard(bool defaultEncoding) {
+void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty)) {
-        core_->PasteWithEncoding(defaultEncoding, Send(Message::GetCurrentPos));
+        core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos));
         EditorClipboard::Clear(*GetParent());
         return;
     }
     auto text = EditorClipboard::ReadPlainText(*GetParent());
     if (!text || text->empty()) return;
     text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
-    const bool protectedDefault = defaultEncoding && Send(Message::GetReadOnly);
+    const bool protectedDefault = nativeCodePage && Send(Message::GetReadOnly);
     size_t nativeLength = 0;
-    if (defaultEncoding)
-        text = NativeDefaultEncodingText(wxString::FromUTF8(*text), protectedDefault ? &nativeLength : nullptr)
+    if (nativeCodePage)
+        text = NativeDefaultEncodingText(wxString::FromUTF8(*text), *nativeCodePage,
+                                         protectedDefault ? &nativeLength : nullptr)
                    .ToStdString(wxConvUTF8);
     // Protected writes insert nothing: retain the original raw native-byte
     // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.

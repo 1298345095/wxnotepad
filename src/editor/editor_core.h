@@ -61,7 +61,7 @@ public:
 #endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
-    void PasteWithEncoding(bool defaultEncoding, std::optional<intptr_t> selectFrom = std::nullopt);
+    void PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
     void TickScroll();
@@ -84,7 +84,7 @@ public:
 private:
     void ForEachSelectedRange(const auto& append);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
-    void PasteText(EditorClipboard::ReadResult& text, bool defaultEncoding, PastePlacement placement);
+    void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;

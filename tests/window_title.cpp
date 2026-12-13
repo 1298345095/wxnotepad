@@ -4,7 +4,7 @@
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
 #include "file_command_driver.h"
-#include "file_helpers.h"
+#include "encoded_file_helpers.h"
 #include "app/localization.h"
 #include <wx/filename.h>
 #include <wx/ffile.h>
@@ -278,6 +278,14 @@ void NativeAnsi(EditorFrame* frame) {
     if (!chinese) expected += "...";
     Require(NativeTitle(frame) == "\"" + expected + "\" - wxnotepad", "native ANSI excerpt keeps original byte bound");
     Require(State(frame) == before, "native ANSI excerpt preserves exact text, directed selection and history");
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        TestFiles::OpenEmptyAnsi(frame, TestFiles::TemporaryDirectory("excerpt-ansi.txt"), page);
+        TestEditor::ResetStream(frame->Editor(), "中", 0, 3);
+        Menu(frame, "Text Excerpt");
+        Require(NativeTitle(frame) ==
+                    wxString::FromUTF8(page == FileEncoding::Gbk ? "\"中\" - wxnotepad" : "\"?\" - wxnotepad"),
+                "title excerpt uses the document ANSI code page");
+    }
 #else
     (void)frame;
 #endif

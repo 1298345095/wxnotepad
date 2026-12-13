@@ -103,14 +103,14 @@ public:
     std::string UrlEncodedSelection();
     bool ConvertBase64(Base64Conversion command, const wxString& path = {},
                        std::optional<unsigned> nativeCodePage = {});
-    void CopyAsRtf(bool nativeAnsi);
+    void CopyAsRtf(std::optional<unsigned> nativeCodePage);
     bool CanFormatCode(const SyntaxDefinition& syntax);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage);
-    wxString CaptureTitleExcerpt(bool defaultEncoding);
+    wxString CaptureTitleExcerpt(std::optional<unsigned> nativeCodePage);
     void InsertDateTime(DateTimeInsertion command, const wxString& format = {});
     void InsertGuid();
     void InsertEncodingIdentifier(std::string_view name, const SyntaxDefinition& syntax);
@@ -153,7 +153,7 @@ public:
     void Copy();
     // Original EditCopyAppend; false reports a nonempty rectangular selection.
     bool CopyAdd();
-    void SwapClipboard(bool defaultEncoding = false);
+    void SwapClipboard(std::optional<unsigned> nativeCodePage = std::nullopt);
     StartupClipboardResult ImportStartupClipboard();
     StartupClipboardResult CapturePasteBoardClipboard();
     void Cut();

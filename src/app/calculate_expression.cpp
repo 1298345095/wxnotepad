@@ -81,9 +81,9 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
                                                                    ~(OriginalAllocationAlignment - 1));
     auto result =
         EvaluateExpression(wxString::FromUTF8(selected.c_str()), allocated * 2 + OriginalMinimumCharacters, scope);
-    if (document_.IsDefaultEncoding()) {
-        result.text = NativeDefaultEncodingText(result.text);
-        result.error = NativeDefaultEncodingText(result.error);
+    if (nativeCodePage) {
+        result.text = NativeDefaultEncodingText(result.text, *nativeCodePage);
+        result.error = NativeDefaultEncodingText(result.error, *nativeCodePage);
     }
     const auto start = editor_->Send(Message::GetSelectionStart);
     const auto end = editor_->Send(Message::GetSelectionEnd);

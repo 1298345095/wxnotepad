@@ -23,7 +23,7 @@ void Require(bool condition, const char* message) {
     if (!condition) throw NativeFixture::Failure(message);
 }
 std::string RichText(EditorControl& editor) {
-    editor.CopyAsRtf(false);
+    editor.CopyAsRtf(std::nullopt);
     wxTheClipboard->UsePrimarySelection(false);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     do {

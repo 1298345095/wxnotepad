@@ -141,6 +141,12 @@ std::string NativeDefaultEncodingUnicode(std::string_view bytes, [[maybe_unused]
     return std::string(bytes);
 }
 
+wxString NativeDefaultEncodingText(const wxString& text, unsigned codePage, size_t* nativeLength) {
+    const auto bytes = NativeBytesFromRanges(text.utf8_string(), 0, {}, codePage);
+    if (nativeLength) *nativeLength = bytes.size();
+    return wxString::FromUTF8(NativeDefaultEncodingUnicode(bytes, codePage));
+}
+
 std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text) {
 #ifdef __WXMSW__
     // EditConvertText uses explicit byte lengths and substitutes malformed sequences.

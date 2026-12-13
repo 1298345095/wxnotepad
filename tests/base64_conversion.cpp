@@ -5,7 +5,7 @@
 #include "settings/settings_store.h"
 #include "document/encoding/document_codec.h"
 #include "editor/platform/native_encoding.h"
-#include "file_helpers.h"
+#include "encoded_file_helpers.h"
 #include "clipboard_publication.h"
 #include <array>
 #include <fstream>
@@ -293,12 +293,7 @@ void DocumentCodePages(EditorFrame* frame) {
     };
     for (const auto& sample : {Sample{FileEncoding::Windows1252, "é", "6Q==", "[E9]", "\xe9"},
                                Sample{FileEncoding::Gbk, "中", "1tA=", "[D6 D0]", "\xd6\xd0"}}) {
-        editor->Send(Message::SetSavePoint);
-        TestFiles::WriteBytes(path, "");
-        const EncodingChoice native(sample.encoding, false, true);
-        Require(frame->OpenRestartDocument(TestFiles::Filename(path), native, std::nullopt, false, 0, 0).status ==
-                    OpenStatus::Opened,
-                "select the document ANSI buffer encoding");
+        TestFiles::OpenEmptyAnsi(frame, path, sample.encoding);
         TestEditor::ResetStream(editor, sample.encoded, 0, 4);
         Menu(frame, "Decode");
         Require(TestEditor::Text(editor) == sample.text && frame->Save().status == SaveStatus::Saved &&
