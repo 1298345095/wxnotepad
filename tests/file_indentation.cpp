@@ -100,6 +100,7 @@ public:
                 open("tab-indent.txt", "# c-tab-always-indent: false; tab-width: 7; indent-tabs-mode: true\n", 7, 7,
                      false);
                 Require(!frame->Editor()->Send(Message::GetTabIndents), "file Tab Indents variable applies");
+                TabDialog::Show(frame, [](wxDialog*) {});
                 for (const auto* language : {"JSON", "Python", "C/C++", "Plain Text"}) {
                     TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
                     Check(frame->Editor(), 7, 7, false);
@@ -116,6 +117,7 @@ public:
                     TabDialog::Toggle(TabDialog::Option(dialog, "Detect Indentation"), true);
                 });
                 open("tabs.txt", "root\n\tone\n\t\ttwo\n", 4, 4, false);
+                TabDialog::Show(frame, [](wxDialog*) {});
                 TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
                 Check(frame->Editor(), 2, 2, false);
                 open("mixed.txt", " \talpha\n", 1, 1, true);

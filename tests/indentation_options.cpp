@@ -75,6 +75,7 @@ public:
                 Language(frame, "JSON");
                 Check(editor, 2, 2, true);
                 NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Settings", "Insert Tabs as Spaces"));
+                TabDialog::Show(frame, [](wxDialog*) {});
                 Language(frame, "Python");
                 Check(editor, 7, 3, false);
                 Require(frame->NewDocument(), "empty New must succeed");
