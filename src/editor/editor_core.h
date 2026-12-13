@@ -66,6 +66,7 @@ public:
     bool Navigation(const wxKeyEvent& event);
     struct EditTarget {
         uint64_t revision;
+        bool readOnly;
         std::string selection;
     };
     EditTarget CaptureEditTarget() const;

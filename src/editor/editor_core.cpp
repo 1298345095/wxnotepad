@@ -1037,11 +1037,14 @@ void EditorControl::Core::Paste(bool) {
 }
 
 EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
-    return {window_.DocumentRevision(), sel.ToString()};
+    return {window_.DocumentRevision(), pdoc->IsReadOnly(), sel.ToString()};
 }
 
 bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
-    return window_.DocumentRevision() == target.revision && sel.ToString() == target.selection;
+    // Read-only changes need not move the selection or edit the text. A
+    // delayed clipboard command must keep the access mode it started with.
+    return window_.DocumentRevision() == target.revision && pdoc->IsReadOnly() == target.readOnly &&
+           sel.ToString() == target.selection;
 }
 
 bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,

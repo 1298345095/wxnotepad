@@ -1695,8 +1695,8 @@ void SwapBoundaries(EditorControl* editor, Peer& peer) {
         TestEditor::ResetStream(editor, "AoldZ", 1, 4);
         peer.OfferText(offer);
         SwapNow(editor);
-        Require(Text(editor) == (inserts ? "AXZ" : "AoldZ") && editor->Send(Message::GetModify) == inserts &&
-                    editor->Send(Message::CanUndo) == inserts,
+        Require(Text(editor) == (inserts ? "AXZ" : "AoldZ") && (editor->Send(Message::GetModify) != 0) == inserts &&
+                    (editor->Send(Message::CanUndo) != 0) == inserts,
                 "selected Swap uses the native C-string boundary and leaves empty text unchanged");
         TestEditor::RequireSelection(editor, 1, inserts ? 2 : 4,
                                      "selected C-string boundary retains original endpoints");
@@ -2406,6 +2406,46 @@ void CheckDeferredReads(EditorControl* editor) {
     Require(retained, "clipboard reads cannot replace a new document or selection");
 }
 
+void CheckDeferredProtection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool initiallyReadOnly : {false, true}) {
+        for (const bool swap : {false, true}) {
+            for (const bool caret : {false, true}) {
+                const auto end = caret ? 0 : 3;
+                TestEditor::ResetStream(editor, "one two", 0, end);
+                editor->Send(SetReadOnly, initiallyReadOnly);
+                auto callback = std::make_shared<std::function<void()>>();
+                {
+                    wxClipboardLocker lock;
+                    Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish delayed offer");
+                }
+                bool rendered = false;
+                *callback = [&] {
+                    rendered = true;
+                    editor->Send(SetReadOnly, !initiallyReadOnly);
+                };
+                if (swap)
+                    editor->SwapClipboard();
+                else
+                    editor->Send(Paste);
+                *callback = {};
+                Require(rendered && editor->Send(GetReadOnly) == !initiallyReadOnly,
+                        "the delayed clipboard read changed write access");
+                editor->Send(SetReadOnly, 0);
+                if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                    editor->Send(GetAnchor) != 0 || editor->Send(GetCurrentPos) != end ||
+                    EditorClipboard::ReadPlainText(*editor) != "offer") {
+                    std::println(stderr, "Stale {}: readOnly={}, caret={}, result={}", swap ? "Swap" : "Paste",
+                                 initiallyReadOnly, caret, Text(editor));
+                    retained = false;
+                }
+            }
+        }
+    }
+    Require(retained, "Paste and Swap abandon delayed offers when write access changes");
+}
+
 auto OfferWithReleaseCallback() {
     auto callback = std::make_shared<std::function<void()>>();
     wxClipboardLocker lock;
@@ -2969,6 +3009,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
         } else {
             ClipboardRoundtrip(frame, editor, peer);
             CheckDeferredReads(editor);
+            CheckDeferredProtection(editor);
             CheckClipboardRelease(editor);
             CheckLineCutRelease(editor);
             CheckAllowLine(editor, peer);
