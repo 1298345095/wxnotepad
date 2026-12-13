@@ -65,6 +65,39 @@ void Ranges(EditorControl* editor, const std::vector<std::pair<intptr_t, intptr_
     }
     Require(actual == expected, message);
 }
+void CheckDocumentTransitions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    auto& marks = editor.Occurrences();
+    const auto find = [&](const char* query) { marks.FindAll(query, Scintilla::FindOption::MatchCase, false, false); };
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one two"));
+    editor.Send(SetReadOnly, 1);
+    for (const auto command : {ClearAll, SetText}) {
+        find("one");
+        const auto revision = editor.DocumentRevision();
+        editor.Send(command, 0, reinterpret_cast<intptr_t>("rejected"));
+        Require(Text(&editor) == "one two" && revision == editor.DocumentRevision(),
+                "rejected edits retain read-only content and revision");
+        find("two");
+        Ranges(&editor, {{4, 7}}, "rejected edits do not orphan the previous search indicators");
+    }
+    editor.Send(SetReadOnly, 0);
+    const auto original = editor.Send(GetDocPointer);
+    editor.Send(AddRefDocument, 0, original);
+    const auto replacement = editor.Send(CreateDocument);
+    Require(replacement != 0, "create a new empty editor document");
+    const auto revision = editor.DocumentRevision();
+    editor.Send(SetDocPointer, 0, replacement);
+    editor.Send(ReleaseDocument, 0, replacement);
+    Require(revision != editor.DocumentRevision(), "switching documents invalidates revision-based results");
+    const auto empty = editor.DocumentRevision();
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>(""));
+    Require(editor.DocumentRevision() != empty, "empty replacements invalidate results without a text notification");
+    editor.Send(SetDocPointer, 0, original);
+    editor.Send(ReleaseDocument, 0, original);
+    Ranges(&editor, {}, "reattaching the original document does not revive stale search indicators");
+}
+
 void CheckPendingSelection(EditorControl* editor) {
     using enum Scintilla::Message;
     auto& marks = editor->Occurrences();
@@ -296,6 +329,7 @@ public:
                 Require(!search.MatchCount().has_value(), "a later selection releases explicit Find All count");
                 std::puts("PASS: original option bits, Unicode/white/multiple/rectangular needles, edits, native "
                           "mouse/paint and large-document lifecycle");
+                CheckDocumentTransitions(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

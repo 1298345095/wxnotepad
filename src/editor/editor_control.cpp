@@ -537,10 +537,20 @@ void EditorControl::QueueStateChange(EditorStateChange change) {
 intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam) {
     if (message == Message::SetBidirectional && wParam <= std::to_underlying(Scintilla::Bidirectional::R2L))
         bidirectional_ = static_cast<Scintilla::Bidirectional>(wParam);
-    if (message == Message::ClearAll || message == Message::SetText || message == Message::SetDocPointer) {
+    const bool switchDocument =
+        message == Message::SetDocPointer && lParam != core_->WndProc(Message::GetDocPointer, 0, 0);
+    const bool replaceText =
+        (message == Message::ClearAll || (message == Message::SetText && lParam)) && !core_->pdoc->IsReadOnly();
+    const auto revision = documentRevision_;
+    if (switchDocument || replaceText) {
         core_->WndProc(Message::AutoCCancel, 0, 0);
         typing_.ResetCompletionState();
-        occurrences_.Stop();
+        // A detached document can be reattached later. For text replacement,
+        // Scintilla removes the indicators with the old text.
+        if (switchDocument)
+            occurrences_.Clear();
+        else
+            occurrences_.Stop();
     }
     core_->SelectionRevision();
     const auto result = core_->WndProc(message, wParam, lParam);
@@ -550,9 +560,9 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
         ApplyEditLayoutDirection();
 #endif
     }
-    if (message == Message::ClearAll) {
-        // A document replacement also invalidates search state when both the
-        // old and new document are empty, so no text notification was emitted.
+    if ((switchDocument || replaceText) && documentRevision_ == revision) {
+        // Switching buffers or replacing an empty document may emit no
+        // insertion or deletion notification. Invalidate revision-based state.
         ++documentRevision_;
         QueueStateChange(EditorStateChange::Text);
     }
