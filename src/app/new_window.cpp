@@ -224,17 +224,9 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
                                                   : !selectAfterLoad && encoding
                                                       ? DocumentLoad::SourceDecoding(*encoding)
                                                       : DocumentLoad::SourceDecoding{};
-    const auto result =
-        path.empty() ? OpenResult{OpenStatus::Opened, {}} : LoadFile(DocumentLoad::Open{path, decoding});
+    const auto result = path.empty() ? OpenResult{OpenStatus::Opened, {}}
+                                     : LoadFile(DocumentLoad::Open{path, decoding}, options.changeNotify);
     if (result.status != OpenStatus::Opened) return result;
-    if (!path.empty() && options.changeNotify.has_value()) {
-        // Pinned InitInstance/WM_COPYDATA override only a successfully loaded
-        // file, retaining watch options and resetting the mode on the next file.
-        auto watching = fileWatchingOptions_;
-        watching.mode = *options.changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
-        watching.resetOnNewFile = true;
-        SetFileWatchingOptions(watching);
-    }
     if (selectAfterLoad) {
         const auto error = ApplyRequestedEncoding(document_, *encoding);
         if (!error.empty()) return {OpenStatus::Failed, error};

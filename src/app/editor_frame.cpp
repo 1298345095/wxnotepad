@@ -990,7 +990,7 @@ OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optiona
         preserveReadOnly});
 }
 
-OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
+OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent, std::optional<bool> changeNotify) {
     const wxFileName previous(document_.Path());
     wordWrap_.RememberBeforeLoad(document_.FileVariables().wordWrap);
     const auto result = document_.Load(intent, [this] {
@@ -1006,8 +1006,14 @@ OpenResult EditorFrame::LoadFile(const DocumentLoad::Intent& intent) {
     if (result.status == OpenStatus::Opened) {
         SetStatusText({}, StatusField::Feedback);
         if (!previous.SameAs(wxFileName(document_.Path()))) titleExcerpt_.clear();
-        if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile)
+        // Install startup and forwarded overrides against the version we read.
+        // A later stat could acknowledge a write made during the Open UI update.
+        if (changeNotify.has_value()) {
+            fileWatchingOptions_.mode = *changeNotify ? FileWatchingMode::AutoReload : FileWatchingMode::None;
+            fileWatchingOptions_.resetOnNewFile = true;
+        } else if (std::holds_alternative<DocumentLoad::Open>(intent) && fileWatchingOptions_.resetOnNewFile) {
             fileWatchingOptions_.mode = FileWatchingMode::None;
+        }
         fileChangeMonitor_.Refresh(document_.Path(), fileWatchingOptions_, result.sourceVersion);
         RecordRecentFile();
         wrapColumn_ = 0;
