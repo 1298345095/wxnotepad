@@ -18,6 +18,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -164,6 +165,34 @@ void SavedBytes(EditorFrame* frame) {
     std::puts(
         "PASS: independent UTF-8 BOM, GBK, UTF-16LE BOM disk bytes, mixed EOLs, final newline, language and Undo/Redo");
 }
+void BlankLineComments(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetTabWidth, 4);
+    bool aligned = true;
+    const auto check = [&](const char* original, std::string_view expected, bool tabs) {
+        editor->Send(SetUseTabs, tabs);
+        TestEditor::ResetStream(editor, original);
+        editor->Send(SelectAll);
+        Toggle(frame);
+        const auto actual = TestEditor::Text(editor);
+        if (actual != expected) {
+            std::println(stderr, "Blank comment size: {} expected {} (tabs={})", actual.size(), expected.size(), tabs);
+            aligned = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "one undo restores the exact blank lines");
+    };
+    check("\n\n", "//\n//\n", false);
+    check("  \r\n\t\n", "  //\r\n\t//\n", true);
+    check("    a\n  \n    b", "    // a\n    //\n    // b", false);
+    check("\t  a\n  \n\t  b", "\t  // a\n  \t  //\n\t  // b", true);
+    check("\t  a\n\t\n\t  b", "\t  // a\n\t  //\n\t  // b", true);
+    check("  a\n    \n  b", "  // a\n  //   \n  // b", false);
+    Require(aligned, "blank lines keep their own indentation or pad only to the shared comment column");
+}
+
 void Selections(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -228,7 +257,10 @@ public:
                 Require(TestEditor::Text(editor) == (spaced ? "  // call();\r\nnext();" : "  //call();\r\nnext();"),
                         "current C++ line uses configured original prefix spacing");
                 std::puts("PASS: native Toggle Line Comment menu uses original C++ prefix and default spacing");
-                if (spaced) Selections(frame);
+                if (spaced) {
+                    BlankLineComments(frame);
+                    Selections(frame);
+                }
                 Protection(frame);
                 for (const auto* language : {"C/C++", "Python", "JSON"}) {
                     Choose(frame, language);

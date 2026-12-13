@@ -1,6 +1,7 @@
 #include "editor/target_edit.h"
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <string>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -18,27 +19,30 @@ bool MatchesComment(const char* bytes, const char* prefix, intptr_t length) {
     return true;
 }
 
-void AddLineComment(EditorControl& editor, intptr_t line, intptr_t indent, intptr_t end, intptr_t column,
-                    bool singleLine, const char* prefix, const std::string& padded) {
+void AddLineComment(EditorControl& editor, intptr_t line, intptr_t end, std::optional<intptr_t> column,
+                    const char* prefix, const std::string& padded) {
     using enum Scintilla::Message;
-    const auto position = editor.Send(FindColumn, line, column);
-    if (column == 0 || singleLine || indent != end) {
+    // With no nonblank line to align to, append at each line's own indent.
+    const auto position = column ? editor.Send(FindColumn, line, *column) : end;
+    if (position < end || !column) {
         const char* comment = position == end ? prefix : padded.c_str();
         editor.Send(InsertText, position, reinterpret_cast<intptr_t>(comment));
         return;
     }
+    const auto current = editor.Send(GetColumn, position, line);
     intptr_t tabs = 0;
-    auto spaces = column;
+    auto spaces = *column - current;
     if (editor.Send(GetUseTabs)) {
         const auto tabWidth = editor.Send(GetTabWidth);
-        tabs = spaces / tabWidth;
-        spaces %= tabWidth;
+        // Existing spaces can put the first tab partway to the next stop.
+        tabs = *column / tabWidth - current / tabWidth;
+        if (tabs) spaces = *column % tabWidth;
     }
     const std::string comment = std::string(tabs, '\t') + std::string(spaces, ' ') + prefix;
     editor.Send(InsertText, position, reinterpret_cast<intptr_t>(comment.c_str()));
 }
 
-void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bool singleLine, const char* prefix,
+void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intptr_t> column, const char* prefix,
                        intptr_t prefixLength, const std::string& padded, bool spaceAfterComment, bool requireBoundary,
                        CommentAction& action) {
     using enum CommentAction;
@@ -52,7 +56,7 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bo
         (!requireBoundary || length == prefixLength || static_cast<unsigned char>(bytes[prefixLength]) <= ' ');
     if (action == None) action = commented ? Delete : Add;
     if (!commented) {
-        if (action == Add) AddLineComment(editor, line, indent, end, column, singleLine, prefix, padded);
+        if (action == Add) AddLineComment(editor, line, end, column, prefix, padded);
         return;
     }
     if (action == Delete) {
@@ -63,7 +67,7 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, intptr_t column, bo
         editor.Send(DeleteRange, commentStart, commentEnd - commentStart);
         return;
     }
-    const auto position = editor.Send(FindColumn, line, column);
+    const auto position = editor.Send(FindColumn, line, column.value_or(0));
     if (position != indent) editor.Send(InsertText, position, reinterpret_cast<intptr_t>(padded.c_str()));
 }
 } // namespace
@@ -89,11 +93,13 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
     if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
 
-    intptr_t commentColumn = 1023 - prefixLength;
+    constexpr intptr_t OriginalCommentBufferBytes = 1024;
+    const auto maxColumn = OriginalCommentBufferBytes - 1 - prefixLength;
+    std::optional<intptr_t> commentColumn;
     for (auto line = firstLine; line <= lastLine; ++line) {
         const auto indent = Send(Message::GetLineIndentPosition, line);
         if (indent != Send(Message::GetLineEndPosition, line))
-            commentColumn = std::min(commentColumn, Send(Message::GetColumn, indent, line));
+            commentColumn = std::min(commentColumn.value_or(maxColumn), Send(Message::GetColumn, indent, line));
     }
 
     auto action = CommentAction::None;
@@ -105,8 +111,8 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
         Send(Message::SetStatus, ok);
         const TargetEditGroup group(*this);
         for (auto line = firstLine; line <= lastLine; ++line) {
-            ToggleLineComment(*this, line, commentColumn, firstLine == lastLine, prefix, prefixLength, padded,
-                              spaceAfterComment, requireBoundary, action);
+            ToggleLineComment(*this, line, commentColumn, prefix, prefixLength, padded, spaceAfterComment,
+                              requireBoundary, action);
             if (Send(Message::GetStatus) != ok) return true;
         }
     }
