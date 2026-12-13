@@ -98,11 +98,15 @@ public:
                 }
                 std::puts("PASS: delivered schemes preserve delimiter, colon, comment, whitespace and selection rules");
                 TestSyntax::SelectScheme(frame, "JSON", NativeSearch::Command);
+                Case(editor, "a\rb", 2, 2, "a\r\r\nb", 4);
+                Case(editor, "a\rX\nb", 3, 2, "a\r\r\n\nb", 4);
                 Case(editor, "{}", 1, 1, "{\n  \n}", 4);
                 editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)));
                 Case(editor, "[]", 1, 1, "[\r\n  \r\n]", 5);
                 editor->Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::Cr)));
                 Case(editor, "()", 1, 1, "(\r  \r)", 4);
+                Case(editor, "a\nb", 1, 1, "a\r\n\nb", 3);
+                Case(editor, "  a\nb", 3, 3, "  a\r\n  \nb", 7);
                 editor->Send(SetTabWidth, 7);
                 editor->Send(SetIndent, 3);
                 Case(editor, "{", 1, 1, "{\r       ", 9);
