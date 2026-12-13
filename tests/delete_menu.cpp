@@ -266,7 +266,38 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     passed &= check("中\x81]!end", {{3, 5}}, 0, false, "!end");
     Require(passed, "word deletion separates GBK characters from adjacent punctuation");
 
-    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelWordLeft, DelWordRight}) {
+    for (const bool left : {true, false}) {
+        constexpr auto source = "a\x81]b";
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, {{1, 3}});
+        editor->Send(SetSel, 2, 2);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        NativeSearch::Command(frame, commands[left ? 0 : 1]);
+        const auto expected = left ? "b" : "a";
+        Require(TestEditor::Text(editor) == expected && editor->RawNativeBytes()->empty(),
+                "deleting to a line edge consumes the entire GBK pair");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                    !editor->Send(CanUndo),
+                "undo restores the complete native character after line deletion");
+        editor->Send(Redo);
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "redo saves the line without an orphaned GBK byte");
+    }
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("  \x81]!x", {{2, 4}});
+    editor->Send(SetSel, 0, 0);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(DelWordRightEnd);
+    Require(TestEditor::Text(editor) == "!x" && editor->RawNativeBytes()->empty(),
+            "delete to word end skips leading spaces and stops before punctuation after a native pair");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "  \x81]!x" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}},
+            "undo restores spaces and the native pair");
+
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelWordLeft, DelWordRight, DelWordRightEnd,
+                               DelLineLeft, DelLineRight}) {
         constexpr auto source = "a\r\x81]\nq";
         editor->Send(TargetWholeDocument);
         editor->ReplaceTargetWithNativeBytes(source, {{2, 4}});

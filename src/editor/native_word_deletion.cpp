@@ -4,10 +4,12 @@ namespace core = Scintilla::Internal;
 using Scintilla::CharacterClass;
 
 namespace {
-// Document::NextWordStart at Notepad4 89b8b36, with the pinned DBCS
+// Document::NextWordStart and NextWordEnd at Notepad4 89b8b36, with the pinned DBCS
 // classifier for retained native characters inside the UTF-8 document.
 intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, const core::DBCSCharClassify& dbcs,
-                      intptr_t position, bool left) {
+                      intptr_t position, Scintilla::Message message) {
+    const bool left = message == Scintilla::Message::DelWordLeft;
+    const bool trailingSpaces = message == Scintilla::Message::DelWordRight;
     const auto pair = [&](intptr_t start) {
         return dbcs.IsLeadByte(doc.UCharAt(start)) && dbcs.IsTrailByte(doc.UCharAt(start + 1));
     };
@@ -43,16 +45,20 @@ intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, co
             else
                 current = lead < 0x80 ? doc.WordCharacterClass(lead) : dbcs.ClassifyCharacter(lead);
         }
-        // Left skips spaces before a run. Right takes the run and any spaces after it.
-        if (group && current != *group && (left || current != CharacterClass::space)) break;
-        if (!left || current != CharacterClass::space) group = current;
+        // Only NextWordStart moving right consumes spaces after the run.
+        // Both other directions skip spaces before the run.
+        if (group && current != *group && (!trailingSpaces || current != CharacterClass::space)) break;
+        if (trailingSpaces || current != CharacterClass::space) group = current;
         position += left ? -width : width;
     }
     return position;
 }
 } // namespace
 
-bool EditorControl::Core::DeleteNativeWord(bool left) {
+bool EditorControl::Core::DeleteNativeWordOrLine(Scintilla::Message message) {
+    using enum Scintilla::Message;
+    const bool left = message == DelWordLeft || message == DelLineLeft;
+    if (!left && message != DelWordRight && message != DelWordRightEnd && message != DelLineRight) return false;
     const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
     if (!core::IsDBCSCodePage(page) || RawNativeBytes()->empty()) return false;
 
@@ -73,7 +79,9 @@ bool EditorControl::Core::DeleteNativeWord(bool left) {
             sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(sel.Range(i).caret));
         auto caret = sel.Range(i).caret.Position();
         if (window_.IsNativeTrailByte(caret)) caret += left ? 1 : -1;
-        const auto boundary = WordBoundary(*pdoc, *RawNativeBytes(), dbcs, caret, left);
+        const auto boundary = message == DelLineLeft    ? pdoc->LineStartPosition(caret)
+                              : message == DelLineRight ? pdoc->LineEndPosition(caret)
+                                                        : WordBoundary(*pdoc, *RawNativeBytes(), dbcs, caret, message);
         const auto start = left ? boundary : caret;
         const auto end = left ? caret : boundary;
         if (!RangeContainsProtected(start, end)) pdoc->DeleteChars(start, end - start);

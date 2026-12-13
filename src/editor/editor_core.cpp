@@ -822,10 +822,11 @@ bool EditorControl::Core::DeletionMayJoinLines(Message message) {
     using enum Scintilla::Message;
     auto caret = sel.MainCaret();
     // Deleting from a native trail consumes the whole pair. Check for a
-    // possible join at the same edge used by DeleteCharacterAt and DeleteNativeWord.
-    if (message == Clear || message == DelWordRight) {
+    // possible join at the same edge used by DeleteCharacterAt and DeleteNativeWordOrLine.
+    if (message == Clear || message == DelWordRight || message == DelWordRightEnd || message == DelLineRight) {
         if (caret > 1 && pdoc->CharAt(caret - 2) == '\r' && window_.IsNativeTrailByte(caret)) --caret;
-    } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft) {
+    } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft ||
+               message == DelLineLeft) {
         if (pdoc->CharAt(caret + 1) == '\n' && window_.IsNativeTrailByte(caret)) ++caret;
     }
     switch (message) {
@@ -873,8 +874,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
-                         (message == Message::DelWordLeft && DeleteNativeWord(true)) ||
-                         (message == Message::DelWordRight && DeleteNativeWord(false));
+                         DeleteNativeWordOrLine(message);
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
     if (deleting) RepairJoinedLineEndings(window_, lines);
     // Virtual columns consume inserted bytes, which may split CRLF or a character.
