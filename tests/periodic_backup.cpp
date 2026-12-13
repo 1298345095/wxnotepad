@@ -1,6 +1,7 @@
 #include "native_key_helpers.h"
 #include "diagnostics/print.h"
 #include "editor_test_helpers.h"
+#include "app/window_request.h"
 #include "file_helpers.h"
 #include "file_command_driver.h"
 #include "settings/settings_store.h"
@@ -182,6 +183,34 @@ void Rotation(EditorFrame& frame, const fs::path& root) {
     Require(frame.Save().status == SaveStatus::Saved, "ordinary save succeeds after rotation");
     Require(Backups(folder).size() == 1 && TestFiles::Bytes(Backups(folder).front()) == expected,
             "ordinary Save deletes managed entries while preserving manual Save Backup");
+}
+void OpenManagedBackup(EditorFrame& frame, const fs::path& root) {
+    for (const bool forwarded : {false, true}) {
+        for (const int choice : {wxID_NO, wxID_YES}) {
+            const auto folder = root / (std::string(forwarded ? "forward-" : "open-") + std::to_string(choice));
+            fs::create_directories(folder);
+            const auto source = folder / "source.txt";
+            TestFiles::WriteBytes(source, "seed");
+            Require(frame.Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "open recovery fixture");
+            TestEditor::Append(&frame, "1");
+            Wait([&] { return Backups(folder).size() == 1; }, "first recovery point exists");
+            const auto recovery = Backups(folder).front();
+            TestEditor::Append(&frame, "2");
+            Wait([&] { return Backups(folder).size() == 2; }, "second recovery point exists");
+            WindowRequest request;
+            request.startup = TestFiles::Filename(recovery);
+            request.ordinaryFile = true;
+            request.quietCreate = true;
+            NativeDialogs::FileCommandDriver driver(NativeDialogs::FileDialogProfile::Open, choice);
+            const auto status = forwarded ? frame.ReceiveWindowRequest(request) : frame.Open(request.startup).status;
+            Require(status == OpenStatus::Opened && driver.prompts == 1 && frame.DocumentPath() == request.startup &&
+                        TestEditor::Text(frame.Editor()) == "seed1" && fs::exists(recovery) &&
+                        TestFiles::Bytes(recovery) == "seed1" && Backups(folder).size() == 1,
+                    "opening a managed backup keeps its backing file and cleans only the other recovery point");
+            Require(TestFiles::Bytes(source) == (choice == wxID_YES ? "seed12" : "seed"),
+                    "the original document respects the save decision");
+        }
+    }
 }
 void ReusedBackupPaths(EditorFrame& frame, const fs::path& root) {
     const auto folder = root / "reused";
@@ -573,6 +602,7 @@ public:
                 InitialSettings(*frame, *store_, ini);
                 RealPeriodicTimer(*frame, ini.parent_path());
                 Rotation(*frame, ini.parent_path());
+                OpenManagedBackup(*frame, ini.parent_path());
                 ReusedBackupPaths(*frame, ini.parent_path());
                 IntervalReset(*frame, ini.parent_path());
                 RetentionAndBoundaries(*frame, *store_, ini.parent_path());

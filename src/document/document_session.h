@@ -120,6 +120,7 @@ public:
     void SaveBackup(bool automatic = false) { backups_.Save(automatic); }
     void ConfigureAutoSave(AutoSaveOptions options) { backups_.Configure(options); }
     void DocumentChanged() { backups_.DocumentChanged(); }
+    [[nodiscard]] auto ProtectLoadSource(const wxString& path) { return backups_.ProtectLoadSource(path); }
     void DiscardBackups() { backups_.Reset(BackupSchedule::Retention::CleanManaged); }
     bool UpdateFileTime();
     // Reload intents obtain their path and any current-encoding hint from this

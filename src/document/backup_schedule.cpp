@@ -37,7 +37,8 @@ void BackupSchedule::DocumentChanged() {
 }
 
 void BackupSchedule::RemoveManagedFile(const ManagedBackup& backup) const {
-    if (options_.flags & AutoSaveOption::ManuallyDelete) return;
+    if ((options_.flags & AutoSaveOption::ManuallyDelete) || std::ranges::contains(loadSources_, backup.version))
+        return;
     const wxLogNull quiet;
     // Save As, Save Copy or another writer can reuse the managed name.
     if (DocumentFiles::ReadVersion(backup.path) == backup.version) wxRemoveFile(backup.path);

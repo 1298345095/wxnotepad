@@ -99,6 +99,8 @@ OpenStatus EditorFrame::ReceiveWindowRequest(const WindowRequest& request) {
         dialog.SetDirectory(path);
         path = dialog.Choose().value_or(wxString{});
     }
+    // Forwarded requests ask before Load, so the source needs protection here too.
+    const auto sourceGuard = document_.ProtectLoadSource(path);
     // TRANSLATORS: wxnotepad save/discard confirmation for original WM_COPYDATA replacement; %s is the document name.
     if (!path.empty() && ConfirmDiscardChanges(_("Save changes to %s before opening another file?")))
         status = OpenWindowRequest(request, path);
