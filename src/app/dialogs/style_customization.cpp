@@ -244,13 +244,21 @@ private:
         return scheme.tokenStyles.try_emplace(key, settings_.fonts.TokenStyle(data.language, *data.style))
             .first->second;
     }
+    wxString EditedValue(size_t limit) const {
+        // The control accepts multiple lines, but each INI value occupies one.
+        auto value = edit_->GetValue();
+        value.Replace("\r\n", " ");
+        value.Replace("\r", " ");
+        value.Replace("\n", " ");
+        return Utf16::Prefix(value, limit);
+    }
     void CommitEdit() {
         const auto* data = Selected();
         if (!data) return;
         if (data->style)
-            Value(*data) = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::StyleCharacters);
+            Value(*data) = EditedValue(StyleProfileLimits::StyleCharacters);
         else if (!data->global) {
-            const auto value = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::ExtensionCharacters);
+            const auto value = EditedValue(StyleProfileLimits::ExtensionCharacters);
             settings_.schemeExtensions[data->language] = value.empty() ? SyntaxExtensionsFor(data->language) : value;
         }
     }
@@ -331,7 +339,7 @@ private:
             !source || !source->style)
             return;
         tree_->SelectItem(event.GetItem());
-        copiedStyle_ = Utf16::Prefix(edit_->GetValue(), StyleProfileLimits::StyleCharacters);
+        copiedStyle_ = EditedValue(StyleProfileLimits::StyleCharacters);
         event.Allow();
     }
     void EndCopy(wxTreeEvent& event) {
