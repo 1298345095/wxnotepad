@@ -291,7 +291,8 @@ FindAllResult SearchSession::FindAll(bool selectAll) {
     editor_.Send(Message::SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
     const bool multiline =
         (request_.options.regularExpression && request_.options.boostRegex && request_.options.dotAll) ||
-        (request_.options.transformBackslashes && query.find_first_of("\r\n") != std::string::npos);
+        ((!request_.options.regularExpression || request_.options.transformBackslashes) &&
+         query.find_first_of("\r\n") != std::string::npos);
     editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
     if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
         editor_.Occurrences().Clear();

@@ -141,6 +141,11 @@ void EmptyMatches(const FindControls& find) {
     Selections(editor, {{2, 3}}, 0);
     find.Select("$", 3);
     Selections(editor, {{2, 3}}, 0);
+    Load(editor, "中", 3, 0);
+    find.Select(R"((?=.)|\z)", 2);
+    Selections(editor, {{3, 0}}, 0);
+    find.Select(R"(.|\z)", 1);
+    Selections(editor, {{0, 3}}, 0);
     Load(editor, "a b c Z", 6, 7);
     find.Select("a|(?=b)|c", 3);
     Selections(editor, {{0, 1}, {4, 5}}, 1);

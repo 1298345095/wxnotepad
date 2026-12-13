@@ -2,6 +2,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "search/search_session.h"
 #include "document/document_session.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
@@ -76,6 +77,30 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
     Require(result->GetLabel() == "1 match" && editor->Send(Message::IndicatorValueAt, 8, start) &&
                 editor->Send(Message::IndicatorValueAt, 8, end + 2),
             "a multiline Boost pattern can span the first search slice with dot-all off");
+
+    constexpr auto boundary = firstSlice + ShortLineBytes;
+    constexpr auto crossing = boundary - 4;
+    slicedText.replace(crossing, 6, "AB\r\nCD");
+    slicedText.replace(end, 6, "AB\r\nCD");
+    Load(editor, slicedText);
+    SearchSession search(*editor);
+    search.Configure({"", "", {}, true, true});
+    editor->Send(Message::SetSel, end, end + 6);
+    Require(search.SaveSelectionAsFindText(false), "capture the literal multiline selection");
+    search.FindAll();
+    const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (editor->Occurrences().Pending() && std::chrono::steady_clock::now() < timeout) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(!editor->Occurrences().Pending() && search.MatchCount() == 2 &&
+                editor->Send(Message::IndicatorValueAt, 8, crossing) &&
+                editor->Send(Message::IndicatorValueAt, 8, boundary + 1) &&
+                editor->Send(Message::IndicatorValueAt, 8, end),
+            "a literal multiline selection crossing a slice is marked exactly once");
+    const auto line = editor->Send(Message::LineFromPosition, crossing);
+    Require((editor->Send(Message::MarkerGet, line) & 1) && (editor->Send(Message::MarkerGet, line + 1) & 1),
+            "literal newlines bookmark the same lines as transformed escapes");
 }
 class FindAllApp final : public wxApp {
 public:

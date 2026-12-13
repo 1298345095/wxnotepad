@@ -273,7 +273,7 @@ void OccurrenceMarking::Continue() {
         index = 0;
     };
     // Even an empty document needs one search to validate regexes and match empty assertions.
-    do {
+    for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
         const auto found = editor_.Send(Message::FindTextFull, flags_, reinterpret_cast<intptr_t>(&find));
         if (found < 0) {
@@ -283,18 +283,26 @@ void OccurrenceMarking::Continue() {
         ++matchCount_;
         const auto count = find.chrgText.cpMax - found;
         if (!count) {
+            if (found == length) {
+                position = length;
+                break;
+            }
             position = editor_.Send(Message::PositionAfter, found);
-            continue;
+            // Advancing over the last character still leaves an untested EOF assertion.
+            if (position == length) continue;
+        } else {
+            if (index && found == ranges[index - 1].start + ranges[index - 1].length &&
+                !(flags_ & (SelectMatches | Bookmark | SearchForLineEnd)))
+                ranges[index - 1].length += count;
+            else {
+                ranges[index++] = {found, count};
+                if (index == ranges.size()) mark();
+            }
+            position = find.chrgText.cpMax;
         }
-        if (index && found == ranges[index - 1].start + ranges[index - 1].length &&
-            !(flags_ & (SelectMatches | Bookmark | SearchForLineEnd)))
-            ranges[index - 1].length += count;
-        else {
-            ranges[index++] = {found, count};
-            if (index == ranges.size()) mark();
-        }
-        position = find.chrgText.cpMax;
-    } while (position < limit && std::chrono::duration<double, std::milli>(Clock::now() - begin).count() < TimeSlot);
+        if (position >= limit || std::chrono::duration<double, std::milli>(Clock::now() - begin).count() >= TimeSlot)
+            break;
+    }
     mark();
     stop = std::max(stop, position);
     pending_ = stop < length;
