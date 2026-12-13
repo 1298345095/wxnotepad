@@ -1,4 +1,4 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/character_boundary.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
@@ -71,8 +71,11 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
     }
 }
 
-void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false) {
+} // namespace
+
+void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
     using enum Scintilla::Message;
+    auto& editor = window_;
     // Notepad4 89b8b36 EditStripLeadingBlanks / EditStripTrailingBlanks.
     if (!wholeDocument && !editor.Send(SelectionIsRectangle)) {
         if (!editor.Send(GetSelectionEmpty)) {
@@ -81,6 +84,7 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
         }
         if (IsWholeLineSelection(editor)) return;
     }
+    const auto revision = editor.DocumentRevision();
     editor.Send(BeginUndoAction);
     // Keep the save cleanup order. Clearing a whitespace-only line can join
     // CR and LF, shifting every remaining line up by one.
@@ -96,9 +100,25 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
         }
     }
     RepairJoinedLineEndings(editor, lines);
+    if (sel.selType == Scintilla::Internal::Selection::SelTypes::thin && editor.DocumentRevision() != revision) {
+        // Deletions move the individual carets but not the saved Thin corners.
+        // Different indents may leave carets that no single column can represent.
+        RunNativeOperation([&] {
+            auto actual = sel;
+            ThinRectangularRange();
+            bool matches = sel.Count() == actual.Count();
+            for (size_t i = 0; matches && i < sel.Count(); ++i)
+                matches = sel.Range(i) == actual.Range(i);
+            if (!matches) {
+                sel = std::move(actual);
+                sel.selType = Scintilla::Internal::Selection::SelTypes::stream;
+                sel.SetMoveExtends(false);
+            }
+            ContainerNeedsUpdate(Scintilla::Update::Selection);
+        });
+    }
     editor.Send(EndUndoAction);
 }
-} // namespace
 
 bool EditorControl::RemoveBlankLines(bool merge) {
     using Scintilla::Message;
@@ -177,9 +197,9 @@ bool EditorControl::CompressWhitespace() {
 }
 
 void EditorControl::StripLeadingBlanks() {
-    StripBlanks(*this, true);
+    core_->StripBlanks(true);
 }
 
 void EditorControl::StripTrailingBlanks(bool wholeDocument) {
-    StripBlanks(*this, false, wholeDocument);
+    core_->StripBlanks(false, wholeDocument);
 }
