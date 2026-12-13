@@ -614,6 +614,8 @@ void LineCommandSelections(EditorControl* editor, Peer& peer) {
         editor->Send(Undo);
         Require(Text(editor) == fixture.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "one Undo restores inclusive selected-line Cut");
+        TestEditor::RequireSelection(editor, fixture.anchor, fixture.caret,
+                                     "Cut Line Undo restores original endpoints");
         editor->Send(Redo);
         Require(Text(editor) == fixture.cut && !editor->Send(CanRedo), "Redo restores selected-line Cut");
     }
@@ -928,8 +930,11 @@ void CurrentLineEnabledMode(EditorControl* editor, EditorControl* other, Peer& p
     editor->Send(Undo);
     Require(Text(editor) == "first\nmiddle\nlast" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "one Undo restores Cut and save point in every enabled mode");
+    TestEditor::RequireSelection(editor, 8, 8, "Undo restores the original column before current-line Cut");
     editor->Send(Redo);
     Require(Text(editor) == "first\nlast", "Redo restores each mode's Cut bytes");
+    const intptr_t position = mode == LineSelectionMode::OldVisualStudio ? 2 : 8;
+    TestEditor::RequireSelection(editor, position, position, "Redo restores the current-line Cut column");
 }
 void LoadCurrentLine(EditorControl* editor, const char* text, intptr_t position,
                      Scintilla::EndOfLine eol = Scintilla::EndOfLine::Lf) {
@@ -1614,6 +1619,11 @@ void SwapBoundaries(EditorControl* editor, Peer& peer) {
                     "empty-selection Swap preserves the ordinary paste-convert setting");
             TestEditor::RequireSelection(editor, 2, convert ? fixture.pastedEnd : 10,
                                          "ordinary Paste determines the exact selected span");
+            editor->Send(Message::Undo);
+            TestEditor::RequireSelection(editor, 2, 2, "Undo restores the caret before Swap");
+            editor->Send(Message::Redo);
+            TestEditor::RequireSelection(editor, 2, convert ? fixture.pastedEnd : 10,
+                                         "Redo selects the same pasted span as Swap");
             Require(peer.Request("utility-formats") == "empty",
                     "mixed-EOL caret Swap independently clears native data");
         }

@@ -4,6 +4,7 @@
 #include "editor/editor_ids.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include "editor/platform/clipboard.h"
 #include "diagnostics/trace.h"
 #include <wx/dcclient.h>
@@ -331,9 +332,7 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
 void EditorControl::SwapClipboard(bool defaultEncoding) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty)) {
-        const auto position = Send(Message::GetCurrentPos);
-        core_->PasteWithEncoding(defaultEncoding);
-        Send(Message::SetSel, position, Send(Message::GetCurrentPos));
+        core_->PasteWithEncoding(defaultEncoding, Send(Message::GetCurrentPos));
         EditorClipboard::Clear(*GetParent());
         return;
     }
@@ -367,6 +366,7 @@ void EditorControl::Cut() {
         Send(Message::Cut);
         return;
     }
+    const CommandUndoGroup group(*core_);
     const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
     Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
     auto line = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
@@ -384,6 +384,7 @@ void EditorControl::CopyLine() {
 }
 
 void EditorControl::CutLine() {
+    const CommandUndoGroup group(*core_);
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
     Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
 }

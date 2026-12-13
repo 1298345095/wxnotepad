@@ -1,3 +1,4 @@
+#include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
 #include <algorithm>
 
@@ -15,14 +16,7 @@ void EditorControl::MoveLines(bool upwards) {
     if (!singleLine && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
-    // The core temporarily selects whole lines (or jumps to the next line)
-    // before the first edit. Preserve the selection from before that navigation.
-    const auto initialAction = core_->pdoc->UndoCurrent();
-    const auto topLine = Send(Message::GetFirstVisibleLine);
-    const bool remember = core_->pdoc->IsCollectingUndo() &&
-                          core_->undoSelectionHistoryOption != Scintilla::UndoSelectionHistoryOption::Disabled;
-    auto selection = remember ? core_->sel.ToString() : std::string{};
-    const Scintilla::Internal::UndoGroup group(core_->pdoc);
+    const CommandUndoGroup group(*core_);
     if (singleLine) {
         const auto destination = caretLine + (upwards ? -1 : 1);
         const auto start = Send(Message::PositionFromLine, caretLine);
@@ -43,12 +37,5 @@ void EditorControl::MoveLines(bool upwards) {
         const auto start = Send(Message::PositionFromLine, first);
         const auto end = Send(Message::PositionFromLine, last);
         Send(Message::SetSel, caret < anchor ? end : start, caret < anchor ? start : end);
-    }
-    // Only correct an entry the core actually recorded for this move. A nested
-    // move must leave the outer group's original selection alone.
-    if (remember && core_->modelState && core_->pdoc->UndoCurrent() > initialAction) {
-        auto& stack = core_->modelState->historyForUndo.stack;
-        if (const auto it = stack.find(initialAction + 1); it != stack.end())
-            it->second = {std::move(selection), topLine};
     }
 }

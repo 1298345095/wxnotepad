@@ -926,14 +926,19 @@ void EditorControl::Core::Paste(bool) {
     PasteWithEncoding(false);
 }
 
-void EditorControl::Core::PasteWithEncoding(bool defaultEncoding) {
+void EditorControl::Core::PasteWithEncoding(bool defaultEncoding, std::optional<intptr_t> selectFrom) {
     // Swap supplies the document's encoding context to the same native Paste
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
-    if (!pdoc->IsReadOnly() && !core::Editor::CanPaste()) return;
-    auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
+    std::optional<EditorClipboard::ReadResult> text;
+    if (pdoc->IsReadOnly() || core::Editor::CanPaste())
+        text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
+    // Clipboard reads may dispatch events. Group Swap only after reading,
+    // through its final selection repair, so Redo selects the pasted span.
+    const core::UndoGroup group(pdoc, selectFrom && text);
     if (text) PasteText(*text, defaultEncoding, PastePlacement::Selection);
+    if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
 }
 
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {

@@ -60,7 +60,7 @@ public:
 #endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
-    void PasteWithEncoding(bool defaultEncoding);
+    void PasteWithEncoding(bool defaultEncoding, std::optional<intptr_t> selectFrom = std::nullopt);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
     void TickScroll();
