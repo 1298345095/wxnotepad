@@ -246,6 +246,49 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     passed &= check("中\x81]!end", {{3, 5}}, 0, false, "!end");
     Require(passed, "word deletion separates GBK characters from adjacent punctuation");
 
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        for (const auto& pair : {std::string("\x81]"), std::string("\xe4\xb8")}) {
+            const auto source = pair + "\xadZ!";
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(source, {{0, 4}});
+            const auto position = command == Clear ? 0 : 2;
+            editor->Send(SetSel, position, position);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "\xadZ!" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}},
+                    "single-character deletion respects GBK pairs even when their bytes resemble UTF-8");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == NativeByteRanges{{0, 4}} &&
+                        !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "Undo restores both native pairs");
+            TestEditor::RequireSelection(editor, position, position, "Undo restores the original native caret");
+            editor->Send(Redo);
+            Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\xadZ!",
+                    "Redo saves the intact second GBK character");
+        }
+    }
+
+    for (const int position : {0, 1}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("\x81]!", {{0, 2}});
+        editor->Send(SetSel, position, position);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetOvertype, 1);
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'x';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        editor->Send(SetOvertype, 0);
+        Require(TestEditor::Text(editor) == "x!" && editor->RawNativeBytes()->empty(),
+                "overtype replaces the complete GBK pair at its start");
+        TestEditor::RequireSelection(editor, 1, 1, "overtype keeps the caret after the new character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                    !editor->Send(CanUndo),
+                "Undo restores an overwritten GBK character");
+    }
+
     const std::string before = "\x81]!\n\x81[!";
     const NativeByteRanges raw{{0, 2}, {4, 6}};
     editor->Send(TargetWholeDocument);
@@ -268,6 +311,12 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
             "one Undo restores both native words");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "!\n!" && editor->RawNativeBytes()->empty(),
+            "Delete removes one complete native character at each caret");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+            "one Undo restores both deleted characters");
     Require(frame->NewDocument(), "close native word fixture");
 }
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {

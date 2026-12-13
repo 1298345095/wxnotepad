@@ -79,6 +79,12 @@ The patch has these narrowly scoped purposes:
   when duplicating selections or lines, moving lines, transposing or reversing
   lines. The host carries native ANSI byte ranges with the text during insertion
   so Save, Undo and Redo preserve their original encoding.
+- `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
+  `Core::DeleteCharacterAt`. The host deletes one character from a retained
+  ANSI range and returns its start for overtype. Ordinary text still uses
+  `Document::DelChar` or `DelCharBack`. Check `original_delete_menu_1033`,
+  `original_auto_insertion` and `native_undo_selection_command_boundary`
+  when updating these calls.
 - `Platform.h`: permit the wx clip operation to propagate allocation failure to
   the host recovery boundary. Other platform signatures retain their original
   exception contract.

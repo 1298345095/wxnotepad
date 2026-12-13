@@ -708,6 +708,25 @@ void EditorControl::Core::StyleBeforeInput(int ch) {
     }
 }
 
+Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, bool backspace) {
+    const auto byte = backspace ? position - 1 : position;
+    const auto raw = nativeBytes_.Snapshot();
+    if (window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
+        NativeByteRuns::Intersects(*raw, byte, byte + 1) && !pdoc->IsPositionInLineEnd(byte)) {
+        // Native pairs may contain ASCII or form a valid UTF-8 sequence across
+        // adjacent characters. Overtype must insert at the actual deletion start.
+        const auto start = byte - window_.IsNativeTrailByte(byte);
+        const auto end = start + (window_.IsNativeTrailByte(start + 1) ? 2 : 1);
+        if (!RangeContainsProtected(start, end)) pdoc->DeleteChars(start, end - start);
+        return start;
+    }
+    if (backspace)
+        pdoc->DelCharBack(position);
+    else
+        pdoc->DelChar(position);
+    return position;
+}
+
 void EditorControl::Core::Character(std::string_view text) {
     if (text.size() == 1) StyleBeforeInput(text.front());
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
