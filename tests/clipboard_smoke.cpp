@@ -1086,12 +1086,28 @@ void UtilityBytes(EditorControl* editor, std::string_view text, intptr_t anchor,
 
 void UtilityTextBoundaries(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    const std::string malformed = "A\x{ff}中\x{e2}\x{82}Z";
+    UtilityBytes(editor, malformed, 0, static_cast<intptr_t>(malformed.size()));
+    for (bool cut : {true, false}) {
+        Gesture(editor);
+        editor->Send(cut ? Message::Cut : Message::Copy);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == "A\u{fffd}中\u{fffd}Z",
+                "Copy and Cut preserve valid text surrounding malformed UTF-8");
+        if (cut) {
+            Require(Text(editor).empty(), "Cut removes the published text");
+            editor->Send(Message::Undo);
+        }
+        Require(Text(editor) == malformed && !editor->Send(Message::GetModify),
+                "Copy and undone Cut preserve original malformed document bytes");
+    }
     struct AppendCase {
         std::string old, added, expected;
         bool whole = false;
     };
-    const std::array<AppendCase, 8> cases = {{
+    const std::array<AppendCase, 10> cases = {{
         {"", "alpha", "\r\n\r\nalpha"},
+        {"old", "A\x{ff}中", "old\r\n\r\nA\u{fffd}中"},
+        {"old", "中\x{e2}\x{82}Z", "old\r\n\r\n中\u{fffd}Z", true},
         {"X\nY\rZ", "中文😀\r\nB\nC\r", "X\nY\rZ\r\n\r\n中文😀\r\nB\nC\r"},
         {std::string("old\0suffix", 10), "new", "old\r\n\r\nnew"},
         {"old", std::string("A\0B", 3), "old\r\n\r\nA B"},

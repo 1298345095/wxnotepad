@@ -39,19 +39,6 @@ std::string Convert(std::string_view text, UrlConversion command, size_t length)
     return result;
 }
 #else
-// The selection getter already maps NUL to space.
-std::string ValidUtf8(std::string_view text) {
-    std::string result;
-    for (size_t index = 0; index < text.size();) {
-        const auto scalar = WindowsUtf8::ReadScalar(text.substr(index));
-        if (scalar.valid)
-            result.append(text.substr(index, scalar.consumed));
-        else
-            result += "\x{ef}\x{bf}\x{bd}";
-        index += scalar.consumed;
-    }
-    return result;
-}
 std::string Escape(std::string_view text, bool component, bool slash = false, bool extras = false) {
     constexpr char hex[] = "0123456789ABCDEF";
     std::string result;
@@ -125,7 +112,7 @@ std::string Encode(const std::string& text, bool component) {
     return result;
 }
 std::string Convert(std::string_view text, UrlConversion command, size_t length) {
-    const auto input = ValidUtf8(text);
+    const auto input = WindowsUtf8::ReplaceInvalid(text);
     if (command != UrlConversion::Decode) return Encode(input, command == UrlConversion::ComponentEncode);
     std::string bytes;
     for (size_t index = 0; index < input.size(); ++index) {
@@ -144,7 +131,7 @@ std::string Convert(std::string_view text, UrlConversion command, size_t length)
         bytes += ch;
         index += 2;
     }
-    return ValidUtf8(bytes);
+    return WindowsUtf8::ReplaceInvalid(bytes);
 }
 #endif
 } // namespace

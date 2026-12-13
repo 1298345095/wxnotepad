@@ -1,5 +1,6 @@
 #include "clipboard.h"
 #include "core_headers.h"
+#include "utf8_scalar.h"
 #include "diagnostics/trace.h"
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -176,10 +177,19 @@ bool EditorClipboard::Clear([[maybe_unused]] wxWindow& owner) {
 bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::Internal::SelectionText& text) {
     WXNOTE_TRACE("clipboard.write", "\ttarget=%p\tlength=%llu\trectangular=%d\tline=%d", static_cast<void*>(&owner),
                  static_cast<unsigned long long>(text.Length()), text.rectangular, text.lineCopy);
+    // Match ScintillaWin::CopyToGlobal. One malformed sequence must not turn
+    // an entire Cut or Copy Add into a successful empty clipboard publication.
+    auto utf8 = text.AsView();
+    std::string repaired;
+    if (!Scintilla::Internal::UTF8IsValid(utf8)) {
+        repaired = WindowsUtf8::ReplaceInvalid(utf8);
+        utf8 = repaired;
+    }
 #ifdef __WXMSW__
+    const auto value = wxString::FromUTF8(utf8.data(), utf8.size()).ToStdWstring();
+    if (!utf8.empty() && value.empty()) return false;
     const NativeClipboard clipboard(static_cast<HWND>(owner.GetHandle()));
     if (!clipboard) return false;
-    const auto value = wxString::FromUTF8(text.Data(), text.Length()).ToStdWstring();
     const auto memory = ::GlobalAlloc(GMEM_MOVEABLE, (value.size() + 1) * sizeof(wchar_t));
     if (!memory) return false;
     auto* bytes = ::GlobalLock(memory);
@@ -225,7 +235,7 @@ bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::I
     // ScintillaGTK's LF + NUL rectangle marker and its full target length.
     auto value = std::make_unique<GtkClipboardText>();
     value->publisher = &owner;
-    value->bytes = text.AsView();
+    value->bytes = utf8;
     value->plainLength = value->bytes.size();
     if (text.rectangular) {
         if (value->bytes.empty() || value->bytes.back() != '\n') value->bytes.push_back('\n');
@@ -280,7 +290,7 @@ bool EditorClipboard::Write([[maybe_unused]] wxWindow& owner, const Scintilla::I
     if (!copied) WXNOTE_TRACE("clipboard.write-failed", "\ttarget=%p", static_cast<void*>(&owner));
     return copied;
 #else
-    const bool copied = wxTheClipboard->SetData(new wxTextDataObject(wxString::FromUTF8(text.Data(), text.Length())));
+    const bool copied = wxTheClipboard->SetData(new wxTextDataObject(wxString::FromUTF8(utf8.data(), utf8.size())));
     WXNOTE_TRACE(copied ? "clipboard.owned" : "clipboard.write-failed",
                  "\ttarget=%p\tformat=wxUNICODETEXT\tlength=%llu", static_cast<void*>(&owner),
                  static_cast<unsigned long long>(text.Length()));
