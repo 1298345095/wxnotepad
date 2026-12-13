@@ -1292,10 +1292,25 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         InsertPasteShape(text.text, shape);
     };
     if (!append) {
+        // Line paste inserts above the caret line. Keep the first and
+        // last pasted separators distinct from the document's own EOLs,
+        // including a missing terminator that InsertPasteShape would add.
+        if (shape == PasteShape::line && !text.text.empty() && !pdoc->IsReadOnly()) {
+            const auto start = pdoc->LineStartPosition(sel.MainCaret());
+            if (text.text.front() == '\n' && start > 0 && pdoc->CharAt(start - 1) == '\r')
+                text.text.insert(text.text.begin(), '\r');
+            if (pdoc->CharAt(start) == '\n') {
+                if (text.text.back() == '\r')
+                    text.text += '\n';
+                else if (text.text.back() != '\n' && pdoc->eolMode == Scintilla::EndOfLine::Cr)
+                    text.text += "\r\n";
+            }
+        }
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
         const core::UndoGroup undo(pdoc);
         insert();
+        if (!pdoc->IsReadOnly()) RepairJoinedLineEndings(window_);
         return;
     }
     {

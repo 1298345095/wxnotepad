@@ -674,6 +674,29 @@ void CheckAppendFailure(EditorFrame* frame) {
     Require(stopped, "append stops and reports failures including both separator edits");
 }
 
+void CheckPasteBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    EditorControl editor(frame);
+    editor.Send(SetPasteConvertEndings, 1);
+    const auto check = [&](const char* before, intptr_t pos, Scintilla::EndOfLine mode, const char* bytes, bool line,
+                           const char* after, intptr_t caret) {
+        TestEditor::ResetStream(&editor, before, pos, pos, mode);
+        EditorClipboard::ReadResult text{bytes, false, line};
+        Require(EditorCoreObservation::Paste(editor, text, false), "paste next to a mixed line ending");
+        Require(TestEditor::Text(&editor) == after, "line paste leaves neighboring empty lines intact");
+        TestEditor::RequireSelection(&editor, caret, caret, "paste keeps caret outside CRLF");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == before && !editor.Send(CanUndo), "one Undo restores pre-paste bytes");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, caret, caret, "Redo keeps paste caret outside CRLF");
+    };
+    check("a\nb", 1, Cr, "x\n", false, "ax\r\nb", 4);
+    check("\nb", 0, Cr, "x", true, "x\r\n\nb", 3);
+    check("\nb", 0, Cr, "x\n", true, "x\r\n\nb", 3);
+    check("a\rb", 2, Lf, "\n", true, "a\r\r\nb", 4);
+}
+
 void CheckPasteAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     bool preserved = true;
@@ -899,6 +922,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckDocumentAllocation(frame);
     CheckSelectionAllocation(frame);
     CheckLineCutAllocation(frame);
+    CheckPasteBoundaries(frame);
     CheckPasteAllocation(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
