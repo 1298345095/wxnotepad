@@ -82,6 +82,15 @@ void NativeDuplicates(EditorFrame* frame) {
     check("é\né\né", {{3, 5}}, SortOption::RemoveUnique, "é\né", {});
     check("é\nÉ\né", {{0, 2}, {3, 5}, {6, 8}}, SortOption::IgnoreCase | SortOption::MergeDuplicate, "é\nÉ",
           {{0, 2}, {3, 5}});
+    EditorCoreObservation::SetNativeText(editor, "p\ré\n\nq", {{2, 4}});
+    editor.Send(SetSel, 2, 6);
+    editor.SortLines();
+    Require(TestEditor::Text(&editor) == "p\r\r\né\nq" && *editor.RawNativeBytes() == NativeByteRanges{{4, 6}},
+            "widening a leading blank separator shifts native bytes with their line");
+    editor.Send(Undo);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{2, 4}}, "Undo restores native offsets before the empty line");
+    editor.Send(Redo);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{4, 6}}, "Redo restores native offsets after the empty line");
 }
 
 void StreamFixtures(EditorFrame* frame) {
@@ -96,7 +105,8 @@ void StreamFixtures(EditorFrame* frame) {
         Scintilla::EndOfLine mode = Scintilla::EndOfLine::Lf;
     };
     // Literal results from EditSortLines(DontSort | MergeDuplicate/RemoveDuplicate), 89b8b36.
-    const std::array<Fixture, 23> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {true, "x\nx\n\nB", 0, 4, "x\r\n\nB", 0, 3, Scintilla::EndOfLine::Cr},
         {false, "A\rx\nx\n\nB", 6, 2, "A\r\nB", 3, 3},
         {true, "A\nB\nA\nC\nA", 0, 9, "A\nB\nC", 0, 5},
         {false, "A\nB\nA\nC\nA", 9, 0, "B\nC", 3, 0},

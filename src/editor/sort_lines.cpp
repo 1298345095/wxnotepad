@@ -255,6 +255,16 @@ void EditorControl::SortLines(unsigned options) {
     auto output = FormatSortLines(lines, eol, *raw, outputRanges);
     if (!output.empty() && Send(Message::GetLineEndPosition, lastLine) == targetEnd)
         output.resize(output.size() - eol.size());
+    // An LF after an outside CR, or a CR before an outside LF, would
+    // consume an empty line. Widen only that generated separator to CRLF.
+    if (output.starts_with('\n') && targetStart > 0 && Send(Message::GetCharAt, targetStart - 1) == '\r') {
+        output.insert(output.begin(), '\r');
+        for (auto& range : outputRanges) {
+            ++range.start;
+            ++range.end;
+        }
+    }
+    if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
     Send(Message::SetTargetRange, targetStart, targetEnd);
     // Ordinary replacement intentionally preserves the original identical-byte history.
     const auto revision = DocumentRevision();

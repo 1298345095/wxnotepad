@@ -272,6 +272,14 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "p\rb\n\nq", 5, 2, Scintilla::EndOfLine::Lf);
+    editor->SortLines();
+    Require(TestEditor::Text(editor) == "p\r\r\nb\nq", "sorted empty line stays separate from the preceding CR");
+    TestEditor::RequireSelection(editor, 6, 2, "reverse selection includes the sorted blank line");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "p\rb\n\nq", "undo restores mixed separators before sorting");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 6, 2, "redo includes the sorted blank line");
     TestEditor::ResetStream(editor, "中\n中\nx", 9, 0, Scintilla::EndOfLine::Lf);
     editor->Send(SetReadOnly, 1);
     editor->SortLines(SortOption::RemoveDuplicate);
