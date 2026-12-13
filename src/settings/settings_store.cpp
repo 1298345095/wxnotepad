@@ -199,6 +199,15 @@ SettingsStore::SettingsStore(const wxString& path) : document_(path) {
     }
 }
 
+void SettingsStore::WriteSchemePreferences(const SchemePreferences* previous) {
+    if (!previous || values.defaultScheme != previous->defaultScheme)
+        document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
+    if (!previous || values.autoSelect != previous->autoSelect)
+        document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
+    if (!previous || values.favoriteSchemes != previous->favorites)
+        document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+}
+
 void SettingsStore::WriteExtensions() {
     for (const auto& scheme : SyntaxCatalog()) {
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
@@ -254,11 +263,15 @@ bool SettingsStore::SwitchStyleTheme(StyleTheme theme) {
         saved = (!wxFileExists(Path()) || wxIsWritable(Path())) && update.Load(document_);
         if (saved) {
             document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
-            document_.WriteInt("DefaultScheme", values.defaultScheme, 0, "Styles");
-            document_.WriteBool("AutoSelect", values.autoSelect, true, "Styles");
-            document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+            WriteSchemePreferences(persistedPreferences_ ? &persistedPreferences_->schemes : nullptr);
             WriteExtensions();
             saved = SaveStyleProfile(update) && update.Commit(document_);
+            if (saved) {
+                // The old theme was just committed. Returning to the original
+                // selection must still count as a change at the next exit.
+                if (persistedPreferences_) persistedPreferences_->schemes = SchemePreferences(values);
+                if (savedValues_) savedValues_->fonts.theme = values.fonts.theme;
+            }
         }
     }
     // The original still changes theme after reporting a style-save failure.
@@ -322,9 +335,11 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     const auto* previous = !writeAll && persistedPreferences_ ? &*persistedPreferences_ : nullptr;
     ViewPreferencesIO::Write(document_, values, previous ? &previous->view : nullptr);
     PrintOptionsIO::Write(document_, values.printing, previous ? &previous->printing : nullptr);
-    document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
-    document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {}, "wxnotepad",
-                          true);
+    if (!previous || values.fonts.theme != previous->schemes.theme || values.colorMode != previous->colorMode)
+        document_.WriteInt("StyleTheme", std::to_underlying(values.fonts.theme), 0, "Styles");
+    if (!previous || values.colorMode != previous->colorMode || !document_.FindValue("ColorMode", "wxnotepad"))
+        document_.WriteString("ColorMode", wxString::Format("%d", std::to_underlying(values.colorMode)), {},
+                              "wxnotepad", true);
     AutoSaveOptionsIO::Write(document_, values.autoSave, previous ? &previous->autoSave : nullptr);
     const auto* tools = previous ? &previous->tools : nullptr;
     if (!tools || values.saveBeforeRunningTools != tools->saveBeforeRunning)
@@ -341,9 +356,7 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     if (!tools || values.favoritesDirectory != tools->favorites) writeDirectory("Favorites", values.favoritesDirectory);
     if (!tools || values.runCommandWidthDIP != tools->runWidth)
         document_.WriteInt("RunDlgSizeX", values.runCommandWidthDIP, defaults.runCommandWidthDIP, "wxnotepad");
-    document_.WriteBool("AutoSelect", values.autoSelect, defaults.autoSelect, "Styles");
-    document_.WriteInt("DefaultScheme", values.defaultScheme, defaults.defaultScheme, "Styles");
-    document_.WriteString("FavoriteSchemes", values.favoriteSchemes, {}, "Styles");
+    WriteSchemePreferences(previous ? &previous->schemes : nullptr);
     DocumentOptionsIO::WriteEncoding(document_, values.encoding, previous ? &previous->encoding : nullptr);
     EditingPreferencesIO::Write(document_, values, previous ? &previous->editing : nullptr);
     DocumentOptionsIO::WriteFileWatching(document_, values.fileWatching, previous ? &previous->fileWatching : nullptr);

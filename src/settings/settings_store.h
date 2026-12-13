@@ -57,6 +57,15 @@ private:
         int dialogOptions;
         int searchFlags;
     };
+    struct SchemePreferences {
+        explicit SchemePreferences(const OriginalSettings& settings)
+            : theme(settings.fonts.theme), autoSelect(settings.autoSelect), defaultScheme(settings.defaultScheme),
+              favorites(settings.favoriteSchemes) {}
+        StyleTheme theme;
+        bool autoSelect;
+        int defaultScheme;
+        wxString favorites;
+    };
     struct ToolPreferences {
         explicit ToolPreferences(const OriginalSettings& settings)
             : saveBeforeRunning(settings.saveBeforeRunningTools), openWith(settings.openWithDirectory),
@@ -70,12 +79,15 @@ private:
     // SaveSettings off can acknowledge runtime changes without writing these INI keys.
     struct PersistedPreferences {
         explicit PersistedPreferences(const OriginalSettings& settings)
-            : view(settings), editing(settings), history(settings), tools(settings), printing(settings.printing),
-              indentation(settings.indentation), autoSave(settings.autoSave), completion(settings.completion),
-              encoding(settings.encoding), fileWatching(settings.fileWatching) {}
+            : view(settings), editing(settings), history(settings), schemes(settings), colorMode(settings.colorMode),
+              tools(settings), printing(settings.printing), indentation(settings.indentation),
+              autoSave(settings.autoSave), completion(settings.completion), encoding(settings.encoding),
+              fileWatching(settings.fileWatching) {}
         ViewPreferences view;
         EditingPreferences editing;
         HistoryOptions history;
+        SchemePreferences schemes;
+        ColorMode colorMode;
         ToolPreferences tools;
         PrintOptions printing;
         IndentationPreferences indentation;
@@ -107,6 +119,7 @@ private:
     FontSettings loadedFonts_;
     SyntaxExtensions loadedExtensions_;
     void WriteExtensions();
+    void WriteSchemePreferences(const SchemePreferences* previous);
     bool SaveStyleProfile(IniDirectoryUpdate& update);
     bool WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;

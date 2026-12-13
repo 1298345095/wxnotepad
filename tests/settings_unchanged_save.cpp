@@ -333,6 +333,40 @@ void ConcurrentViewPreferences(const std::filesystem::path& directory) {
             "explicit Save Settings Now writes the current window's complete preferences");
 }
 
+void ConcurrentStyleOptions(const std::filesystem::path& directory) {
+    const auto folder = directory / "shared-styles";
+    std::filesystem::create_directory(folder);
+    const auto file = folder / "shared.ini";
+    TestFiles::WriteBytes(file, "[Settings]");
+    const auto path = TestFiles::Filename(file);
+    SettingsStore first(path);
+    SettingsStore second(path);
+    first.values.favoriteSchemes = "C/C++ Source";
+    first.values.autoSelect = false;
+    first.values.defaultScheme = 1;
+    first.values.colorMode = ColorMode::Dark;
+    Require(first.SwitchStyleTheme(StyleTheme::Dark) && first.Save(false), "save the dark scheme and favorites");
+    second.values.wordWrap = !second.values.wordWrap;
+    Require(second.Save(false), "save an independent view option");
+    const SettingsStore retained(path);
+    Require(retained.values.fonts.theme == StyleTheme::Dark && retained.values.colorMode == ColorMode::Dark &&
+                retained.values.favoriteSchemes == first.values.favoriteSchemes && !retained.values.autoSelect &&
+                retained.values.defaultScheme == 1,
+            "an unrelated save preserves another window's color mode, theme and scheme settings");
+    second.values.defaultScheme = 2;
+    second.values.fonts.codeStyle = "font:Fixture; size:14";
+    Require(second.SwitchStyleTheme(StyleTheme::Dark), "switch after changing the old profile");
+    const SettingsStore beforeExit(path);
+    Require(beforeExit.values.fonts.theme == StyleTheme::Default && beforeExit.values.defaultScheme == 2 &&
+                beforeExit.values.favoriteSchemes == first.values.favoriteSchemes && !beforeExit.values.autoSelect,
+            "the old theme is saved before switching without reverting peer scheme settings");
+    Require(second.Save(false) && SettingsStore(path).values.fonts.theme == StyleTheme::Dark,
+            "the exit save records the new theme");
+    Require(second.Save(true) && SettingsStore(path).values.favoriteSchemes.empty() &&
+                SettingsStore(path).values.autoSelect,
+            "explicit save writes local scheme preferences");
+}
+
 void ConcurrentToolOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-tools.ini";
     const auto path = TestFiles::Filename(file);
@@ -910,6 +944,7 @@ public:
             ConcurrentFindReplaceGeometry(file.parent_path());
             ExternalAndExplicit(path, file);
             ConcurrentViewPreferences(file.parent_path());
+            ConcurrentStyleOptions(file.parent_path());
             ConcurrentToolOptions(file.parent_path());
             ConcurrentDisplayOptions(file.parent_path());
             ConcurrentAutoSaveOptions(file.parent_path());
