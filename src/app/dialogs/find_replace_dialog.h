@@ -98,6 +98,7 @@ private:
     void FindSelection(SearchDirection direction);
     void FindAll(bool selectAll = false);
     void UpdateFindAllCount(size_t count);
+    bool PrepareReplacement();
     void ReplaceOne();
     void ReplaceAll(bool inSelection = false);
 };

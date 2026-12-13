@@ -373,6 +373,10 @@ void InitializedEmptyReplacement(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "dog cat dog" && !editor->Send(CanUndo),
             "none of the fresh empty Replace routes creates an edit");
 
+    editor->Send(SetReadOnly, 1);
+    NativeKeys::Shortcut(frame, WXK_F4, false);
+    RequireSelection(editor, 8, 11, "protected F4 preserves the selection even with a fresh empty replacement");
+    editor->Send(SetReadOnly, 0);
     NativeSearch::Command(frame, wxID_REPLACE);
     NativeSearch::Click(query->GetParent(), wxID_CANCEL);
     NativeKeys::Shortcut(frame, WXK_F4, false);
@@ -442,6 +446,17 @@ void ReplacementFeatures(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "dog cat dog" && editor->Send(GetReadOnly) && !editor->Send(CanUndo),
             "F4 cannot edit a protected document or create an Undo action");
     RequireSelection(editor, 0, 3, "protected replacement keeps the original match selected");
+    NativeSearch::Command(frame, wxID_REPLACE);
+    Replacement(frame)->SetValue("draft");
+    NativeSearch::Toggle(SearchOption(frame, "Close after action"), true);
+    Require(!query->GetParent()->FindWindow(wxID_REPLACE)->IsEnabled(), "read-only mode disables Replace");
+    DialogShortcut(query, WXK_F4);
+    Require(FindVisible(frame) && Replacement(frame)->GetValue() == "draft",
+            "read-only F4 leaves the dialog open with its draft intact");
+    NativeSearch::Click(query->GetParent(), wxID_CANCEL);
+    editor->Send(SetReadOnly, 0);
+    NativeKeys::Shortcut(frame, WXK_F4, false);
+    Require(TestEditor::Text(editor) == "fox cat dog", "read-only F4 never submits the replacement draft");
 }
 
 void DialogWildcardAndTransform(EditorFrame* frame) {

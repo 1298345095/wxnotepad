@@ -29,6 +29,11 @@ a submitted query seed, or a change to the search flags. The runtime initializat
 state does not add a setting. With the original C++ regex option enabled,
 Replace Next inserts once into a zero-width match and supports Undo and Redo.
 
+In read-only mode, dialog F4 respects the disabled Replace button and keeps
+the draft open. A repeated replacement from the editor leaves the current
+selection unchanged even when an empty replacement would normally advance.
+After protection is lifted, F4 can repeat the last submitted replacement.
+
 The original fixture drives frame and dialog command IDs on a private Windows
 desktop. It records public editor positions, literal text, dialog state and
 feedback, menu order and the saved portable INI. It uses only the supplied
