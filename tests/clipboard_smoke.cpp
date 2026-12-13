@@ -584,6 +584,23 @@ void LineCommandModes(EditorControl* editor, Peer& peer) {
 void LineCommandSelections(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    for (const bool cut : {true, false}) {
+        using enum Scintilla::Message;
+        TestEditor::ResetStream(editor, "a\nbb\n\nlast", cut ? 3 : 5, cut ? 5 : 3, Scintilla::EndOfLine::Lf);
+        editor->SelectLines(false);
+        Gesture(editor);
+        if (cut)
+            editor->Cut();
+        else
+            editor->Copy();
+        Require(Text(editor) == (cut ? "a\nlast" : "a\nbb\n\nlast"), "only Cut removes the two selected rows");
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "bb\n\n",
+                "ordinary Cut and Copy preserve the final selected blank row");
+        if (cut) {
+            editor->Send(Paste);
+            Require(Text(editor) == "a\nbb\n\nlast", "pasting cut lines restores the blank row");
+        }
+    }
     for (const bool reverse : {false, true}) {
         using enum Scintilla::Message;
         constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -1915,6 +1932,16 @@ void SwapRectanglePlainText(EditorControl* editor) {
 }
 void SwapShapes(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
+    TestEditor::ResetStream(editor, "a\r\nbb\r\n\r\nlast", 7, 4, Scintilla::EndOfLine::CrLf);
+    editor->Send(Message::SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    peer.OfferText("X\r\n");
+    SwapNow(editor);
+    Require(Text(editor) == "a\r\nX\r\nlast", "Swap replaces precisely the two selected rows");
+    Require(peer.Request("utility-read") == "line" && peer.SavedText() == "bb\r\n\r\n",
+            "Swap publishes the final selected blank row with its CRLF");
+    editor->Send(Message::Undo);
+    Require(Text(editor) == "a\r\nbb\r\n\r\nlast" && !editor->Send(Message::CanUndo),
+            "one Undo restores the swapped lines");
     for (const char* marker : {"utility-offer-line", "utility-offer-vsline"}) {
         TestEditor::ResetStream(editor, "AoldZ", 2, 2, Scintilla::EndOfLine::CrLf);
         peer.OfferText("X\r\nY", marker);

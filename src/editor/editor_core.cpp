@@ -1130,22 +1130,34 @@ void EditorControl::Core::SetVerticalScrollPos() {
 }
 
 void EditorControl::Core::Copy(bool) const {
-    if (sel.Empty()) return;
-    core::SelectionText text;
-    ClipboardSelection(text);
-    EditorClipboard::Write(window_, text);
+    if (!sel.Empty()) WriteClipboardSelection(false);
 }
 
 void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const {
     EditorClipboard::Write(window_, text);
 }
 
-bool EditorControl::Core::ClipboardSelectionProtected() const noexcept {
-    // ClearSelection expands a single line selection through the final EOL.
-    if (sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1 && !sel.Empty()) {
-        const auto& range = sel.RangeMain();
-        return RangeContainsProtected(LineSelectionRange(range.caret, range.anchor, true));
+std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange() const noexcept {
+    // Match ClearSelection through the last EOL, even when the last selected row is blank.
+    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1 || sel.Empty()) return std::nullopt;
+    const auto& range = sel.RangeMain();
+    return LineSelectionRange(range.caret, range.anchor, true);
+}
+
+bool EditorControl::Core::WriteClipboardSelection(bool lineCopy) const {
+    core::SelectionText text;
+    const auto lines = ClipboardLineRange();
+    if (lines || lineCopy) {
+        const auto& range = lines ? *lines : sel.RangeMain();
+        text.Copy(ClipboardRange(range.Start().Position(), range.End().Position()), pdoc->dbcsCodePage, false, true);
+    } else {
+        ClipboardSelection(text);
     }
+    return EditorClipboard::Write(window_, text);
+}
+
+bool EditorControl::Core::ClipboardSelectionProtected() const noexcept {
+    if (const auto lines = ClipboardLineRange()) return RangeContainsProtected(*lines);
     return SelectionContainsProtected();
 }
 
@@ -1155,14 +1167,8 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     const auto target = CaptureEditTarget();
-    core::SelectionText text;
-    if (lineCopy)
-        text.Copy(ClipboardRange(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()),
-                  pdoc->dbcsCodePage, false, true);
-    else
-        ClipboardSelection(text);
     // Releasing the previous offer can synchronously change the editor.
-    const bool written = EditorClipboard::Write(window_, text);
+    const bool written = WriteClipboardSelection(lineCopy);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
@@ -1215,8 +1221,7 @@ void EditorControl::Core::ClearCutSelection() {
 void EditorControl::Core::ReserveSelectionReplacement() {
     if (pdoc->IsReadOnly() || sel.Count() != 1 || sel.IsRectangular() || sel.Empty()) return;
     // Mirror ClearSelection's single deletion before inserting the replacement.
-    auto range = sel.RangeMain();
-    if (sel.selType == core::Selection::SelTypes::lines) range = LineSelectionRange(range.caret, range.anchor, true);
+    const auto range = ClipboardLineRange().value_or(sel.RangeMain());
     nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
 }
 
