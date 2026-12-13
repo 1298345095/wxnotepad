@@ -90,6 +90,13 @@ bool CssDescendantSpace(int previous, int next, int style) {
            (next == ':' && style != SCE_CSS_OPERATOR) || style == SCE_CSS_TAG;
 }
 
+struct FormattingEdges {
+    int before = -1;
+    int beforeStyle = 0;
+    int after = -1;
+    int afterStyle = 0;
+};
+
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
@@ -101,14 +108,18 @@ public:
         eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
     }
 
-    void Run(bool hasPrefix, bool hasSuffix) {
-        // A partial JavaScript selection can start or end in the only gap
-        // separating two tokens. The formatter sees just one of them.
+    void Run(FormattingEdges edges) {
+        // A partial selection can start or end in the only gap separating
+        // two tokens. Either or both tokens can be outside the range.
         const std::string_view styles(styledText, textLength);
-        if (syntax.lexer == SCLEX_JAVASCRIPT && hasPrefix) {
+        if (edges.before >= 0) {
             const auto first = styles.find_first_not_of('\0');
-            CopyGap(0, std::min(first, textLength));
-            if (first == std::string_view::npos) return;
+            const bool onlyGap = first == std::string_view::npos;
+            const int next = onlyGap ? edges.after : static_cast<uint8_t>(textBuffer[first]);
+            const int style = onlyGap ? edges.afterStyle : styledText[first];
+            if (syntax.lexer == SCLEX_JAVASCRIPT || CssDescendantSpace(edges.before, next, style))
+                CopyGap(0, std::min(first, textLength));
+            if (onlyGap) return;
         }
         bool pendingBreak = false;
         bool cssSpace = false;
@@ -152,7 +163,8 @@ public:
             styleBefore = style;
         }
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
-        if (syntax.lexer == SCLEX_JAVASCRIPT && hasSuffix) {
+        if (edges.after >= 0 &&
+            (syntax.lexer == SCLEX_JAVASCRIPT || CssDescendantSpace(chPrevNonWhite, edges.after, edges.afterStyle))) {
             const auto last = styles.find_last_not_of('\0');
             size_t start = last == std::string_view::npos ? 0 : last + 1;
             // A semicolon or closing brace already emitted a newline. Keep
@@ -510,14 +522,8 @@ bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_
     return previousStyle == SCE_JS_REGEX && word(next);
 }
 
-struct CompressionEdges {
-    int before = -1;
-    int beforeStyle = SCE_JS_DEFAULT;
-    int after = -1;
-};
-
 std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
-                              CompressionEdges edges, NativeByteRuns::OrderedCopy& copied) {
+                              FormattingEdges edges, NativeByteRuns::OrderedCopy& copied) {
     auto* styledText = packed.data();
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
@@ -565,7 +571,8 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
         if (!pendingBreak.empty()) {
             emitBreak();
-        } else if ((spaceOption & SpaceOption_SpaceBefore) || (cssSpace && CssDescendantSpace(chPrev, ch, style)) ||
+        } else if ((spaceOption & SpaceOption_SpaceBefore) ||
+                   (cssSpace && CssDescendantSpace(index ? chPrev : edges.before, ch, style)) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
                     needsSeparator(ch, index == 0))) {
             styledText[index++] = ' ';
@@ -583,8 +590,10 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     }
     if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
-    } else if (syntax.lexer == SCLEX_JAVASCRIPT && edges.after >= 0 &&
-               stylePrev <= syntax.original.commentStyleMarker && needsSeparator(edges.after, true)) {
+    } else if (edges.after >= 0 &&
+               ((cssSpace && CssDescendantSpace(index ? chPrev : edges.before, edges.after, edges.afterStyle)) ||
+                (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
+                 needsSeparator(edges.after, true)))) {
         styledText[index++] = ' ';
     }
     return {styledText, index};
@@ -613,8 +622,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         if (!end) return;
     }
     try {
-        // Bring styles through the range end current even when it has never been painted.
-        Send(Colourise, 0, end);
+        // CSS needs the next token's style to distinguish a pseudo-class
+        // from a property colon, including before the first paint.
+        const bool hasSuffix = end < Send(GetLength);
+        Send(Colourise, 0, syntax.lexer == SCLEX_CSS && hasSuffix ? end + 1 : end);
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
@@ -623,20 +634,22 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string output;
         std::string_view result;
         bool changed = false;
-        if (command == CodeFormatting::Compress) {
-            CompressionEdges edges;
-            if (syntax.lexer == SCLEX_JAVASCRIPT) {
-                if (start > 0) {
-                    edges.before = static_cast<int>(Send(GetCharAt, start - 1));
-                    edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));
-                }
-                if (end < Send(GetLength)) edges.after = static_cast<int>(Send(GetCharAt, end));
+        FormattingEdges edges;
+        if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS) {
+            if (start > 0) {
+                edges.before = static_cast<int>(Send(GetCharAt, start - 1));
+                edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));
             }
+            if (hasSuffix) {
+                edges.after = static_cast<int>(Send(GetCharAt, end));
+                edges.afterStyle = static_cast<int>(Send(GetStyleIndexAt, end));
+            }
+        }
+        if (command == CodeFormatting::Compress) {
             result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
-            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied)
-                .Run(start > 0, end < Send(GetLength));
+            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges);
             changed = output.size() != textLength;
             result = output;
         }

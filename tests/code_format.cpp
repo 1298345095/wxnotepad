@@ -281,6 +281,25 @@ public:
                     NativeSearch::Command(frame, command);
                     Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
                 }
+                for (const auto* suffix : {".card", ":hover", "[hidden]", "span"}) {
+                    const auto rule = std::string("div   ") + suffix + " { color : red; }";
+                    const auto ruleEnd = static_cast<intptr_t>(rule.size());
+                    for (const auto& [first, last] : {std::pair<intptr_t, intptr_t>{3, 6}, {0, 6}, {3, ruleEnd}}) {
+                        for (const auto id : {command, pretty}) {
+                            TestEditor::ResetStream(frame->Editor(), rule.c_str(), last, first);
+                            NativeSearch::Command(frame, id);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.starts_with(std::string(id == pretty ? "div   " : "div ") + suffix)) {
+                                std::println(stderr, "Partial CSS {} {}..{} produced <{}>",
+                                             id == pretty ? "Pretty" : "Compress", first, last, actual);
+                                selectorsCorrect = false;
+                            }
+                            if (actual != rule) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == rule && !frame->Editor()->Send(CanUndo),
+                                    "one Undo restores a partially formatted descendant selector");
+                        }
+                    }
+                }
                 Require(selectorsCorrect, "CSS formatting distinguishes descendants from compound selectors");
                 Choose(frame, SyntaxLanguage::JavaScript);
                 for (const char* newline : {"\n", "\r\n", "\r", "/*\n*/"}) {
