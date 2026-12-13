@@ -308,6 +308,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
         }
+        if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
             sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1) {
             const auto& range = sel.RangeMain();
@@ -317,7 +318,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const auto end = LineDeletionEnd(window_, start, rows.End().Position());
             // On a blank row the core sees an ordinary caret. Use the exact
             // byte range there and when the next blank row needs its own LF.
-            if (range.Empty() || end != rows.End().Position()) {
+            const bool blank = range.Empty() && start == pdoc->LineEnd(pdoc->SciLineFromPosition(start));
+            if (blank || (!range.Empty() && end != rows.End().Position())) {
                 if (pdoc->IsReadOnly()) {
                     pdoc->CheckReadOnly();
                     return 0;
@@ -850,6 +852,28 @@ void EditorControl::Core::Character(std::string_view text) {
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
+}
+
+bool EditorControl::Core::DeleteSelectedCaretLine() {
+    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1) return false;
+    const auto caretLine = pdoc->SciLineFromPosition(sel.MainCaret());
+    const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
+    const auto start = pdoc->LineStart(caretLine);
+    const auto end = pdoc->LineStart(caretLine + 1);
+    if (start == end || RangeContainsProtected(start, end)) return true;
+
+    const core::UndoGroup group(pdoc);
+    if (!pdoc->DeleteChars(start, LineDeletionEnd(window_, start, end) - start)) return true;
+    // LineDelete removes just the caret row. The previous exclusive end
+    // would otherwise select the following row on the next Delete.
+    if (caretLine == anchorLine) {
+        SetEmptySelection(pdoc->LineStart(caretLine));
+    } else if (caretLine < anchorLine) {
+        SetSelection(pdoc->LineStart(caretLine), pdoc->LineEnd(anchorLine - 1));
+    } else {
+        SetSelection(pdoc->LineEnd(caretLine - 1), pdoc->LineStart(anchorLine));
+    }
+    return true;
 }
 
 bool EditorControl::Core::DeletionMayJoinLines(Message message) {
