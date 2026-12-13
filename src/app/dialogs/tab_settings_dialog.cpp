@@ -73,10 +73,10 @@ bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences
         AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("Global"), preferences.globalTabs, nullptr, {});
     const auto schemeControls =
         AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("Scheme"), scheme, &useGlobal, _("Use Global Tab Settings"));
-    const auto initialFile = indentation.Effective(language);
     const auto initialScheme = scheme;
-    const auto file = AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("File"), initialFile, &useScheme,
-                                          _("Use Scheme Tab Settings"));
+    const auto file = AddTabSettingsGroup(dialog, *groups, wxTRANSLATE("File"), indentation.Effective(language),
+                                          &useScheme, _("Use Scheme Tab Settings"));
+    const auto initialFile = file.Read();
     useGlobal->SetValue(scheme.useGlobal);
     useScheme->SetValue(!indentation.HasFileSettings());
     bool synchronizing = false;
@@ -117,8 +117,12 @@ bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences
     preferences.globalTabs = global.Read();
     if (!useGlobal->GetValue()) scheme = schemeControls.Read();
     scheme.useGlobal = useGlobal->GetValue();
-    indentation.SetFileSettings(useScheme->GetValue() ? std::nullopt : std::optional<OriginalTabs>(file.Read()));
-    indentation.SetTabIndents(tabIndents->GetValue());
+    // Leave partial file overrides partial when accepting unrelated changes.
+    if (useScheme->GetValue())
+        indentation.SetFileSettings(std::nullopt);
+    else if (const auto selected = file.Read(); !indentation.HasFileSettings() || selected != initialFile)
+        indentation.SetFileSettings(selected);
+    if (tabIndents->GetValue() != indentation.TabIndents()) indentation.SetTabIndents(tabIndents->GetValue());
     preferences.backspaceUnindents = (backspace->GetValue() ? 1 : 0) | (smart->GetValue() ? 2 : 0);
     preferences.detectIndentation = detect->GetValue();
     return true;
