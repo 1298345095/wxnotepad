@@ -273,6 +273,12 @@ public:
                          std::pair{"function f(){return\n42;}", "return\n  42;"},
                          std::pair{"function f(){return\r\n(x);}", "return\n  (x);"},
                          std::pair{"let x=1\n++x;", "1\n++x;"},
+                         std::pair{"const s=1 .toString();", "1 .toString()"},
+                         std::pair{"const ok=/a/ instanceof RegExp;", "/a/ instanceof RegExp"},
+                         std::pair{"const ok=value$ instanceof Object;", "value$ instanceof Object"},
+                         std::pair{R"(const \u0061=1;)", R"(const \u0061)"},
+                         std::pair{R"(const ok=\u{61} instanceof Map;)", R"(\u{61} instanceof Map)"},
+                         std::pair{R"(const a\u{62}c=2;)", R"(a\u{62}c)"},
                          std::pair{"const x=1\rconst y=2;", "1\nconst y"},
                          std::pair{"function* f(){yield\nvalue;}", "yield\n  value;"},
                          std::pair{"function f(){return /*note*/\nvalue;}", "/*note*/\n  value;"},
@@ -289,7 +295,7 @@ public:
                     frame->Editor()->Send(Undo);
                     Require(TestEditor::Text(frame) == source, "one Undo restores the unformatted JavaScript");
                 }
-                Require(prettyCorrect, "Pretty retains JavaScript statement boundaries");
+                Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
                 struct Compression {
                     const char* source;
                     const char* expected;

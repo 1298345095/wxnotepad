@@ -67,6 +67,18 @@ bool CanEndJavaScriptStatement(int previous) {
     return std::string_view(";{([,:").find(static_cast<char>(previous)) == std::string_view::npos;
 }
 
+bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left);
+
+constexpr auto HexDigits = std::string_view("0123456789abcdefABCDEF");
+
+size_t BracedIdentifierEscapeLength(std::string_view text) {
+    constexpr auto prefix = std::string_view(R"(\u{)");
+    if (!text.starts_with(prefix)) return 0;
+    const auto end = text.find_first_not_of(HexDigits, prefix.size());
+    if (end == std::string_view::npos || end == prefix.size() || text[end] != '}') return 0;
+    return end + 1;
+}
+
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
@@ -80,9 +92,15 @@ public:
 
     void Run() {
         bool pendingBreak = false;
+        size_t escapeEnd = 0;
         for (size_t offset = 0; offset < textLength; ++offset) {
             FlushFullBuffer();
-            const uint8_t style = styledText[offset];
+            uint8_t style = styledText[offset];
+            // The lexer switches to operator and number styles inside
+            // \u{...}. These braces belong to the name, not a block.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && style >= SCE_JS_IDENTIFIER && textBuffer[offset] == '\\')
+                escapeEnd = offset + BracedIdentifierEscapeLength({textBuffer + offset, textLength - offset});
+            if (offset < escapeEnd) style = SCE_JS_IDENTIFIER;
             if (style == 0) {
                 // A line break can terminate return/yield or separate a prefix
                 // operator from the preceding statement even without a semicolon.
@@ -180,6 +198,9 @@ private:
     int TransitionSpacing(uint8_t style, uint8_t ch, size_t offset) {
         if (style == styleBefore) return SpaceOption_None;
         int spaceOption = AddStyleSeparator(syntax, ch, chPrev, style);
+        if (syntax.lexer == SCLEX_JAVASCRIPT && styleBefore == 0 &&
+            KeepJavaScriptSpace(stylePrev, chPrev, ch, {fmtbuf.data(), fmtlen}))
+            spaceOption |= SpaceOption_SpaceBefore;
         if (StartsCase(style, ch, offset)) {
             defaultCase = true;
             spaceOption |= SpaceOption_NewLineBefore;
@@ -422,7 +443,7 @@ bool EndsInJavaScriptEscape(std::string_view left) {
     // selection can start inside the escape, cutting off part of its prefix.
     if (left.empty()) return true;
     left.remove_suffix(1);
-    const auto brace = left.find_last_not_of("0123456789abcdefABCDEF");
+    const auto brace = left.find_last_not_of(HexDigits);
     if (brace == std::string_view::npos) return true;
     if (left[brace] != '{' || brace + 1 == left.size()) return false;
     constexpr auto prefix = std::string_view(R"(\u{)");
