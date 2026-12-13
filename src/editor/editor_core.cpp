@@ -860,7 +860,24 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 
 void EditorControl::Core::Character(std::string_view text) {
     if (text.size() == 1) StyleBeforeInput(text.front());
-    InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+    if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
+        const CommandUndoGroup group(*this);
+        const auto revision = window_.DocumentRevision();
+        {
+            // Let InsertCharacter edit each range without projecting the
+            // results onto a single column. Rectangles replace selected text
+            // even for punctuation that would enclose a stream selection.
+            auto& mode = sel.selType;
+            wxON_BLOCK_EXIT_SET(mode, mode);
+            wxON_BLOCK_EXIT_SET(autoInsertMask, autoInsertMask);
+            mode = core::Selection::SelTypes::stream;
+            autoInsertMask = 0;
+            InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+        }
+        if (window_.DocumentRevision() != revision) SyncColumnCarets();
+    } else {
+        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+    }
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
 }

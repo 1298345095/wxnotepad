@@ -185,8 +185,6 @@ void ApplicationAccelerators(EditorFrame* frame) {
 }
 void PasteAtColumnCarets(EditorControl* editor) {
     using enum Scintilla::Message;
-    const auto mode = editor->Send(GetEOLMode);
-    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     for (const bool reverse : {false, true}) {
         for (const bool multiline : {false, true}) {
             Reset(editor, "abc\ndef\nghi", 0);
@@ -257,6 +255,9 @@ void PasteAtColumnCarets(EditorControl* editor) {
         editor->Send(Redo);
         checkLine();
     }
+}
+void ColumnInputAcrossTabs(EditorControl* editor) {
+    using enum Scintilla::Message;
     const auto tabWidth = editor->Send(GetTabWidth);
     editor->Send(SetTabWidth, 8);
     for (const bool reverse : {false, true}) {
@@ -305,10 +306,52 @@ void PasteAtColumnCarets(EditorControl* editor) {
     editor->Send(Undo);
     editor->Send(Redo);
     checkTabStop();
+    editor->Send(Undo);
+    const auto type = [&](int ch) {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = ch;
+        event.m_uniChar = ch;
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+    };
+    type('X');
+    type('Y');
+    const auto checkTyping = [&] {
+        const auto middle = editor->Send(PositionFromLine, 1);
+        Require(Text(editor).substr(middle, 4) == "\tXYB" && editor->Send(GetSelectionNCaret, 1) == middle + 3,
+                "typing at a column across a tab must keep the inserted characters in order");
+    };
+    checkTyping();
+    editor->Send(Undo);
+    editor->Send(Undo);
+    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionNCaret, 1) == afterTab,
+            "Undo restores the original rectangle across the tab");
+    editor->Send(Redo);
+    editor->Send(Redo);
+    checkTyping();
     editor->Send(SetTabWidth, tabWidth);
     for (const bool reverse : {false, true}) {
-        Reset(editor, "Z\n", 0);
-        editor->Send(LineCopy, 1);
+        Reset(editor, "aX1\nbX2\ncX3", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+        type('(');
+        Require(Text(editor) == "a(1\nb(2\nc(3" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                "typing punctuation replaces a column without enclosing its contents");
+        editor->Send(Undo);
+        Require(Text(editor) == "aX1\nbX2\ncX3" && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 10),
+                "Undo restores the original rectangle direction after typing punctuation");
+        editor->Send(Redo);
+        Require(Text(editor) == "a(1\nb(2\nc(3" && editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3,
+                "Redo restores three column carets after typing punctuation");
+    }
+}
+void PasteLineAtColumnStart(EditorControl* editor) {
+    using enum Scintilla::Message;
+    Reset(editor, "Z\n", 0);
+    editor->Send(LineCopy, 1);
+    for (const bool reverse : {false, true}) {
         Reset(editor, "a\nb\nc", 0);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 0);
         editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 4);
@@ -343,7 +386,6 @@ void PasteAtColumnCarets(EditorControl* editor) {
     editor->Send(Undo);
     editor->Send(Redo);
     checkVirtual();
-    editor->Send(SetEOLMode, mode);
 }
 void NativeClipboardKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -449,7 +491,12 @@ void NativeClipboardKeys(EditorFrame* frame) {
         Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
                 "Redo keeps all three column carets");
     }
+    const auto mode = editor->Send(Message::GetEOLMode);
+    editor->Send(Message::SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     PasteAtColumnCarets(editor);
+    ColumnInputAcrossTabs(editor);
+    PasteLineAtColumnStart(editor);
+    editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
 void TabEscapeAndParagraphKeys(EditorFrame* frame) {
