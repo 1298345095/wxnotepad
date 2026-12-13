@@ -336,6 +336,15 @@ public:
                     });
                 }
                 bool selectorsCorrect = true;
+                for (const auto* newline : {"\n", "\r\n", "\r"}) {
+                    const auto rule = std::string("@media print { a   :hover") + newline + "{ color: red; } }";
+                    CheckCssSpacing(frame, rule, [](const std::string& text) {
+                        return text.contains("a :hover") || text.contains("a   :hover");
+                    });
+                }
+                CheckCssSpacing(
+                    frame, "@media print { a   :hover,\n/* ; } */\nbutton\n{ color: red; } }",
+                    [](const std::string& text) { return text.contains("a :hover") || text.contains("a   :hover"); });
                 for (const auto selector : {"div .card", ".menu :hover", "article [hidden]", ".grid *", "[open] a",
                                             "nav #item", ":is(a) .icon", ".parent.card", ".parent:hover"}) {
                     const auto input = std::string(selector) + " { color : red; }";
