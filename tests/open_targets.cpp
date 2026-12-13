@@ -69,9 +69,27 @@ std::string PublishedTargetBytes(const std::filesystem::path& marker) {
     return TestFiles::Bytes(marker);
 #endif
 }
-#ifndef __WXMSW__
 void FavoriteTargets(const std::filesystem::path& folder) {
     const auto name = TestFiles::Filename(folder);
+#ifdef __WXMSW__
+    const auto literal = folder / "favorite-%WXNOTEPAD_FAVORITE_TOKEN%.txt";
+    TestFiles::WriteBytes(literal, "selected");
+    TestFiles::WriteBytes(folder / "favorite-expanded.txt", "unrelated");
+    const auto document = TestFiles::Filename(literal);
+    wxUnsetEnv("WXNOTEPAD_FAVORITE_TOKEN");
+    Require(FileFavorites::Add(name, "literal", document).empty(), "create a favorite for a literal filename");
+    Require(wxSetEnv("WXNOTEPAD_FAVORITE_TOKEN", "expanded"), "set a matching environment variable");
+    const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "literal.lnk"));
+    Require(restored == document, "a favorite must still open the selected file after an environment change");
+    Require(FileFavorites::Add(name, "second", document).empty(), "create a favorite with an active variable");
+    Require(FileFavorites::Resolve(TestFiles::Filename(folder / "second.lnk")) == document,
+            "an active environment variable must not redirect Add Current File");
+    std::filesystem::remove(literal);
+    Require(FileFavorites::Resolve(TestFiles::Filename(folder / "literal.lnk")) ==
+                TestFiles::Filename(folder / "favorite-expanded.txt"),
+            "retain environment expansion for a shortcut without a literal target");
+    wxUnsetEnv("WXNOTEPAD_FAVORITE_TOKEN");
+#else
     const auto document = TestFiles::Filename(folder / "parent.txt");
     Require(FileFavorites::Add(name, "label.lnk", document).empty(), "add a POSIX favorite with a shortcut suffix");
     const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "label.lnk"));
@@ -95,8 +113,8 @@ void FavoriteTargets(const std::filesystem::path& folder) {
                      invalid.has_value());
     Require(restored == document && !imported && !invalid,
             "resolve favorite targets without confusing link labels, imported shortcuts or missing parents");
-}
 #endif
+}
 
 void FileTarget(EditorFrame* frame) {
     auto* editor = frame->Editor();
@@ -183,13 +201,13 @@ void FileTarget(EditorFrame* frame) {
         run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
         run(wxString::FromUTF8(filename + ":2"), 0, filename.size() + 2, filename, 6);
     }
+    FavoriteTargets(folder);
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
     std::ofstream(folder / "note.", std::ios::binary) << contents;
     run("note.", 0, 5, "note.", 0);
     std::ofstream(folder / "note ", std::ios::binary) << contents;
     run("note ", 0, 5, "note ", 0);
-    FavoriteTargets(folder);
     const auto real = folder / "actual";
     std::filesystem::create_directories(real / "child");
     std::filesystem::create_directory_symlink(real / "child", folder / "alias");

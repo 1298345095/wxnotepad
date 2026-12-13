@@ -15,14 +15,19 @@ It checks its own executable copy against the pinned baseline's recorded SHA256.
 environment expansion, and `%CSIDL:MYDOCUMENTS%` token as other imported path
 preferences. An absent or empty value uses the current user's Documents directory.
 The settings store preserves unrelated INI lines when saving. The directory
-button in the Favorites chooser changes this preference; Manage opens the actual
-directory with the existing desktop-launch adapter.
+button in the Favorites chooser changes this preference. Manage opens the actual
+directory with the existing desktop-launch adapter. wxnotepad saves selected
+directories containing literal percent or dollar signs as file URLs so that
+reloading them does not substitute environment variables.
 
 Windows creates native `.lnk` files with `IShellLink`/`IPersistFile` and obtains
-display names through the shell. Opening reads the shortcut's actual target,
-expands environment fields, and resolves relative targets against the link's
-directory. It does not invoke the target's default association. Existing favorite
-names are rejected before saving a link.
+display names through the shell. For filenames containing paired percent signs,
+wxnotepad uses the shell item ID list to keep a literal name such as
+%USERPROFILE%.txt intact. Opening resolves relative targets against the link's
+directory and prefers an existing literal target. If that target is missing,
+wxnotepad still expands environment fields for compatibility with existing
+shortcuts. It does not invoke the target's default association. Existing
+favorite names are rejected before saving a link.
 
 Linux maps favorite entries to symbolic links with the entered display name,
 without a `.lnk` suffix. Absolute and relative symbolic links, including links to
