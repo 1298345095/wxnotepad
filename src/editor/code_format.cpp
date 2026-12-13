@@ -88,6 +88,9 @@ bool IsCssMathSign(int ch, int style) {
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
     // Either side of a binary + or - may be outside a partial selection.
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
+    // AddStyleSeparator cannot see the token outside a selection. Keep
+    // separate values such as "1px solid" and "10px -2px" at either edge.
+    if (IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-')) return true;
     // Joining a condition keyword or container name with '(' creates a function token.
     if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     // Whitespace between simple selectors is itself a combinator. A comment
