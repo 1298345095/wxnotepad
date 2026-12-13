@@ -62,6 +62,32 @@ void CheckNativeEnclosure(EditorControl* editor) {
     editor->Send(SetSel, 0, 0);
 }
 
+void CheckQuoteEscapes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Cpp);
+    bool passed = true;
+    for (const bool native : {false, true}) {
+        const NativeByteRanges raw = native ? NativeByteRanges{{1, 3}} : NativeByteRanges{};
+        for (size_t count = 0; count <= 5; ++count) {
+            // GBK 81 5C is one character. Only literal backslashes escape the typed quote.
+            const std::string prefix = std::string(native ? "\"\x81\\" : "\"") + std::string(count, '\\');
+            EditorCoreObservation::SetNativeText(*editor, prefix, raw);
+            editor->Send(GotoPos, prefix.size());
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            Character(editor, '"');
+            const auto expected = prefix + (count % 2 ? "\"" : "\"\"");
+            if (NativeSearch::Text(editor) != expected || *editor->RawNativeBytes() != raw ||
+                editor->Send(GetCurrentPos) != static_cast<intptr_t>(prefix.size() + 1)) {
+                std::println(stderr, "quote after native={} slashes={} actual length={} expected={}", native, count,
+                             editor->Send(GetLength), expected.size());
+                passed = false;
+            }
+        }
+    }
+    if (!passed) throw std::runtime_error("quote pairing must respect literal escape runs");
+}
+
 void CheckBeforePaint(EditorControl* editor) {
     using enum Scintilla::Message;
     struct Scene {
@@ -120,6 +146,7 @@ private:
             auto* editor = frame_->Editor();
             if (!next_) {
                 CheckBeforePaint(editor);
+                CheckQuoteEscapes(editor);
                 CheckNativeEnclosure(editor);
 #ifdef __WXMSW__
                 TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",

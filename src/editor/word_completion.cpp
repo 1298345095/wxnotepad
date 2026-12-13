@@ -3,6 +3,7 @@
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
 #include "editor/completion_candidates.h"
+#include "editor/completion_escape.h"
 #include "editor/completion_keywords.h"
 #include "editor/default_word_character.h"
 #include "editor/editor_control.h"
@@ -174,16 +175,7 @@ class Collector final {
             return false;
         }
 
-        if (!IsRawStringStyle(stylePrev)) {
-            int chPrev2 = 0;
-            if (const Sci_Position before2 = Call(Message::PositionBefore, before); before2 + 1 == before) {
-                chPrev2 = Call(Message::GetCharAt, before2);
-            }
-            // simply treat chPrev == chPrev2 as escape escapeCharacterStart self
-            return chPrev != chPrev2;
-        }
-
-        return false;
+        return !IsRawStringStyle(stylePrev) && HasOddEscapeRun(editor_, before, chPrev);
     }
 
     static inline bool NeedSpaceAfterKeyword(const char* word, Sci_Position length) noexcept {

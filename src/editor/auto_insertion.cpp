@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/completion_escape.h"
 #include "editor/default_word_character.h"
 #include <SciLexer.h>
 #include <optional>
@@ -36,9 +37,7 @@ bool IsEscapedInsertion(EditorControl& editor, const CompletionStyles& styles, i
         if (previousStyle != styles.escapeCharacterStyle && !embeddedEscape) return false;
     }
     if (CompletionStyleContains(styles.rawStrings, previousStyle)) return false;
-    const auto before2 = editor.Send(PositionBefore, position - 2);
-    const int previous2 = before2 + 1 == position - 2 ? static_cast<int>(editor.Send(GetCharAt, before2)) : 0;
-    return previous != previous2;
+    return HasOddEscapeRun(editor, position - 2, previous);
 }
 bool InCharacterLiteral(const CompletionStyles& styles, int previousStyle, int nextStyle) {
     if (previousStyle == 0 || !styles.characterLiteralStyle) return false;
