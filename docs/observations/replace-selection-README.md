@@ -24,10 +24,10 @@ only a prefix still visits each original line start once.
 When a replacement joins two lines, the next Boost search also accepts the
 original line start at the beginning of the remaining range. For that search,
 `(?:^|\G)` replaces a leading `^` in ordinary branches and capturing or
-noncapturing groups, preserving capture numbers. The adapter skips simple
-character classes. It leaves the rest of the expression unchanged at quoted
-spans, complex character classes or special groups such as lookarounds. A
-later anchor in that suffix still requires a physical line start.
+noncapturing groups, preserving capture numbers. The adapter skips quoted
+spans and character classes and recognizes lookarounds. At other special
+groups such as inline mode changes it leaves the remaining pattern unchanged.
+A later anchor in that suffix still requires a physical line start.
 
 For Boost patterns with alternatives, skipping to the next line would miss
 other matches on the same line. After a consuming match exposes a line start
