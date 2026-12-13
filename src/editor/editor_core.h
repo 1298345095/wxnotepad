@@ -61,7 +61,14 @@ public:
 #endif
     bool EditingKey(const wxKeyEvent& event);
     bool Navigation(const wxKeyEvent& event);
-    void PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
+    struct EditTarget {
+        uint64_t revision;
+        std::string selection;
+    };
+    EditTarget CaptureEditTarget() const;
+    bool IsCurrent(const EditTarget& target) const;
+    // A stale Swap must not clear the clipboard when its Paste was abandoned.
+    bool PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
     void TickScroll();
@@ -111,8 +118,7 @@ private:
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
     struct DragSource {
-        uint64_t revision;
-        std::string selection;
+        EditTarget target;
         NativeByteRanges raw;
     };
     std::optional<DragSource> dragSource_;

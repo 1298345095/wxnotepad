@@ -943,20 +943,32 @@ void EditorControl::Core::Paste(bool) {
     PasteWithEncoding(std::nullopt);
 }
 
-void EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
+EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
+    return {window_.DocumentRevision(), sel.ToString()};
+}
+
+bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
+    return window_.DocumentRevision() == target.revision && sel.ToString() == target.selection;
+}
+
+bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,
                                             std::optional<intptr_t> selectFrom) {
     // Swap supplies the document's encoding context to the same native Paste
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
     std::optional<EditorClipboard::ReadResult> text;
-    if (pdoc->IsReadOnly() || core::Editor::CanPaste())
+    if (pdoc->IsReadOnly() || core::Editor::CanPaste()) {
+        const auto target = CaptureEditTarget();
         text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
+        if (!IsCurrent(target)) return false;
+    }
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
     if (text) PasteText(*text, nativeCodePage, PastePlacement::Selection);
     if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
+    return true;
 }
 
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
@@ -1369,8 +1381,7 @@ bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point n
 bool EditorControl::Core::DragSourceUnchanged() const {
     // The native drag loop can dispatch a reload or a selection change
     // before either a self-drop or an external move deletes the source.
-    return dragSource_ && window_.DocumentRevision() == dragSource_->revision &&
-           sel.ToString() == dragSource_->selection;
+    return dragSource_ && IsCurrent(dragSource_->target);
 }
 
 bool EditorControl::Core::DropTextAt(int x, int y, std::string_view text, bool move) {
@@ -1411,7 +1422,7 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
-    dragSource_ = DragSource{window_.DocumentRevision(), sel.ToString(), SelectedNativeRanges()};
+    dragSource_ = DragSource{CaptureEditTarget(), SelectedNativeRanges()};
     auto offer = drag.AsView();
     std::string repaired;
     if (!core::UTF8IsValid(offer)) {

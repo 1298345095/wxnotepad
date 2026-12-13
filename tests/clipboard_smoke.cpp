@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
 #include "diagnostics/print.h"
 #include <string_view>
 #include <SciLexer.h>
@@ -27,6 +28,8 @@
 #include <chrono>
 #include <exception>
 #include <stdexcept>
+#include <functional>
+#include <memory>
 #include <vector>
 #include <utility>
 #ifdef __WXMSW__
@@ -2246,6 +2249,58 @@ void UnchangedToolbarClipboard(EditorFrame* frame) {
 }
 #endif
 
+// Render an owned offer on demand inside the platform clipboard read.
+class DeferredText final : public wxTextDataObject {
+public:
+    explicit DeferredText(std::shared_ptr<std::function<void()>> callback)
+        : wxTextDataObject("offer"), callback_(std::move(callback)) {}
+    wxString GetText() const override {
+        if (auto render = std::exchange(*callback_, {})) render();
+        return wxTextDataObject::GetText();
+    }
+
+private:
+    std::shared_ptr<std::function<void()>> callback_;
+};
+
+void CheckDeferredReads(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool swap : {false, true}) {
+        for (const bool caret : {false, true}) {
+            TestEditor::ResetStream(editor, "one two", 0, caret ? 0 : 3);
+            auto callback = std::make_shared<std::function<void()>>();
+            {
+                wxClipboardLocker lock;
+                Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish deferred native text");
+            }
+            bool rendered = false;
+            *callback = [&] {
+                rendered = true;
+                if (caret)
+                    TestEditor::ResetStream(editor, "new doc", 0, 0);
+                else
+                    editor->Send(SetSel, 4, 7);
+            };
+            if (swap)
+                editor->SwapClipboard();
+            else
+                editor->Send(Paste);
+            *callback = {};
+            Require(rendered, "clipboard text was rendered during the command");
+            Require(EditorClipboard::ReadPlainText(*editor) == "offer",
+                    "abandoned clipboard commands leave the delayed offer available");
+            if (Text(editor) != (caret ? "new doc" : "one two") || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetAnchor) != (caret ? 0 : 4) || editor->Send(GetCurrentPos) != (caret ? 0 : 7)) {
+                std::println(stderr, "{} changed a new {}: {}", swap ? "Swap" : "Paste",
+                             caret ? "document" : "selection", Text(editor));
+                retained = false;
+            }
+        }
+    }
+    Require(retained, "clipboard reads cannot replace a new document or selection");
+}
+
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
     {
@@ -2644,6 +2699,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             OfferArrival(frame, editor, peer);
         } else {
             ClipboardRoundtrip(frame, editor, peer);
+            CheckDeferredReads(editor);
         }
     }
 }

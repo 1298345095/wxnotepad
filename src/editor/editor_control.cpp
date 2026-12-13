@@ -333,12 +333,13 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
 void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty)) {
-        core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos));
-        EditorClipboard::Clear(*GetParent());
+        if (core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos)))
+            EditorClipboard::Clear(*GetParent());
         return;
     }
+    const auto target = core_->CaptureEditTarget();
     auto text = EditorClipboard::ReadPlainText(*GetParent());
-    if (!text || text->empty()) return;
+    if (!text || text->empty() || !core_->IsCurrent(target)) return;
     text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
     const bool protectedDefault = nativeCodePage && Send(Message::GetReadOnly);
     size_t nativeLength = 0;
