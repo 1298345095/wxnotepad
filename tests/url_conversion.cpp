@@ -66,6 +66,16 @@ void FileUrls(EditorFrame* frame) {
     check("file://///server/share a", "file://server/share%20a");
     check("file://host name/a b", "file://host name/a%20b");
     check("file:relative/a b", "file:relative/a%20b");
+    check("file://localhost///a b", "file:////a%20b");
+    check("file:///tmp/A.TXT#1?x y", "file:///tmp/A.TXT%231?x y");
+    check("file:#foo bar", "file:%23foo%20bar");
+    check("file://abc.txt#x/doc z", "file://abc.txt#x/doc%20z");
+    check("file:///tmp/a.xhtml#x y", "file:///tmp/a.xhtml%23x%20y");
+    check("file:///tmp/a.hTmL#foo bar?x y", "file:///tmp/a.hTmL?x y#foo bar");
+    check("file:///tmp/a#b?x#y#z", "file:///tmp/a%23b?x#y#z");
+    check("file:///tmp/a.txt#b#c.pdf#d", "file:///tmp/a.txt%23b%23c.pdf#d");
+    check("file:///folder/中#文.docx#sec 2", "file:///folder/%E4%B8%AD%23%E6%96%87.docx#sec 2");
+    check("file://host/share #example.html#section one?a#b", "file://host/share%20%23example.html?a#b#section one");
 }
 void Fixtures(EditorFrame* frame) {
     struct Fixture {

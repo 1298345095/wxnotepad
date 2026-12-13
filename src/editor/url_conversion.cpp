@@ -75,14 +75,28 @@ std::string ReadScheme(const std::string& text, size_t& prefixLength) {
     }
     return scheme;
 }
+bool StartsFileFragment(std::string_view path) {
+    // UrlEscapeW treats '#' as part of the filename except immediately
+    // after certain document extensions (see original-url-conversion.md).
+    constexpr std::string_view extensions[] = {".doc", ".docx", ".dot",  ".rtf", ".xls", ".xlsx",
+                                               ".xlt", ".ppt",  ".pptx", ".pps", ".pot", ".xps",
+                                               ".xml", ".html", ".htm",  ".pdf", ".hta"};
+    for (const auto ext : extensions) {
+        if (path.size() >= ext.size() &&
+            std::ranges::equal(path.substr(path.size() - ext.size()), ext, {}, Ascii::Lower))
+            return true;
+    }
+    return false;
+}
 std::string EncodeFilePath(std::string_view path) {
+    const auto escapePath = [](std::string_view value) { return Escape(value, false, false, true); };
     // UrlEscapeW accepts drive letters both directly and after a slash
     // prefix. It also accepts UNC paths with extra leading separators.
     const auto slashes = std::min(path.find_first_not_of('/'), path.size());
     path.remove_prefix(slashes);
     const bool drive = path.size() >= 2 && Ascii::Lower(path[0]) >= 'a' && Ascii::Lower(path[0]) <= 'z' &&
                        (path[1] == ':' || path[1] == '|');
-    if (!slashes && !drive) return Escape(path, false);
+    if (!slashes && !drive) return escapePath(path);
     constexpr size_t MaxDriveSlashes = 4;
     constexpr size_t MaxNetworkSlashes = 6;
     const bool network = slashes == 2 || (slashes >= 4 && slashes <= MaxNetworkSlashes);
@@ -90,11 +104,10 @@ std::string EncodeFilePath(std::string_view path) {
         const auto host = path.substr(0, path.find('/'));
         path.remove_prefix(host.size());
         if (wxString::FromUTF8(host.data(), host.size()).CmpNoCase("localhost") != 0)
-            return "//" + std::string(host) + (path.empty() ? "/" : Escape(path, false));
-        if (path.starts_with('/')) path.remove_prefix(1);
-        if (path.starts_with('/')) path.remove_prefix(1);
+            return "//" + std::string(host) + (path.empty() ? "/" : escapePath(path));
+        path.remove_prefix(path.starts_with("//") ? 2 : path.starts_with('/') ? 1 : 0);
     }
-    return "///" + Escape(path, false);
+    return "///" + escapePath(path);
 }
 std::string EncodePath(std::string_view text, std::string_view scheme, size_t prefixLength, std::string path) {
     const bool normalize = scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" ||
@@ -123,7 +136,11 @@ std::string Encode(const std::string& text, bool component) {
     if (scheme == "mailto" || scheme == "about" || scheme == "javascript" || scheme == "vbscript" || scheme == "shell")
         return result + Escape(rest, false, true, true);
     const auto query = rest.find('?');
-    const auto fragment = rest.find('#');
+    auto fragment = rest.find('#');
+    if (scheme == "file") {
+        while (fragment < query && !StartsFileFragment(rest.substr(0, fragment)))
+            fragment = rest.find('#', fragment + 1);
+    }
     result += EncodePath(text, scheme, prefixLength, std::string(rest.substr(0, std::min(query, fragment))));
     if (query != std::string_view::npos)
         result += rest.substr(query, fragment > query ? fragment - query : std::string_view::npos);

@@ -28,6 +28,13 @@ display logs and red/green runs are retained outside the repository at
   normalize backslashes, and a query preceding or following a fragment is
   emitted before that fragment. Authority, query and fragment bytes have
   different escaping rules from the path.
+- Additional Windows `UrlEscapeW(URL_ESCAPE_AS_UTF8)` probes for `file:`
+  show that a path can contain literal number signs. For example,
+  `a.txt#1` becomes `a.txt%231`, while `a.pdf#page=3` retains the fragment.
+  The observed fragment extensions (case insensitive) include doc, docx,
+  dot, rtf, xls, xlsx, xlt, ppt, pptx, pps, pot, xps, xml, html, htm, pdf and
+  hta. A later fragment may follow an earlier literal number sign. Query
+  bytes remain untouched.
 - Component encoding percent-encodes all bytes outside RFC 3986's unreserved
   ASCII set, including `%`, `/`, `?` and `#`. Ordinary encoding preserves `%`.
   Both emit uppercase UTF-8 percent escapes where escaping applies.
