@@ -73,10 +73,10 @@ struct ReplaceAllResult {
 // Uses the real editor's matcher, selection and history. Positions are UTF-8 bytes.
 class SearchSession final {
 public:
-    explicit SearchSession(EditorControl& editor);
+    explicit SearchSession(EditorControl& editor, std::function<void()> onSeedChanged = {});
     const SearchRequest& Request() const { return request_; }
     void Configure(SearchRequest request);
-    void SeedFindText(const wxString& query);
+    void SeedFindText(wxString query, SearchOptions options);
     std::optional<wxString> SelectionAsFindText(size_t maxBytes, bool selectWord = false);
     bool SaveSelectionAsFindText(bool selectWord);
     std::optional<FindResult> FindSelection(SearchDirection direction);
@@ -100,6 +100,7 @@ public:
 
 private:
     EditorControl& editor_;
+    std::function<void()> onSeedChanged_;
     SearchRequest request_;
     std::optional<std::string> QueryBytes() const;
     std::optional<NativeTextCopy> ReplacementBytes() const;

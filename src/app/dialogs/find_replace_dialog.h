@@ -31,6 +31,7 @@ public:
     void ConfigureAppearance(SettingsStore* store, OriginalSettings& settings, bool useCodeStyle);
     void UpdateEditorFont(bool useCodeStyle);
     void UpdateSearchResults();
+    void ClearSearchResults();
     void UpdateButtons();
     void CaptureAppearanceWidth();
 

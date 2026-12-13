@@ -310,6 +310,12 @@ void FindReplaceDialog::ClearReplacementResult() {
     replacementResultRevision_.reset();
 }
 
+void FindReplaceDialog::ClearSearchResults() {
+    ClearReplacementResult();
+    findAllErrorRevision_.reset();
+    findAllResult_->SetLabel({});
+}
+
 void FindReplaceDialog::UpdateSearchResults() {
     if (replacementResultRevision_ && *replacementResultRevision_ != editor_.DocumentRevision())
         ClearReplacementResult();

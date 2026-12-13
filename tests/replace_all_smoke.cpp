@@ -140,6 +140,10 @@ public:
                     Require(result->GetLabel() == count, "no-op Replace All must report its exact count");
                 };
                 unchanged("missing", "X", "0 replacements");
+                Command(frame, frame->GetMenuBar()->FindMenuItem("Search", "Save Find Text"));
+                NativePaint::Complete(editor);
+                Require(query->GetValue() == "missing" && result->GetLabel().empty(),
+                        "saving selected text as the next query clears the old replacement result only");
                 unchanged("one", "one", "3 replacements");
                 unchanged("", "X", "3 replacements");
                 query->SetValue("one ");

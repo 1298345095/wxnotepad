@@ -324,17 +324,25 @@ bool SearchSession::UsesRegex() const {
     return request_.options.regularExpression || request_.options.wildcardSearch;
 }
 
-SearchSession::SearchSession(EditorControl& editor) : editor_(editor) {
+SearchSession::SearchSession(EditorControl& editor, std::function<void()> onSeedChanged)
+    : editor_(editor), onSeedChanged_(std::move(onSeedChanged)) {
 }
 
 void SearchSession::Configure(SearchRequest request) {
     request_ = std::move(request);
 }
 
-void SearchSession::SeedFindText(const wxString& query) {
-    request_.query = query;
-    hasFindText_ = !query.empty();
+void SearchSession::SeedFindText(wxString query, SearchOptions options) {
+    // Selection shortcuts and forwarded searches commit outside the dialog.
+    const bool changed = request_.query != query || request_.options != options;
+    request_.query = std::move(query);
+    request_.options = options;
+    hasFindText_ = !request_.query.empty();
     replacementPrepared_ = true;
+    if (changed) {
+        if (MatchCount()) editor_.Occurrences().Clear();
+        if (onSeedChanged_) onSeedChanged_();
+    }
 }
 
 std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool selectWord) {
@@ -349,13 +357,12 @@ std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool
 bool SearchSession::SaveSelectionAsFindText(bool selectWord) {
     auto text = SelectionAsFindText(SearchLimits::SelectionBytes - 1, selectWord);
     if (!text) return false;
-    request_.query = std::move(*text);
-    request_.options.regularExpression = false;
-    request_.options.boostRegex = true;
-    request_.options.dotAll = false;
-    request_.options.transformBackslashes = false;
-    replacementPrepared_ = true;
-    hasFindText_ = true;
+    auto options = request_.options;
+    options.regularExpression = false;
+    options.boostRegex = true;
+    options.dotAll = false;
+    options.transformBackslashes = false;
+    SeedFindText(std::move(*text), options);
     return true;
 }
 
