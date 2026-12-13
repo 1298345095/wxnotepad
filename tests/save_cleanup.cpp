@@ -228,6 +228,32 @@ void SelectionScopes(EditorFrame* frame, const std::filesystem::path& directory)
     Options(frame, true, true);
 }
 
+#ifdef __WXMSW__
+void NativeBoundaries(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "\xe4\n\xb8\n\xad\n\x81\nx");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{Filename(path), gbk}).status == OpenStatus::Opened,
+            "open isolated GBK leads for save cleanup");
+    // The two joined GBK characters start with a valid three-byte UTF-8 sequence.
+    for (const auto position : {5, 3, 1})
+        editor.Send(DeleteRange, position, 1);
+    Require(*editor.RawNativeBytes() == NativeByteRanges{{0, 4}}, "join two native pairs");
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+    document.SetSaveCleanup({.fixLineEndings = true});
+    editor.Send(SetSel, 4, 2);
+    Require(document.Save().status == SaveStatus::Saved && Bytes(path) == "\xe4\xb8\xad\x81\r\nx",
+            "save converts the line ending while preserving native bytes");
+    Require(editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 2,
+            "save preserves the boundary between GBK characters");
+    editor.Send(SetSel, 1, 3);
+    Require(document.Save().status == SaveStatus::Saved && editor.Send(GetAnchor) == 2 &&
+                editor.Send(GetCurrentPos) == 4,
+            "save moves split endpoints to the ends of their GBK characters");
+}
+#endif
 void Encodings(EditorFrame* frame, const std::filesystem::path& directory) {
     using namespace std::string_literals;
     struct Sample {
@@ -344,6 +370,9 @@ public:
                 std::filesystem::create_directory(directory);
                 Policies(frame, directory);
                 SelectionScopes(frame, directory);
+#ifdef __WXMSW__
+                NativeBoundaries(frame, directory / "native-gbk.txt");
+#endif
                 Encodings(frame, directory);
                 Failures(frame, directory);
                 Defaults(frame);

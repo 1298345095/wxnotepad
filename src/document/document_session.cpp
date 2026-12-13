@@ -4,6 +4,7 @@
 #include "document/file_blocks.h"
 #include <utility>
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/editor_ids.h"
 #include "syntax/syntax_scheme.h"
 #include "document/encoding/document_codec.h"
@@ -165,23 +166,12 @@ Scintilla::EndOfLine SelectEol(const LineEndingCounts& counts, Scintilla::EndOfL
 
 void FixSelectionBoundaries(EditorControl& editor) {
     using Scintilla::Message;
-    const auto length = editor.Send(Message::GetLength);
-    auto caret = editor.Send(Message::GetCurrentPos);
+    const auto caret = editor.Send(Message::GetCurrentPos);
     const auto anchor = editor.Send(Message::GetAnchor);
-    const auto fixPosition = [&editor](intptr_t position) {
-        return editor.Send(Message::PositionAfter, editor.Send(Message::PositionBefore, position));
-    };
-    if (caret > 0 && caret < length) {
-        const auto fixed = fixPosition(caret);
-        if (fixed != caret) {
-            editor.Send(Message::SetCurrentPos, fixed);
-            caret = fixed;
-        }
-    }
-    if (anchor != caret && anchor > 0 && anchor < length) {
-        const auto fixed = fixPosition(anchor);
-        if (fixed != anchor) editor.Send(Message::SetAnchor, fixed);
-    }
+    const auto fixedCaret = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward);
+    const auto fixedAnchor = SnapToCharacterBoundary(editor, anchor, BoundaryDirection::Forward);
+    if (fixedCaret != caret) editor.Send(Message::SetCurrentPos, fixedCaret);
+    if (fixedAnchor != anchor) editor.Send(Message::SetAnchor, fixedAnchor);
 }
 
 void EnsureConsistentLineEndings(EditorControl& editor) {
