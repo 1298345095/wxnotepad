@@ -97,6 +97,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
     void ReserveSelectionReplacement();

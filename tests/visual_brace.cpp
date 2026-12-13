@@ -200,6 +200,26 @@ void SavedState(EditorFrame* frame, int toggle) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-visual-brace");
     std::filesystem::create_directory(directory);
+    const auto nativePath = directory / "native.txt";
+    TestFiles::WriteBytes(nativePath, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(nativePath), gbk, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open native GBK brace fixture");
+    editor->Send(Message::TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("[\x81]x]", {{1, 3}});
+    editor->Send(Message::GotoPos, 0);
+    Expect(editor, 0, 4, 34, 0);
+    editor->Send(Message::GotoPos, 3);
+    Expect(editor, -1, -1, 34, 0);
+    editor->Send(Message::DeleteRange, 1, 1);
+    editor->Send(Message::GotoPos, 0);
+    Expect(editor, 0, 1, 34, 0);
+    editor->Send(Message::Undo);
+    editor->Send(Message::GotoPos, 4);
+    Expect(editor, 4, 0, 34, 0);
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(nativePath) == "[\x81]x]",
+            "undo restores the native pair on disk after visual matching");
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {
         {{"utf8", FileEncoding::Utf8, "(x)", "(x)!"},
          {"utf16", FileEncoding::Utf16Le, std::string("\x{FF}\x{FE}(\0x\0)\0", 8),

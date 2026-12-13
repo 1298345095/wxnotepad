@@ -259,6 +259,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        if (message == Message::BraceMatch && !nativeBytes_.Snapshot()->empty())
+            return MatchNativeBrace(static_cast<intptr_t>(wParam), lParam);
         // The pinned CR <-> LF loop retries the same byte forever when both
         // insertion and deletion are refused. Keep protected selections intact.
         if (message == Message::ConvertEOLs && pdoc->IsReadOnly()) return 0;
