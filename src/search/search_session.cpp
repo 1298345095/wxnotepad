@@ -509,11 +509,17 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
+    const auto flags = SearchFlags();
+    const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
+    const auto atLineStart = [this](intptr_t position) {
+        return editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, position)) == position;
+    };
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
     bool changed = false;
-    editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(SearchFlags())));
+    editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
+    bool suppressLineStart = false;
     {
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
@@ -522,7 +528,11 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             editor_.Send(SetTargetStart, cursor.position);
             editor_.Send(SetTargetEnd, cursor.limit);
-            if (editor_.Send(SearchInTarget, query->length(), reinterpret_cast<intptr_t>(query->data())) < 0) {
+            if (suppressLineStart)
+                editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
+            const auto found = editor_.Send(SearchInTarget, query->length(), reinterpret_cast<intptr_t>(query->data()));
+            if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
+            if (found < 0) {
                 const auto status = UnmatchedSearchStatus(editor_);
                 if (status == FindStatus::InvalidPattern)
                     return {ReplaceAllStatus::InvalidPattern, count, undo.Started()};
@@ -535,19 +545,19 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             const auto matchLength = match.end - match.start;
             // Record the original boundary before the edit moves it. A match
             // consuming the line ending already advances to the next line.
-            const bool consumedLineEnd =
-                regexStartOfLine && matchLength &&
-                editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, match.end)) == match.end;
+            const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength && atLineStart(match.end);
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
             cursor.position = match.start + result->length;
             ++count;
             replacementEnd = cursor.position;
-            // Keep ^x from repeatedly deleting the new first character on
-            // the same line. An empty alternative in ^z|(?=a) advances by character.
+            // Deleting a prefix exposes a new line start. Suppress only that
+            // anchor so other branches such as the y in ^x|y can still match.
+            suppressLineStart = boostAnchors && matchLength && !consumedLineEnd && atLineStart(cursor.position);
+            // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =
-                regexStartOfLine && !consumedLineEnd && (matchLength != 0 || !mayHaveAlternatives);
+                regexStartOfLine && !consumedLineEnd && (matchLength ? !boostAnchors : !mayHaveAlternatives);
             if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
         }
         changed = undo.Started();

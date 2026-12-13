@@ -39,7 +39,8 @@ no separate Boost package is needed.
 | `EditAutoC.cpp` block comments | Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
 | `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
 | `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
-| `Edit.cpp` Replace All and In Selection | Keep [consecutive line matches](../docs/observations/replace-selection-README.md) when a leading caret pattern consumes the line ending. | `replace_all_regular_expression`, `replace_in_selection` |
+| `Edit.cpp` Find/Replace dialog | Keep [unsubmitted drafts](../docs/observations/search-continuation.md) separate from F3/F4 during mode switches, selection prefill and rejected Alt+F3. | `original_search_continuation`, `original_search_history`, `original_search_backslashes` |
+| `Edit.cpp` Replace All and In Selection | Keep [consecutive line matches and same-line alternatives](../docs/observations/replace-selection-README.md) after consuming a line ending or deleting a prefix. | `replace_all_regular_expression`, `replace_in_selection` |
 | `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
 
 The wx adapter also interprets retained ANSI byte ranges in a UTF-8 document.
@@ -81,6 +82,10 @@ The patch has these narrowly scoped purposes:
 - `Debugging.h`: declare the wx host's aborting `Platform::Assert` as `[[noreturn]]`
   at its first declaration. The `__WX__` condition preserves the original Windows
   assertion dialog's returning Ignore/Retry paths and non-trace implementation.
+- `ScintillaTypes.h` and `Document.cxx` expose Boost's `match_not_bol` for
+  a single forward search after a replacement exposes a line start. Check that
+  `FindOption::RegexNotBol` still has a free bit when updating the core. The
+  option is internal to the replacement loop and never saved in settings.
 - `Document.h` and `Document.cxx`: use wx conversion in place of the Windows conversion function
   on Linux, and pass native 32-bit `wchar_t` characters to the vendored regex
   matcher. The replacement formatter can report source and output offsets for

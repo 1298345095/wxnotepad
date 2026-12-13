@@ -283,6 +283,16 @@
  //#include <boost/regex/v5/c_regex_traits.hpp>
  #if defined(_WIN32) && !defined(BOOST_REGEX_NO_W32)
  //#     include <boost/regex/v5/w32_regex_traits.hpp>
+--- a/scintilla/include/ScintillaTypes.h
++++ b/scintilla/include/ScintillaTypes.h
+@@ -295,6 +295,7 @@
+ 	Posix = 0x40,
+ 	Cxx11RegEx = 0x80,
+ 	RegexDotAll = 0x100,
++	RegexNotBol = 0x200,
+ };
+ 
+ enum class ChangeHistoryOption {
 --- a/scintilla/include/VectorISA.h
 +++ b/scintilla/include/VectorISA.h
 @@ -16,7 +16,12 @@
@@ -486,7 +496,17 @@
  
  #if defined(BOOST_REGEX_STANDALONE) || !defined(NO_CXX11_REGEX)
  	Sci::Position CxxRegexFindText(const Document *doc, const RESearchRange &resr, const char *pattern, FindOption flags, Sci::Position *length);
-@@ -3878,7 +3895,7 @@
+@@ -3586,6 +3603,9 @@
+ 		if (FlagSet(flags, FindOption::RegexDotAll)) {
+ 			flagsMatch = flagsMatch & ~boost::regex_constants::match_not_dot_newline;
+ 		}
++		if (FlagSet(flags, FindOption::RegexNotBol)) {
++			flagsMatch |= boost::regex_constants::match_not_bol;
++		}
+ 		matched = boost::regex_search(itStart, itEnd, match, regexp, flagsMatch);
+ 	} else {
+ 		// Line by line.
+@@ -3878,7 +3898,7 @@
  	return pos;
  }
  

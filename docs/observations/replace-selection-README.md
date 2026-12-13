@@ -19,7 +19,14 @@ Replace All and In Selection share the same progress rules. The wx adapter
 corrects a skip in the pinned commands when a pattern beginning with `^`
 consumes a complete line ending. The next original line remains eligible,
 even when deleting the match or replacing it with the same text. Deleting
-only a prefix still visits each original line once.
+only a prefix still visits each original line start once.
+
+For Boost patterns with alternatives, skipping to the next line would miss
+other matches on the same line. After a consuming match exposes a line start
+without consuming a line ending, the next forward search suppresses `^` at
+that position only. For example, deleting `^x|y` from `xxyy` leaves `x` after
+three replacements. A following original line start remains eligible, and
+ordinary Find commands do not inherit the temporary option.
 
 Selection endpoints follow the original core: insertion at the beginning of a
 still-nonempty selection moves that endpoint past inserted bytes. After replacing
