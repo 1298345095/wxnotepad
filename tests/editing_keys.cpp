@@ -183,6 +183,60 @@ void ApplicationAccelerators(EditorFrame* frame) {
     }
     std::puts("PASS: application precedence, exact modifiers and original editing accelerators");
 }
+void PasteAtColumnCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool reverse : {false, true}) {
+        for (const bool multiline : {false, true}) {
+            Reset(editor, "abc\ndef\nghi", 0);
+            editor->Send(CopyText, multiline ? 3 : 2, reinterpret_cast<intptr_t>(multiline ? "X\nY" : "XY"));
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 10);
+            editor->Send(Paste);
+            const auto check = [&](const char* phase) {
+                Require(Text(editor) == (multiline ? "aX\nYc\ndX\nYf\ngX\nYi" : "aXYc\ndXYf\ngXYi"),
+                        "plain text replaces each selected column span");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty),
+                        "paste keeps one caret per original row");
+                for (int i = 0; i < 3; ++i) {
+                    const int row = reverse ? 2 - i : i;
+                    const auto actual = editor->Send(GetSelectionNCaret, i);
+                    const auto expected = multiline ? 4 + row * 6 : 3 + row * 5;
+                    if (actual != expected)
+                        std::println(stderr, "{} reverse={} multiline={} caret={} got={} expected={}", phase, reverse,
+                                     multiline, i, actual, expected);
+                    Require(actual == expected, "each caret follows its own pasted text");
+                }
+                if (!multiline) {
+                    Require(editor->Send(GetRectangularSelectionAnchor) == (reverse ? 13 : 3) &&
+                                editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 13),
+                            "rectangle corners follow the pasted column");
+                }
+            };
+            check("paste");
+            editor->Send(Undo);
+            Require(Text(editor) == "abc\ndef\nghi" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                    "one Undo restores the original column");
+            editor->Send(Redo);
+            check("redo");
+        }
+        Reset(editor, "a\rb\nc\nTAIL", 0);
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+        editor->Send(Paste);
+        Require(Text(editor) == "X\rX\nX\nTAIL" && editor->Send(GetSelections) == 3,
+                "plain paste replaces the middle row between CR and LF without merging rows");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\rb\nc\nTAIL" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                "Undo restores the original mixed-ending column");
+        editor->Send(Redo);
+        Require(Text(editor) == "X\rX\nX\nTAIL" && editor->Send(GetSelections) == 3,
+                "Redo replaces all three rows between mixed separators");
+    }
+    editor->Send(SetEOLMode, mode);
+}
 void NativeClipboardKeys(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->SetFocus();
@@ -287,6 +341,7 @@ void NativeClipboardKeys(EditorFrame* frame) {
         Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
                 "Redo keeps all three column carets");
     }
+    PasteAtColumnCarets(editor);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
 void TabEscapeAndParagraphKeys(EditorFrame* frame) {
