@@ -94,6 +94,30 @@ void CheckQuoteEscapes(EditorControl* editor) {
         throw std::runtime_error("a backslash escapes a typed quote after deletion of its native lead byte");
 }
 
+void CheckSingleQuotePrefixes(EditorControl* editor) {
+    using enum Scintilla::Message;
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Cpp);
+    const auto check = [&](std::string prefix, NativeByteRanges raw, bool pair) {
+        EditorCoreObservation::SetNativeText(*editor, prefix, raw);
+        editor->Send(GotoPos, prefix.size());
+        editor->Send(EmptyUndoBuffer);
+        Character(editor, '\'');
+        const bool matched =
+            NativeSearch::Text(editor) == prefix + (pair ? "''" : "'") && *editor->RawNativeBytes() == raw;
+        if (!matched) std::println(stderr, "single quote prefix bytes={} expected pair={}", prefix.size(), pair);
+        return matched;
+    };
+    // A GBK trail must not act as punctuation before L, or as the u in u8.
+    bool passed = check("丂", {}, false);
+    passed &= check("丂L", {}, false);
+    passed &= check("u8", {}, true);
+    passed &= check("@L", {}, true);
+    passed &= check("\x81@", {{0, 2}}, false);
+    passed &= check("\x81@L", {{0, 2}}, false);
+    passed &= check("\x81u8", {{0, 2}}, false);
+    if (!passed) throw std::runtime_error("single quote pairing must distinguish native trails from C++ prefixes");
+}
+
 void CheckBeforePaint(EditorControl* editor) {
     using enum Scintilla::Message;
     struct Scene {
@@ -153,6 +177,7 @@ private:
             if (!next_) {
                 CheckBeforePaint(editor);
                 CheckQuoteEscapes(editor);
+                CheckSingleQuotePrefixes(editor);
                 CheckNativeEnclosure(editor);
 #ifdef __WXMSW__
                 TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",

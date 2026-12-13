@@ -6,16 +6,23 @@
 
 namespace {
 enum AutoInsertCharacter { Parenthesis, Brace, SquareBracket, AngleBracket, DoubleQuote, SingleQuote, Backtick, Comma };
-bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, int previous, int style) {
+bool CanCloseSingleQuote(EditorControl& editor, const CompletionStyles& styles, intptr_t position, int style) {
     if ((style == 0 && styles.lexer == SCLEX_VISUALBASIC) ||
         (style != 0 &&
          (style == styles.noneSingleQuotedStyle || (styles.lexer == SCLEX_HTML && style == SCE_HB_DEFAULT))))
         return false;
+    const auto raw = editor.RawNativeBytes();
+    const auto prefixByte = [&](intptr_t pos) {
+        // All non-ASCII bytes are word characters here. Use the lead byte
+        // so an ASCII-looking trail cannot stand in for punctuation or a prefix.
+        if (MayBeNativeTrail(editor, *raw, pos)) --pos;
+        return static_cast<int>(editor.Send(Scintilla::Message::GetCharAt, pos));
+    };
+    const int previous = prefixByte(position - 2);
     if (!IsDefaultWordCharacter(previous))
         return styles.lexer != SCLEX_RUST && styles.lexer != SCLEX_REBOL && styles.lexer != SCLEX_VERILOG;
     if (!styles.characterPrefix) return false;
-    const int previous2 = static_cast<int>(
-        editor.Send(Scintilla::Message::GetCharAt, editor.Send(Scintilla::Message::GetCurrentPos) - 3));
+    const int previous2 = prefixByte(position - 3);
     if (!IsDefaultWordCharacter(previous2)) return CompletionStyleContains(styles.characterPrefixes, previous);
     if (styles.lexer == SCLEX_CPP) return previous2 == 'u' && previous == '8';
     if (styles.lexer == SCLEX_FORTRAN) return previous == '_';
@@ -110,7 +117,7 @@ bool TypingAssistance::InsertMatchingCharacter(int ch) {
     ch += (169U >> (2 * index)) & 3;
     if (index == SquareBracket && styles.lexer == SCLEX_SMALI) return true;
     if (index == AngleBracket && !CompletionStyleContains(styles.genericTypes, previousStyle)) return true;
-    if (index == SingleQuote && !CanCloseSingleQuote(editor_, styles, previous, previousStyle)) return true;
+    if (index == SingleQuote && !CanCloseSingleQuote(editor_, styles, position, previousStyle)) return true;
     if (index == Backtick && (styles.lexer == SCLEX_VERILOG || styles.lexer == SCLEX_VHDL)) return true;
     if (index == Comma) {
         ch = ' ';
