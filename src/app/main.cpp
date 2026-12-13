@@ -391,7 +391,13 @@ class NotepadApp final : public wxApp {
         const bool imported = clipboard == StartupClipboardResult::Imported;
         if (options.request.initialLocation && (opened || imported))
             GoToInitialLocation(*frame->Editor(), *options.request.initialLocation);
-        frame->ApplyStartupFormat(options.request);
+        if (const auto error = frame->ApplyStartupFormat(options.request); !error.empty()) {
+            wxMessageBox(error, _("Command Line Error"), wxOK | wxICON_ERROR, frame);
+#ifdef __WXMSW__
+            // Never print or acknowledge an elevated handoff with the wrong format.
+            if (options.startupPrint || !options.elevationReady.empty()) return false;
+#endif
+        }
         if (options.startInTray)
             frame->ShowWithoutActivating();
         else {

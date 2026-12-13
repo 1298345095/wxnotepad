@@ -1272,12 +1272,14 @@ EncodingLossChoice EditorFrame::ConfirmEncodingLoss() {
                : EncodingLossChoice::Cancel;
 }
 
-void EditorFrame::ConvertLineEndings(Scintilla::EndOfLine mode) {
+bool EditorFrame::ConvertLineEndings(Scintilla::EndOfLine mode) {
     using enum Scintilla::Message;
     const auto value = static_cast<uintptr_t>(std::to_underlying(mode));
     editor_->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor_->Send(ConvertEOLs, value);
-    if (editor_->Send(GetStatus) == std::to_underlying(Scintilla::Status::Ok)) editor_->Send(SetEOLMode, value);
+    if (editor_->Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok)) return false;
+    editor_->Send(SetEOLMode, value);
+    return true;
 }
 
 void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo) {

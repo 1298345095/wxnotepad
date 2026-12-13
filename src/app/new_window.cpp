@@ -122,10 +122,13 @@ OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wx
             return creation == MissingFileResult::Failed ? OpenStatus::Failed : OpenStatus::Cancelled;
         newlyCreated = true;
     }
-    const auto result = OpenRequestedDocument(request, path, newlyCreated);
+    auto result = OpenRequestedDocument(request, path, newlyCreated);
     if (result.status == OpenStatus::Opened) {
-        ApplyStartupFormat(request);
-        if (request.titleExcerpt && !request.titleExcerpt->empty()) SetStartupTitleExcerpt(*request.titleExcerpt);
+        result.error = ApplyStartupFormat(request);
+        if (!result.error.empty())
+            result.status = OpenStatus::Failed;
+        else if (request.titleExcerpt && !request.titleExcerpt->empty())
+            SetStartupTitleExcerpt(*request.titleExcerpt);
     }
     if (result.status == OpenStatus::Failed)
         // TRANSLATORS: wxnotepad title for failure to load the requested file received by IPC.
@@ -133,13 +136,25 @@ OpenStatus EditorFrame::OpenWindowRequest(const WindowRequest& request, const wx
     return result.status;
 }
 
-void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
-    // Pinned startup/WM_COPYDATA passes flagSetEncoding as EditSetNewEncoding's
-    // bNoUI argument; manual menu selection retains its confirmation callback.
-    if (request.currentEncoding) document_.SelectEncoding(*request.currentEncoding);
-    if (request.eol) ConvertLineEndings(*request.eol);
+namespace {
+wxString ApplyRequestedEncoding(DocumentSession& document, EncodingChoice encoding) {
+    // Startup uses no confirmation callback. SelectEncoding also returns
+    // false when the requested format is already active.
+    if (document.CurrentEncoding() == encoding || document.SelectEncoding(encoding)) return {};
+    // TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+    return _("Could not apply the requested document encoding.");
+}
+} // namespace
+
+wxString EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
+    wxString error;
+    if (request.currentEncoding) error = ApplyRequestedEncoding(document_, *request.currentEncoding);
+    if (error.empty() && request.eol && !ConvertLineEndings(*request.eol))
+        // TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+        error = _("Could not convert the line endings.");
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    return error;
 }
 
 bool EditorFrame::OpenInNewWindow() {
@@ -220,7 +235,10 @@ OpenResult EditorFrame::OpenRestartDocument(const wxString& path, std::optional<
         watching.resetOnNewFile = true;
         SetFileWatchingOptions(watching);
     }
-    if (selectAfterLoad) document_.SelectEncoding(*encoding);
+    if (selectAfterLoad) {
+        const auto error = ApplyRequestedEncoding(document_, *encoding);
+        if (!error.empty()) return {OpenStatus::Failed, error};
+    }
     // Original GetRelaunchParameters also emits -s for CSV, so public named
     // selection, IPC replacement and internal restart all use named sniffing.
     if (options.schemeAlias && previousLanguage == *options.schemeAlias)

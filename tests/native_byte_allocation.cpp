@@ -545,6 +545,46 @@ void CheckNativeDocumentInsertion(EditorFrame* frame) {
     Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
 }
 
+void CheckRejectedStartupEncoding(EditorFrame* frame) {
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    WindowRequest initial;
+    initial.currentEncoding = EncodingChoice(FileEncoding::Utf8);
+    Require(frame->ApplyStartupFormat(initial).empty() && frame->ApplyStartupFormat(initial).empty(),
+            "reapplying the active format is successful");
+    WindowRequest request;
+    request.currentEncoding = EncodingChoice(FileEncoding::Windows1252, false, true);
+    request.eol = CrLf;
+    const std::string text = std::string(2081, 'a') + "\n";
+    const auto storage = std::string(text.size() + 1, ' ').capacity() + 1;
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+    bool retained = true;
+    for (const bool restart : {true, false}) {
+        TestEditor::ResetStream(editor, text.c_str(), 7, 2, Lf);
+        editor->Send(SetStatus, Ok);
+        bool rejected = true;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            if (restart) {
+                const auto result = frame->OpenRestartDocument({}, request.currentEncoding, {}, false, 0, 0);
+                rejected = result.status == OpenStatus::Failed && !result.error.empty();
+            } else
+                rejected = !frame->ApplyStartupFormat(request).empty();
+            injected = failure.Injected();
+        }
+        if (!injected || !rejected || editor->Send(GetStatus) != BadAlloc || TestEditor::Text(editor) != text ||
+            editor->Send(GetEOLMode) != std::to_underlying(Lf) || frame->DocumentEncoding() != FileEncoding::Utf8 ||
+            editor->Send(GetCurrentPos) != 2 || editor->Send(GetAnchor) != 7) {
+            std::fprintf(stderr, "Rejected startup format: restart=%d injected=%d rejected=%d status=%lld\n", restart,
+                         injected, rejected, static_cast<long long>(editor->Send(GetStatus)));
+            retained = false;
+        }
+    }
+    editor->Send(SetStatus, Ok);
+    Require(retained, "failed startup encoding stops subsequent edits and reports failure to the caller");
+}
+
 void CheckRejectedLineEndings(EditorFrame* frame) {
     using enum Scintilla::EndOfLine;
     auto* editor = frame->Editor();
@@ -562,7 +602,7 @@ void CheckRejectedLineEndings(EditorFrame* frame) {
         request.eol = CrLf;
         RejectAllocation(editor, raw.size() + 1, [&] {
             if (startup)
-                frame->ApplyStartupFormat(request);
+                retained &= !frame->ApplyStartupFormat(request).empty();
             else
                 NativeSearch::Command(frame, command);
         });
@@ -626,6 +666,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedStartupEncoding(frame);
                 CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);
                 CheckRejectedDocumentChanges(frame);

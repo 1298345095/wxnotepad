@@ -2017,6 +2017,11 @@ msgstr ""
 msgid "Could not apply system integration settings: %s"
 msgstr ""
 
+#. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+#: src/app/new_window.cpp
+msgid "Could not apply the requested document encoding."
+msgstr ""
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
 msgstr ""
@@ -2046,6 +2051,11 @@ msgstr ""
 
 #: src/document/document_file.cpp
 msgid "Could not close the completed temporary file."
+msgstr ""
+
+#. TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+#: src/app/new_window.cpp
+msgid "Could not convert the line endings."
 msgstr ""
 
 #: src/document/document_file.cpp

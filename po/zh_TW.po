@@ -2238,6 +2238,11 @@ msgstr "無法為文件配置足夠的記憶體。"
 msgid "Could not apply system integration settings: %s"
 msgstr "無法套用系統整合設定：%s"
 
+#. TRANSLATORS: The file or clipboard text was loaded but the requested output encoding could not be applied.
+#: src/app/new_window.cpp
+msgid "Could not apply the requested document encoding."
+msgstr "無法套用指定的文件編碼。"
+
 #: src/app/editor_frame_settings_commands.cpp
 msgid "Could not change color mode"
 msgstr "無法切換色彩模式"
@@ -2268,6 +2273,11 @@ msgstr "無法變更檔案擁有者的寫入權限：%s"
 #: src/document/document_file.cpp
 msgid "Could not close the completed temporary file."
 msgstr "無法關閉已寫入完成的暫存檔案。"
+
+#. TRANSLATORS: A startup or forwarded request failed to change the document line endings.
+#: src/app/new_window.cpp
+msgid "Could not convert the line endings."
+msgstr "無法轉換換行字元。"
 
 #: src/document/document_file.cpp
 msgid "Could not create a temporary file beside the destination. Check the folder and access permissions."
