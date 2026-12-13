@@ -101,6 +101,7 @@ private:
     void ConvertLineEndings(uintptr_t mode);
     bool TransposeAcrossMixedEndings();
     bool DeleteSelectedCaretLine();
+    bool DeleteColumn(Scintilla::Message message);
     bool DeletionMayJoinLines(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     bool MoveNativeCharacter(Scintilla::Message message);
