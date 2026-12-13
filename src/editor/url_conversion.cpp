@@ -40,7 +40,7 @@ bool StartsFileFragment(std::string_view path) {
     // after certain document extensions (see original-url-conversion.md).
     constexpr std::string_view extensions[] = {".doc", ".docx", ".dot",  ".rtf", ".xls", ".xlsx",
                                                ".xlt", ".ppt",  ".pptx", ".pps", ".pot", ".xps",
-                                               ".xml", ".html", ".htm",  ".pdf", ".hta"};
+                                               ".xml", ".html", ".htm",  ".pdf", ".hta", ".xbap"};
     for (const auto ext : extensions) {
         if (path.size() >= ext.size() &&
             std::ranges::equal(path.substr(path.size() - ext.size()), ext, {}, Ascii::Lower))
@@ -275,9 +275,14 @@ void RestoreUrlLiterals(NativeTextCopy& output, const NativeTextCopy& source, st
     }
 }
 
-NativeTextCopy DecodeSelection(std::string_view input, const NativeByteRanges& raw) {
-    // A decoded NUL triggers the original whole-selection allocation behavior.
-    if (raw.empty() || input.contains("%00")) return {Convert(input, UrlConversion::Decode, input.size()), {}};
+NativeTextCopy DecodeSelection(std::string_view input, const NativeByteRanges& raw, std::optional<unsigned> page) {
+    // A decoded NUL exposes the original allocation length, measured in
+    // document bytes. Only this case needs to reconstruct the native length.
+    const bool decodedNul = (page || !raw.empty()) && input.contains("%00");
+    if (raw.empty() || decodedNul) {
+        const auto length = decodedNul && page ? NativeBytesFromRanges(input, 0, raw, page).size() : input.size();
+        return {Convert(input, UrlConversion::Decode, length), {}};
+    }
     NativeTextCopy result;
     // Literal native bytes cannot participate in an ASCII percent escape.
     AppendWithNativeBytes(result, input, raw,
@@ -316,7 +321,7 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
         if (first == std::string_view::npos) return true;
         input = input.substr(first, input.find_last_not_of(trimSet) - first + 1);
     }
-    auto output = command == UrlConversion::Decode ? DecodeSelection(input, source.raw)
+    auto output = command == UrlConversion::Decode ? DecodeSelection(input, source.raw, nativeBufferCodePage_)
                                                    : NativeTextCopy{Convert(input, command, selection.size()), {}};
     if (command == UrlConversion::Encode) RestoreUrlLiterals(output, source, selection, input, decoded);
     const auto start = Send(Message::GetSelectionStart);

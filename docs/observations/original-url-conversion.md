@@ -32,8 +32,8 @@ display logs and red/green runs are retained outside the repository at
   show that a path can contain literal number signs. For example,
   `a.txt#1` becomes `a.txt%231`, while `a.pdf#page=3` retains the fragment.
   The observed fragment extensions (case insensitive) include doc, docx,
-  dot, rtf, xls, xlsx, xlt, ppt, pptx, pps, pot, xps, xml, html, htm, pdf and
-  hta. A later fragment may follow an earlier literal number sign. Query
+  dot, rtf, xls, xlsx, xlt, ppt, pptx, pps, pot, xps, xml, html, htm, pdf,
+  hta and xbap. A later fragment may follow an earlier literal number sign. Query
   bytes remain untouched.
 - The Windows API also normalizes backslashes for `snews:` as it does for
   `news:`. For `mk:` help URLs, forward slashes remain path separators and
@@ -61,6 +61,8 @@ display logs and red/green runs are retained outside the repository at
   A decoded `%00` makes `UrlUnescapeW` return `E_INVALIDARG`; the original
   zero-initialized output allocation and unchanged count then replace the
   selection with `align_up(selectionByteCount + 1, 16) * 3` NUL bytes.
+  In a native ANSI buffer the count uses the document code page, including
+  literal byte runs and any separators between selected ranges.
   Captures include byte lengths 14, 15, 16, 30, 31 and 32 and a Unicode input.
 - The input getter gathers all selected ranges with document-EOL separators.
   Replacement affects the main selection and preserves its direction;

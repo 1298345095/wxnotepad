@@ -83,6 +83,7 @@ void PathEncoding(EditorFrame* frame) {
     check("file:///tmp/A.TXT#1?x y", "file:///tmp/A.TXT%231?x y");
     check("file:#foo bar", "file:%23foo%20bar");
     check("file://abc.txt#x/doc z", "file://abc.txt#x/doc%20z");
+    check("file:///tmp/a.XBAP#part one?x y", "file:///tmp/a.XBAP?x y#part one");
     check("file:///tmp/a.xhtml#x y", "file:///tmp/a.xhtml%23x%20y");
     check("file:///tmp/a.hTmL#foo bar?x y", "file:///tmp/a.hTmL?x y#foo bar");
     check("file:///tmp/a#b?x#y#z", "file:///tmp/a%23b?x#y#z");
@@ -372,6 +373,25 @@ void SavedBytes(EditorFrame* frame) {
         Require(editor.ConvertUrl(UrlConversion::ComponentEncode) && TestEditor::Text(&editor) == "%E8%8C%85%C3%A9" &&
                     editor.RawNativeBytes()->empty(),
                 "component encoding uses the native page only for marked bytes");
+        for (const bool marked : {false, true}) {
+            const std::string input = marked ? "é中中中中%00" : "中中中中中%00";
+            const NativeByteRanges ranges = marked ? NativeByteRanges{{0, 2}} : NativeByteRanges{};
+            EditorCoreObservation::SetNativeText(editor, input, ranges);
+            editor.Send(Message::SetSel, input.size(), 0);
+            editor.Send(Message::EmptyUndoBuffer);
+            Require(editor.ConvertUrl(UrlConversion::Decode) && TestEditor::Text(&editor) == std::string(48, '\0') &&
+                        editor.RawNativeBytes()->empty(),
+                    "decoded NUL uses 13 original GBK bytes instead of 17 or 18 core bytes");
+            TestEditor::RequireSelection(&editor, 48, 0, "NUL replacement keeps the direction and native length");
+            editor.Send(Message::Undo);
+            Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == ranges,
+                    "one Undo restores all native bytes after a decoded NUL");
+        }
+        EditorCoreObservation::SetNativeText(editor, "file:///a.xbap#é", {{15, 17}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::Encode) && TestEditor::Text(&editor) == "file:///a.xbap#é" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{15, 17}},
+                "XBAP fragments retain their literal GBK bytes");
 #endif
     }
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {{
