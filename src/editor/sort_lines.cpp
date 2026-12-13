@@ -195,7 +195,8 @@ void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode select
         editor.Send(SetSel, targetStart, targetStart);
         return;
     }
-    // Preserve the original endpoint subtraction even for an unterminated result.
+    // A regular rectangle retains the original endpoint subtraction. For
+    // Thin, the caller counts only a terminator actually written after the last row.
     targetEnd -= static_cast<intptr_t>(eolLength);
     const auto firstLine = editor.Send(LineFromPosition, targetStart);
     const auto lastLine = editor.Send(LineFromPosition, targetEnd);
@@ -253,8 +254,8 @@ void EditorControl::SortLines(unsigned options) {
                                                                     : "\n";
     NativeByteRanges outputRanges;
     auto output = FormatSortLines(lines, eol, *raw, outputRanges);
-    if (!output.empty() && Send(Message::GetLineEndPosition, lastLine) == targetEnd)
-        output.resize(output.size() - eol.size());
+    const bool unterminated = Send(Message::GetLineEndPosition, lastLine) == targetEnd;
+    if (!output.empty() && unterminated) output.resize(output.size() - eol.size());
     // An LF after an outside CR, or a CR before an outside LF, would
     // consume an empty line. Widen only that generated separator to CRLF.
     if (output.starts_with('\n') && targetStart > 0 && Send(Message::GetCharAt, targetStart - 1) == '\r') {
@@ -280,6 +281,7 @@ void EditorControl::SortLines(unsigned options) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
-        RestoreSortRectangle(*this, selectionMode, caretLine, anchorLine, caretColumn, anchorColumn, eol.size());
+        const auto trailingBytes = unterminated && selectionMode == Scintilla::SelectionMode::Thin ? 0 : eol.size();
+        RestoreSortRectangle(*this, selectionMode, caretLine, anchorLine, caretColumn, anchorColumn, trailingBytes);
     }
 }
