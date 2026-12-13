@@ -461,6 +461,28 @@ void Rectangles(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "   \nabca\nabcz\nTAIL" && editor->Send(GetSelectionEmpty) &&
                     editor->Send(GetSelectionMode) == thin && editor->Send(GetSelectionNCaret, 1) == 7,
                 "redo padding restores the thin carets without selecting text");
+        for (const bool descending : {false, true}) {
+            TestEditor::ResetStream(editor, "bX\r\n\r\naX", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 8 : 1);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 8);
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == "b\r\n\r\na" && editor->Send(GetSelections) == 3,
+                    "clearing a column reaches the unterminated final row");
+            editor->SortLines(SortOption::Column | (descending ? unsigned(SortOption::Descending) : 0u));
+            const auto sorted = descending ? "b\r\na\r\n" : "\r\na\r\nb";
+            const auto checkSorted = [&] {
+                Require(TestEditor::Text(editor) == sorted && editor->Send(GetSelectionMode) == thin &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? int(descending) : 6),
+                        "sorting through EOF keeps a caret on the last short or empty row");
+            };
+            checkSorted();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "b\r\n\r\na" && editor->Send(GetSelections) == 3,
+                    "Undo restores all three unsorted rows");
+            editor->Send(Redo);
+            checkSorted();
+        }
     }
     for (bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "b2\na1\nc0\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
