@@ -67,7 +67,7 @@ public:
     struct EditTarget {
         uint64_t revision;
         bool readOnly;
-        std::string selection;
+        Scintilla::Internal::Selection selection;
     };
     EditTarget CaptureEditTarget() const;
     bool IsCurrent(const EditTarget& target) const;

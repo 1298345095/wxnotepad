@@ -1046,14 +1046,23 @@ void EditorControl::Core::Paste(bool) {
 }
 
 EditorControl::Core::EditTarget EditorControl::Core::CaptureEditTarget() const {
-    return {window_.DocumentRevision(), pdoc->IsReadOnly(), sel.ToString()};
+    return {window_.DocumentRevision(), pdoc->IsReadOnly(), sel};
 }
 
 bool EditorControl::Core::IsCurrent(const EditTarget& target) const {
     // Read-only changes need not move the selection or edit the text. A
     // delayed clipboard command must keep the access mode it started with.
-    return window_.DocumentRevision() == target.revision && pdoc->IsReadOnly() == target.readOnly &&
-           sel.ToString() == target.selection;
+    const auto& original = target.selection;
+    if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly() != target.readOnly ||
+        sel.selType != original.selType || sel.Main() != original.Main() || sel.Count() != original.Count())
+        return false;
+    // Selection::ToString only saves the rectangle corners. A callback can
+    // change a row independently, including its virtual space.
+    if (sel.IsRectangular() && sel.RectangularCopy() != original.RectangularCopy()) return false;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (sel.Range(i) != original.Range(i)) return false;
+    }
+    return true;
 }
 
 bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePage,

@@ -2454,6 +2454,47 @@ auto OfferWithReleaseCallback() {
     return callback;
 }
 
+void CheckDeferredRectangle(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const std::string_view command : {"Paste", "Cut", "Swap"}) {
+        constexpr auto original = "abcd\r\nabcd\r\nabcd";
+        TestEditor::ResetStream(editor, original, 0, 0, Scintilla::EndOfLine::CrLf);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 14);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNEnd, 1) == 8,
+                "rectangle starts with three one-character rows");
+        const bool cut = command == "Cut";
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, cut)), "publish rectangle fixture");
+        }
+        bool changed = false;
+        *callback = [&] {
+            editor->Send(SetSelectionNEnd, 1, 9);
+            changed = editor->Send(GetSelectionNEnd, 1) == 9 && editor->Send(GetRectangularSelectionAnchor) == 1 &&
+                      editor->Send(GetRectangularSelectionCaret) == 14;
+        };
+        if (cut)
+            editor->Send(Cut);
+        else if (command == "Paste")
+            editor->Send(Paste);
+        else
+            editor->SwapClipboard();
+        *callback = {};
+        Require(changed, "clipboard callback changed just the middle row of the rectangle");
+        if (Text(editor) != original || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetSelections) != 3 || editor->Send(GetSelectionNEnd, 1) != 9 ||
+            (!cut && EditorClipboard::ReadPlainText(*editor) != "offer")) {
+            std::println(stderr, "{} edited a changed rectangle: {}", command, Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "clipboard edits must retain every row of the original rectangle");
+}
+
 void CheckClipboardRelease(EditorControl* editor) {
     using enum Scintilla::Message;
     bool retained = true;
@@ -3084,6 +3125,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckDeferredReads(editor);
             CheckDeferredProtection(editor);
             CheckClipboardRelease(editor);
+            CheckDeferredRectangle(editor);
             CheckLineCutRelease(editor);
             CheckAllowLine(editor, peer);
             CheckProtectedClipboardRanges(editor);
