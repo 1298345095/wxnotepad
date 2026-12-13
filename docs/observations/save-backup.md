@@ -19,6 +19,8 @@ the sibling fails, it tries the same leaf name in the fallback directory and
 adds `AutoSave for `, the full source path, and the active document EOL. If the
 fallback name is too long, manual and periodic backups retry there with a short
 source prefix, `Recovery`, a timestamp including milliseconds, the PID and `.bak`.
+The prefix keeps up to 32 Unicode code points, including a complete UTF-16
+surrogate pair at the boundary on Windows.
 The metadata still identifies the full source path. A write failure removes the
 newly created incomplete file and does not retry elsewhere.
 Creation or write failures remain silent. Manual backups stay untracked by
