@@ -95,6 +95,17 @@ void KeywordIndentBeforePaint(EditorControl* editor) {
         ApplySyntaxLanguage(*editor, language);
         Case(editor, "function test()", 15, 15, "function test()\n\t", 17);
         Case(editor, "% function test()", 17, 17, "% function test()\n", 18);
+        for (const bool reverse : {false, true}) {
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>("% function test()\nfunction test()"));
+            editor->Send(SetSel, reverse ? 33 : 17, reverse ? 33 : 17);
+            editor->Send(AddSelection, reverse ? 17 : 33, reverse ? 17 : 33);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(NewLine);
+            Require(NativeSearch::Text(editor) == "% function test()\n\nfunction test()\n\t" &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 36 : 18) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 18 : 36),
+                    "before painting, only the real function keyword indents when multiple carets press Enter");
+        }
     }
 }
 

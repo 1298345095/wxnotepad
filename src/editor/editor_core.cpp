@@ -830,9 +830,10 @@ void EditorControl::Core::StyleBeforeInput(int ch) {
     // A paste or rapid typing may leave the surrounding token unstyled.
     // CharAdded needs the styles from before this keystroke, just as it
     // would see them if a paint had already run.
-    if (sel.Count() == 1 && window_.typing_.NeedsStylesBeforeInput(ch) && !pdoc->IsReadOnly() &&
+    if ((ch == '\n' || sel.Count() == 1) && window_.typing_.NeedsStylesBeforeInput(ch) && !pdoc->IsReadOnly() &&
         !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone)) {
-        const auto line = pdoc->SciLineFromPosition(sel.RangeMain().End().Position());
+        // Enter can indent every caret, including rows below the main one.
+        const auto line = pdoc->SciLineFromPosition(sel.Limits().end.Position());
         // Keyword indentation also checks whether this line already has a folded body.
         const auto lastLine = ch == '\n' ? line + 1 : line;
         pdoc->EnsureStyledTo(pdoc->LineStart(lastLine + 1));
