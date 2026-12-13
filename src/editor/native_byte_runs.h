@@ -8,6 +8,11 @@
 #include <UniConversion.h>
 
 namespace NativeByteRuns {
+inline bool Intersects(std::span<const NativeByteRange> ranges, intptr_t first, intptr_t last) {
+    const auto range = std::ranges::upper_bound(ranges, first, {}, &NativeByteRange::end);
+    return first < last && range != ranges.end() && range->start < last;
+}
+
 inline bool Contains(std::span<const NativeByteRange> ranges, intptr_t position) {
     const auto range = std::ranges::upper_bound(ranges, position, {}, &NativeByteRange::end);
     return range != ranges.end() && range->start <= position;

@@ -89,6 +89,7 @@ class Collector final {
     const SyntaxDefinition& definition_;
     const WordCompletionSettings& settings_;
     CompletionStyles styles_;
+    const NativeByteSnapshot raw_ = editor_.RawNativeBytes();
     bool styleScan_ = false;
 
     void PrepareStyles(Sci_Position caret) {
@@ -292,7 +293,16 @@ class Collector final {
         std::array<char, CompletionWordBufferSize> wordBuf;
         char* pWord = wordBuf.data();
         const Sci_TextRangeFull tr = {{iPosFind, std::min(iPosFind + CompletionWordLimit + 1, wordEnd)}, pWord};
-        const auto copied = static_cast<size_t>(Call(Message::GetTextRangeFull, 0, &tr));
+        size_t copied;
+        if (NativeByteRuns::Intersects(*raw_, iPosFind, tr.chrg.cpMax)) {
+            // Popup text and accepted candidates are UTF-8, even for native documents.
+            const auto text = editor_.RangeUtf8(iPosFind, tr.chrg.cpMax);
+            if (text.empty()) return;
+            copied = std::min<size_t>(text.size(), CompletionWordLimit + 1);
+            std::memcpy(pWord, text.data(), copied);
+        } else {
+            copied = static_cast<size_t>(Call(Message::GetTextRangeFull, 0, &tr));
+        }
         int wordLength = static_cast<int>(CompletionPrefixLength({pWord, copied}, CompletionWordLimit));
         pWord[wordLength] = '\0';
 
@@ -396,11 +406,10 @@ class Collector final {
         const Sci_Position before = Call(Message::PositionBefore, iStartWordPos);
         if (before + 1 != iStartWordPos) return;
         // A native trail byte can look like a LaTeX or emoji command prefix.
-        const auto raw = editor_.RawNativeBytes();
-        if (NativeByteRuns::Contains(*raw, before)) return;
+        if (NativeByteRuns::Contains(*raw_, before)) return;
         chPrev = CharacterAt(before);
         if (const Sci_Position before2 = Call(Message::PositionBefore, before);
-            before2 >= iLineStartPos && before2 + 1 == before && !NativeByteRuns::Contains(*raw, before2))
+            before2 >= iLineStartPos && before2 + 1 == before && !NativeByteRuns::Contains(*raw_, before2))
             chPrev2 = CharacterAt(before2);
         // Word after an escape character or format specifier.
         if (chPrev == '%' || (chPrev == definition_.original.escapeCharacterStart &&
@@ -620,6 +629,9 @@ public:
         if (iStartWordPos == iCurrentPos) {
             return false;
         }
+        // AutoCShow uses the same byte count for matching and replacing the
+        // prefix. A native run can have a different length and meaning in UTF-8.
+        if (NativeByteRuns::Intersects(*raw_, iStartWordPos, iCurrentPos)) return false;
 
         PrepareStyles(iCurrentPos);
 

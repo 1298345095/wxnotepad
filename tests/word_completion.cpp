@@ -1,6 +1,8 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_completion_helpers.h"
+#include "document/document_session.h"
+#include "file_helpers.h"
 #include <print>
 #include <wx/vlbox.h>
 #include "completion_reference.h"
@@ -202,6 +204,53 @@ void CheckFollowingMacros(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+#ifdef __WXMSW__
+void NativeDocumentCompletion(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    const auto path = TestFiles::TemporaryDirectory("gbk-completion.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK document for completion");
+    WordCompletionSettings settings;
+    settings.completeOption = WordCompletionOption::CompleteWord | WordCompletionOption::ScanWordsInDocument |
+                              WordCompletionOption::OnlyWordsInDocument;
+    bool passed = true;
+    for (bool nativePrefix : {false, true}) {
+        // C3 A9 is 茅 in GBK but é in UTF-8. A regular é is A8 A6 in this file.
+        const std::string input = nativePrefix ? "ab\xa8\xa6xyz ab\xc3\n\xa9" : "ab\xc3\n\xa9 ab";
+        TestFiles::WriteBytes(path, input);
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened,
+                "load isolated GBK bytes for completion");
+        editor.Send(DeleteRange, editor.Send(GetLineEndPosition, 0), 1);
+        const auto before = TestEditor::Text(&editor);
+        const auto raw = editor.RawNativeBytes();
+        Require(before == (nativePrefix ? "abéxyz abé" : "abé ab") && !raw->empty(), "join native C3 A9");
+        editor.Send(GotoPos, editor.Send(GetLength));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        CompleteWord(editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+        const auto expected = nativePrefix ? before : before + "茅";
+        const auto saved = nativePrefix ? "ab\xa8\xa6xyz ab\xc3\xa9" : "ab\xc3\xa9 ab\xc3\xa9";
+        if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != saved ||
+            TestEditor::Text(&editor) != expected || *editor.RawNativeBytes() != *raw) {
+            std::println(stderr, "native prefix={} actual={} expected={}", nativePrefix, TestEditor::Text(&editor),
+                         expected);
+            passed = false;
+        }
+        if (nativePrefix) {
+            Require(!editor.Send(CanUndo) && !editor.Send(AutoCActive), "leave a native prefix untouched");
+        } else {
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == before && *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo),
+                    "Undo restores the native candidate and typed prefix");
+        }
+    }
+    Require(passed, "completion must distinguish native GBK bytes from identical UTF-8");
+}
+#endif
 void EscapePrefixCompletion(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -357,6 +406,9 @@ public:
                 CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);
                 CheckUnpaintedScopes(frame);
+#ifdef __WXMSW__
+                NativeDocumentCompletion(frame);
+#endif
                 EscapePrefixCompletion(frame);
                 LargeKeywordList(frame);
                 editor->Send(Message::AutoCCancel);
