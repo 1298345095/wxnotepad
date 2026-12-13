@@ -107,6 +107,64 @@ void ColumnConversions(EditorFrame* frame) {
         }
     }
 }
+void ShortRows(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const int width : {0, 1}) {
+        for (const auto* mode : {"CR", "CRLF"}) {
+            Load(editor, "    \n \n    ");
+            editor->Send(SetRectangularSelectionAnchor, 2);
+            editor->Send(SetRectangularSelectionCaret, 9 + width);
+            const auto check = [&](int middleEnd) {
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNAnchor, 1) == middleEnd &&
+                            editor->Send(GetSelectionNCaret, 1) == middleEnd &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 1) == 1 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == 1 + width,
+                        "a short middle row keeps its virtual columns when converting line endings");
+            };
+            check(6);
+            Convert(frame, mode);
+            const int end = wxString(mode) == "CR" ? 6 : 7;
+            check(end);
+            editor->Send(Undo);
+            check(6);
+            editor->Send(Redo);
+            check(end);
+        }
+    }
+}
+void EmptyLineConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const char* source : {"a\r\rb", "a\r"}) {
+        Load(editor, source);
+        editor->Send(SetSel, 2, 2);
+        editor->SelectLines();
+        const auto check = [&](int position) {
+            Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines) &&
+                        editor->Send(GetAnchor) == position && editor->Send(GetCurrentPos) == position,
+                    "the selected empty line must not move onto the preceding text");
+        };
+        check(2);
+        Convert(frame, "CRLF");
+        check(3);
+        editor->Send(Undo);
+        check(2);
+        editor->Send(Redo);
+        check(3);
+        editor->Send(Clear);
+        Require(NativeSearch::Text(editor) == (source[2] ? "a\r\nb" : "a\r\n"),
+                "deleting the converted empty line preserves adjacent text");
+    }
+    for (const bool backwards : {false, true}) {
+        Load(editor, "a\rb\r");
+        editor->Send(SetSel, backwards ? 4 : 2, backwards ? 2 : 4);
+        editor->SelectLines();
+        Convert(frame, "CRLF");
+        Require(editor->Send(GetAnchor) == (backwards ? 6 : 3) && editor->Send(GetCurrentPos) == (backwards ? 3 : 6),
+                "a whole-line selection still includes the empty last row in both directions");
+    }
+}
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -391,6 +449,8 @@ public:
                 ReadOnlyConversions(frame);
                 History(frame);
                 ColumnConversions(frame);
+                ShortRows(frame);
+                EmptyLineConversions(frame);
                 FoldedSelection(frame);
                 Files(frame, directory);
                 SearchRevalidation(frame);
