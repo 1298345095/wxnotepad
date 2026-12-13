@@ -162,6 +162,8 @@ if(WIN32)
     target_sources(native_byte_allocation PRIVATE tests/completion_allocation_fault.cpp)
     set_tests_properties(native_byte_allocation_failures PROPERTIES SKIP_RETURN_CODE 77)
     add_editor_test(native_byte_load native_byte_load_roundtrip 60)
+    target_include_directories(native_byte_load PRIVATE src/editor/platform
+        "${NOTEPAD4_SOURCE}/scintilla/src" "${NOTEPAD4_SOURCE}/scintilla/lexlib")
     set_tests_properties(native_byte_load_roundtrip PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 if(WIN32)

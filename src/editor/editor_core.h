@@ -159,6 +159,7 @@ private:
 #endif
     bool SCICALL DragThreshold(Scintilla::Internal::Point start,
                                Scintilla::Internal::Point now) const noexcept override;
+    std::string_view DragOffer(std::string& repaired);
     void StartDrag() override;
     bool FineTickerRunning(TickReason reason) const noexcept override;
     void FineTickerStart(TickReason reason, int millis, int) noexcept override;

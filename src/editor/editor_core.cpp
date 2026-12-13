@@ -1566,16 +1566,23 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
     return {std::move(text), std::move(ranges.output)};
 }
 
+std::string_view EditorControl::Core::DragOffer(std::string& repaired) {
+    // CopySelectionRange has no native byte metadata. Decode the marked
+    // spans before offering Unicode, even if their bytes look like UTF-8.
+    // PrepareDrop still reads the original bytes for an internal transfer.
+    if (window_.nativeBufferCodePage_ && !nativeBytes_.Snapshot()->empty()) ClipboardSelection(drag);
+    const auto offer = drag.AsView();
+    if (core::UTF8IsValid(offer)) return offer;
+    repaired = WindowsUtf8::ReplaceInvalid(offer);
+    return repaired;
+}
+
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
     dragSource_ = CaptureEditTarget();
-    auto offer = drag.AsView();
     std::string repaired;
-    if (!core::UTF8IsValid(offer)) {
-        repaired = WindowsUtf8::ReplaceInvalid(offer);
-        offer = repaired;
-    }
+    const auto offer = DragOffer(repaired);
     inDragDrop = DragDrop::dragging;
     dropWentOutside = true;
 #ifdef __WXGTK__
