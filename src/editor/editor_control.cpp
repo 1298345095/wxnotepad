@@ -610,9 +610,13 @@ std::string EditorControl::RangeUtf8(intptr_t start, intptr_t end) {
 }
 
 std::string EditorControl::SelectionUtf8() {
-    core::SelectionText selection;
-    if (!core_->RunNativeOperation([&] { core_->ClipboardSelection(selection); })) return {};
-    return std::string(selection.AsView());
+    std::string result;
+    core_->RunNativeOperation([&] {
+        core::SelectionText selection;
+        core_->ClipboardSelection(selection);
+        result.assign(selection.AsView());
+    });
+    return result;
 }
 
 void EditorControl::SetInitialNativeBytes(NativeByteSnapshot ranges) {

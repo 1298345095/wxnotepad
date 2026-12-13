@@ -117,11 +117,9 @@ void ConvertLeadingZero(std::string& output, const char*& p, unsigned radix) {
 } // namespace
 
 bool EditorControl::ConvertNumberRadix(unsigned radix) {
-    const auto length = Send(Message::GetSelText);
-    if (length == 0) return true;
+    const auto input = SelectedBytes(std::nullopt, SelectionFormat::Text);
+    if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    std::string input(static_cast<size_t>(length) + 1, '\0');
-    Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(input.data()));
     const auto raw = core_->SelectedNativeRanges();
     NativeByteRuns::OrderedCopy copied(raw);
     std::string output;

@@ -203,10 +203,11 @@ void OccurrenceMarking::MarkSelection(bool changed) {
             return;
         }
     }
-    const auto length = editor_.Send(Message::GetSelText);
-    std::string text(static_cast<size_t>(length) + 1, '\0');
-    editor_.Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    text.resize(static_cast<size_t>(length));
+    auto text = editor_.SelectedBytes(std::nullopt, SelectionFormat::Text);
+    if (text.empty()) {
+        Clear();
+        return;
+    }
     if ((options_ & MarkOccurrenceOption_MatchCase) || !CaseSensitiveSelection(text))
         flags |= static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::MatchCase));
     Start(changed, flags, std::move(text));

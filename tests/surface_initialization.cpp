@@ -556,6 +556,50 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckSelectionAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    // RangeText, the combined ranges and SelectionText each allocate this size.
+    // Reject the next copy made for the caller, including the string terminator.
+    constexpr size_t bufferSize = 128;
+    const std::string text(bufferSize - 1, '1');
+    bool preserved = true;
+    for (const std::string_view operation : {"radix", "mark", "text", "utf8", "native"}) {
+        editor.Occurrences().SetOptions(0);
+        TestEditor::ResetStream(&editor, text.c_str(), text.size(), 0);
+        editor.Send(SetStatus, Ok);
+        bool injected = false;
+        bool escaped = false;
+        std::string copied;
+        try {
+            const bool native = operation == "native";
+            const CompletionAllocationFault::ScopedFailure failure(native ? 0 : bufferSize, native ? 0 : 3);
+            if (native)
+                copied = editor.NativeSelectedBytes();
+            else if (operation == "radix")
+                editor.ConvertNumberRadix(16);
+            else if (operation == "mark")
+                editor.Occurrences().SetOptions(MarkOccurrenceOption_Enabled);
+            else if (operation == "text")
+                copied = editor.SelectedBytes(std::nullopt, SelectionFormat::Text);
+            else
+                copied = editor.SelectionUtf8();
+            injected = failure.Injected();
+        } catch (const std::bad_alloc&) {
+            escaped = true;
+        }
+        if (!injected || escaped || !copied.empty() || editor.Send(GetStatus) != BadAlloc ||
+            TestEditor::Text(&editor) != text || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            editor.Send(GetAnchor) != static_cast<intptr_t>(text.size()) || editor.Send(GetCurrentPos) ||
+            editor.Occurrences().MatchCount() || editor.Occurrences().Pending()) {
+            std::println(stderr, "Rejected {} copy: injected={} escaped={} length={} status={}", operation, injected,
+                         escaped, editor.Send(GetLength), editor.Send(GetStatus));
+            preserved = false;
+        }
+    }
+    Require(preserved, "failure to copy the selection leaves the text and history intact");
+}
+
 void CheckDocumentAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     const auto path = TestFiles::TemporaryDirectory("incoming.txt");
@@ -663,6 +707,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckRectangularUndoRecovery(frame->Editor());
     CheckBufferGrowth(*frame->Editor());
     CheckDocumentAllocation(frame);
+    CheckSelectionAllocation(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {

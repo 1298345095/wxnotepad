@@ -1202,10 +1202,14 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
 std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
     const bool binary = format == SelectionFormat::Binary;
     if (nativeCodePage) return NativeSelectedBytes(binary, nativeCodePage);
-    core::SelectionText selected;
-    selected.asBinary = binary;
-    if (!RunNativeOperation([this, &selected] { CopySelectionRange(selected); })) return {};
-    return std::string(selected.AsView());
+    std::string result;
+    RunNativeOperation([&] {
+        core::SelectionText selected;
+        selected.asBinary = binary;
+        CopySelectionRange(selected);
+        result.assign(selected.AsView());
+    });
+    return result;
 }
 
 void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
@@ -1259,10 +1263,13 @@ std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<
     if (sel.Empty()) return {};
     std::string result;
     const auto raw = nativeBytes_.Snapshot();
-    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
-        result += NativeBytesFromRanges(RangeText(start, end), start, *raw, codePage);
-        result += separator;
-    });
+    if (!RunNativeOperation([&] {
+            ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+                result += NativeBytesFromRanges(RangeText(start, end), start, *raw, codePage);
+                result += separator;
+            });
+        }))
+        return {};
     if (!binary) std::replace(result.begin(), result.end(), '\0', ' ');
     return result;
 }
