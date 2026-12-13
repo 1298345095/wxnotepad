@@ -351,6 +351,14 @@ void Protection(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "abcdefghi" && !editor->Send(CanUndo) && !editor->Send(GetModify),
             "core read-only protection rejects delimiter insertion");
     Range(editor, 4, 6);
+    TestEditor::ResetStream(editor, "ab中x", 2, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Single Quotes");
+    Range(editor, 5, 2);
+    TestEditor::ResetStream(editor, "ab😀x", 0, 0);
+    editor->Send(SetReadOnly, 1);
+    Menu(frame, "Triple Backticks");
+    Range(editor, 2, 2);
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Menu(frame, "Triple Backticks");
     editor->Send(Undo);

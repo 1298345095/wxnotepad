@@ -3,6 +3,9 @@
 #include "editor/editor_control.h"
 #include <string_view>
 
+// Some Notepad4 commands reposition the selection even when read-only protection rejects the edit.
+void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret);
+
 inline bool DeleteTextRange(EditorControl& editor, intptr_t start, intptr_t end) {
     if (start >= end) return true;
     const auto revision = editor.DocumentRevision();

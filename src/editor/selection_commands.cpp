@@ -1,6 +1,27 @@
 #include "editor/editor_control.h"
 #include "editor/fold_levels.h"
+#include "editor/native_byte_runs.h"
+#include "editor/target_edit.h"
 #include <utility>
+
+void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret) {
+    using enum Scintilla::Message;
+    if (editor.Send(GetReadOnly)) {
+        // Offsets computed for the proposed edit can split characters in the unchanged text.
+        const auto length = editor.Send(GetLength);
+        const auto boundary = [&](intptr_t position) {
+            if (position <= 0 || position >= length) return position;
+            // Adjacent native pairs can look like a single UTF-8 character.
+            if (NativeByteRuns::Intersects(*editor.RawNativeBytes(), position, position + 1) &&
+                editor.Send(GetCharAt, position) != '\n')
+                return editor.IsNativeTrailByte(position) ? position - 1 : position;
+            return editor.Send(PositionBefore, position + 1);
+        };
+        anchor = boundary(anchor);
+        caret = boundary(caret);
+    }
+    editor.Send(SetSel, anchor, caret);
+}
 
 // Original Edit.cpp::EditReplaceRange; callers retain their own no-change rules.
 void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
@@ -15,7 +36,7 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
         ReplaceTargetWithNativeBytes(replacement, std::move(ranges));
     if (Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok) && !Send(GetReadOnly)) return;
     const auto resultEnd = start + static_cast<intptr_t>(replacement.size());
-    Send(SetSel, backwards ? resultEnd : start, backwards ? start : resultEnd);
+    SetSelectionAfterEdit(*this, backwards ? resultEnd : start, backwards ? start : resultEnd);
 }
 
 // Adapted from Notepad4 Edit.cpp::EditSelectWord at 89b8b36; see licenses/Notepad4.txt.

@@ -1,5 +1,6 @@
 #include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 
 using Scintilla::Message;
@@ -23,7 +24,7 @@ void EditorControl::MoveLines(bool upwards) {
         if (!upwards) Send(Message::GotoLine, destination);
         Send(Message::LineTranspose);
         const auto target = Send(Message::PositionFromLine, destination);
-        Send(Message::SetSel, target + anchor - start, target + caret - start);
+        SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
         if (upwards) {
