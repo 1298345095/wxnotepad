@@ -25,9 +25,11 @@ When a replacement joins two lines, the next Boost search also accepts the
 original line start at the beginning of the remaining range. For that search,
 `(?:^|\G)` replaces a leading `^` in ordinary branches and capturing or
 noncapturing groups, preserving capture numbers. The adapter skips quoted
-spans and character classes and recognizes lookarounds. At other special
-groups such as inline mode changes it leaves the remaining pattern unchanged.
-A later anchor in that suffix still requires a physical line start.
+spans and character classes and recognizes lookarounds and common inline
+modifiers such as `(?i)` and `(?i:...)`. At modifiers that disable multiline
+mode, extended syntax or other unrecognized group prefixes it leaves the
+remaining pattern unchanged. Anchors in that suffix use the original
+engine's interpretation of the current search range.
 
 For Boost patterns with alternatives, skipping to the next line would miss
 other matches on the same line. After a consuming match exposes a line start

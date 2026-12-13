@@ -140,6 +140,18 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
     return std::string_view::npos;
 }
 
+// Zero stops the scan at groups that change the meaning of ^ or how
+// the remaining pattern is tokenized (e.g. extended-mode comments).
+size_t LineAnchorGroupPrefix(std::string_view group) {
+    if (group.starts_with("(?:") || group.starts_with("(?=") || group.starts_with("(?!")) return 3;
+    if (group.starts_with("(?<=") || group.starts_with("(?<!")) return 4;
+    const auto end = group.find_first_not_of("ims-", 2);
+    if (end == std::string_view::npos || end == 2 || (group[end] != ':' && group[end] != ')')) return 0;
+    const auto modes = group.substr(2, end - 2);
+    if (const auto off = modes.find('-'); off != std::string_view::npos && modes.substr(off).contains('m')) return 0;
+    return end + 1;
+}
+
 // A replacement may join the next original line to the current one.
 // Boost's \G also accepts the target start. Keep ^ for later lines and
 // preserve capture numbers with a noncapturing group.
@@ -166,12 +178,9 @@ std::string JoinedLinePattern(std::string_view query) {
             }
             ++i;
         } else if (rest.starts_with("(?")) {
-            if (rest.starts_with("(?:") || rest.starts_with("(?=") || rest.starts_with("(?!"))
-                i += 2;
-            else if (rest.starts_with("(?<=") || rest.starts_with("(?<!"))
-                i += 3;
-            else
-                break;
+            const auto prefix = LineAnchorGroupPrefix(rest);
+            if (!prefix) break;
+            i += prefix - 1;
         }
         branchStart = ch == '(' || ch == '|';
     }

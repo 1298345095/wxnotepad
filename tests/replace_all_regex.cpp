@@ -121,6 +121,11 @@ public:
                 example("1\nx\n2\nend", "^[[:digit:]]\\n|^x\\n", "Y", "YYYend", "3 replacements");
                 example("x\ny\nx\nend", "^\\Qx\\E\\n|^y\\n", "Y", "YYYend", "3 replacements");
                 example("x\ny\nx\nend", "^(?=x)x\\n|^y\\n", "Y", "YYYend", "3 replacements");
+                example("x\nX\nx\nend", "(?i)^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nX\nx\nend", "(?i:^x\\n)", "Y", "YYYend", "3 replacements");
+                // With multiline off the pinned matcher anchors to the
+                // start of each target, skipping later physical line starts.
+                example("x\nx\ngap\nx\nend", "(?-m)^x\\n", "Y", "YYgap\nx\nend", "2 replacements");
                 example("x\nx\n^|end", "^x\\n|[|^]", "Y", "YYYYend", "4 replacements");
                 example("x\nx\n|^end", "^x\\n|\\Q|^\\E", "Y", "YYYend", "3 replacements");
                 example("x\nxx\nx\nend", "^x\\n", "Y", "Yxx\nYend", "2 replacements");
