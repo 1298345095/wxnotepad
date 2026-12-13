@@ -90,6 +90,28 @@ void ScrolledFolds(EditorFrame* frame, int allLevels, const std::string& source)
     Require(editor->Send(VisibleFromDocLine, 198) == 198, "Expand All must restore the full document display mapping");
     std::puts("PASS: resized and scrolled commands retain visible caret and coherent display-line mapping");
 }
+void FoldBeforePaint(EditorFrame* frame, const std::string& source) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    for (const bool level : {true, false}) {
+        const int command = frame->GetMenuBar()->FindMenuItem("View", level ? "Current Level" : "Current Block");
+        Require(command != wxNOT_FOUND, "current fold action exists");
+        editor->Send(ClearAll);
+        Paint(editor);
+        editor->Send(AddText, source.size(), reinterpret_cast<intptr_t>(source.data()));
+        editor->Send(SetSel, 0, 0);
+        const auto revision = editor->DocumentRevision();
+        NativeSearch::Command(frame, command);
+        Require(!editor->Send(GetFoldExpanded, 0) && !editor->Send(GetLineVisible, 1) &&
+                    (editor->Send(GetLineVisible, 4) != 0) == !level,
+                level ? "Current Level finds peer headers before the first paint"
+                      : "Current Block finds the new header before the first paint");
+        Require(editor->DocumentRevision() == revision && NativeSearch::Text(editor) == source && editor->Send(CanUndo),
+                "folding a pending edit keeps its text and history");
+        NativeSearch::Command(frame, command);
+        AllVisible(editor);
+    }
+}
 void LanguageFoldCommands(EditorFrame* frame, int allLevels) {
     auto* editor = frame->Editor();
     struct LanguageFixture {
@@ -183,6 +205,9 @@ public:
                 HiddenCaret(frame, allLevels);
                 FoldHistory(frame, allLevels, source);
                 ScrolledFolds(frame, allLevels, source);
+                FoldBeforePaint(frame, "void a() {\n  first();\n}\nvoid b() {\n  second();\n}\n");
+                TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+                FoldBeforePaint(frame, "def a():\n\n    first()\ndef b():\n    second()\n");
                 LanguageFoldCommands(frame, allLevels);
                 result_ = 0;
             } catch (const std::exception& error) {

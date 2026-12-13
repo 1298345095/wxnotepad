@@ -19,8 +19,18 @@ struct FoldHeader {
     FoldLevel level;
 };
 
-std::optional<FoldHeader> CurrentFoldHeader(EditorControl& editor) {
+std::optional<FoldHeader> CurrentFoldHeader(EditorControl& editor, bool indentation) {
     auto line = editor.Send(LineFromPosition, editor.Send(GetCurrentPos));
+    // A command can arrive before paint styles a recent edit. Indentation
+    // folders need the next nonblank line to identify the current header.
+    if (editor.Send(GetEndStyled) < editor.Send(GetLength)) {
+        const auto lineCount = editor.Send(GetLineCount);
+        auto next = line + 1;
+        while (indentation && next < lineCount &&
+               editor.Send(GetLineIndentPosition, next) == editor.Send(GetLineEndPosition, next))
+            ++next;
+        editor.Send(Colourise, 0, next < lineCount ? editor.Send(PositionFromLine, next + 1) : -1);
+    }
     auto level = static_cast<FoldLevel>(editor.Send(GetFoldLevel, line));
     if (!Scintilla::LevelIsHeader(level)) {
         line = editor.Send(GetFoldParent, line);
@@ -121,13 +131,13 @@ void EditorControl::ToggleFolds(FoldCommand command, const SyntaxOriginalMetadat
         ToggleAllFolds();
         break;
     case FoldCommand::CurrentBlock:
-        if (const auto header = CurrentFoldHeader(*this)) {
+        if (const auto header = CurrentFoldHeader(*this, indentation)) {
             FoldToggleNode(*this, header->line, FoldAction::Toggle);
             FinishBatchFold();
         }
         break;
     case FoldCommand::CurrentLevel:
-        if (const auto header = CurrentFoldHeader(*this)) {
+        if (const auto header = CurrentFoldHeader(*this, indentation)) {
             FoldToggleLevel(*this, CurrentFoldDepth(*this, *header, indentation), indentation);
             FinishBatchFold();
         }
