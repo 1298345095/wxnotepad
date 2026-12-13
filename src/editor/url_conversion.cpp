@@ -1,8 +1,10 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
 #include <algorithm>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -134,6 +136,27 @@ std::string Convert(std::string_view text, UrlConversion command, size_t length)
     return WindowsUtf8::ReplaceInvalid(bytes);
 }
 #endif
+
+NativeTextCopy DecodeSelection(std::string_view input, const NativeByteRanges& raw) {
+    // A decoded NUL triggers the original whole-selection allocation behavior.
+    if (raw.empty() || input.contains("%00")) return {Convert(input, UrlConversion::Decode, input.size()), {}};
+    NativeTextCopy result;
+    size_t offset = 0;
+    const auto decodeUntil = [&](size_t end) {
+        if (end > offset)
+            result.bytes += Convert(input.substr(offset, end - offset), UrlConversion::Decode, end - offset);
+    };
+    // Literal native bytes cannot participate in an ASCII percent escape.
+    for (const auto& range : raw) {
+        decodeUntil(range.start);
+        const auto start = static_cast<intptr_t>(result.bytes.size());
+        result.bytes += input.substr(range.start, range.end - range.start);
+        result.raw.push_back({start, static_cast<intptr_t>(result.bytes.size())});
+        offset = range.end;
+    }
+    decodeUntil(input.size());
+    return result;
+}
 } // namespace
 
 std::string EditorControl::UrlEncodedSelection() {
@@ -165,9 +188,11 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
         if (first == std::string_view::npos) return true;
         input = input.substr(first, input.find_last_not_of(trimSet) - first + 1);
     }
-    const auto output = Convert(input, command, static_cast<size_t>(length));
+    auto output = command == UrlConversion::Decode
+                      ? DecodeSelection(input, core_->SelectedNativeRanges())
+                      : NativeTextCopy{Convert(input, command, static_cast<size_t>(length)), {}};
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
-    ReplaceRangeAndSelect(start, end, output);
+    ReplaceRangeAndSelect(start, end, output.bytes, std::move(output.raw));
     return true;
 }

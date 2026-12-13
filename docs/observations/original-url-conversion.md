@@ -39,6 +39,9 @@ display logs and red/green runs are retained outside the repository at
   continuation byte with its prefix and become two U+FFFD characters: encoding
   emits `%EF%BF%BD%EF%BF%BD`, while decoding emits six UTF-8 bytes. The fixtures
   capture the corresponding selection endpoints and exact Undo/Redo bytes.
+  URL Decode preserves spans that the editor explicitly tracks as native
+  bytes. Percent escapes in surrounding text still decode as UTF-8. A decoded
+  NUL retains the whole-selection behavior below.
 - Scintilla's text-mode selection getter maps embedded NUL bytes to spaces.
   A decoded `%00` makes `UrlUnescapeW` return `E_INVALIDARG`; the original
   zero-initialized output allocation and unchanged count then replace the

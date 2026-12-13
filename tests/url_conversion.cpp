@@ -4,6 +4,7 @@
 #include <array>
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
+#include "native_transform_helpers.h"
 #include <fstream>
 #include <utility>
 #include <sstream>
@@ -219,9 +220,57 @@ void Shortcuts(EditorFrame* frame) {
     NativeKeys::Shortcut(frame, 'U', true);
     Require(TestEditor::Text(editor) == "abc", "existing Ctrl+U remains available alongside URL shortcuts");
 }
+void DecodeNativeBytes(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    const auto check = [&](const std::string& input, const NativeByteRanges& raw, const std::string& expected,
+                           const NativeByteRanges& after) {
+        EditorCoreObservation::SetNativeText(editor, input, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, input.size(), 0);
+        Require(editor.ConvertUrl(UrlConversion::Decode), "URL Decode accepts a native selection");
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "URL Decode preserves literal native spans while decoding neighboring escapes");
+        TestEditor::RequireSelection(&editor, expected.size(), 0, "decoded native selection remains reversed");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == input && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores the original escaped text and native ranges");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == after,
+                "Redo preserves native spans after URL Decode");
+    };
+    check("%41é%C3%A9é", {{3, 5}, {11, 13}}, "Aééé", {{1, 3}, {5, 7}});
+    check("%20\xff%2B", {{3, 4}}, " \xff+", {{1, 2}});
+    check("é", {{0, 2}}, "é", {{0, 2}});
+    check("é%00", {{0, 2}}, std::string(48, '\0'), {});
+
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    EditorCoreObservation::SetNativeText(editor, "%41é|%42é", {{3, 5}, {9, 11}});
+    editor.Send(SetSel, 0, 5);
+    editor.Send(AddSelection, 11, 6);
+    Require(editor.ConvertUrl(UrlConversion::Decode) && TestEditor::Text(&editor) == "%41é|Aé\nBé" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{3, 5}, {7, 9}, {11, 13}},
+            "decoding gathered ranges accounts for separators and preserves the original unedited range");
+}
+
 void SavedBytes(EditorFrame* frame) {
     const auto directory = TestFiles::TemporaryDirectory("wxnotepad-url-conversion");
     std::filesystem::create_directory(directory);
+    {
+        EditorControl editor(frame);
+        DocumentSession document(editor);
+        const auto path = directory / "native.txt";
+        TestFiles::WriteBytes(path, "seed");
+        const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+                "open a native GBK document for URL decoding");
+        EditorCoreObservation::SetNativeText(editor, "é%20%C3%A9", {{0, 2}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::Decode) && document.Save().status == SaveStatus::Saved &&
+                    TestFiles::Bytes(path) == "\xc3\xa9 \xa8\xa6",
+                "URL Decode saves literal native bytes and decoded Unicode with separate encodings");
+    }
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {{
         {"utf8", FileEncoding::Utf8,
          "\x{ef}\x{bb}\x{bf}"
@@ -266,6 +315,7 @@ public:
                 Fixtures(frame);
                 State(frame);
                 Shortcuts(frame);
+                DecodeNativeBytes(frame);
                 SavedBytes(frame);
                 std::puts("PASS: original URL conversion");
                 result_ = 0;
