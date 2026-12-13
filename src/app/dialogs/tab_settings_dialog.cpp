@@ -13,6 +13,7 @@ struct TabControls {
     wxSpinCtrl* tab;
     wxSpinCtrl* indent;
     wxCheckBox* spaces;
+    bool Contains(int id) const { return id == tab->GetId() || id == indent->GetId() || id == spaces->GetId(); }
     OriginalTabs Read() const { return {tab->GetValue(), indent->GetValue(), spaces->GetValue(), false}; }
     void Set(const OriginalTabs& value, bool enabled) const {
         tab->SetValue(value.tabWidth);
@@ -79,27 +80,26 @@ bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences
     useGlobal->SetValue(scheme.useGlobal);
     useScheme->SetValue(!indentation.HasFileSettings());
     bool synchronizing = false;
-    const auto sync = [&synchronizing, useGlobal, useScheme, schemeControls, global, initialScheme, file,
-                       initialFile](bool fromGlobal) {
+    const auto changed = [&synchronizing, useGlobal, useScheme, schemeControls, global, initialScheme, file,
+                          initialFile](int id) {
         if (synchronizing) return;
+        const bool fromGlobal = id == wxID_NONE || global.Contains(id) || id == useGlobal->GetId();
+        if (!fromGlobal && !schemeControls.Contains(id) && id != useScheme->GetId()) return;
         synchronizing = true;
-        if (fromGlobal)
-            schemeControls.Set(useGlobal->GetValue() ? global.Read() : initialScheme, !useGlobal->GetValue());
-        file.Set(useScheme->GetValue() ? schemeControls.Read() : initialFile, !useScheme->GetValue());
+        if (fromGlobal && useGlobal->GetValue())
+            schemeControls.Set(global.Read(), false);
+        else if (id == useGlobal->GetId())
+            schemeControls.Set(initialScheme, true);
+        if (useScheme->GetValue())
+            file.Set(schemeControls.Read(), false);
+        else if (id == useScheme->GetId())
+            file.Set(initialFile, true);
         synchronizing = false;
-    };
-    const auto changed = [global, schemeControls, useGlobal, useScheme, sync](int id) {
-        if (id == global.tab->GetId() || id == global.indent->GetId() || id == global.spaces->GetId() ||
-            id == useGlobal->GetId())
-            sync(true);
-        else if (id == schemeControls.tab->GetId() || id == schemeControls.indent->GetId() ||
-                 id == schemeControls.spaces->GetId() || id == useScheme->GetId())
-            sync(false);
     };
     dialog.Bind(wxEVT_CHECKBOX, [changed](const wxCommandEvent& event) { changed(event.GetId()); });
     dialog.Bind(wxEVT_SPINCTRL, [changed](const wxSpinEvent& event) { changed(event.GetId()); });
     dialog.Bind(wxEVT_TEXT, [changed](const wxCommandEvent& event) { changed(event.GetId()); });
-    sync(true);
+    changed(wxID_NONE);
     layout->Add(groups.release(), 0, wxEXPAND);
     auto* tabIndents = new wxCheckBox(&dialog, wxID_ANY, _("Tab Indents"));
     tabIndents->SetValue(indentation.TabIndents());
@@ -115,7 +115,7 @@ bool ShowTabSettingsDialog(wxWindow* parent, IndentationPreferences& preferences
     DialogLayout::Fit(dialog, layout);
     if (dialog.ShowModal() != wxID_OK) return false;
     preferences.globalTabs = global.Read();
-    scheme = schemeControls.Read();
+    if (!useGlobal->GetValue()) scheme = schemeControls.Read();
     scheme.useGlobal = useGlobal->GetValue();
     indentation.SetFileSettings(useScheme->GetValue() ? std::nullopt : std::optional<OriginalTabs>(file.Read()));
     indentation.SetTabIndents(tabIndents->GetValue());
