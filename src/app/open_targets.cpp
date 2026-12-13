@@ -43,6 +43,23 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
     }
     return editor.RangeUtf8(start, end);
 }
+// The comma in a diagnostic location belongs to the filename token even
+// when the caret is on the column number. Ordinary commas still split targets.
+bool IsLocationComma(EditorControl& editor, intptr_t comma) {
+    if (editor.Send(Message::GetCharAt, comma) != ',') return false;
+    const auto digit = [&](intptr_t position) {
+        const auto ch = editor.Send(Message::GetCharAt, position);
+        return ch >= '0' && ch <= '9';
+    };
+    auto line = comma;
+    while (line > 0 && digit(line - 1))
+        --line;
+    if (!line || line == comma || editor.Send(Message::GetCharAt, line - 1) != '(') return false;
+    auto close = comma + 1;
+    while (digit(close))
+        ++close;
+    return close > comma + 1 && editor.Send(Message::GetCharAt, close) == ')';
+}
 std::string CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
@@ -62,16 +79,26 @@ std::string CaretTarget(EditorControl& editor) {
     }
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
-    if (caret < end && editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+    const auto findDelimiter = [&](intptr_t limit) {
+        const bool forward = caret < limit;
+        find.chrg = {caret, limit};
+        while (find.chrg.cpMin != limit &&
+               editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0) {
+            if (!IsLocationComma(editor, find.chrgText.cpMin)) return true;
+            // Keep scanning past the comma. A literal filename can have an
+            // extension after the closing parenthesis.
+            find.chrg.cpMin = forward ? find.chrgText.cpMax : find.chrgText.cpMin;
+        }
+        return false;
+    };
+    if (findDelimiter(end)) {
         const auto position = find.chrgText.cpMax;
         const auto ch = editor.Send(Message::GetCharAt, position);
         end = editor.Send(Message::GetCharAt, position - 1) == ',' && ch >= '0' && ch <= '9'
                   ? editor.Send(Message::WordEndPosition, position, true)
                   : editor.Send(Message::PositionBefore, position);
     }
-    find.chrg = {caret, start};
-    if (caret > start && editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find)) >= 0)
-        start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
+    if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
     return MarkdownTarget(editor, caret, start, end);
 }
 std::string SelectedTarget(EditorControl& editor) {

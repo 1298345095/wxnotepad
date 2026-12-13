@@ -163,6 +163,15 @@ void FileTarget(EditorFrame* frame) {
     run("target.txt:2:4\tignored", 0, 22, "target.txt", 9);
     run("target.txt:2:4\nignored", 0, 22, "target.txt", 9);
     run("prefix target.txt(2,4): warning", 10, 10, "target.txt", 9);
+    run("prefix target.txt(2,4): warning", 20, 20, "target.txt", 9);
+    run("target.txt(2,6)", 14, 14, "target.txt", 13);
+    std::ofstream(folder / "log42(2,4)", std::ios::binary) << contents;
+    run("log42(2,4)", 1, 1, "log42(2,4)", 0);
+    std::ofstream(folder / "log42(2,4).txt", std::ios::binary) << contents;
+    run("log42(2,4).txt", 1, 1, "log42(2,4).txt", 0);
+    run("log42(2,4).txt", 12, 12, "log42(2,4).txt", 0);
+    std::ofstream(folder / "42", std::ios::binary) << contents;
+    run("target.txt,42", 12, 12, "42", 0);
     run("prefix target.txt:2:4 suffix", 10, 10, "target.txt", 9);
     run("[alt](./target.txt)", 12, 12, "target.txt", 0);
     run("[a](./)[b](./target.txt)", 16, 16, "target.txt", 0);
