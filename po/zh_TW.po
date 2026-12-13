@@ -2299,6 +2299,11 @@ msgstr "無法執行文件"
 msgid "Could not export schemes"
 msgstr "無法匯出語法高亮設定"
 
+#. TRANSLATORS: Line ending conversion or trailing space removal failed before writing the document.
+#: src/document/document_session.cpp
+msgid "Could not finish cleaning up the document before saving."
+msgstr "儲存前無法完成文件清理。"
+
 #. TRANSLATORS: The editor stopped during replacement. Earlier matches may already have changed.
 #: src/app/dialogs/selection_warning.h
 msgid "Could not finish replacing text. Check the document before continuing."

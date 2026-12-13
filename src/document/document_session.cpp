@@ -135,7 +135,7 @@ void EnsureConsistentLineEndings(EditorControl& editor) {
         (mode != static_cast<uintptr_t>(std::to_underlying(Scintilla::EndOfLine::CrLf)) || large ||
          static_cast<uintptr_t>(editor.Send(GetLength)) + lines < maxSmallFileSize)) {
         editor.Send(ConvertEOLs, mode);
-        FixSelectionBoundaries(editor);
+        if (editor.Send(GetStatus) == std::to_underlying(Scintilla::Status::Ok)) FixSelectionBoundaries(editor);
     }
 }
 
@@ -373,7 +373,12 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
         !editor_.Send(Scintilla::Message::GetReadOnly)) {
         const auto error = transaction.Prepare(destination);
         if (!error.empty()) return {SaveStatus::Failed, error};
+        editor_.Send(Scintilla::Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
         ApplySaveCleanup();
+        if (editor_.Send(Scintilla::Message::GetStatus) != std::to_underlying(Scintilla::Status::Ok)) {
+            // TRANSLATORS: Line ending conversion or trailing space removal failed before writing the document.
+            return {SaveStatus::Failed, _("Could not finish cleaning up the document before saving.")};
+        }
     }
     const auto length = static_cast<size_t>(editor_.Send(Scintilla::Message::GetLength));
     const auto raw = editor_.RawNativeBytes();
@@ -445,7 +450,9 @@ void DocumentSession::ApplySaveCleanup() {
     // EditFixPositions and EditStripTrailingBlanks(true), in their save order.
     // See licenses/Notepad4.txt.
     if (saveCleanup_.fixLineEndings) EnsureConsistentLineEndings(editor_);
-    if (saveCleanup_.fixTrailingBlanks) editor_.StripTrailingBlanks(true);
+    if (saveCleanup_.fixTrailingBlanks &&
+        editor_.Send(Scintilla::Message::GetStatus) == std::to_underlying(Scintilla::Status::Ok))
+        editor_.StripTrailingBlanks(true);
 }
 
 OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,

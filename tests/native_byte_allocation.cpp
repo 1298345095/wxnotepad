@@ -348,6 +348,52 @@ void CheckRejectedCommands(EditorControl& editor) {
     Require(retained, "rejected edits stop before applying later text or moving the selection");
 }
 
+void CheckRejectedSaveCleanup(EditorFrame* frame) {
+    const auto path = TestFiles::TemporaryDirectory("failed-cleanup.txt");
+    const auto destination = TestFiles::Filename(path);
+    std::string original = "first \nsecond \n";
+    NativeByteRanges raw;
+    for (int i = 0; i < 22; ++i) {
+        const auto start = static_cast<intptr_t>(original.size());
+        original += "é ";
+        raw.push_back({start, start + 2});
+    }
+    bool retained = true;
+    for (const std::string_view command : {"save", "save as", "copy"}) {
+        for (const bool convert : {false, true}) {
+            EditorControl editor(frame);
+            DocumentSession document(editor);
+            TestFiles::WriteBytes(path, "previous disk content");
+            if (command == "save")
+                Require(document.Load(DocumentLoad::Open{destination, FileEncoding::Utf8}).status == OpenStatus::Opened,
+                        "open existing cleanup destination");
+            const auto previousPath = document.Path();
+            TestEditor::ResetStream(&editor, "before", 0, 0, Scintilla::EndOfLine::CrLf);
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            document.SetSaveCleanup({.fixLineEndings = convert, .fixTrailingBlanks = true});
+            const auto save = [&] {
+                if (command == "save") return document.Save();
+                return command == "copy" ? document.SaveCopy(destination) : document.SaveAs(destination);
+            };
+            SaveResult result{};
+            RejectAllocation(&editor, raw.size() + 1, [&] { result = save(); });
+            if (result.status != SaveStatus::Failed || result.error.empty() ||
+                TestFiles::Bytes(path) != "previous disk content" || TestEditor::Text(&editor) != original ||
+                !editor.Send(GetModify) || document.Path() != previousPath || editor.Send(GetUndoSequence) ||
+                *editor.RawNativeBytes() != raw) {
+                std::fprintf(stderr, "Save after failed cleanup: command=%s convert=%d result=%d bytes=%zu\n",
+                             command.data(), convert, static_cast<int>(result.status), TestFiles::Bytes(path).size());
+                retained = false;
+            }
+            editor.Send(SetStatus, BadAlloc);
+            Require(save().status == SaveStatus::Saved && TestFiles::Bytes(path) != "previous disk content",
+                    "a retry clears the previous editor failure before applying cleanup");
+        }
+    }
+    std::filesystem::remove(path);
+    Require(retained, "failed save cleanup must stop before writing or adopting a destination");
+}
+
 class NativeByteAllocationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -360,6 +406,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedSaveCleanup(frame);
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);
                 if (NativeEncodingChoice() && decoded == std::string(1, '\xff') && raw == NativeByteRanges{{0, 1}}) {

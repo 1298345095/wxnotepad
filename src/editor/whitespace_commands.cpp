@@ -8,7 +8,14 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
+bool DeleteBlanks(EditorControl& editor, intptr_t start, intptr_t end) {
+    if (start >= end) return true;
+    const auto revision = editor.DocumentRevision();
+    editor.Send(Scintilla::Message::DeleteRange, start, end - start);
+    return editor.DocumentRevision() != revision;
+}
+
+bool StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
     using enum Scintilla::Message;
     const auto end = editor.Send(GetLineEndPosition, line);
     auto position = end;
@@ -16,7 +23,7 @@ void StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t star
         const auto ch = editor.Send(GetCharAt, --position);
         if (ch != ' ' && ch != '\t') break;
     }
-    if (++position < end) editor.Send(DeleteRange, position, end - position);
+    return DeleteBlanks(editor, position + 1, end);
 }
 void StripSelectedBlanks(EditorControl& editor, bool leading) {
     using enum Scintilla::Message;
@@ -71,9 +78,9 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
         const auto start = editor.Send(PositionFromLine, line);
         if (leading) {
             const auto end = editor.Send(GetLineIndentPosition, line);
-            if (end > start) editor.Send(DeleteRange, start, end - start);
-        } else {
-            StripTrailingLineBlanks(editor, line, start);
+            if (!DeleteBlanks(editor, start, end)) break;
+        } else if (!StripTrailingLineBlanks(editor, line, start)) {
+            break;
         }
     }
     editor.Send(EndUndoAction);
