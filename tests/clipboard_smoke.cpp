@@ -1648,6 +1648,39 @@ void SwapNow(EditorControl* editor) {
     editor->SwapClipboard();
 }
 
+void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "Aold中", 4, 1);
+    editor->Send(SetReadOnly, 1);
+    peer.OfferText("1234");
+    SwapNow(editor);
+    editor->Send(SetReadOnly, 0);
+    TestEditor::RequireSelection(editor, 4, 1, "protected Swap avoids splitting an adjacent character");
+    editor->Send(Clear);
+    Require(Text(editor) == "A中", "deleting after unlock preserves the adjacent character");
+
+    TestEditor::ResetStream(editor, "abcd efgh", 1, 3);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(AddSelection, 8, 6);
+    editor->Send(SetMainSelection, 1);
+    peer.OfferText("中");
+    SwapNow(editor);
+    Require(Text(editor) == "ad e中h", "Swap inserts at the shifted main selection");
+    TestEditor::RequireSelection(editor, 4, 7, "a shifted Swap selects the whole inserted character");
+    editor->Send(Undo);
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 4, 7, "Redo restores the safe Swap range");
+    editor->Send(SetMultipleSelection, 0);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+
+    TestEditor::ResetStream(editor, "AoldZ", 2, 2, Scintilla::EndOfLine::CrLf);
+    peer.OfferText("中", "utility-offer-line");
+    SwapNow(editor);
+    Require(Text(editor) == "中\r\nAoldZ", "line Swap inserts the Unicode offer before the caret line");
+    TestEditor::RequireSelection(editor, 0, 7, "line Swap avoids starting inside a pasted character");
+}
+
 void SwapBoundaries(EditorControl* editor, Peer& peer) {
     using Scintilla::Message;
     // Literal original Windows results at Notepad4 89b8b36; see original-clipboard-transfer.md.
@@ -1853,7 +1886,7 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
         peer.OfferText("X\r\nY", marker);
         SwapNow(editor);
         Require(Text(editor) == "X\r\nY\r\nAoldZ", "caret Swap uses original tagged line insertion at line start");
-        TestEditor::RequireSelection(editor, 2, 8, "line Swap selects the actual old/new caret span");
+        TestEditor::RequireSelection(editor, 1, 8, "line Swap moves the old caret out of the pasted CRLF");
         Require(peer.Request("utility-formats") == "empty",
                 "tagged line Swap independently clears every native format");
     }
@@ -1933,7 +1966,7 @@ void SwapMultiple(EditorControl* editor, Peer& peer) {
     SwapNow(editor);
     Require(Text(editor) == "a\r\nbQ" && peer.Request("utility-read") == "rectangle" && peer.SavedText() == "\r\n",
             "selected virtual rectangle Swap retains original empty-row Cut payload and insertion");
-    TestEditor::RequireSelection(editor, 1, 2, "selected virtual rectangle Swap becomes the original stream span");
+    TestEditor::RequireSelection(editor, 4, 5, "virtual rectangle Swap selects Q instead of half the CRLF");
     std::puts("PASS: multiple selections, Once/Each carets and original virtual space");
 }
 
@@ -2238,6 +2271,7 @@ void Swap(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     Require(Text(editor) == "AoXldZ" && peer.Request("utility-formats") == "empty",
             "empty-selection Redo retains independently observed clipboard emptiness");
     std::puts("PASS: empty-selection Paste, selected span and independent Clear Clipboard history");
+    SwapCharacterBoundaries(editor, peer);
     SwapBoundaries(editor, peer);
     SwapAvailability(frame, editor, peer);
     SwapShapes(editor, peer);
