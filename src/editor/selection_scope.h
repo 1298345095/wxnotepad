@@ -14,3 +14,13 @@ inline bool IsExclusiveLineStart(EditorControl& editor, intptr_t end, intptr_t l
     return end <= editor.Send(Scintilla::Message::PositionFromLine, line) &&
            editor.Send(Scintilla::Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
 }
+
+// Deleting complete rows between CR and an empty LF row would consume
+// the retained row. Leave the last deleted LF to finish the CRLF instead.
+inline intptr_t LineDeletionEnd(EditorControl& editor, intptr_t start, intptr_t end) {
+    using enum Scintilla::Message;
+    if (start > 0 && end > start && editor.Send(GetCharAt, start - 1) == '\r' && editor.Send(GetCharAt, end) == '\n' &&
+        editor.Send(GetCharAt, end - 1) == '\n')
+        return end - 1;
+    return end;
+}

@@ -94,6 +94,16 @@ void NativeDuplicates(EditorFrame* frame) {
 }
 
 void StreamFixtures(EditorFrame* frame) {
+    for (const bool reverse : {false, true}) {
+        auto* editor = frame->Editor();
+        Reset(editor, "A\rx\nx\n\nB", reverse ? 4 : 2, reverse ? 2 : 4);
+        editor->SelectLines();
+        Command(frame, false);
+        Require(TestEditor::Text(editor) == "A\r\n\nB", "dropping all selected rows keeps the next empty line");
+        Range(editor, 3, 3);
+        History(editor, "A\rx\nx\n\nB", "A\r\n\nB");
+        Range(editor, 3, 3);
+    }
     for (const bool merge : {true, false}) {
         auto* editor = frame->Editor();
         Reset(editor, "p\n\n\nq", 2, 3);
