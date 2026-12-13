@@ -256,6 +256,21 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
             TestEditor::RequireSelection(editor, expected, expected, "redo restores a complete character boundary");
         }
     }
+    for (const bool reverse : {false, true}) {
+        for (const bool newline : {false, true}) {
+            const char* before = newline ? "A\r\n" : "中\nx";
+            const auto start = newline ? 1 : 0;
+            const auto end = newline ? 5 : 6;
+            TestEditor::ResetStream(editor, before, reverse ? 3 : start, reverse ? start : 3);
+            editor->Send(reverse ? SetSelectionNAnchorVirtualSpace : SetSelectionNCaretVirtualSpace, 0, 1);
+            Menu(frame, "Duplicate");
+            TestEditor::RequireSelection(editor, reverse ? end : start, reverse ? start : end,
+                                         "virtual selection endpoint consumes a complete duplicated character");
+            History(editor, before, newline ? "A\r\n\r\n" : "中中\nx");
+            TestEditor::RequireSelection(editor, reverse ? end : start, reverse ? start : end,
+                                         "Redo keeps the duplicated selection outside UTF-8 and CRLF");
+        }
+    }
     TestEditor::ResetStream(editor, "AB\nCD", 2, 2);
     editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
     editor->Send(Undo);
