@@ -86,7 +86,9 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow pinned EditMoveUp/EditMoveDown and the pinned
     // core's LineTranspose/MoveSelectedLines, including their EOL placement.
-    const std::array<Fixture, 12> fixtures = {{
+    const std::array<Fixture, 14> fixtures = {{
+        {"down across an empty line after CR", "a\rB\n\nq", 2, 3, false, "a\r\r\nB\nq", 4, 5},
+        {"up across an empty line before LF", "a\n\rB\nq", 4, 3, true, "a\nB\r\n\nq", 3, 2},
         {"caret up from unterminated last line", "A\nlast", 4, 4, true, "last\nA", 2, 2},
         {"same-line down into unterminated last line", "AA\nlast", 2, 1, false, "last\nAA", 7, 6},
         {"CRLF same-line offsets", "A\r\n\t中文\r\nZ", 4, 10, true, "\t中文\r\nA\r\nZ", 1, 7},

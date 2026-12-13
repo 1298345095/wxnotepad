@@ -5,6 +5,31 @@
 
 using Scintilla::Message;
 
+bool EditorControl::Core::TransposeAcrossMixedEndings() {
+    const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
+    if (!line || pdoc->IsReadOnly()) return false;
+
+    // LineTranspose swaps content while leaving separators in place.
+    // Moving an empty line between CR and LF would collapse two lines.
+    const auto start = pdoc->LineStart(line);
+    const auto separator = pdoc->LineEnd(line - 1);
+    if (start - separator != 1) return false;
+    const auto previous = pdoc->LineStart(line - 1);
+    const auto end = pdoc->LineEnd(line);
+    const bool beforeLF =
+        start == end && previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
+    const bool afterCR = previous == separator && pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
+    if (!beforeLF && !afterCR) return false;
+
+    const Scintilla::Internal::UndoGroup group(pdoc);
+    if (pdoc->InsertString(beforeLF ? separator : start, beforeLF ? "\r" : "\n")) {
+        // Appending LF at the caret can leave it inside the widened separator.
+        SetEmptySelection(start + 1);
+        ScintillaBase::KeyCommand(Message::LineTranspose);
+    }
+    return true;
+}
+
 void EditorControl::MoveLines(bool upwards) {
     // Notepad4 Edit.cpp::EditMoveUp/EditMoveDown at 89b8b36.
     const auto caret = Send(Message::GetCurrentPos);
