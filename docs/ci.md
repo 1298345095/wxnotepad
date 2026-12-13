@@ -173,7 +173,10 @@ ordinary evidence artifact.
 The clipboard peer also accepts shutdown while an empty native paste is pending;
 the failed paste is not answered with a successful result. The registered
 `native_windows_clipboard_peer_lifecycle` case checks this path with the real peer
-and verifies that it exits after acknowledging shutdown.
+and verifies that it exits after acknowledging shutdown. It also publishes a
+`shape-read` request that allows deletion but temporarily denies reads. The peer
+must leave the request in place until it can read and claim it, then return the
+expected clipboard shape and text within the existing response deadline.
 
 If the packaged startup clipboard case fails its original imported-length
 assertion, it freezes that failed state, input bytes and expected bytes in
