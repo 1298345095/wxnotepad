@@ -41,6 +41,40 @@ void State(EditorControl* editor, const AutoInsertionReference::State& state) {
         bool(editor->Send(CanRedo)) != state.canRedo)
         throw std::runtime_error("original modification and history state");
 }
+void CheckBeforePaint(EditorControl* editor) {
+    using enum Scintilla::Message;
+    struct Scene {
+        SyntaxLanguage language;
+        const char* before;
+        intptr_t caret;
+        char typed;
+        const char* after;
+    };
+    // Same cases as the styled reference fixtures, but the next key
+    // arrives before paint has styled a paste or other preceding edit.
+    constexpr Scene scenes[] = {
+        {SyntaxLanguage::Cpp, "vector", 6, '<', "vector<>"},
+        {SyntaxLanguage::Cpp, "'a'", 2, '(', "'a('"},
+        {SyntaxLanguage::Cpp, R"("\")", 2, '"', R"("\"")"},
+        {SyntaxLanguage::Html, "<script>a<b", 11, '>', "<script>a<b>"},
+        {SyntaxLanguage::Html, "<style>a<b", 10, '>', "<style>a<b>"},
+    };
+    bool passed = true;
+    for (const auto& scene : scenes) {
+        ApplySyntaxLanguage(*editor, scene.language);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(scene.before));
+        editor->Send(GotoPos, scene.caret);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Character(editor, scene.typed);
+        if (NativeSearch::Text(editor) != scene.after) {
+            std::println(stderr, "before paint: actual='{}' expected='{}'", NativeSearch::Text(editor), scene.after);
+            passed = false;
+        }
+    }
+    if (!passed) throw std::runtime_error("typing before repaint must use the current syntax context");
+}
+
 class AutoInsertionApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -63,6 +97,7 @@ private:
         try {
             using enum Scintilla::Message;
             auto* editor = frame_->Editor();
+            if (!next_) CheckBeforePaint(editor);
             const auto& item = AutoInsertionReference::cases[next_];
             std::println("case {:d} language={:d} ch={:d}", next_++,
                          static_cast<int>(std::to_underlying(item.language)), item.character);

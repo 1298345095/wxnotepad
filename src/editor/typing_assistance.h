@@ -24,6 +24,7 @@ public:
     void ResetCompletionState() noexcept { completionState_ = {}; }
     void SetStyles(CompletionStyles styles) { styles_ = std::move(styles); }
     void SetAutoInsertMask(int mask);
+    bool NeedsStylesBeforeInput(int ch) const;
     bool AutoIndentEnabled() const { return autoIndent_; }
     void SetAutoIndent(bool enabled) { autoIndent_ = enabled; }
 

@@ -610,6 +610,14 @@ void EditorControl::Core::DpiChanged() {
 }
 
 void EditorControl::Core::Character(std::string_view text) {
+    // A paste or rapid typing may leave the surrounding token unstyled.
+    // CharAdded needs the styles from before this keystroke, just as it
+    // would see them if a paint had already run.
+    if (text.size() == 1 && sel.Count() == 1 && window_.typing_.NeedsStylesBeforeInput(text.front()) &&
+        !pdoc->IsReadOnly() && !Scintilla::FlagSet(pdoc->Options(), Scintilla::DocumentOption::StylesNone)) {
+        const auto line = pdoc->SciLineFromPosition(sel.RangeMain().End().Position());
+        pdoc->EnsureStyledTo(pdoc->LineStart(line + 1));
+    }
     InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();

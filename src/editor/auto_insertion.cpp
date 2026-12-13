@@ -70,6 +70,12 @@ std::optional<AutoInsertCharacter> AutoInsertIndex(int ch) {
 }
 } // namespace
 
+bool TypingAssistance::NeedsStylesBeforeInput(int ch) const {
+    if (ch == '>') return completionSettings_.completeOption & WordCompletionOption::CloseTags;
+    const auto index = AutoInsertIndex(ch);
+    return index && (autoInsertMask_ & (1U << *index));
+}
+
 void TypingAssistance::SetAutoInsertMask(int mask) {
     autoInsertMask_ = mask;
     editor_.Send(Scintilla::Message::SetAutoInsertMask, mask);
