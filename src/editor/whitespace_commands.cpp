@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/character_boundary.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
@@ -73,9 +74,12 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
 void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false) {
     using enum Scintilla::Message;
     // Notepad4 89b8b36 EditStripLeadingBlanks / EditStripTrailingBlanks.
-    if (!wholeDocument && !editor.Send(GetSelectionEmpty) && !editor.Send(SelectionIsRectangle)) {
-        StripSelectedBlanks(editor, leading);
-        return;
+    if (!wholeDocument && !editor.Send(SelectionIsRectangle)) {
+        if (!editor.Send(GetSelectionEmpty)) {
+            StripSelectedBlanks(editor, leading);
+            return;
+        }
+        if (IsWholeLineSelection(editor)) return;
     }
     editor.Send(BeginUndoAction);
     // Keep the save cleanup order. Clearing a whitespace-only line can join
@@ -103,14 +107,16 @@ bool EditorControl::RemoveBlankLines(bool merge) {
 
     auto selectionStart = Send(Message::GetSelectionStart);
     auto selectionEnd = Send(Message::GetSelectionEnd);
-    if (selectionStart == selectionEnd) {
+    const bool wholeLines = IsWholeLineSelection(*this);
+    if (!wholeLines && selectionStart == selectionEnd) {
         selectionStart = 0;
         selectionEnd = Send(Message::GetLength);
     }
     auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
     if (selectionStart > Send(Message::PositionFromLine, firstLine)) ++firstLine;
-    if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine != Send(Message::GetLineCount) - 1)
+    if (!wholeLines && selectionEnd <= Send(Message::PositionFromLine, lastLine) &&
+        lastLine != Send(Message::GetLineCount) - 1)
         --lastLine;
 
     const auto lines = Send(Message::GetLineCount);
@@ -152,8 +158,8 @@ bool EditorControl::CompressWhitespace() {
     const auto length = Send(Message::GetLength);
     char previous = '\n';
     char next = '\n';
-    const bool wholeDocument = start == end;
-    if (wholeDocument) {
+    if (start == end) {
+        if (IsWholeLineSelection(*this)) return true;
         start = 0;
         end = length;
     } else {
