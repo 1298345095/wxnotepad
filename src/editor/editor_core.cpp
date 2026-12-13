@@ -928,6 +928,10 @@ int EditorControl::Core::KeyCommand(Message message) {
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
+    const bool duplicateColumn = duplicate && lineBreakInsertion_ == LineBreakInsertion::DuplicateLine &&
+                                 sel.selType == core::Selection::SelTypes::thin;
+    const auto before = duplicateColumn ? pdoc->LengthNoExcept() : 0;
+    auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
@@ -935,6 +939,15 @@ int EditorControl::Core::KeyCommand(Message message) {
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
     if (deleting) RepairJoinedLineEndings(window_, lines);
+    if (duplicateColumn && pdoc->LengthNoExcept() > before) {
+        // A virtual caret can consume the inserted EOL and land on the copy
+        // before Duplicate advances it again. Keep the original virtual
+        // columns and shift just the bottom corner by the inserted bytes.
+        auto& bottom = corners.anchor > corners.caret ? corners.anchor : corners.caret;
+        bottom.Add(pdoc->LengthNoExcept() - before);
+        sel.Rectangular() = corners;
+        SetRectangularRange();
+    }
     // Virtual columns consume inserted bytes, which may split CRLF or a character.
     if (duplicate) FixSelectionBoundaries(window_);
     // Editor::WndProc returns directly for key commands, bypassing its final
