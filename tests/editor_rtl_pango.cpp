@@ -82,7 +82,7 @@ public:
             step_ = Step::Advanced;
             Send(GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ? wxString("key:Right")
                                                                                   : Click(advanced_->GetMenuItem()));
-        } else if (step_ == Step::Advanced && gtk_widget_get_mapped(advanced_->GetSubMenu()->m_menu)) {
+        } else if (step_ == Step::Advanced && SubmenuReady(*advanced_->GetSubMenu())) {
             std::puts("native Advanced Settings mapped; inspecting direction entry");
             direction_ = Find(*advanced_->GetSubMenu(), "Bidirectional");
             if (!direction_ || !direction_->GetSubMenu()) {
@@ -101,7 +101,7 @@ public:
             if (GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(settings_.m_menu)) ||
                 !gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu))
                 Send("key:Right");
-        } else if (step_ == Step::Direction && gtk_widget_get_mapped(direction_->GetSubMenu()->m_menu)) {
+        } else if (step_ == Step::Direction && SubmenuReady(*direction_->GetSubMenu())) {
             auto* item = Find(*direction_->GetSubMenu(), target_.c_str());
             Require(item && item->IsEnabled(), "actual requested direction choice is available");
             command_ = item->GetId();
@@ -150,6 +150,12 @@ public:
     std::string failure;
 
 private:
+    static bool SubmenuReady(wxMenu& menu) {
+        // On Wayland, Right maps the submenu before GTK selects its first item.
+        // Sending Down in that gap mistakes the initial selection for our key.
+        return gtk_widget_get_mapped(menu.m_menu) && (!GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(menu.m_menu)) ||
+                                                      gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(menu.m_menu)));
+    }
     bool SelectWithKeys(wxMenu& menu, wxMenuItem& item) {
         if (gtk_menu_shell_get_selected_item(GTK_MENU_SHELL(menu.m_menu)) == item.GetMenuItem()) {
             menuSteps_ = 0;
