@@ -167,6 +167,24 @@ void CheckNativeBackslash(EditorFrame* frame) {
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == pair + "\\alpha" && *editor->RawNativeBytes() == raw,
             "Undo restores the literal command after a GBK character");
+    // Deleting only the lead byte leaves a marked but standalone backslash.
+    const auto removeLead = [&](const std::string& command) {
+        prepare(pair + command);
+        editor->Send(DeleteRange, 0, 1);
+        editor->Send(GotoPos, editor->Send(GetLength));
+        Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 1}}, "retain the remaining byte after deletion");
+    };
+    removeLead("i");
+    Character(frame, 'n');
+    const bool asciiPopup = editor->Send(AutoCActive);
+    editor->Send(AutoCCancel);
+    removeLead("alpha");
+    ::Tab(frame);
+    Require(asciiPopup && TestEditor::Text(editor) == "α",
+            "a marked ASCII backslash still starts LaTeX completion and Tab replacement");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "\\alpha" && *editor->RawNativeBytes() == NativeByteRanges{{0, 1}},
+            "Undo restores the standalone backslash");
 }
 void Toggle(EditorFrame* frame, int id, bool enabled) {
     auto* editor = frame->Editor();

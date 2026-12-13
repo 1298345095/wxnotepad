@@ -86,6 +86,12 @@ void CheckQuoteEscapes(EditorControl* editor) {
         }
     }
     if (!passed) throw std::runtime_error("quote pairing must respect literal escape runs");
+    EditorCoreObservation::SetNativeText(*editor, "\"\x81\\", {{1, 3}});
+    editor->Send(DeleteRange, 1, 1);
+    editor->Send(GotoPos, 2);
+    Character(editor, '"');
+    if (NativeSearch::Text(editor) != "\"\\\"")
+        throw std::runtime_error("a backslash escapes a typed quote after deletion of its native lead byte");
 }
 
 void CheckBeforePaint(EditorControl* editor) {
