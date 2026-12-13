@@ -132,6 +132,7 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
+    bool duplicatingLines_ = false;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
