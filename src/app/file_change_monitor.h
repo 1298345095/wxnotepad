@@ -19,6 +19,8 @@ public:
     FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide);
     ~FileChangeMonitor() override;
     void Refresh(const wxString& path, const FileWatchingOptions& options);
+    void Reconfigure(const wxString& path, const FileWatchingOptions& options);
+    void AcknowledgeCopy(const wxString& destination);
     void Stop();
 
 private:

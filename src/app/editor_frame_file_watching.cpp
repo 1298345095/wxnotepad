@@ -7,7 +7,7 @@
 
 void EditorFrame::SetFileWatchingOptions(const FileWatchingOptions& options) {
     fileWatchingOptions_ = options;
-    RefreshFileWatching();
+    fileChangeMonitor_.Reconfigure(document_.Path(), fileWatchingOptions_);
 }
 
 void EditorFrame::RefreshFileWatching() {

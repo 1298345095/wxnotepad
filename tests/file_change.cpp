@@ -595,6 +595,45 @@ void CheckRecreatedDuringPrompt(EditorFrame* frame, const std::filesystem::path&
     Require(decision.prompts == prompts + 2, "the recreated file gets its own reload decision");
 }
 
+void CheckWatchBaseline(EditorFrame* frame, const std::filesystem::path& directory, ChangeDecision& decision) {
+    const auto path = directory / "watch-copy.txt";
+    const auto name = TestFiles::Filename(path);
+    TestFiles::WriteBytes(path, "original");
+    FileWatchingOptions options{FileWatchingMode::ShowMessage, 20, 50, FileWatchingOption_LogFile};
+    frame->SetFileWatchingOptions(options);
+    Require(frame->Open(name).status == OpenStatus::Opened, "open the watch baseline fixture");
+    decision.choice = wxID_NO;
+    const auto initial = decision.prompts;
+    TestEditor::Append(frame, " edits");
+    Require(frame->SaveCopy(name).status == SaveStatus::Saved && frame->DocumentIsModified() &&
+                TestFiles::Bytes(path) == "original edits",
+            "copying onto the watched file writes the bytes without setting a save point");
+    Pause(NoChangeObservationMs);
+    Require(initial == decision.prompts, "Save Copy onto the watched file must not trigger a self-change prompt");
+#ifndef __WXMSW__
+    const auto alias = directory / "watch-copy-alias.txt";
+    std::filesystem::create_symlink(path, alias);
+    TestEditor::Append(frame, " more");
+    Require(frame->SaveCopy(TestFiles::Filename(alias)).status == SaveStatus::Saved &&
+                TestFiles::Bytes(path) == "original edits more",
+            "save a copy through a symbolic link to the watched file");
+    Pause(NoChangeObservationMs);
+    Require(initial == decision.prompts, "a copy through an alias must not trigger a self-change prompt");
+#endif
+    // Do not dispatch timer checks between the external write and the options change.
+    TestFiles::WriteBytes(path, "independent writer");
+    options.flags |= FileWatchingOption_KeepAtEnd;
+    frame->SetFileWatchingOptions(options);
+    Wait([&] { return decision.prompts > initial; });
+    Require(decision.prompts == initial + 1, "changing watch options reports an unseen external version once");
+    TestFiles::WriteBytes(path, "another external version");
+    Require(frame->SaveCopy(TestFiles::Filename(directory / "other-copy.txt")).status == SaveStatus::Saved,
+            "write an unrelated copy while a change is pending");
+    Wait([&] { return decision.prompts > initial + 1; });
+    Require(decision.prompts == initial + 2, "an unrelated copy preserves the pending external notification");
+    Require(frame->Save().status == SaveStatus::Saved, "finish the watch baseline fixture");
+}
+
 void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& directory) {
     Require(frame->FileWatching().mode == FileWatchingMode::AutoReload && frame->FileWatching().checkInterval == 1000 &&
                 frame->FileWatching().autoReloadDelay == 1000,
@@ -619,6 +658,7 @@ void CheckFileChangeScenarios(EditorFrame*& frame, const std::filesystem::path& 
     CheckResetTransitions(frame, directory, firstSave, decision, options);
     CheckRecreatedDuringPrompt(frame, directory, decision);
     CheckWriteDuringReload(frame, directory);
+    CheckWatchBaseline(frame, directory, decision);
     CheckContinuousLogAndShutdown(frame, directory, decision, options);
 }
 

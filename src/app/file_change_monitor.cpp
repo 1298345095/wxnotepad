@@ -45,6 +45,28 @@ void FileChangeMonitor::Refresh(const wxString& path, const FileWatchingOptions&
         Resume(current);
 }
 
+void FileChangeMonitor::Reconfigure(const wxString& path, const FileWatchingOptions& options) {
+    if (path_.empty() || path != path_ || options.mode == FileWatchingMode::None) {
+        Refresh(path, options);
+        return;
+    }
+    // Changing the timer or watch mode does not acknowledge an external write.
+    if (options_ == options) return;
+    options_ = options;
+    if (deciding_) return;
+    Pause();
+    Resume(baseline_);
+}
+
+void FileChangeMonitor::AcknowledgeCopy(const wxString& destination) {
+    if (path_.empty()) return;
+    // Compare after the safe write. Replacing one hard link may have
+    // separated it from the watched file, while a symbolic link still follows it.
+    const auto saved = DocumentFiles::ReadVersion(destination);
+    if (saved && saved->exists && (destination == path_ || saved == DocumentFiles::ReadVersion(path_)))
+        baseline_ = *saved;
+}
+
 void FileChangeMonitor::Resume(Identity baseline) {
     baseline_ = baseline;
     lastIdentityCheck_ = std::chrono::steady_clock::now();
