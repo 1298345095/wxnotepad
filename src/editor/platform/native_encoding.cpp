@@ -74,6 +74,11 @@ size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result,
     return offset;
 }
 #endif
+bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
+    using namespace Scintilla::Internal;
+    return bytes.size() >= 2 && IsDBCSCodePage(page) && DBCSIsLeadByte(page, static_cast<unsigned char>(bytes[0])) &&
+           DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[1]));
+}
 } // namespace
 
 std::string NativeDefaultEncodingBytes(std::string_view text) {
@@ -109,15 +114,13 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
 }
 
 void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, intptr_t offset, unsigned page) {
-    using namespace Scintilla::Internal;
-    const bool dbcs = IsDBCSCodePage(page);
     for (size_t pos = 0; pos < bytes.size();) {
-        const auto start = offset + static_cast<intptr_t>(pos);
-        const auto lead = static_cast<unsigned char>(bytes[pos++]);
-        if (lead <= 0x7f) continue;
-        if (dbcs && DBCSIsLeadByte(page, lead) && pos < bytes.size() &&
-            DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[pos])))
+        if (static_cast<unsigned char>(bytes[pos]) <= 0x7f) {
             ++pos;
+            continue;
+        }
+        const auto start = offset + static_cast<intptr_t>(pos);
+        pos += StartsWithDbcsPair(bytes.substr(pos), page) ? 2 : 1;
         const auto end = offset + static_cast<intptr_t>(pos);
         if (!output.empty() && output.back().end == start)
             output.back().end = end;
@@ -126,14 +129,22 @@ void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, in
     }
 }
 
-size_t NativeUtf16Units(std::string_view bytes, [[maybe_unused]] unsigned page) {
+size_t NativeUtf16Units(std::string_view bytes, unsigned page) {
 #ifdef __WXMSW__
     if (!bytes.empty() && bytes.size() <= INT_MAX) {
         const int units = MultiByteToWideChar(page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
         if (units > 0) return static_cast<size_t>(units);
     }
 #endif
-    return bytes.size();
+    // A retained DBCS pair represents one BMP character. Isolated bytes
+    // still consume one column when no platform conversion is available.
+    if (!Scintilla::Internal::IsDBCSCodePage(page)) return bytes.size();
+    size_t units = 0;
+    while (!bytes.empty()) {
+        bytes.remove_prefix(StartsWithDbcsPair(bytes, page) ? 2 : 1);
+        ++units;
+    }
+    return units;
 }
 
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]] unsigned page) {
