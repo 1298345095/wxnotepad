@@ -1,6 +1,7 @@
 #include "settings/settings_store.h"
 #include "settings/ini_update.h"
 #include "settings/recent_files.h"
+#include "settings/search_settings.h"
 #include "search/search_limits.h"
 #include <algorithm>
 #include <iterator>
@@ -16,7 +17,8 @@ int StoredCapacity(const IniDocument& document) {
 }
 } // namespace
 
-void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, const HistoryOptions& previous) {
+void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, const HistoryOptions& previous,
+                                                const OriginalSettings& current, const OriginalSettings& saved) {
     if (saveFiles == previous.saveFiles) saveFiles = (StoredRecentFiles(document) & 1) != 0;
     if (capacity == previous.capacity) capacity = StoredCapacity(document);
     const bool localSearchEnabled = saveSearch;
@@ -24,9 +26,13 @@ void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, con
     const auto changed = dialogOptions ^ previous.dialogOptions;
     const auto stored = document.ReadInt("FindReplaceOption", FindReplaceOption_Default);
     dialogOptions = (dialogOptions & changed) | (stored & ~changed);
-    // Engine and mode flags describe a single submitted search.
-    if (saveSearch && (!localSearchEnabled || (previous.saveSearch && searchFlags == previous.searchFlags)))
-        searchFlags = document.ReadInt("FindReplaceFlag", 0);
+    if (saveSearch) {
+        const int storedFlags = document.ReadInt("FindReplaceFlag", 0);
+        if (!localSearchEnabled)
+            searchFlags = storedFlags;
+        else if (previous.saveSearch)
+            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags);
+    }
 }
 
 void SettingsStore::HistoryOptions::Write(IniDocument& document, const OriginalSettings& defaults) const {

@@ -444,8 +444,8 @@ bool SettingsStore::Save(bool explicitSave) {
         writePreferences = explicitSave || (saveOnExit && values.saveSettings);
         document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
         HistoryOptions history(values);
-        if (!explicitSave && existing && persistedPreferences_)
-            history.MergeStored(document_, persistedPreferences_->history);
+        if (!explicitSave && existing && persistedPreferences_ && savedValues_)
+            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_);
         if (writePreferences) {
             if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
             history.Write(document_, defaults);

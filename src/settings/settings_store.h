@@ -49,7 +49,8 @@ private:
             : saveFiles(settings.saveRecentFiles), capacity(settings.maxRecentFiles),
               saveSearch(settings.saveFindReplace), dialogOptions(settings.findReplaceOption),
               searchFlags(settings.findReplaceFlag) {}
-        void MergeStored(const IniDocument& document, const HistoryOptions& previous);
+        void MergeStored(const IniDocument& document, const HistoryOptions& previous, const OriginalSettings& current,
+                         const OriginalSettings& saved);
         void Write(IniDocument& document, const OriginalSettings& defaults) const;
         bool saveFiles;
         int capacity;

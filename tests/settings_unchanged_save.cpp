@@ -744,6 +744,46 @@ void ConcurrentHistoryCleanup(const std::filesystem::path& directory) {
             "locally promoted entries survive without restoring the rest of the old list");
 }
 
+void ConcurrentSearchFlags(const std::filesystem::path& directory) {
+    constexpr int boostRegex = 0x20 | 0x80;
+    constexpr int emptyReplacement = 32 << 10;
+    constexpr int unrelated = 512;
+    const auto path = TestFiles::Filename(directory / "shared-search-flags.ini");
+    SettingsStore seed(path);
+    seed.values.saveFindReplace = true;
+    seed.values.recentReplace = {"earlier"};
+    Require(seed.Save(false), "enable search history");
+    SettingsStore peer(path);
+    SettingsStore literal(path);
+    peer.values.recentFind = {"x.*"};
+    peer.values.findReplaceFlag = boostRegex | emptyReplacement | unrelated;
+    Require(peer.Save(false), "submit a regex with an empty replacement");
+    literal.values.recentFind = {"a[b"};
+    Require(literal.Save(false), "submit a literal without changing local options");
+    const SettingsStore restored(path);
+    Require(!restored.values.recentFind.empty() && restored.values.recentFind.front() == "a[b" &&
+                restored.values.findReplaceFlag == (emptyReplacement | unrelated),
+            "the latest literal retains its own search mode and the peer's independent empty replacement");
+
+    SettingsStore replace(path);
+    SettingsStore find(path);
+    replace.values.recentReplace = {"nonempty", "earlier"};
+    replace.values.findReplaceFlag = unrelated;
+    Require(replace.Save(false), "submit a nonempty replacement");
+    find.values.recentFind = {"[ab]"};
+    find.values.findReplaceFlag |= boostRegex;
+    Require(find.Save(false) && SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
+            "a find-only regex cannot hide another window's new replacement");
+
+    SettingsStore clear(path);
+    SettingsStore insert(path);
+    clear.values.findReplaceFlag |= emptyReplacement;
+    Require(clear.Save(false), "submit another empty replacement");
+    insert.values.recentReplace = {"latest", "nonempty", "earlier"};
+    Require(insert.Save(false) && SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
+            "a new nonempty replacement cancels a peer's stale empty flag even if the local flag was unchanged");
+}
+
 void ConcurrentFullHistory(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "full-histories.ini");
     SettingsStore seed(path);
@@ -1171,6 +1211,7 @@ public:
             ConcurrentCheckboxes(file.parent_path());
             ConcurrentDocumentOptions(file.parent_path());
             ConcurrentHistoryCleanup(file.parent_path());
+            ConcurrentSearchFlags(file.parent_path());
             ConcurrentFullHistory(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
