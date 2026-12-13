@@ -177,8 +177,15 @@ private:
     std::string EncodedFromUTF8(std::string_view text) const override;
     intptr_t DefWndProc(Scintilla::Message, uintptr_t, intptr_t) override;
     void SCICALL CreateCallTipWindow(Scintilla::Internal::PRectangle) noexcept override;
-    mutable Sci::Position observedAnchor_ = -1;
-    mutable Sci::Position observedCaret_ = -1;
+    struct ObservedSelection {
+        Scintilla::Internal::SelectionRange range;
+        Scintilla::Internal::SelectionRange rectangle;
+        Scintilla::Internal::Selection::SelTypes mode;
+        size_t main;
+        size_t count;
+        bool operator==(const ObservedSelection&) const = default;
+    };
+    mutable ObservedSelection observedSelection_{};
     mutable uint64_t selectionRevision_ = 0;
     intptr_t countedStart_ = -1;
     intptr_t countedEnd_ = -1;

@@ -285,6 +285,35 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                                             pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
+        switch (message) {
+        case Message::SetSelectionNCaret:
+        case Message::SetSelectionNAnchor:
+        case Message::SetSelectionNCaretVirtualSpace:
+        case Message::SetSelectionNAnchorVirtualSpace:
+        case Message::SetSelectionNStart:
+        case Message::SetSelectionNEnd:
+            // Track individual secondary edits without scanning all ranges on every Send.
+            if (wParam < sel.Count() && wParam != sel.Main()) {
+                const auto before = sel.Range(wParam);
+                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+                if (before != sel.Range(wParam)) ++selectionRevision_;
+                return result;
+            }
+            break;
+        case Message::SetSelection:
+        case Message::SetRectangularSelectionCaret:
+        case Message::SetRectangularSelectionAnchor:
+        case Message::SetRectangularSelectionCaretVirtualSpace:
+        case Message::SetRectangularSelectionAnchorVirtualSpace: {
+            // These setters redraw without notifying the container in the pinned core.
+            const auto before = SelectionRevision();
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (before != SelectionRevision()) ContainerNeedsUpdate(Scintilla::Update::Selection);
+            return result;
+        }
+        default:
+            break;
+        }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
         if (pdoc != previousDocument) {
@@ -458,11 +487,11 @@ EditorControl::Core::~Core() {
 }
 
 uint64_t EditorControl::Core::SelectionRevision() const noexcept {
-    const auto anchor = sel.MainAnchor();
-    const auto caretPosition = sel.MainCaret();
-    if (anchor != observedAnchor_ || caretPosition != observedCaret_) {
-        observedAnchor_ = anchor;
-        observedCaret_ = caretPosition;
+    const ObservedSelection current{sel.RangeMain(),
+                                    sel.IsRectangular() ? sel.RectangularCopy() : core::SelectionRange{}, sel.selType,
+                                    sel.Main(), sel.Count()};
+    if (current != observedSelection_) {
+        observedSelection_ = current;
         ++selectionRevision_;
     }
     return selectionRevision_;

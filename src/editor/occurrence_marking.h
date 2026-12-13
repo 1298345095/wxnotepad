@@ -39,11 +39,7 @@ private:
     bool bookmarkForFindAll_ = false;
     bool pending_ = false;
     bool firstSelection_ = true;
-    struct IgnoredSelection {
-        uint64_t revision;
-        intptr_t count;
-    };
-    std::optional<IgnoredSelection> ignoredSelection_;
+    std::optional<uint64_t> ignoredSelection_;
     int incrementSize_ = 1;
     double duration_ = 64;
     enum class KeepMarks { None, Indicators, All };

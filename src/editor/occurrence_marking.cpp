@@ -158,7 +158,7 @@ void OccurrenceMarking::SetOptions(int options) {
 }
 
 void OccurrenceMarking::IgnoreCurrentSelectionUpdate() {
-    ignoredSelection_ = IgnoredSelection{editor_.SelectionRevision(), editor_.Send(Message::GetSelections)};
+    ignoredSelection_ = editor_.SelectionRevision();
 }
 
 void OccurrenceMarking::Update(Scintilla::Update updated) {
@@ -168,12 +168,8 @@ void OccurrenceMarking::Update(Scintilla::Update updated) {
     const bool changed = Scintilla::FlagSet(updated, Text | Content);
     if ((flags_ & FromFindAll) && documentRevision_ != editor_.DocumentRevision()) Clear();
     if (Scintilla::FlagSet(updated, Selection)) {
-        // Selection notifications can be coalesced. A later manual selection
-        // may also retain the main range while dropping the other matches.
-        if (const auto ignored = std::exchange(ignoredSelection_, std::nullopt);
-            ignored && ignored->revision == editor_.SelectionRevision() &&
-            ignored->count == editor_.Send(Message::GetSelections))
-            return;
+        // A coalesced notification can include a later manual selection change.
+        if (std::exchange(ignoredSelection_, std::nullopt) == editor_.SelectionRevision()) return;
         if (!(options_ & MarkOccurrenceOption_Enabled)) return;
         if (!editor_.Send(Message::GetSelectionEmpty)) {
             MarkSelection(changed);

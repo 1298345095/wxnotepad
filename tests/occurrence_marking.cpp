@@ -336,6 +336,14 @@ public:
                 load("one ONE one", 7, 4);
                 Ranges(editor, {{0, 3}, {4, 7}, {8, 11}}, "reversed selection retains the same needle");
                 load("one two one two", 0, 3);
+                editor->Send(Message::SetSelection, 7, 4);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{4, 7}, {12, 15}}, "SetSelection updates automatic occurrences");
+                editor->Send(Message::SetRectangularSelectionAnchor, 0);
+                editor->Send(Message::SetRectangularSelectionCaret, 3);
+                editor->FlushPendingUIUpdate();
+                Ranges(editor, {{0, 3}, {8, 11}}, "a single-line rectangle updates automatic occurrences");
+                load("one two one two", 0, 3);
                 editor->Send(Message::AddSelection, 7, 4);
                 NativePaint::Complete(editor);
                 Ranges(editor, {}, "multiple selections use original combined selection text");

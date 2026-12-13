@@ -138,6 +138,26 @@ void MatchOptions(const FindControls& find) {
     editor->FlushPendingUIUpdate();
     Require(!search.MatchCount() && editor->Send(Message::IndicatorValueAt, EditorIndicator::Occurrence, 0),
             "dropping another selection keeps the main range but restores automatic marking");
+    Load(editor, "cat dog cat");
+    for (const auto message : {Message::SetSelectionNCaret, Message::SetSelectionNAnchor, Message::SetSelectionNStart,
+                               Message::SetSelectionNEnd, Message::SetSelectionNCaretVirtualSpace,
+                               Message::SetSelectionNAnchorVirtualSpace}) {
+        Require(search.FindAll(true).count == 2, "select two matches before editing an additional range");
+        Selections(editor, {{0, 3}, {8, 11}}, 1);
+        const auto revision = editor->SelectionRevision();
+        editor->Send(Message::SetSelectionNCaret, 0, 3);
+        Require(editor->SelectionRevision() == revision, "rewriting the same range preserves the selection revision");
+        editor->Send(message, 0, 1);
+        editor->FlushPendingUIUpdate();
+        Require(editor->SelectionRevision() != revision && !search.MatchCount(),
+                "editing an additional range supersedes the pending Select All count");
+    }
+    Require(search.FindAll(true).count == 2, "select a match at the end of the line");
+    const auto revision = editor->SelectionRevision();
+    editor->Send(Message::SetSelectionNCaretVirtualSpace, 1, 2);
+    editor->FlushPendingUIUpdate();
+    Require(editor->SelectionRevision() != revision && !search.MatchCount(),
+            "moving the main caret into virtual space supersedes Select All");
     Load(editor, "aaa");
     find.Select("a", 3);
     Selections(editor, {{0, 1}, {1, 2}, {2, 3}}, 2);
