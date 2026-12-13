@@ -334,6 +334,23 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::Clear && DeletionMayJoinLines(message)) {
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
+            if (sel.selType == core::Selection::SelTypes::thin && sel.Count() > 1 && sel.Empty()) {
+                // Clear realizes virtual space before skipping the EOL. At
+                // column carets, only rows with a real character can change.
+                for (size_t i = 0; i < sel.Count(); ++i) {
+                    const auto caret = sel.Range(i).caret;
+                    const auto pos = caret.Position();
+                    if (!caret.VirtualSpace() && !pdoc->IsPositionInLineEnd(pos) &&
+                        !RangeContainsProtected(pos, pos + 1))
+                        DeleteCharacterAt(pos, false);
+                }
+                RepairJoinedLineEndings(window_, lines);
+                ThinRectangularRange();
+                ShowCaretAtCurrentPosition();
+                SetLastXChosen();
+                EnsureCaretVisible();
+                return 0;
+            }
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
             RepairJoinedLineEndings(window_, lines);
             return result;
