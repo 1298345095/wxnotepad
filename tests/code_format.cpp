@@ -372,6 +372,21 @@ public:
                     NativeSearch::Command(frame, command);
                     Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
                 }
+                for (const auto* value : {"border:1px/**/solid", "margin:10px/**/-2px", "padding:0/**/12px"}) {
+                    const auto input = std::string("a { ") + value + "; }";
+                    const auto gap = input.find("/**/");
+                    auto separated = std::string(value);
+                    separated.replace(separated.find("/**/"), 4, " ");
+                    for (const auto& [first, last] :
+                         {std::pair{gap, gap + 4}, std::pair{size_t{0}, gap + 4}, std::pair{gap, input.size()}}) {
+                        TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
+                        NativeSearch::Command(frame, command);
+                        Require(TestEditor::Text(frame).contains(separated),
+                                "removing a selected CSS comment keeps adjacent values separate");
+                        frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the selected CSS comment");
+                    }
+                }
                 for (const auto* suffix : {".card", ":hover", "[hidden]", "span"}) {
                     const auto rule = std::string("div   ") + suffix + " { color : red; }";
                     const auto ruleEnd = static_cast<intptr_t>(rule.size());
