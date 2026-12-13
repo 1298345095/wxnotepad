@@ -220,6 +220,17 @@ void Selections(EditorFrame* frame) {
     Toggle(frame);
     Require(TestEditor::Text(editor) == "  alpha\n  plain\n     deep\n\nend",
             "first commented line deletes only comments and one pad");
+    const char* joined = "// a\r//\n// b\n// outside";
+    TestEditor::ResetStream(editor, joined);
+    editor->Send(SetSel, editor->Send(PositionFromLine, 3), 0);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside",
+            "uncommenting a marker between CR and LF never removes a comment beyond the selection");
+    Range(editor, 5, 0);
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores all selected markers");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "a\r\nb\n// outside", "Redo leaves the unselected marker intact");
     TestEditor::ResetStream(editor, "  plain\n  // existing\n");
     editor->Send(SelectAll);
     Toggle(frame);
