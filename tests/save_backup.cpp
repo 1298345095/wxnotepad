@@ -694,6 +694,49 @@ void LongBackupNames() {
 #endif
 }
 
+void LostRecoveryPoints(EditorControl& editor) {
+    const auto folder = BackupFixtureDirectory("lost");
+    fs::create_directory(folder);
+    std::vector<fs::path> paths;
+    size_t nextName = 0;
+    BackupSchedule schedule(editor, {}, [&](bool automatic) {
+        const auto name = TestFiles::Filename(folder / std::to_string(nextName++));
+        const auto backup =
+            DocumentBackups::Write(name, "draft", automatic, Scintilla::CpUtf8, Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "write managed recovery point");
+        paths.push_back(TestFiles::Utf8Path(backup->path.utf8_string()));
+        return backup;
+    });
+    schedule.Save(true);
+    schedule.Save(true);
+    Require(paths.size() == 1, "an intact recovery point suppresses duplicate writes");
+    fs::remove(paths.back());
+    schedule.Save(true);
+    const bool recreated = paths.size() == 2;
+    TestFiles::WriteBytes(paths.back(), "independent edit");
+    const auto changed = paths.back();
+    schedule.Save(true);
+    const bool retried = paths.back() != changed;
+    schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    Require(TestFiles::Bytes(changed) == "independent edit", "a changed recovery point belongs to its new writer");
+
+    paths.clear();
+    const auto advance = [&] {
+        editor.Send(Scintilla::Message::AppendText, 1, reinterpret_cast<intptr_t>("x"));
+        schedule.Save(true);
+    };
+    for (size_t i = 0; i < AutoSaveOption::MaximumManagedBackups; ++i)
+        advance();
+    fs::remove(paths.at(1));
+    advance();
+    const bool retained = fs::exists(paths.front());
+    schedule.Reset(BackupSchedule::Retention::CleanManaged);
+    if (!recreated || !retried || !retained)
+        std::println(stderr, "Recovery points: missing={} changed={} oldest={}", recreated, retried, retained);
+    Require(recreated && retried && retained,
+            "lost copies neither suppress backup of the current revision nor evict another valid copy");
+}
+
 void BackupOwnership(EditorControl& editor) {
     const auto folder = BackupFixtureDirectory("ownership");
     fs::create_directory(folder);
@@ -760,6 +803,10 @@ public:
                 FallbackBuffer();
                 LongBackupNames();
                 BackupOwnership(*frame->Editor());
+                {
+                    EditorControl editor(frame);
+                    LostRecoveryPoints(editor);
+                }
                 NamedBackup(*frame);
                 NamedFallback(*frame, {"fallback-lf", FileEncoding::Windows1252, "caf\xe9\nlast", "\ncafé\nlast"});
                 NamedFallback(*frame, {"fallback-cr", FileEncoding::Utf8, "one🙂\rtwo", "\rone🙂\rtwo"});

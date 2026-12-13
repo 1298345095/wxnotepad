@@ -63,17 +63,31 @@ void BackupSchedule::Reset(Retention retention) {
 
 void BackupSchedule::Save(bool automatic) {
     const auto revision = editor_.DocumentRevision();
-    if (automatic && revision == lastBackupRevision_) return;
+    const auto displaced = [](const ManagedBackup& backup) {
+        const auto current = DocumentFiles::ReadEntryVersion(backup.path);
+        // A temporary metadata error does not establish that the file was lost.
+        return current && *current != backup.version;
+    };
+    const bool managed = !(options_.flags & AutoSaveOption::ManuallyDelete);
+    if (automatic && revision == lastBackupRevision_) {
+        // A manual backup or a deliberate release still covers the revision.
+        // Retry a managed copy that disappeared after successful registration.
+        if (!managed || !lastBackupManaged_ || !displaced(managedBackups_.back())) return;
+    }
     const auto backup = write_(automatic);
     // The name may already refer to another file by the time the writer
     // returns. Only a confirmed copy covers this revision or enters rotation.
     if (!backup || DocumentFiles::ReadEntryVersion(backup->path) != backup->version) return;
+    if (automatic) {
+        // Free stale slots before rotating out a usable recovery point.
+        if (managed && managedBackups_.size() == AutoSaveOption::MaximumManagedBackups)
+            std::erase_if(managedBackups_, displaced);
+        if (managedBackups_.size() == AutoSaveOption::MaximumManagedBackups) {
+            RemoveManagedFile(managedBackups_.front());
+            managedBackups_.erase(managedBackups_.begin());
+        }
+        managedBackups_.push_back(*backup);
+    }
     lastBackupRevision_ = revision;
     lastBackupManaged_ = automatic;
-    if (!automatic) return; // Manual backups are never rotated or removed.
-    if (managedBackups_.size() == AutoSaveOption::MaximumManagedBackups) {
-        RemoveManagedFile(managedBackups_.front());
-        managedBackups_.erase(managedBackups_.begin());
-    }
-    managedBackups_.push_back(*backup);
 }
