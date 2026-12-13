@@ -93,6 +93,20 @@ public:
                 Language(frame, "Plain Text");
                 Check(editor, 9, 5, false);
                 TabDialog::File(frame, 8, 3, true);
+                TabDialog::Show(
+                    frame,
+                    [](wxDialog* dialog) {
+                        auto* fileWidth = TabDialog::Width(dialog, "File Tab Width");
+                        auto* schemeWidth = TabDialog::Width(dialog, "Scheme Tab Width");
+                        fileWidth->SetValue(11);
+                        TabDialog::Toggle(TabDialog::Option(dialog, "Scheme Tabs as Spaces"), true);
+                        Require(fileWidth->GetValue() == 11, "scheme edits must retain independent file edits");
+                        schemeWidth->SetValue(10);
+                        TabDialog::Toggle(TabDialog::Option(dialog, "Global Tabs as Spaces"), false);
+                        Require(schemeWidth->GetValue() == 10 && fileWidth->GetValue() == 11,
+                                "global edits must retain independent scheme and file edits");
+                    },
+                    false);
                 TabDialog::Show(frame, [](wxDialog* dialog) {
                     TabDialog::Toggle(TabDialog::Option(dialog, "Use Global Tab Settings"), true);
                     Require(!TabDialog::Width(dialog, "Scheme Tab Width")->IsEnabled(),
@@ -106,6 +120,19 @@ public:
                     Require(TabDialog::Width(dialog, "File Tab Width")->GetValue() == 8 &&
                                 TabDialog::Width(dialog, "File Indentation Width")->GetValue() == 3,
                             "turning scheme inheritance off restores pre-dialog file widths");
+                });
+                TabDialog::Show(frame, [](wxDialog* dialog) {
+                    TabDialog::Toggle(TabDialog::Option(dialog, "Use Global Tab Settings"), true);
+                });
+                Check(editor, 8, 3, true);
+                TabDialog::Show(frame, [](wxDialog* dialog) {
+                    Require(TabDialog::Width(dialog, "Scheme Tab Width")->GetValue() == 7,
+                            "inherited scheme displays global width");
+                    TabDialog::Toggle(TabDialog::Option(dialog, "Use Global Tab Settings"), false);
+                    Require(TabDialog::Width(dialog, "Scheme Tab Width")->GetValue() == 9 &&
+                                TabDialog::Width(dialog, "Scheme Indentation Width")->GetValue() == 5 &&
+                                !TabDialog::Option(dialog, "Scheme Tabs as Spaces")->GetValue(),
+                            "accepting inheritance must retain the stored independent scheme settings");
                 });
                 Reset(editor, " \talpha\n", 1, 3);
                 const auto bytes = NativeSearch::Text(editor);
