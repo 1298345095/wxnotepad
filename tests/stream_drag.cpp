@@ -939,6 +939,27 @@ void DeferredPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
         }
         editor->Send(SetReadOnly, 0);
     }
+    std::string contents = "left right";
+    for (int i = 0; i < 100; ++i)
+        contents.append("\nlower line");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(contents.c_str()));
+    editor->Send(SetFirstVisibleLine, 0);
+    peer->Assign("source");
+    bool scrolled = false;
+    peer->renderText = [&] {
+        editor->Send(SetFirstVisibleLine, 10);
+        scrolled = editor->Send(GetFirstVisibleLine) == 10;
+    };
+    NativePaint::Complete(editor);
+    Drag(frame, wxPoint(810, 10), At(editor, 5));
+    peer->WaitForSource();
+    peer->renderText = {};
+    Require(scrolled && peer->CurrentValue().empty(), "GTK move completes after the viewport scrolls");
+    const auto offset = Text(editor).find("source");
+    if (offset != 5) std::println(stderr, "GTK dropped at byte {} instead of 5", offset);
+    contents.insert(5, "source");
+    Require(Text(editor) == contents, "scrolling during GTK transfer keeps the drop at the original byte position");
+
     // Exercise the editor as the source too. The selected action is still
     // Move after the receiver rejects the delayed text.
     peer->Hide();

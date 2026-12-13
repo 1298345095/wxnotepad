@@ -11,7 +11,7 @@
 #include <utility>
 
 namespace {
-constexpr auto DropRevisionKey = "wxnotepad-drop-revision";
+constexpr auto DropPositionKey = "wxnotepad-drop-position";
 
 GdkAtom FileTarget() {
     return gdk_atom_intern_static_string("text/uri-list");
@@ -78,36 +78,37 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
                          static_cast<GtkTextDragDrop*>(value)->callbacks_.clearFeedback();
                      }),
                      this);
-    g_signal_connect(
-        widget, "drag-drop",
-        G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint, gint, guint time, gpointer value) -> gboolean {
-            auto& editor = *static_cast<GtkTextDragDrop*>(value);
-            const auto target = Target(widget, context);
-            if (!DragAction(context, editor.callbacks_.readOnly()) || target == GDK_NONE) {
-                editor.callbacks_.clearFeedback();
-                gtk_drag_finish(context, FALSE, FALSE, time);
-                return TRUE;
-            }
-            // Requests can outlive the current document. Keep each stamp
-            // with its transfer, even if another drop starts before delivery.
-            if (target != FileTarget()) {
-                auto* revision = new (std::nothrow) uint64_t(editor.callbacks_.documentRevision());
-                if (!revision) {
-                    editor.callbacks_.clearFeedback();
-                    gtk_drag_finish(context, FALSE, FALSE, time);
-                    return TRUE;
-                }
-                g_object_set_data_full(
-                    G_OBJECT(context), DropRevisionKey, revision,
-                    +[](gpointer value) { delete static_cast<uint64_t*>(value); });
-            }
-            gtk_drag_get_data(widget, context, target, time);
-            return TRUE;
-        }),
-        this);
+    g_signal_connect(widget, "drag-drop",
+                     G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context, gint x, gint y, guint time,
+                                    gpointer value) -> gboolean {
+                         auto& editor = *static_cast<GtkTextDragDrop*>(value);
+                         const auto target = Target(widget, context);
+                         if (!DragAction(context, editor.callbacks_.readOnly()) || target == GDK_NONE) {
+                             editor.callbacks_.clearFeedback();
+                             gtk_drag_finish(context, FALSE, FALSE, time);
+                             return TRUE;
+                         }
+                         // Keep the release position with its own transfer, even if
+                         // another drop starts before delivery.
+                         if (target != FileTarget()) {
+                             const auto position = editor.callbacks_.captureDrop(x, y);
+                             auto* saved = position ? new (std::nothrow) TextDropPosition(*position) : nullptr;
+                             if (!saved) {
+                                 editor.callbacks_.clearFeedback();
+                                 gtk_drag_finish(context, FALSE, FALSE, time);
+                                 return TRUE;
+                             }
+                             g_object_set_data_full(
+                                 G_OBJECT(context), DropPositionKey, saved,
+                                 +[](gpointer value) { delete static_cast<TextDropPosition*>(value); });
+                         }
+                         gtk_drag_get_data(widget, context, target, time);
+                         return TRUE;
+                     }),
+                     this);
     g_signal_connect(
         widget, "drag-data-received",
-        G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint x, gint y, GtkSelectionData* data, guint, guint time,
+        G_CALLBACK(+[](GtkWidget*, GdkDragContext* context, gint, gint, GtkSelectionData* data, guint, guint time,
                        gpointer value) {
             auto& editor = *static_cast<GtkTextDragDrop*>(value);
             editor.callbacks_.clearFeedback();
@@ -123,12 +124,12 @@ GtkTextDragDrop::GtkTextDragDrop(wxWindow& window, Callbacks callbacks)
             }
             auto* text = gtk_selection_data_get_text(data);
             const auto action = gdk_drag_context_get_selected_action(context);
-            const auto* revision = static_cast<const uint64_t*>(g_object_get_data(G_OBJECT(context), DropRevisionKey));
-            bool accepted = text && *text && revision && *revision == editor.callbacks_.documentRevision() &&
-                            !editor.callbacks_.readOnly() && (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
+            const auto* position =
+                static_cast<const TextDropPosition*>(g_object_get_data(G_OBJECT(context), DropPositionKey));
+            bool accepted = text && *text && position && (action == GDK_ACTION_COPY || action == GDK_ACTION_MOVE);
             if (accepted) {
-                accepted =
-                    editor.callbacks_.dropText(x, y, reinterpret_cast<const char*>(text), action == GDK_ACTION_MOVE);
+                accepted = editor.callbacks_.dropText(*position, reinterpret_cast<const char*>(text),
+                                                      action == GDK_ACTION_MOVE);
             }
             g_free(text);
             // Native GTK peers rely on the delete request after a successful

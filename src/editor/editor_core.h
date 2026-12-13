@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_history.h"
 #include "editor/platform/core_headers.h"
+#include "editor/platform/text_drop_position.h"
 #include <span>
 #include <utility>
 namespace EditorClipboard {
@@ -121,7 +122,7 @@ private:
     NativeByteHistory nativeBytes_;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
-    bool DropTextAt(int x, int y, std::string_view text, bool move);
+    bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;
     void NotifyCaretMove() const noexcept override;

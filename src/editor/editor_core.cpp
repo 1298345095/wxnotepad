@@ -176,8 +176,10 @@ public:
     void OnLeave() override { editor_.ClearDropFeedback(); }
     bool OnDrop(wxCoord, wxCoord) override { return FilesOffered() || !editor_.pdoc->IsReadOnly(); }
     wxDragResult OnData(wxCoord x, wxCoord y, wxDragResult result) override {
-        const auto revision = editor_.window_.DocumentRevision();
         const auto action = OnDragOver(x, y, result);
+        // OnDragOver resolved the drop caret before any scroll or delayed rendering.
+        const TextDropPosition target{editor_.window_.DocumentRevision(), editor_.posDrop.Position(),
+                                      editor_.posDrop.VirtualSpace()};
         editor_.ClearDropFeedback();
         if (action == wxDragNone || !GetData()) return wxDragNone;
         const auto* data = static_cast<wxDataObjectComposite*>(GetDataObject());
@@ -189,12 +191,10 @@ public:
             wxQueueEvent(editor_.window_.GetEventHandler(), event);
             return wxDragCopy;
         }
-        // OLE may dispatch other edits while the source renders its text.
-        if (editor_.window_.DocumentRevision() != revision || editor_.pdoc->IsReadOnly()) return wxDragNone;
         const auto& value = static_cast<wxTextDataObject*>(data->GetObject(data->GetReceivedFormat()))->GetText();
         const auto utf8 = value.ToUTF8();
         if (utf8.length() == 0) return wxDragNone;
-        return editor_.DropTextAt(x, y, std::string_view(utf8.data(), utf8.length()), action == wxDragMove)
+        return editor_.DropTextAt(target, std::string_view(utf8.data(), utf8.length()), action == wxDragMove)
                    ? action
                    : wxDragNone;
     }
@@ -384,10 +384,21 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
 #ifdef __WXGTK__
     gtkDragDrop_ = std::make_unique<GtkTextDragDrop>(
         window_, GtkTextDragDrop::Callbacks{
-                     [this] { return pdoc->IsReadOnly(); }, [this] { return window_.DocumentRevision(); },
+                     [this] { return pdoc->IsReadOnly(); },
+                     [this](int x, int y) {
+                         std::optional<TextDropPosition> target;
+                         RunNativeOperation([&] {
+                             const auto pos =
+                                 SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
+                             target = TextDropPosition{window_.DocumentRevision(), pos.Position(), pos.VirtualSpace()};
+                         });
+                         return target;
+                     },
                      [this](int x, int y) { return RunNativeOperation([&] { ShowDropFeedback(x, y); }); },
                      [this] { ClearDropFeedback(); },
-                     [this](int x, int y, std::string_view text, bool move) { return DropTextAt(x, y, text, move); },
+                     [this](TextDropPosition target, std::string_view text, bool move) {
+                         return DropTextAt(target, text, move);
+                     },
                      [this](const wxString& path) {
                          auto* event = new wxDropFilesEvent(wxEVT_DROP_FILES, 1, new wxString[1]{path});
                          event->SetEventObject(&window_);
@@ -1416,12 +1427,12 @@ bool EditorControl::Core::DragSourceUnchanged() const {
     return dragSource_ && IsCurrent(*dragSource_);
 }
 
-bool EditorControl::Core::DropTextAt(int x, int y, std::string_view text, bool move) {
+bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view text, bool move) {
+    if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
     bool accepted = false;
     return RunNativeOperation([&] {
                if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
-               const auto position = SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
-               DropAt(position, text, move, false);
+               DropAt(core::SelectionPosition(target.offset, target.virtualSpace), text, move, false);
                accepted = true;
            }) &&
            accepted;

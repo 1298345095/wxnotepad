@@ -2303,6 +2303,28 @@ void CheckDeferredOleDrop(EditorControl* editor) {
         editor->Send(SetReadOnly, 0);
     }
     Require(retained, "a rejected OLE drop cannot request deletion of the source text");
+
+    std::string contents = "left right";
+    for (int i = 0; i < 100; ++i)
+        contents.append("\nlower line");
+    TestEditor::ResetStream(editor, contents.c_str());
+    editor->Send(SetFirstVisibleLine, 0);
+    const auto x = static_cast<int>(editor->Send(PointXFromPosition, 0, 5));
+    const auto y = static_cast<int>(editor->Send(PointYFromPosition, 0, 5)) + 5;
+    bool scrolled = false;
+    auto scroll = std::make_shared<std::function<void()>>([&] {
+        editor->Send(SetFirstVisibleLine, 10);
+        scrolled = editor->Send(GetFirstVisibleLine) == 10;
+    });
+    DeferredText data(scroll);
+    target->MSWSetDataSource(data.GetInterface());
+    const auto action = target->OnData(x, y, wxDragMove);
+    target->MSWSetDataSource(nullptr);
+    Require(scrolled && action == wxDragMove, "OLE move completes after the viewport scrolls");
+    const auto offset = Text(editor).find("offer");
+    if (offset != 5) std::println(stderr, "OLE dropped at byte {} instead of 5", offset);
+    contents.insert(5, "offer");
+    Require(Text(editor) == contents, "scrolling during OLE rendering keeps the drop at the original byte position");
 }
 #endif
 
