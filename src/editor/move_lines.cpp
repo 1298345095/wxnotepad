@@ -5,6 +5,36 @@
 
 using Scintilla::Message;
 
+namespace {
+bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards) {
+    using enum Scintilla::Message;
+    // The core rotates two adjacent blocks, deleting the selected one
+    // before finding its destination by line number. Keep each of the
+    // three new boundaries from joining CR to LF during that rotation.
+    const auto after = upwards ? last + 1 : last + 2;
+    if (after >= editor.Send(GetLineCount) || editor.Send(GetReadOnly)) return true;
+    const auto left = editor.Send(PositionFromLine, upwards ? first - 1 : first);
+    const auto right = editor.Send(PositionFromLine, upwards ? first : last + 1);
+    const auto end = editor.Send(PositionFromLine, after);
+    const auto joins = [&](intptr_t before, intptr_t next) {
+        return before > 0 && editor.Send(GetCharAt, before - 1) == '\r' && editor.Send(GetCharAt, next) == '\n';
+    };
+    const TargetEditGroup edit(editor, false);
+    if (joins(left, right)) {
+        if (!edit.Insert(right, "\r")) return false;
+    } else if (joins(end, left)) {
+        if (!edit.Insert(end, "\n")) return false;
+    } else if (joins(right, end)) {
+        if (!edit.Insert(right, "\n")) return false;
+    } else {
+        return true;
+    }
+    // The original endpoint may now be inside the widened separator.
+    editor.Send(SetSel, editor.Send(PositionFromLine, first), editor.Send(PositionFromLine, last + 1));
+    return true;
+}
+} // namespace
+
 bool EditorControl::Core::TransposeAcrossMixedEndings() {
     const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
     if (!line || pdoc->IsReadOnly()) return false;
@@ -52,6 +82,7 @@ void EditorControl::MoveLines(bool upwards) {
         SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
         Send(Message::ChooseCaretX);
     } else {
+        if (!PrepareLineMove(*this, first, last, upwards)) return;
         if (upwards) {
             Send(Message::MoveSelectedLinesUp);
             --first;
