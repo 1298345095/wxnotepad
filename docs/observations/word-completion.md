@@ -33,9 +33,11 @@ cannot start a LaTeX command or escape a quote. Deleting the lead byte makes
 the remaining backslash available for both operations.
 
 The collector decodes native spans in document candidates before passing them
-to the UTF-8 popup. Both manual and automatic completion skip a typed prefix
-that overlaps a marked native span. Scintilla uses one byte length to match
-and replace that prefix, and decoding can change its length and meaning.
+to the UTF-8 popup. Candidates and typed prefixes cannot start inside a native
+character. Both manual and automatic completion accept standalone ASCII after
+a lead byte is deleted, but skip non-ASCII prefixes overlapping a marked native
+span. Scintilla uses one byte length to match and replace that prefix, and
+decoding can change its length and meaning.
 For example, GBK `C3 A9` represents 茅 while UTF-8 `C3 A9` represents é.
 
 ## Independent reference and tests
