@@ -366,6 +366,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return result;
             }
             break;
+        case Message::SetCurrentPos:
+        case Message::SetAnchor:
+            if (!sel.IsRectangular()) break;
+            [[fallthrough]];
         case Message::SetSelection:
         case Message::SetRectangularSelectionCaret:
         case Message::SetRectangularSelectionAnchor:

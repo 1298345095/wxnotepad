@@ -252,6 +252,12 @@ void CheckDocumentStatus(EditorFrame* frame) {
     editor->Send(SetRectangularSelectionCaret, 2);
     NativePaint::Complete(editor);
     Require(selectedLines() == "SelLn 2", "a rectangular selection includes its empty bottom row");
+    editor->Send(SetCurrentPos, 4);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 3", "moving the rectangular caret refreshes the selected line count");
+    editor->Send(SetAnchor, 2);
+    NativePaint::Complete(editor);
+    Require(selectedLines() == "SelLn 2", "moving the rectangular anchor refreshes the selected line count");
     for (const auto [anchor, caret] : {std::pair{2, 2}, std::pair{0, 2}, std::pair{2, 0}}) {
         editor->Send(SetSel, anchor, caret);
         NativePaint::Complete(editor);
