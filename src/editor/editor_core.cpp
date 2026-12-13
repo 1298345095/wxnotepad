@@ -7,6 +7,7 @@
 #include "editor/display_units.h"
 #include "editor/character_boundary.h"
 #include "editor/command_undo_group.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
@@ -306,6 +307,27 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
+        }
+        if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
+            sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1) {
+            const auto& range = sel.RangeMain();
+            const auto rows = LineSelectionRange(range.caret, range.anchor, true);
+            if (rows.Empty() || RangeContainsProtected(rows)) return 0;
+            const auto start = rows.Start().Position();
+            const auto end = LineDeletionEnd(window_, start, rows.End().Position());
+            // On a blank row the core sees an ordinary caret. Use the exact
+            // byte range there and when the next blank row needs its own LF.
+            if (range.Empty() || end != rows.End().Position()) {
+                if (pdoc->IsReadOnly()) {
+                    pdoc->CheckReadOnly();
+                    return 0;
+                }
+                const CommandUndoGroup group(*this);
+                ScintillaBase::WndProc(Message::SetSel, end, start);
+                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+                RepairJoinedLineEndings(window_);
+                return result;
+            }
         }
         if (message == Message::Clear && DeletionMayJoinLines(message)) {
             const auto lines = pdoc->LinesTotal();

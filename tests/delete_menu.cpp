@@ -8,6 +8,7 @@
 #include "file_helpers.h"
 #include "native_key_helpers.h"
 #include "settings/settings_store.h"
+#include <SciLexer.h>
 #include <array>
 #include <memory>
 #include <wx/menu.h>
@@ -173,6 +174,70 @@ void Compare(EditorControl* editor, const DeleteReference::State& expected, cons
         throw TestEditor::Failure(
             "native deletion text, all selections, folding and history match original observations");
     }
+}
+void SelectedLineDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    struct Case {
+        const char* input;
+        int anchor, caret;
+        const char* expected;
+        int after;
+    };
+    constexpr Case cases[] = {
+        {"a\r\n\nq", 3, 3, "a\r\nq", 3},
+        {"\nq", 0, 0, "q", 0},
+        {"a\rB\n\nq", 3, 2, "a\r\n\nq", 3},
+        {"a\rB\r\nC\n\nq", 6, 2, "a\r\n\nq", 3},
+    };
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    for (const auto command : {DeleteBack, DeleteBackNotLine, Clear}) {
+        for (const auto& [input, anchor, caret, expected, after] : cases) {
+            TestEditor::ResetStream(editor, input, anchor, caret);
+            editor->Send(SetSelectionMode, lines);
+            Require(editor->Send(GetSelectionMode) == lines, "whole lines selected for deletion");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == expected,
+                    "deleting selected rows preserves adjacent lines and the previous terminator");
+            TestEditor::RequireSelection(editor, after, after, "deletion leaves a caret outside CRLF");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && editor->Send(GetSelectionMode) == lines &&
+                        !editor->Send(CanUndo),
+                    "one Undo restores the selected lines");
+            TestEditor::RequireSelection(editor, anchor, caret, "Undo restores line selection direction");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "Redo removes only the selected rows");
+            TestEditor::RequireSelection(editor, after, after, "Redo leaves a caret outside CRLF");
+        }
+        TestEditor::ResetStream(editor, "a\r\n", 3, 3);
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\r\n" && !editor->Send(CanUndo),
+                "an empty final row has no terminator to remove");
+        TestEditor::ResetStream(editor, "a\r\n\nq", 3, 3);
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(SetReadOnly, 1);
+        editor->Send(command);
+        editor->Send(SetReadOnly, 0);
+        Require(TestEditor::Text(editor) == "a\r\n\nq" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionMode) == lines,
+                "read-only deletion retains the empty line selection");
+
+        constexpr int protectedStyle = 60;
+        TestEditor::ResetStream(editor, "a\r\nq");
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(StyleSetChangeable, protectedStyle, 0);
+        editor->Send(TextHeight);
+        editor->Send(StartStyling, 2);
+        editor->Send(SetStyling, 1, protectedStyle);
+        Require(editor->Send(GetStyleIndexAt, 2) == protectedStyle, "LF has the protected style");
+        editor->Send(command);
+        editor->Send(StyleSetChangeable, protectedStyle, 1);
+        Require(TestEditor::Text(editor) == "a\r\nq" && !editor->Send(CanUndo),
+                "a protected LF blocks deletion of its whole row");
+    }
+    editor->Send(SetLexer, lexer);
 }
 void OriginalEditing(EditorFrame* frame, const std::array<int, 4>& commands) {
     using enum Scintilla::Message;
@@ -445,6 +510,7 @@ private:
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
+            SelectedLineDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");
             result_ = 0;
         } catch (const std::exception& error) {
