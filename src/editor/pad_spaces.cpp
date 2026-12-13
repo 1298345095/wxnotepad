@@ -47,11 +47,13 @@ struct PaddingSelection {
             anchorLine = editor.Send(LineFromPosition, anchor);
             caretColumn = editor.Send(GetColumn, caret, caretLine);
             anchorColumn = editor.Send(GetColumn, anchor, anchorLine);
-            lastLine = editor.Send(GetLineCount) - 1;
+            firstLine = std::min(caretLine, anchorLine);
+            lastLine = std::max(caretLine, anchorLine);
             for (auto line = firstLine; line <= lastLine; ++line) {
                 const auto end = editor.Send(GetLineSelEndPosition, line);
                 if (end >= 0) maxColumn = std::max(maxColumn, editor.Send(GetColumn, end, line));
             }
+            if (mode == Scintilla::SelectionMode::Thin) anchorColumn = caretColumn = maxColumn;
         }
     }
 
@@ -82,11 +84,15 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
     const TargetEditGroup group(*this, !noUndoGroup);
     for (auto line = selection.firstLine; line <= selection.lastLine; ++line) {
         const auto selectedEnd = Send(Message::GetLineSelEndPosition, line);
-        if (selection.rectangular && selectedEnd < 0) continue;
         const auto end = Send(Message::GetLineEndPosition, line);
-        if (selection.rectangular && end > selectedEnd) continue;
+        // A thin caret in virtual space has no intersection with the line
+        // bytes, but its row still participates in column padding.
+        if (selection.rectangular && end > selectedEnd &&
+            !(selection.mode == Scintilla::SelectionMode::Thin && selectedEnd < 0))
+            continue;
         if (skipEmpty && Send(Message::PositionFromLine, line) >= end) continue;
         const auto length = selection.maxColumn - Send(Message::GetColumn, end, line);
+        if (length <= 0) continue;
         if (!group.Insert(end, std::string_view(padding).substr(0, static_cast<size_t>(length)))) return false;
     }
 

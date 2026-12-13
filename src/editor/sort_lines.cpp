@@ -226,8 +226,10 @@ void EditorControl::SortLines(unsigned options) {
     const bool rectangular = IsRectangularSelection(selectionMode);
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
-    const auto caretColumn = Send(Message::GetColumn, caret, caretLine);
-    const auto anchorColumn = Send(Message::GetColumn, anchor, anchorLine);
+    auto caretColumn = Send(Message::GetColumn, caret, caretLine);
+    auto anchorColumn = Send(Message::GetColumn, anchor, anchorLine);
+    if (selectionMode == Scintilla::SelectionMode::Thin)
+        anchorColumn = caretColumn = std::max(anchorColumn, caretColumn);
     const auto firstLine = std::min(caretLine, anchorLine);
     auto lastLine = std::max(caretLine, anchorLine);
     if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
