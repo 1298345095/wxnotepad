@@ -31,6 +31,7 @@ private:
     int options_ = MarkOccurrenceOption_Default;
     unsigned flags_ = 0;
     uint64_t documentRevision_ = 0;
+    uint64_t pendingSelectionRevision_ = 0;
     std::string text_;
     size_t matchCount_ = 0;
     intptr_t lastMatch_ = 0;

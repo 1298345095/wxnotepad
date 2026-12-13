@@ -226,6 +226,33 @@ void CheckPendingSelection(EditorControl* editor) {
     Require(editor->Send(GetStatus) == outside, "timer slices preserve intervening command failures");
     editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor->Send(SetSavePoint);
+
+    const auto options = marks.Options();
+    marks.SetOptions(0);
+    bool retained = true;
+    for (const bool earlyMatch : {false, true}) {
+        if (earlyMatch) editor->Send(InsertText, 0, reinterpret_cast<intptr_t>("late "));
+        editor->Send(SetSel, 9, 9);
+        marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false, true);
+        Require(marks.Pending() && marks.MatchCount() == (earlyMatch ? 1u : 0u),
+                "Select All yields before the final two matches");
+        editor->Send(SetSel, 12, 8);
+        editor->FlushPendingUIUpdate();
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (marks.Pending() && std::chrono::steady_clock::now() < end) {
+            wxYield();
+            wxMilliSleep(1);
+        }
+        if (marks.Pending() || marks.FindAllCount() || editor->Send(GetSelections) != 1 ||
+            editor->Send(GetAnchor) != 12 || editor->Send(GetCurrentPos) != 8) {
+            std::println(stderr, "Interrupted Select All: early match={} selections={}", earlyMatch,
+                         editor->Send(GetSelections));
+            retained = false;
+        }
+    }
+    marks.SetOptions(options);
+    editor->Send(SetSavePoint);
+    Require(retained, "an unfinished Select All must not overwrite or extend a later manual selection");
 }
 
 class OccurrenceApp final : public wxApp {

@@ -252,7 +252,10 @@ std::optional<size_t> OccurrenceMarking::FindAllCount() const {
 }
 
 void OccurrenceMarking::Continue() {
-    if (documentRevision_ != editor_.DocumentRevision()) {
+    // A timer can precede the next selection notification, and automatic
+    // marking may be disabled. Never add matches to a newer selection.
+    if (documentRevision_ != editor_.DocumentRevision() ||
+        (pending_ && (flags_ & SelectMatches) && pendingSelectionRevision_ != editor_.SelectionRevision())) {
         Clear();
         return;
     }
@@ -340,6 +343,7 @@ void OccurrenceMarking::Continue() {
     stop = std::max(stop, position);
     pending_ = stop < length;
     if (pending_) {
+        if (flags_ & SelectMatches) pendingSelectionRevision_ = editor_.SelectionRevision();
         const auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
         const auto durationOne = MeasuredSize * elapsed / static_cast<double>(stop - stopPosition_);
         duration_ = std::max(0.25 * durationOne + 0.75 * duration_, 1.0);
