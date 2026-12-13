@@ -1533,8 +1533,12 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
     const bool append = placement != PastePlacement::Selection;
+    const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
+                              sel.IsRectangular() && !pdoc->IsReadOnly();
     const auto insert = [&] {
-        ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        // InsertPaste already replaces each range. Clearing the entire
+        // rectangle first can merge CR and LF and lose an insertion site.
+        if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
         InsertPasteShape(text.text, shape);
@@ -1558,7 +1562,20 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
         const core::UndoGroup undo(pdoc);
         insert();
-        if (!pdoc->IsReadOnly()) RepairJoinedLineEndings(window_);
+        if (!pdoc->IsReadOnly()) {
+            RepairJoinedLineEndings(window_);
+            if (pasteEachRow) {
+                // InsertPaste moves the individual carets. History stores only
+                // the corners of a rectangle. A multiline paste leaves gaps
+                // between the carets, so record those positions separately.
+                if (text.text.find_first_of("\r\n") == std::string::npos) {
+                    ThinRectangularRange();
+                } else {
+                    sel.selType = core::Selection::SelTypes::stream;
+                    sel.SetMoveExtends(false);
+                }
+            }
+        }
         return;
     }
     {
