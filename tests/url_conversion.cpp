@@ -351,6 +351,28 @@ void SavedBytes(EditorFrame* frame) {
         Require(editor.ConvertUrl(UrlConversion::Encode) && document.Save().status == SaveStatus::Saved &&
                     TestFiles::Bytes(path) == "a%20b?\xc3\xa9\xa8\xa6",
                 "URL Encode saves untouched native query bytes independently of adjacent Unicode");
+#ifdef __WXMSW__
+        // C3 A9 is GBK for 茅 when marked, and UTF-8 for é elsewhere.
+        const std::string mixed = " http://é/éé#é?é ";
+        const NativeByteRanges raw{{8, 10}, {11, 13}, {16, 18}, {19, 21}};
+        EditorCoreObservation::SetNativeText(editor, mixed, raw);
+        editor.Send(Message::SetSel, mixed.size(), 0);
+        editor.Send(Message::EmptyUndoBuffer);
+        const auto action = editor.UrlEncodedSelection();
+        Require(editor.ConvertUrl(UrlConversion::Encode), "encode a mixed GBK and UTF-8 selection");
+        Require(TestEditor::Text(&editor) == "http://é/%E8%8C%85%C3%A9?é#é" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{7, 9}, {26, 28}, {29, 31}},
+                "URL Encode escapes decoded native path bytes and preserves literal host, query and fragment ranges");
+        Require(action == "http://茅/%E8%8C%85%C3%A9?茅#茅", "selection actions receive decoded native URL literals");
+        editor.Send(Message::Undo);
+        Require(TestEditor::Text(&editor) == mixed && *editor.RawNativeBytes() == raw,
+                "one Undo restores all native spans and trimmed whitespace");
+        EditorCoreObservation::SetNativeText(editor, "éé", {{0, 2}});
+        editor.Send(Message::SelectAll);
+        Require(editor.ConvertUrl(UrlConversion::ComponentEncode) && TestEditor::Text(&editor) == "%E8%8C%85%C3%A9" &&
+                    editor.RawNativeBytes()->empty(),
+                "component encoding uses the native page only for marked bytes");
+#endif
     }
     const std::array<TestFiles::EncodedFixture, 3> fixtures = {{
         {"utf8", FileEncoding::Utf8,

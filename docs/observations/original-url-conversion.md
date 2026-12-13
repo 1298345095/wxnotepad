@@ -42,6 +42,10 @@ display logs and red/green runs are retained outside the repository at
 - Component encoding percent-encodes all bytes outside RFC 3986's unreserved
   ASCII set, including `%`, `/`, `?` and `#`. Ordinary encoding preserves `%`.
   Both emit uppercase UTF-8 percent escapes where escaping applies.
+  With a native ANSI buffer, marked byte runs are decoded using the document
+  code page before encoding. In-place conversion restores their original
+  bytes in literal authorities, queries and fragments. Selection actions
+  receive the Unicode form of these fields.
 - Decoding is one pass. Plus signs remain plus signs. Malformed percent escapes
   stay literal; decoded invalid UTF-8 follows the original API's replacement
   rules, including incomplete sequences and invalid second bytes.

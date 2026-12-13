@@ -1159,16 +1159,7 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
     if (copy.raw.empty()) return std::move(copy.bytes);
     // Unmarked text is already UTF-8. Only decode literal native spans, even
     // when adjacent raw bytes happen to form a valid UTF-8 character.
-    const std::string_view text(copy.bytes);
-    std::string result;
-    size_t offset = 0;
-    for (const auto& range : copy.raw) {
-        result += text.substr(offset, range.start - offset);
-        result += NativeDefaultEncodingUnicode(text.substr(range.start, range.end - range.start), page);
-        offset = range.end;
-    }
-    result += text.substr(offset);
-    return result;
+    return DecodeNativeSpans(copy.bytes, copy.raw, *page);
 }
 
 void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {

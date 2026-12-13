@@ -3,6 +3,7 @@
 #include "editor/native_byte_runs.h"
 #include "editor/ascii_character.h"
 #include "editor/platform/utf8_scalar.h"
+#include "editor/platform/native_encoding.h"
 #include <algorithm>
 #include <string_view>
 #include <utility>
@@ -221,19 +222,29 @@ void AppendWithNativeBytes(NativeTextCopy& output, std::string_view text, const 
     convertUntil(text.size());
 }
 
-void RestoreUrlLiterals(NativeTextCopy& output, std::string_view selection, std::string_view input,
-                        const NativeByteRanges& raw) {
-    if (raw.empty()) return;
+void RestoreUrlLiterals(NativeTextCopy& output, const NativeTextCopy& source, std::string_view selection,
+                        std::string_view input, const NativeByteRanges& decoded) {
+    if (source.raw.empty()) return;
+    // URL delimiters lie outside native characters. The most recent run
+    // before each delimiter accounts for the cumulative UTF-8 length change.
+    const auto sourceOffset = [&](intptr_t position) {
+        const auto next = std::ranges::upper_bound(decoded, position, {}, &NativeByteRange::end);
+        if (next == decoded.begin()) return position;
+        const auto index = static_cast<size_t>(next - decoded.begin() - 1);
+        return position - decoded[index].end + source.raw[index].end;
+    };
     const auto parts = SplitUrl(input);
     if (parts.opaque) return;
     // Keep the platform encoder's path and scheme. Restore native spans only
     // where the encoder actually copied a field without escaping it.
     const auto appendLiteral = [&](std::string_view field) {
         if (field.empty()) return;
-        const auto start = field.data() - selection.data();
+        const auto start = sourceOffset(field.data() - selection.data());
+        const auto end = sourceOffset(field.data() + field.size() - selection.data());
         NativeByteRanges ranges;
-        NativeByteRuns::CopyRanges(ranges, raw, start, start + field.size(), 0);
-        AppendWithNativeBytes(output, field, ranges, WindowsUtf8::ReplaceInvalid);
+        NativeByteRuns::CopyRanges(ranges, source.raw, start, end, 0);
+        const auto original = std::string_view(source.bytes).substr(start, end - start);
+        AppendWithNativeBytes(output, original, ranges, WindowsUtf8::ReplaceInvalid);
     };
     const auto prefix = static_cast<size_t>(parts.path.data() - input.data());
     const bool moniker = parts.scheme == "mk" && parts.path.starts_with('@');
@@ -276,17 +287,12 @@ NativeTextCopy DecodeSelection(std::string_view input, const NativeByteRanges& r
 } // namespace
 
 std::string EditorControl::UrlEncodedSelection() {
-    using Scintilla::Message;
-    const auto length = Send(Message::GetSelText);
-    if (!length) return {};
-    std::string text(static_cast<size_t>(length) + 1, '\0');
-    Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    text.resize(static_cast<size_t>(length));
+    const auto text = SelectionUtf8();
     auto input = std::string_view(text);
     const auto first = input.find_first_not_of(trimSet);
     if (first == std::string_view::npos) return {};
     input = input.substr(first, input.find_last_not_of(trimSet) - first + 1);
-    return Convert(input, UrlConversion::Encode, static_cast<size_t>(length));
+    return Convert(input, UrlConversion::Encode, text.size());
 }
 
 bool EditorControl::ConvertUrl(UrlConversion command) {
@@ -295,19 +301,24 @@ bool EditorControl::ConvertUrl(UrlConversion command) {
     const auto length = Send(Message::GetSelText);
     if (!length) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
-    std::string text(static_cast<size_t>(length) + 1, '\0');
-    Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(text.data()));
-    text.resize(static_cast<size_t>(length));
-    auto input = std::string_view(text);
+    NativeTextCopy source{SelectedBytes(std::nullopt, SelectionFormat::Text), core_->SelectedNativeRanges()};
+    if (source.bytes.empty()) return true;
+    NativeByteRanges decoded;
+    std::string unicode;
+    std::string_view selection = source.bytes;
+    if (command != UrlConversion::Decode && nativeBufferCodePage_ && !source.raw.empty()) {
+        unicode = DecodeNativeSpans(source.bytes, source.raw, *nativeBufferCodePage_, &decoded);
+        selection = unicode;
+    }
+    auto input = selection;
     if (command != UrlConversion::Decode) {
         const auto first = input.find_first_not_of(trimSet);
         if (first == std::string_view::npos) return true;
         input = input.substr(first, input.find_last_not_of(trimSet) - first + 1);
     }
-    auto output = command == UrlConversion::Decode
-                      ? DecodeSelection(input, core_->SelectedNativeRanges())
-                      : NativeTextCopy{Convert(input, command, static_cast<size_t>(length)), {}};
-    if (command == UrlConversion::Encode) RestoreUrlLiterals(output, text, input, core_->SelectedNativeRanges());
+    auto output = command == UrlConversion::Decode ? DecodeSelection(input, source.raw)
+                                                   : NativeTextCopy{Convert(input, command, selection.size()), {}};
+    if (command == UrlConversion::Encode) RestoreUrlLiterals(output, source, selection, input, decoded);
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
     ReplaceRangeAndSelect(start, end, output.bytes, std::move(output.raw));

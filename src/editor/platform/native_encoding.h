@@ -19,6 +19,10 @@ std::string NativeBytesFromRanges(std::string_view text, intptr_t start, const N
 std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges& raw,
                                         std::optional<unsigned> codePage = std::nullopt);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
+// Decode only marked runs in a copied range. When requested, retain their
+// corresponding UTF-8 offsets for mapping literal fields back to source bytes.
+std::string DecodeNativeSpans(std::string_view text, const NativeByteRanges& raw, unsigned page,
+                              NativeByteRanges* decoded = nullptr);
 // Original EditConvertText(cpSource, CP_UTF8) boundary after an accepted encoding change.
 std::string NativeDefaultEncodingUnicode(std::string_view bytes, std::optional<unsigned> codePage = {});
 // Convert UTF-8 through the target buffer code page after an accepted ANSI warning.

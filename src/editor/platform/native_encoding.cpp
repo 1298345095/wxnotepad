@@ -132,6 +132,21 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]]
         Scintilla::Internal::UnicodeFromUTF8(reinterpret_cast<const unsigned char*>(bytes.data())));
 }
 
+std::string DecodeNativeSpans(std::string_view text, const NativeByteRanges& raw, unsigned page,
+                              NativeByteRanges* decoded) {
+    std::string result;
+    size_t offset = 0;
+    for (const auto& range : raw) {
+        result += text.substr(offset, range.start - offset);
+        const auto start = static_cast<intptr_t>(result.size());
+        result += NativeDefaultEncodingUnicode(text.substr(range.start, range.end - range.start), page);
+        if (decoded) decoded->push_back({start, static_cast<intptr_t>(result.size())});
+        offset = range.end;
+    }
+    result += text.substr(offset);
+    return result;
+}
+
 std::string NativeDefaultEncodingUnicode(std::string_view bytes, [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
     if (const auto page = codePage.value_or(GetACP()); page != CP_UTF8) {
