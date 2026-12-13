@@ -307,10 +307,15 @@ bool EditorControl::CopyAdd() {
     }
     const bool empty = Send(Message::GetSelectionEmpty);
     if (!empty && Send(Message::SelectionIsRectangle)) return false;
-    const auto length = empty ? Send(Message::GetLength) : Send(Message::GetSelText);
-    std::string added(static_cast<size_t>(length) + 1, '\0');
-    Send(empty ? Message::GetText : Message::GetSelText, empty ? length : 0, reinterpret_cast<intptr_t>(added.data()));
-    added.resize(added.find('\0'));
+    std::string added;
+    if (empty) {
+        added = core_->ClipboardRange(0, Send(Message::GetLength));
+        if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
+    } else {
+        core::SelectionText selection;
+        core_->ClipboardSelection(selection);
+        added = selection.AsView();
+    }
     if (added.empty()) return true;
     auto old = EditorClipboard::ReadPlainText(*GetParent());
     if (!old) return true;

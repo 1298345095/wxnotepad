@@ -208,6 +208,9 @@ public:
 private:
     friend struct EditorCoreObservation;
     friend class DocumentSession;
+    // Clipboard commands dispatched directly by Scintilla also need to
+    // interpret marked byte runs using the document's current ANSI page.
+    std::optional<unsigned> nativeClipboardCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);

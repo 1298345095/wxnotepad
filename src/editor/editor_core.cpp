@@ -258,6 +258,19 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeClipboardCodePage_ &&
+            !nativeBytes_.Snapshot()->empty()) {
+            // Keep CopyText (caller-supplied UTF-8) separate from document ranges.
+            const bool lines = message == Message::LineCopy;
+            const auto start = lines ? pdoc->LineStart(pdoc->SciLineFromPosition(SelectionStart().Position()))
+                                     : pdoc->ClampPositionIntoDocument(static_cast<Sci::Position>(wParam));
+            const auto end = lines ? pdoc->LineStart(pdoc->SciLineFromPosition(SelectionEnd().Position()) + 1)
+                                   : pdoc->ClampPositionIntoDocument(lParam);
+            core::SelectionText text;
+            text.Copy(ClipboardRange(start, end), pdoc->dbcsCodePage, false, lines && wParam != 0);
+            CopyToClipboard(text);
+            return 0;
+        }
         if (message == Message::CustomCaseMapping && MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
             RememberCurrentSelectionForRedoOntoStack();
             return 0;
@@ -923,7 +936,7 @@ void EditorControl::Core::SetVerticalScrollPos() {
 void EditorControl::Core::Copy(bool) const {
     if (sel.Empty()) return;
     core::SelectionText text;
-    CopySelectionRange(text);
+    ClipboardSelection(text);
     EditorClipboard::Write(window_, text);
 }
 
@@ -939,10 +952,10 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     const auto target = CaptureEditTarget();
     core::SelectionText text;
     if (lineCopy)
-        text.Copy(RangeText(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()), pdoc->dbcsCodePage,
-                  false, true);
+        text.Copy(ClipboardRange(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()),
+                  pdoc->dbcsCodePage, false, true);
     else
-        CopySelectionRange(text);
+        ClipboardSelection(text);
     // Releasing the previous offer can synchronously change the editor.
     const bool written = EditorClipboard::Write(window_, text);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || SelectionContainsProtected()) return CutStatus::Stale;
@@ -1089,8 +1102,9 @@ std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCod
     return std::string(selected.AsView());
 }
 
-void EditorControl::Core::ForEachSelectedRange(const auto& append) {
-    const auto ranges = sel.SortedRanges();
+void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
+    // As in Editor::CopySelectionRange, sorting only reorders the returned pointers.
+    const auto ranges = const_cast<core::Selection&>(sel).SortedRanges();
     const bool separate = sel.IsRectangular() || ranges.size() > 1;
     const std::string_view separator = sel.IsRectangular() || copySeparator.empty() ? pdoc->EOLString() : copySeparator;
     for (size_t index = 0; index < ranges.size(); ++index) {
@@ -1098,6 +1112,38 @@ void EditorControl::Core::ForEachSelectedRange(const auto& append) {
         const auto end = ranges[index]->End().Position();
         append(start, end, separate && index + 1 != ranges.size() ? separator : std::string_view{});
     }
+}
+
+std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Position end) const {
+    const auto page = window_.nativeClipboardCodePage_;
+    if (!page || nativeBytes_.Snapshot()->empty() || start >= end) return RangeText(start, end);
+    auto copy = CopyDocumentRange(start, end);
+    if (copy.raw.empty()) return std::move(copy.bytes);
+    // Unmarked text is already UTF-8. Only decode literal native spans, even
+    // when adjacent raw bytes happen to form a valid UTF-8 character.
+    const std::string_view text(copy.bytes);
+    std::string result;
+    size_t offset = 0;
+    for (const auto& range : copy.raw) {
+        result += text.substr(offset, range.start - offset);
+        result += NativeDefaultEncodingUnicode(text.substr(range.start, range.end - range.start), page);
+        offset = range.end;
+    }
+    result += text.substr(offset);
+    return result;
+}
+
+void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {
+    if (!window_.nativeClipboardCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
+        CopySelectionRange(text);
+        return;
+    }
+    std::string bytes;
+    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+        bytes += ClipboardRange(start, end);
+        bytes += separator;
+    });
+    text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
 }
 
 NativeByteRanges EditorControl::Core::SelectedNativeRanges() {

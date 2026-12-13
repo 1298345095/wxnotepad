@@ -13,6 +13,7 @@
 #include "native_focus_helpers.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "native_transform_helpers.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include "windows_failure_capture.h"
@@ -1415,6 +1416,45 @@ void Utilities(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     UtilityTextBoundaries(frame, editor, peer);
     UtilityFallbacks(frame, editor, peer);
     UtilitySavedState(frame, editor, peer);
+#ifdef __WXMSW__
+    // Adjacent raw C2 A0 bytes are valid UTF-8 for NBSP, but in the native
+    // document they represent two CP1252 characters or one GBK character.
+    for (auto page : {FileEncoding::Windows1252, FileEncoding::Gbk}) {
+        const auto path = TestFiles::TemporaryDirectory("clipboard-native.txt");
+        TestFiles::OpenEmptyAnsi(frame, path, page);
+        const std::string before = "A\xc2\xa0éZ";
+        const std::string selected = page == FileEncoding::Gbk ? "\u807dé" : "Â\u00a0é";
+        EditorCoreObservation::SetNativeText(*editor, before, {{1, 3}});
+        editor->Send(SetSel, 5, 1);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(Copy);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == selected,
+                "Copy decodes native runs separately from ordinary UTF-8 using the document page");
+        editor->Send(CopyRange, 0, before.size());
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == "A" + selected + "Z",
+                "Copy All includes native runs outside the main selection");
+        editor->Send(LineCopy, 1);
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == "A" + selected + "Z",
+                "Line Copy keeps the original clipboard tag and native text");
+        peer.OfferText("old");
+        Require(editor->CopyAdd() && peer.Request("utility-read") == "stream" &&
+                    peer.SavedText() == "old\r\n\r\n" + selected,
+                "Copy Add appends the decoded native selection");
+        editor->Send(Cut);
+        Require(peer.Request("utility-read") == "stream" && peer.SavedText() == selected && Text(editor) == "AZ",
+                "Cut publishes the same native selection as Copy");
+        editor->Send(Undo);
+        Require(Text(editor) == before && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}},
+                "Undo restores the original native bytes after Cut");
+        editor->Send(SetSel, 0, 0);
+        peer.OfferText("old");
+        Require(editor->CopyAdd() && peer.Request("utility-read") == "stream" &&
+                    peer.SavedText() == "old\r\n\r\nA" + selected + "Z",
+                "whole-document Copy Add decodes the same native bytes");
+        std::filesystem::remove(path);
+    }
+#endif
 }
 
 void PathTextCopies(EditorFrame* frame, EditorControl* editor, Peer& peer) {

@@ -43,6 +43,8 @@ public:
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
     NativeByteRanges SelectedNativeRanges();
+    std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
+    void ClipboardSelection(Scintilla::Internal::SelectionText& text) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
@@ -92,7 +94,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
-    void ForEachSelectedRange(const auto& append);
+    void ForEachSelectedRange(const auto& append) const;
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;

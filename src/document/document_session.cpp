@@ -554,7 +554,7 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
     path_ = path;
     fileVariables_ = std::move(variables);
     RefreshReadOnlyFile();
-    currentEncoding_ = encoding;
+    SetCurrentEncoding(encoding);
     bool unknownLanguage = false;
     if (!keepLanguage) {
         languageOverride_.reset();
@@ -629,6 +629,11 @@ bool DocumentSession::ConvertToLargeFileMode() {
     return true;
 }
 
+void DocumentSession::SetCurrentEncoding(EncodingChoice choice) {
+    currentEncoding_ = choice;
+    editor_.nativeClipboardCodePage_ = NativeBufferCodePage();
+}
+
 bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChangeDecision& decide) {
     using enum Scintilla::Message;
     // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
@@ -688,7 +693,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     if (editor_.Send(GetLength) == 0 && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
-    currentEncoding_ = choice;
+    SetCurrentEncoding(choice);
     return true;
 }
 
@@ -746,7 +751,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
          encodingOptions_.loadASCIIasUTF8))
         encoding = EncodingChoice(encoding->encoding);
     if (encoding && *encoding != CurrentEncoding()) {
-        currentEncoding_ = *encoding;
+        SetCurrentEncoding(*encoding);
         originalEncoding_ = CurrentEncoding();
     }
 }

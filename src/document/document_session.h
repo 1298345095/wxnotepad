@@ -174,6 +174,7 @@ private:
     std::optional<DocumentBackups::CreatedBackup> WriteBackup(bool automatic);
     EditorControl& editor_;
     wxString path_;
+    void SetCurrentEncoding(EncodingChoice choice);
     EncodingChoice currentEncoding_{FileEncoding::Utf8};
     bool readOnlyFile_ = false;
     bool readOnlyFileFlag_ = false;
