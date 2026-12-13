@@ -273,17 +273,12 @@ void SearchSession::SeedFindOptions(bool transformBackslashes) {
 }
 
 std::optional<wxString> SearchSession::SelectionAsFindText(size_t maxBytes, bool selectWord) {
-    auto length = editor_.SelectionByteCount();
-    if (length == 0 && selectWord) {
-        editor_.SelectWord();
-        length = editor_.SelectionByteCount();
-    }
-    if (length == 0 || length > maxBytes) return std::nullopt;
-    const auto bytes = editor_.SelectedBytes(std::nullopt, SelectionFormat::Text);
+    if (selectWord && !editor_.SelectionByteCount()) editor_.SelectWord();
+    const auto bytes = editor_.SelectionUtf8(maxBytes);
     if (bytes.empty()) return std::nullopt;
     // EditSaveSelectionAsFindText checks the original byte count, then converts
     // with replacement for malformed UTF-8, including joined selections.
-    return wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(bytes));
+    return PrepareSearchText(editor_, [&] { return wxString::FromUTF8(WindowsUtf8::ReplaceInvalid(bytes)); });
 }
 
 bool SearchSession::SaveSelectionAsFindText(bool selectWord) {

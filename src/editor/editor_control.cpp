@@ -615,7 +615,24 @@ std::string EditorControl::RangeUtf8(intptr_t start, intptr_t end) {
     return text;
 }
 
-std::string EditorControl::SelectionUtf8() {
+std::string EditorControl::SelectionUtf8(size_t maxBufferBytes) {
+    if (maxBufferBytes != std::string::npos) {
+        const auto length = SelectionByteCount();
+        if (!length) return {};
+        if (!nativeBufferCodePage_ || *nativeBufferCodePage_ == Scintilla::CpUtf8) {
+            if (length > maxBufferBytes) return {};
+        } else {
+            // The UTF-8 core and supported native encodings use at most
+            // four bytes per scalar. Only materialize native bytes near
+            // the bound, keeping the returned Unicode text lossless.
+            constexpr size_t maxWidth = 4;
+            if ((length - 1) / maxWidth >= maxBufferBytes) return {};
+            if (length > maxBufferBytes / maxWidth) {
+                const auto native = core_->NativeSelectedBytes(false, nativeBufferCodePage_);
+                if (native.empty() || native.size() > maxBufferBytes) return {};
+            }
+        }
+    }
     std::string result;
     core_->RunNativeOperation([&] {
         core::SelectionText selection;

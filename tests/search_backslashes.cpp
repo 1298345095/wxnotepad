@@ -78,6 +78,27 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const EncodingChoice gbk(FileEncoding::Gbk, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
             "open a native GBK session for capture replacement");
+#ifdef __WXMSW__
+    const auto checkFind = [&](const std::string& raw, const std::string& unicode) {
+        const auto width = static_cast<intptr_t>(raw.size());
+        EditorCoreObservation::SetNativeText(editor, raw + " " + unicode, {{0, width}});
+        editor.Send(SetSel, width, 0);
+        search.Configure({"", "", {}, false});
+        const auto expected = wxString::FromUTF8(unicode);
+        const auto selected = search.SelectionAsFindText(raw.size());
+        const auto match = search.FindSelection(SearchDirection::Forward);
+        const bool found = match && match->status == FindStatus::Found && match->start == width + 1 &&
+                           match->end == editor.Send(GetLength);
+        editor.Send(SetSel, width + 1, editor.Send(GetLength));
+        const bool bounded =
+            !search.SelectionAsFindText(raw.size() - 1) && search.SelectionAsFindText(raw.size()) == expected;
+        if (selected != expected || !found || !bounded)
+            std::println(stderr, "Native selection {}: decoded={} found={} bounded={}", raw.size(),
+                         selected == expected, found, bounded);
+        return selected == expected && found && bounded;
+    };
+    const bool gbkFind = checkFind("\x81@", "丂");
+#endif
     EditorCoreObservation::SetNativeText(editor, "éé éé", {{0, 2}, {5, 7}});
     editor.Send(EmptyUndoBuffer);
     editor.Send(SelectAll);
@@ -186,6 +207,10 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     Require(search.ReplaceAll().changed && *editor.RawNativeBytes() == NativeByteRanges{{0, 1}},
             "a single-byte page leaves the following backslash available to the formatter");
     saved("\xe9\n");
+#ifdef __WXMSW__
+    Require(checkFind("\xe9", "é") && gbkFind,
+            "selection search decodes raw bytes and measures the selection limit in the document page");
+#endif
     std::filesystem::remove(path);
 }
 

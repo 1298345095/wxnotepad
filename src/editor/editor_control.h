@@ -109,7 +109,8 @@ public:
     NativeByteSnapshot RawNativeBytes() const;
     // Decode only literal native spans. Offsets remain core byte positions.
     std::string RangeUtf8(intptr_t start, intptr_t end);
-    std::string SelectionUtf8();
+    // Check any size limit in the original document's buffer encoding.
+    std::string SelectionUtf8(size_t maxBufferBytes = std::string::npos);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary = true);
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage);
