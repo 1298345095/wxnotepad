@@ -225,6 +225,37 @@ void SavedBytes(EditorFrame* frame) {
         control.Send(Redo);
         Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
                 "Redo and Save retain GBK bytes alongside converted numbers");
+        // Removing just the lead bytes makes the remaining ASCII part of
+        // an identifier or a numeric prefix again, even though it stays marked.
+        NativeTextCopy joined{"\x81Z15 \x81_16 0\x81xFF \x81Z15", {{0, 1}, {5, 6}, {11, 12}, {16, 17}}};
+        control.PrepareHexReplacement(joined);
+        EditorCoreObservation::SetNativeText(control, joined.bytes, joined.raw);
+        for (const auto lead : {11, 5, 0})
+            control.Send(DeleteRange, lead, 1);
+        const std::string standalone = "Z15 _16 0xFF \x81Z15";
+        const auto remaining = control.RawNativeBytes();
+        Require(TestEditor::Text(&control) == standalone &&
+                    *remaining == NativeByteRanges{{0, 1}, {4, 5}, {9, 10}, {13, 15}},
+                "retain three standalone ASCII bytes and one complete native character");
+        control.Send(EmptyUndoBuffer);
+        control.Send(SetSavePoint);
+        control.Send(SelectAll);
+        const std::string binary = "Z15 _16 0b11111111 \x81Z0b1111";
+        Require(control.ConvertNumberRadix(2), "convert after deleting native leads");
+        Require(TestEditor::Text(&control) == binary && *control.RawNativeBytes() == NativeByteRanges{{19, 21}},
+                "respect restored identifiers and hexadecimal syntax while preserving the remaining GBK pair");
+        control.Send(Undo);
+        Require(TestEditor::Text(&control) == standalone && *control.RawNativeBytes() == *remaining &&
+                    !control.Send(GetModify),
+                "Undo restores the remaining marked bytes");
+        control.Send(Redo);
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == binary,
+                "save converted numbers without changing the intact native character");
+        EditorCoreObservation::SetNativeText(control, "\x81Z15", {{0, 2}});
+        control.Send(SetSel, 4, 1);
+        Require(control.ConvertNumberRadix(16) && TestEditor::Text(&control) == "\x81Z0xf" &&
+                    *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "a selection starting on a native trail keeps the original character intact");
     }
     TestFiles::CheckNativeTransform(frame, directory / "native.txt", "255 \xc2\x81", "0xff \xc2\x81",
                                     [](EditorControl& editor) {
