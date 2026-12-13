@@ -57,9 +57,10 @@ wxString PasteBoard::Error() const {
 }
 
 void PasteBoard::Changed() {
-    if (!active_ || EditorClipboard::IsOwnedBy(frame_)) return;
-    changedAt_ = std::chrono::steady_clock::now();
-    pending_ = true;
+    if (!active_) return;
+    // Our own Copy supersedes any external offer still settling.
+    pending_ = !EditorClipboard::IsOwnedBy(frame_);
+    if (pending_) changedAt_ = std::chrono::steady_clock::now();
 }
 
 void PasteBoard::Capture() {
@@ -69,6 +70,8 @@ void PasteBoard::Capture() {
         std::chrono::steady_clock::now() - changedAt_ <= SettleInterval)
         return;
     pending_ = false;
+    // The timer can run before the ownership notification is dispatched.
+    if (EditorClipboard::IsOwnedBy(frame_)) return;
 #ifdef __WXMSW__
     const auto sequence = ::GetClipboardSequenceNumber();
     if (sequence == sequence_) return;

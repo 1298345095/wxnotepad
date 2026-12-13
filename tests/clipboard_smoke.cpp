@@ -5,6 +5,7 @@
 #include <SciLexer.h>
 #include <array>
 #include "app/editor_frame.h"
+#include "app/paste_board.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "clipboard_peer_response.h"
@@ -2341,6 +2342,62 @@ void CheckClipboardRelease(EditorControl* editor) {
     Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
 }
 
+void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& peer) {
+    using enum Scintilla::Message;
+    SettleClipboard();
+    peer.OfferText("external");
+    PasteBoard board(*frame);
+    if (!board.Error().empty()) return; // Continuous capture is unavailable on Wayland.
+    // Model the external notification immediately followed by our own copy,
+    // before the 200 ms settle period expires.
+    TestEditor::ResetStream(editor, "one two", 0, 3);
+    Require(!EditorClipboard::IsOwnedBy(*frame), "external offer precedes the editor copy");
+    board.Changed();
+    editor->Send(Copy);
+    Require(EditorClipboard::IsOwnedBy(*frame), "editor supersedes the external clipboard offer");
+    board.Changed();
+    // Cover the settle period and at least one subsequent timer tick.
+    SettleClipboard();
+    SettleClipboard();
+    Require(Text(editor) == "one two" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+            "a pending external offer must not make Paste Board import its own copy");
+}
+
+void CheckDeferredImports(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool board : {false, true}) {
+        for (const bool protect : {false, true}) {
+            TestEditor::ResetStream(editor, "one two", 0, 3);
+            auto callback = std::make_shared<std::function<void()>>();
+            {
+                wxClipboardLocker lock;
+                Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback)), "publish deferred import text");
+            }
+            bool rendered = false;
+            *callback = [&] {
+                rendered = true;
+                if (protect)
+                    editor->Send(SetReadOnly, 1);
+                else
+                    TestEditor::ResetStream(editor, "new doc", 0, 3);
+            };
+            const auto result = board ? editor->CapturePasteBoardClipboard() : editor->ImportStartupClipboard();
+            *callback = {};
+            Require(rendered, "native text is rendered during clipboard import");
+            if (result != StartupClipboardResult::Skipped || Text(editor) != (protect ? "one two" : "new doc") ||
+                editor->Send(CanUndo) || editor->Send(GetModify) || editor->Send(GetAnchor) != 0 ||
+                editor->Send(GetCurrentPos) != 3) {
+                std::println(stderr, "{} targeted a {} document: {}", board ? "Paste Board" : "Startup import",
+                             protect ? "protected" : "replacement", Text(editor));
+                retained = false;
+            }
+            editor->Send(SetReadOnly, 0);
+        }
+    }
+    Require(retained, "clipboard imports skip replaced or newly protected documents without moving the caret");
+}
+
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
     {
@@ -2741,6 +2798,8 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             ClipboardRoundtrip(frame, editor, peer);
             CheckDeferredReads(editor);
             CheckClipboardRelease(editor);
+            CheckPendingPasteBoard(frame, editor, peer);
+            CheckDeferredImports(editor);
         }
     }
 }
