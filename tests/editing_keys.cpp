@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "app/editor_frame.h"
 #include "editor/editor_control.h"
+#include "editor/platform/clipboard.h"
 #include "native_trace_helpers.h"
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
@@ -267,6 +268,24 @@ void NativeClipboardKeys(EditorFrame* frame) {
                 "Redo restores the cut and the caret");
         editor->Send(Message::Paste);
         Require(Text(editor) == "a\r\nB\r\n\nq", "cut publishes the entire line with its separator");
+    }
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        Reset(editor, "a\rb\nc\nTAIL", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+        editor->Cut();
+        Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                "cutting a column keeps all three rows across mixed endings");
+        // GTK's rectangle marker adds LF + NUL to the native target.
+        Require(EditorClipboard::ReadPlainText(*editor) == "a\r\nb\r\nc", "cut publishes just the original column");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\rb\nc\nTAIL" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? 5 : 0),
+                "Undo restores the original rectangle and mixed endings");
+        editor->Send(Redo);
+        Require(Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3,
+                "Redo keeps all three column carets");
     }
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }

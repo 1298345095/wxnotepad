@@ -310,7 +310,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-            sel.IsRectangular() && sel.Count() > 1 && DeleteColumn(message))
+            DeleteColumn(message))
             return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
             sel.selType == core::Selection::SelTypes::lines && sel.Count() == 1) {
@@ -858,8 +858,9 @@ void EditorControl::Core::Character(std::string_view text) {
 }
 
 bool EditorControl::Core::DeleteColumn(Message message) {
-    if (pdoc->IsReadOnly()) return false;
+    if (!sel.IsRectangular() || sel.Count() <= 1 || pdoc->IsReadOnly()) return false;
     const bool carets = sel.Empty();
+    if (message == Message::Cut && carets) return false;
     const bool forward = carets && message == Message::Clear;
 
     const core::UndoGroup group(pdoc);
@@ -904,7 +905,10 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         }
         if (forward) DeleteCharacterAt(start, false);
     }
-    if (!forward) {
+    if (message == Message::Cut) {
+        // PrepareCut already published the original column.
+        ClearSelection();
+    } else if (!forward) {
         ScintillaBase::WndProc(message, 0, 0);
     } else {
         const auto mode = sel.selType;
@@ -1379,6 +1383,7 @@ void EditorControl::Core::Cut(bool, bool lineCopy) {
 }
 
 void EditorControl::Core::ClearCutSelection(bool expandedRows) {
+    if (DeleteColumn(Message::Cut)) return;
     // Publish the full line first. Only the deletion may need to retain
     // the final LF to avoid consuming an adjacent blank row.
     const auto rows = expandedRows ? std::optional{sel.RangeMain()} : ClipboardLineRange();
