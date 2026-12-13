@@ -102,6 +102,11 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
         settings.completeScope = ref.scopes & WordCompletionLimits::ScopeMask;
         settings.scanWordScope = ref.scopes >> WordCompletionLimits::ScanScopeShift;
         TestEditor::ResetStream(editor, ref.before, ref.initialCaret, ref.initialCaret);
+        NativeSearch::Command(frame, command);
+        RequireDocumentState(editor, ref.command);
+        Require(Candidates(editor) == ref.items, "original completion order before paint");
+        editor->Send(Message::AutoCCancel);
+        TestEditor::ResetStream(editor, ref.before, ref.initialCaret, ref.initialCaret);
         editor->Send(Message::Colourise, 0, -1);
         const auto* focus = wxWindow::FindFocus();
         NativeSearch::Command(frame, command);
@@ -180,6 +185,23 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckFollowingMacros(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    WordCompletionSettings settings;
+    settings.completeOption = WordCompletionOption::ScanWordsInDocument | WordCompletionOption::OnlyWordsInDocument;
+    TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
+    TestEditor::ResetStream(editor, "Thi\n#define Thing (x)", 3, 3);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Cpp), settings);
+    Require(TestEditor::Text(editor) == "Thing\n#define Thing (x)",
+            "a later object-like macro does not add function parentheses");
+    TestSyntax::SelectScheme(frame, "Rust", NativeSearch::Command);
+    TestEditor::ResetStream(editor, "us\nuser!=other;", 2, 2);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::Rust), settings);
+    Require(TestEditor::Text(editor) == "user!\nuser!=other;",
+            "a later Rust macro keeps its original lexer-dependent suffix");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
 void EscapePrefixCompletion(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -209,6 +231,10 @@ void EscapePrefixCompletion(EditorFrame* frame) {
         const auto escape = before.find("\\nal");
         Require(escape != std::string::npos, "escape completion fixture contains its explicit caret marker");
         const auto caret = escape + 4;
+        TestEditor::ResetStream(editor, before.c_str(), caret, caret);
+        CompleteWord(*editor, SyntaxFor(fixture.language), settings, false);
+        Require(bool(editor->Send(AutoCActive)) == fixture.completes, "escape prefixes are recognized before paint");
+        editor->Send(AutoCCancel);
         TestEditor::ResetStream(editor, before.c_str(), caret, caret);
         editor->Send(Colourise, 0, -1);
         Require(editor->Send(GetStyleIndexAt, escape) == fixture.escapeStyle,
@@ -324,6 +350,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
+                CheckFollowingMacros(frame);
                 FrozenBehaviors(frame, settings_, id);
                 CheckUnpaintedScopes(frame);
                 EscapePrefixCompletion(frame);

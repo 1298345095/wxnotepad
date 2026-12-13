@@ -89,24 +89,15 @@ class Collector final {
     CompletionStyles styles_;
     bool styleScan_ = false;
 
-    static bool RestrictsStyles(int scope) noexcept {
-        constexpr int styled =
-            WordCompletionScope::Comment | WordCompletionScope::String | WordCompletionScope::PlainText;
-        return (scope & styled) != styled;
-    }
-
-    void PrepareScopeStyles(Sci_Position caret) {
+    void PrepareStyles(Sci_Position caret) {
         if (definition_.lexer == SCLEX_NULL ||
-            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile))
+            (definition_.original.lexerAttributes & SyntaxLexerAttribute::PlainTextFile) ||
+            (Call(Message::GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)) ||
+            Call(Message::GetLexer) == SCLEX_CONTAINER)
             return;
-        const bool filterScan = (settings_.completeOption & WordCompletionOption::ScanWordsInDocument) &&
-                                RestrictsStyles(settings_.scanWordScope);
-        if ((!filterScan && !RestrictsStyles(settings_.completeScope)) ||
-            (Call(Message::GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)))
-            return;
-        // Both filters need the current token even when input arrives before paint.
+        // Prefixes and embedded language keywords depend on the token even with all scopes enabled.
         if (Call(Message::GetEndStyled) < caret) Call(Message::Colourise, 0, caret);
-        styleScan_ = filterScan;
+        styleScan_ = true;
     }
 
     template <class T> static intptr_t Parameter(T value) {
@@ -354,7 +345,10 @@ class Collector final {
             // A distant match can require lexing many lines. Keep checking the scan budget between chunks.
             constexpr Sci_Position styleChunkBytes = 64 * 1024;
             while (styledTo < wordEnd) {
-                Call(Message::Colourise, 0, std::min(wordEnd, styledTo + styleChunkBytes));
+                // Amortize lexing for dense matches on consecutive lines.
+                constexpr Sci_Position minimumBatchBytes = 4096;
+                const auto bytes = std::clamp(wordEnd - styledTo, minimumBatchBytes, styleChunkBytes);
+                Call(Message::Colourise, 0, styledTo + std::min(bytes, iDocLen - styledTo));
                 const auto end = Call(Message::GetEndStyled);
                 if (end <= styledTo || std::chrono::steady_clock::now() >= deadline) return;
                 styledTo = end;
@@ -631,7 +625,7 @@ public:
             return false;
         }
 
-        PrepareScopeStyles(iCurrentPos);
+        PrepareStyles(iCurrentPos);
 
         // beginning of word
         int ch = Call(Message::GetCharAt, iStartWordPos);
