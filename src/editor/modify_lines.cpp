@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
 #include <ScintillaTypes.h>
@@ -64,7 +65,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     const auto end = Send(Message::GetSelectionEnd);
     const auto firstLine = Send(Message::LineFromPosition, start);
     auto lastLine = Send(Message::LineFromPosition, end);
-    if (end <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, end, lastLine)) --lastLine;
     const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);

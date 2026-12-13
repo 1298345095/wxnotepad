@@ -1,3 +1,4 @@
+#include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
 #include <cstring>
@@ -91,7 +92,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     const auto prefixLength = static_cast<intptr_t>(std::strlen(prefix));
     const auto firstLine = Send(Message::LineFromPosition, selectionStart);
     auto lastLine = Send(Message::LineFromPosition, selectionEnd);
-    if (selectionEnd <= Send(Message::PositionFromLine, lastLine) && lastLine > firstLine) --lastLine;
+    if (lastLine > firstLine && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
     constexpr intptr_t OriginalCommentBufferBytes = 1024;
     const auto maxColumn = OriginalCommentBufferBytes - 1 - prefixLength;

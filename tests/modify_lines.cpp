@@ -22,6 +22,17 @@ void Require(bool condition, const char* message) {
 }
 void NumberedLines(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "b\n\nq", reverse ? 2 : 0, reverse ? 0 : 2);
+        editor->SelectLines();
+        Require(editor->ModifyLines("[", "]") && TestEditor::Text(editor) == "[b]\n[]\nq",
+                "prefix and suffix include the last selected empty line");
+        TestEditor::RequireSelection(editor, reverse ? 7 : 0, reverse ? 0 : 7, "modified whole-line selection");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "b\n\nq" && !editor->Send(CanUndo), "undo both lines together");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "[b]\n[]\nq", "redo includes the empty line");
+    }
     TestEditor::ResetStream(editor, "zero\none\n\nthree\nfour", 6, 16);
     Require(editor->ModifyLines("$(L):", ":$(N)", true), "numbered stream lines are supported");
     Require(TestEditor::Text(editor) == "zero\n2:one:1\n\n4:three:2\nfour",

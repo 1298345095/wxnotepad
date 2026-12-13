@@ -19,6 +19,11 @@ void Require(bool condition, const char* message) {
 }
 void Left(EditorControl* editor) {
     using enum Scintilla::Message;
+    TestEditor::ResetStream(editor, "b  c\n\nq", 5, 0);
+    editor->SelectLines();
+    editor->AlignLines(AlignmentMode::Left);
+    Require(TestEditor::Text(editor) == "b c\n\nq", "align the selected lines");
+    TestEditor::RequireSelection(editor, 5, 0, "alignment keeps the selected empty line in the reverse selection");
     const std::string binary("x  y\0z  w", 9);
     TestEditor::ResetStream(editor, "");
     editor->Send(AddText, binary.size(), reinterpret_cast<intptr_t>(binary.data()));
