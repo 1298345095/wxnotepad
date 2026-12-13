@@ -1413,7 +1413,7 @@ bool SCICALL EditorControl::Core::DragThreshold(core::Point start, core::Point n
 bool EditorControl::Core::DragSourceUnchanged() const {
     // The native drag loop can dispatch a reload or a selection change
     // before either a self-drop or an external move deletes the source.
-    return dragSource_ && IsCurrent(dragSource_->target);
+    return dragSource_ && IsCurrent(*dragSource_);
 }
 
 bool EditorControl::Core::DropTextAt(int x, int y, std::string_view text, bool move) {
@@ -1428,33 +1428,39 @@ bool EditorControl::Core::DropTextAt(int x, int y, std::string_view text, bool m
 }
 
 NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
-    // A native text offer can replace malformed UTF-8. A self-drop still
-    // owns the original selection, including its raw byte offsets.
-    const bool internal = inDragDrop == DragDrop::dragging && dragSource_.has_value();
-    if (internal) value = drag.AsView();
-    auto text = core::Document::TransformLineEnds(value, pdoc->eolMode);
-    if (!internal || dragSource_->raw.empty()) return {std::move(text), {}};
-    if (text == value) return {std::move(text), std::move(dragSource_->raw)};
+    if (inDragDrop != DragDrop::dragging || !dragSource_)
+        return {core::Document::TransformLineEnds(value, pdoc->eolMode), {}};
 
-    // Only the inserted line endings differ. Map each unchanged span once.
-    NativeByteRuns::OrderedCopy ranges(dragSource_->raw);
+    // Only a single stream can start a drag. Its plain-text offer replaces
+    // NULs with spaces and may repair UTF-8. Read the verified source before
+    // DropAt deletes it, converting line endings without stopping at NUL.
+    auto source = CopyDocumentRange(SelectionStart().Position(), SelectionEnd().Position());
+    value = source.bytes;
+    if (value.find_first_of("\r\n") == std::string_view::npos) return source;
+
+    NativeByteRuns::OrderedCopy ranges(source.raw);
+    std::string text;
+    text.reserve(value.size());
     size_t start = 0;
-    size_t destination = 0;
     while (start < value.size()) {
         const auto end = value.find_first_of("\r\n", start);
         const auto length = (end == std::string_view::npos ? value.size() : end) - start;
-        if (length) ranges.Copy(start, destination, length);
+        if (length) {
+            ranges.Copy(start, text.size(), length);
+            text.append(value.substr(start, length));
+        }
         if (end == std::string_view::npos) break;
-        destination += length + pdoc->EOLString().size();
+        text.append(pdoc->EOLString());
         start = end + (value.substr(end).starts_with("\r\n") ? 2 : 1);
     }
+    if (text == value) return source;
     return {std::move(text), std::move(ranges.output)};
 }
 
 void EditorControl::Core::StartDrag() {
     // DropAt owns internal deletion/position adjustment and its undo group.
     // Only a completed native move outside this control deletes the source.
-    dragSource_ = DragSource{CaptureEditTarget(), SelectedNativeRanges()};
+    dragSource_ = CaptureEditTarget();
     auto offer = drag.AsView();
     std::string repaired;
     if (!core::UTF8IsValid(offer)) {

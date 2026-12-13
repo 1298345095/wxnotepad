@@ -824,6 +824,31 @@ void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
     editor->Send(Message::Undo);
     Require(Text(editor) == "ab\nq\x{81}Z more" && *editor->RawNativeBytes() == NativeByteRanges{{4, 5}},
             "Undo restores the original line ending and malformed byte");
+    // The native plain-text offer substitutes spaces for NULs. A drop
+    // in the source editor must transfer the original bytes instead.
+    using namespace std::string_view_literals;
+    constexpr auto source = "ab\0c\nx\x{81}z tail"sv;
+    constexpr auto inserted = "ab\0c\r\nx\x{81}z"sv;
+    const NativeByteRanges original{{6, 7}};
+    EditorCoreObservation::SetNativeText(*editor, source, original);
+    editor->Send(Message::EmptyUndoBuffer);
+    editor->Send(Message::SetSavePoint);
+    bool retained = true;
+    for (const bool copy : {false, true}) {
+        editor->Send(Message::SetSel, 0, 8);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, source.size()), copy ? "ctrl" : "");
+        const auto expected = std::string(copy ? source : source.substr(8)).append(inserted);
+        const auto ranges = copy ? NativeByteRanges{{6, 7}, {20, 21}} : NativeByteRanges{{12, 13}};
+        if (Text(editor) != expected || *editor->RawNativeBytes() != ranges) {
+            PrintBytes(copy ? "copied NUL" : "moved NUL", Text(editor));
+            retained = false;
+        }
+        editor->Send(Message::Undo);
+        Require(Text(editor) == source && *editor->RawNativeBytes() == original && !editor->Send(Message::GetModify),
+                "Undo restores embedded NULs and native bytes after a self-drop");
+    }
+    Require(retained, "self-drop preserves embedded NULs through line-ending conversion");
     editor->Send(Message::SetEOLMode, eol);
 }
 void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {

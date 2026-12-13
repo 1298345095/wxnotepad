@@ -119,11 +119,7 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
-    struct DragSource {
-        EditTarget target;
-        NativeByteRanges raw;
-    };
-    std::optional<DragSource> dragSource_;
+    std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
     bool DropTextAt(int x, int y, std::string_view text, bool move);
     int verticalWheel_ = 0;
