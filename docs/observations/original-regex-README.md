@@ -30,6 +30,9 @@ stamps. Byte-identical replacements retain the established no-op history behavio
 In documents with preserved native bytes, the comparison also checks the byte
 ranges copied by backreferences. Two captures may have identical editor text
 but save to different bytes, so swapping them can still require an edit.
+A literal Unicode replacement carries no native ranges. Replacing a marked
+sequence with that literal changes its saved encoding even if the editor
+bytes are identical, both with and without regular expressions.
 Replace All groups those changes into one undo action.
 
 Regression coverage uses actual SearchSession and native Find/Replace commands,

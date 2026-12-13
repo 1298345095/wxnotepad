@@ -110,6 +110,26 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     Require(search.ReplaceAll().changed && editor.RawNativeBytes()->empty(),
             "repeating the Unicode capture replaces an identical-looking native sequence");
     saved("\xa8\xa6\xa8\xa6");
+
+    for (const bool regex : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, "é é", {{0, 2}});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 2, 0);
+        if (regex)
+            search.Configure({wxString::FromUTF8("(é)"), wxString::FromUTF8("é"), {.regularExpression = true}, false});
+        else
+            search.Configure({R"(\xC3\xA9)", R"(\u00E9)", {.transformBackslashes = true}, false});
+        const bool changed = regex ? search.ReplaceAll().changed : search.ReplaceOne().changed;
+        Require(changed && editor.RawNativeBytes()->empty() && editor.Send(GetModify),
+                "literal Unicode replacement must clear matching native bytes even without a backreference");
+        saved("\xa8\xa6 \xa8\xa6");
+        editor.Send(Undo);
+        Require(!editor.Send(CanUndo), "the already-Unicode match needs no extra edit");
+        saved("\xc3\xa9 \xa8\xa6");
+        editor.Send(Redo);
+        saved("\xa8\xa6 \xa8\xa6");
+    }
     std::filesystem::remove(path);
 }
 

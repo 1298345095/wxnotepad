@@ -175,11 +175,14 @@ std::optional<TargetReplacement> ReplaceTargetIfChanged(EditorControl& editor, i
         editor.Send(GetTargetText, 0, reinterpret_cast<intptr_t>(matched.data()));
         matched.resize(bytes.size());
         if (matched == bytes) {
-            if (!expanded || !expanded->captured) return TargetReplacement{matchLength, false};
+            // Literal replacement text carries no native ranges, even when
+            // its UTF-8 bytes happen to match a marked sequence exactly.
+            const auto raw = editor.RawNativeBytes();
+            if (raw->empty()) return TargetReplacement{matchLength, false};
             NativeByteRanges original;
-            NativeByteRuns::CopyRanges(original, *editor.RawNativeBytes(), editor.Send(GetTargetStart),
-                                       editor.Send(GetTargetEnd), 0);
-            if (original == *expanded->captured) return TargetReplacement{matchLength, false};
+            NativeByteRuns::CopyRanges(original, *raw, editor.Send(GetTargetStart), editor.Send(GetTargetEnd), 0);
+            const bool sameRanges = expanded && expanded->captured ? original == *expanded->captured : original.empty();
+            if (sameRanges) return TargetReplacement{matchLength, false};
         }
     }
     if (undo) undo->Begin();
