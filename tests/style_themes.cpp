@@ -4,6 +4,7 @@
 #include "settings/settings_store.h"
 #include "syntax/syntax_scheme.h"
 #include "editor/display_units.h"
+#include "editor/editor_ids.h"
 #include <wx/ffile.h>
 #include <wx/filename.h>
 #include <wx/dcmemory.h>
@@ -183,8 +184,14 @@ private:
                     "original grouped comment styles inherit the Dark document background");
             Require(!editor->Send(Message::GetFoldExpanded, 0) && TestEditor::Text(editor) == foldedBytes,
                     "style-only theme reapplication preserves the collapsed block and its document bytes");
+            const bool hadBookmarkMargin = editor->BookmarkMarginVisible();
+            editor->SetBookmarkMarginVisible(true);
             editor->SetFontSettings(QuotedProfile());
             ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+            const auto bookmarkWidth = editor->Send(Message::GetMarginWidthN, EditorMargin::Bookmark);
+            Require(bookmarkWidth == editor->Send(Message::TextHeight, 0) - 2,
+                    "bookmark margin uses the final font height immediately after applying the profile");
+            editor->SetBookmarkMarginVisible(hadBookmarkMargin);
             Require(editor->Send(Message::StyleGetFore, SCE_C_COMMENTLINE) == 0x563412 &&
                         editor->Send(Message::StyleGetFore, SCE_C_STRING) ==
                             editor->Send(Message::StyleGetFore, DefaultStyle) &&

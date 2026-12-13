@@ -199,6 +199,7 @@ public:
 private:
     friend struct EditorCoreObservation;
     friend class DocumentSession;
+    friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);
     class Core;
     template <typename Action> bool RunNativeEvent(Action&& action);
     template <typename Event, typename Handler>
@@ -240,6 +241,7 @@ private:
     void ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
     uint64_t documentRevision_ = 0;
     bool lineNumbersVisible_ = true;
+    bool deferStyleMetrics_ = false;
     bool lineNumberWidthDirty_ = true;
     bool bookmarkMarginVisible_ = false;
     bool bookmarkMarginWidthDirty_ = true;
