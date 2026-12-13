@@ -202,6 +202,17 @@ void Anchor(EditorFrame* frame) {
     const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
     TestEditor::RequireSelection(editor, attribute, attribute + 9,
                                  "anchor navigation selects the exact attribute and ID");
+    for (const std::string name : {"part:two", "part@two"}) {
+        const auto fragment = "#" + name + "\n<i id='" + name + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
+        const auto start = static_cast<intptr_t>(fragment.find("id="));
+        for (const bool containingFolder : {true, false}) {
+            editor->Send(Message::SetSel, 0, static_cast<intptr_t>(name.size() + 1));
+            Require(frame->OpenSelection(containingFolder), "local fragment handled without a desktop handler");
+            TestEditor::RequireSelection(editor, start, static_cast<intptr_t>(fragment.size() - 1),
+                                         "URI punctuation is part of the local anchor");
+        }
+    }
     editor->Send(Message::SetSavePoint);
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
@@ -519,8 +530,6 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
                 "no-op preserves source, caret and history");
     }
     const std::string target = "target.txt\n!";
-    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(target.c_str()));
-    editor->Send(Message::SetSel, 0, 10);
     const auto executable = wxStandardPaths::Get().GetExecutablePath();
 #ifdef __WXMSW__
     const auto moved = executable + ".moved";
@@ -530,6 +539,17 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
     const auto permissions = std::filesystem::status(binary).permissions();
     std::filesystem::permissions(binary, std::filesystem::perms::none);
 #endif
+    // No editor can launch here. Dropping a prefix would turn either
+    // missing path into an attempt to open the real sibling target.txt.
+    const auto missing = [&](const char* name) {
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(name));
+        editor->Send(Message::SelectAll);
+        return frame->OpenSelection();
+    };
+    const bool keptDirectory = missing("absent/target.txt:2:4");
+    const bool keptName = missing("absent target.txt:2");
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(target.c_str()));
+    editor->Send(Message::SetSel, 0, 10);
     const bool launched = frame->OpenSelection();
     const int before = feedback.shown;
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open File, Folder, Link, etc."));
@@ -544,6 +564,7 @@ void NoopAndFailure(EditorFrame* frame, TargetFeedback& feedback) {
     Require(TestEditor::Text(frame) == target && editor->Send(Message::GetModify),
             "failed launch preserves dirty source bytes");
     TestEditor::RequireSelection(editor, 0, 10, "failed launch preserves source selection");
+    Require(keptDirectory && keptName, "missing location targets must not open a different sibling file");
     std::puts("PASS: original no-op shapes and observable launch failure retain a usable source document");
 }
 void OpenChildDocument(EditorFrame* frame, const wxString& path, const std::optional<wxString>& caret) {

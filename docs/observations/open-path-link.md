@@ -11,8 +11,10 @@ A filename containing spaces needs an explicit selection or a hotspot. Leading
 and trailing original punctuation is trimmed; unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
 attribute. Attribute names are case-insensitive and fragment values are
-case-sensitive. The isolated original Windows probe confirms the selected and
-caret-local `#target` cases both select bytes 33–46 of the frozen fixture.
+case-sensitive. After checking for an existing file, a leading `#` keeps the
+fragment local even when its value contains `:` or `@`. The isolated original
+Windows probe confirms the selected and caret-local `#target` cases both
+select bytes 33–46 of the frozen fixture.
 
 The raw filesystem name is checked before interpreting a location suffix. A
 relative name already present in the process working directory keeps that
@@ -25,6 +27,9 @@ ending in a period take precedence over stripping sentence punctuation.
 Existing names and location-suffixed files are resolved before stripping
 punctuation from a possible URI scheme. This preserves selected relative names
 such as `目标, selected file.txt:2:4` instead of truncating them to `file.txt:2:4`.
+
+If a location-suffixed name does not exist, its location colon cannot be used
+to strip a directory or leading words and open a different file.
 
 Windows checks raw candidates with `GetFileAttributesW`, as the original does,
 and uses native `GetFullPathNameW` only after finding an existing target.

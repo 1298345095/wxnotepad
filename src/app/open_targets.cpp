@@ -310,8 +310,16 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         resolved = ResolvePath(target, document_.Path());
     }
     if (!resolved.path) {
+        // A local fragment can contain URI punctuation, including ':' and '@'.
+        if (target.StartsWith("#")) {
+            FindAnchor(*editor_, target);
+            return true;
+        }
         const auto normalized = TrimSchemePrefix(target);
         if (normalized != target) {
+            // A location colon cannot introduce a scheme after discarding
+            // the directory or the first words of a missing file name.
+            if (resolved.location.present && target.find(':') == resolved.location.file.length()) return true;
             target = normalized;
             resolved = ResolvePath(target, document_.Path());
         }
