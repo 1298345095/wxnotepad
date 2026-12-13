@@ -52,6 +52,23 @@ bool FileRequest() {
            decoded->quietCreate && decoded->changeNotify == false && decoded->titleExcerpt == request.titleExcerpt;
 }
 
+bool InvalidTextFields() {
+    WindowRequest request;
+    request.search = StartupSearch{"find"};
+    request.startupId = "id";
+    request.titleExcerpt = "title";
+    const auto packet = WindowRequestProtocol::Encode(request);
+    const auto rejected = [&](const wxString& oldText, const wxString& replacement) {
+        auto changed = packet;
+        return changed.Replace(oldText, replacement) == 1 && !WindowRequestProtocol::Decode(changed);
+    };
+    // A broken path must never turn an open-and-find request into a search
+    // of the receiver's current document. /w== decodes to an invalid UTF-8 byte.
+    return rejected("open\n\n", "open\n!\n") && rejected("open\n\n", "open\n/w==\n") && rejected("ZmluZA==", "ZmluZ") &&
+           rejected("ZmluZA==", "/w==") && rejected("aWQ=", "AA==") && rejected("aWQ=", "!") &&
+           rejected("dGl0bGU=", "dGl0bGU");
+}
+
 bool FilelessSearch() {
     WindowRequest request;
     request.search = StartupSearch{L"\u67e5\u627e\n", true, false, true};
@@ -72,6 +89,10 @@ int main() {
     }
     if (!FileRequest()) {
         std::fputs("File request differs from the existing window protocol\n", stderr);
+        return 1;
+    }
+    if (!InvalidTextFields()) {
+        std::fputs("Invalid text fields changed the meaning of a window request\n", stderr);
         return 1;
     }
     if (!FilelessSearch()) {
