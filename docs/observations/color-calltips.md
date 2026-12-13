@@ -18,8 +18,10 @@ setting. The production regression waits for the actual dwell timer.
 
 The original leaves a color preview open when the mouse departs, text is typed,
 or Off is selected while it is open. Escape and another dwell outside the color
-range close it. Existing `0x` and `0X` replacement positions follow the original,
-including the following delimiter in their replacement range. Acceptance of a
+range close it. For `0x` and `0X`, wxnotepad retains the captured behavior of
+consuming one following ASCII space. The original range extends one byte
+past the digits. wxnotepad preserves all other adjacent text, including tabs,
+punctuation, line breaks and native byte pairs. Acceptance of a
 changed color preserves the alpha byte, expands short forms, and writes six
 digits when alpha is zero.
 
