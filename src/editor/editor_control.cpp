@@ -25,6 +25,10 @@ namespace core = Scintilla::Internal;
 wxDEFINE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
 
 namespace {
+bool UseLineClipboardTag(LineSelectionMode mode) {
+    return (std::to_underlying(mode) & std::to_underlying(LineSelectionMode::VisualStudio)) != 0;
+}
+
 // Like Styles.cpp::ScaleStylePixel, round once and apply the minimum after
 // scaling. MulDiv returns -1 when the result cannot fit in a signed int.
 int ScaleStylePixel(double value, int dpi, intptr_t zoom) {
@@ -302,7 +306,7 @@ void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> langua
 void EditorControl::Copy() {
     // Notepad4.cpp::IDM_EDIT_COPY at 89b8b36; see licenses/Notepad4.txt.
     if (Send(Message::GetSelectionEmpty) && lineSelectionMode_ != LineSelectionMode::None)
-        Send(Message::LineCopy, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+        CopyLine();
     else
         Send(Message::Copy);
 }
@@ -377,10 +381,10 @@ void EditorControl::Cut() {
     }
     // Whole-line cuts bypass WndProc's resource failure handling.
     const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
-    core_->RunNativeOperation([&] { core_->CutLines(column); });
+    core_->RunNativeOperation([&] { core_->CutLines(UseLineClipboardTag(lineSelectionMode_), column); });
 }
 
-void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
+void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
     const auto mode = window_.GetLineSelectionMode();
     auto initial = CommandUndoGroup::Capture(*this);
     // Match Editor::WndProc(LineCut), including its inclusive last line
@@ -394,7 +398,7 @@ void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
         window_.Send(Message::SetSel, end, start);
     else
         SetSelection(start, end);
-    const auto status = PrepareCut((std::to_underlying(mode) & 1) != 0);
+    const auto status = PrepareCut(lineCopy);
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));
@@ -412,12 +416,12 @@ void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
 
 void EditorControl::CopyLine() {
     // Original IDM_EDIT_COPYLINE: the low mode bit controls line-copy metadata.
-    Send(Message::LineCopy, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+    Send(Message::LineCopy, UseLineClipboardTag(lineSelectionMode_));
 }
 
 void EditorControl::CutLine() {
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
-    core_->RunNativeOperation([&] { core_->CutLines(std::nullopt); });
+    Send(Message::LineCut, UseLineClipboardTag(lineSelectionMode_));
 }
 
 void EditorControl::DeleteLine() {
