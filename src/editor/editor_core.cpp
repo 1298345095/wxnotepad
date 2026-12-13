@@ -1137,10 +1137,11 @@ void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const
     EditorClipboard::Write(window_, text);
 }
 
-std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange() const noexcept {
+std::optional<core::SelectionRange> EditorControl::Core::ClipboardLineRange(bool dropAdditional) const noexcept {
     // Match ClearSelection through the last EOL, even when the last selected row is blank.
-    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1 || sel.Empty()) return std::nullopt;
+    if (sel.selType != core::Selection::SelTypes::lines || (sel.Count() != 1 && !dropAdditional)) return std::nullopt;
     const auto& range = sel.RangeMain();
+    if (range.Empty()) return std::nullopt;
     return LineSelectionRange(range.caret, range.anchor, true);
 }
 
@@ -1156,8 +1157,13 @@ bool EditorControl::Core::WriteClipboardSelection(bool lineCopy) const {
     return EditorClipboard::Write(window_, text);
 }
 
-bool EditorControl::Core::ClipboardSelectionProtected() const noexcept {
-    if (const auto lines = ClipboardLineRange()) return RangeContainsProtected(*lines);
+bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode) const noexcept {
+    // ClearSelection filters secondary ranges before deciding whether to remove the final EOL.
+    const bool dropAdditional = !additionalSelectionTyping && mode != Scintilla::MultiPaste::Each;
+    if (const auto lines = ClipboardLineRange(dropAdditional)) {
+        if (RangeContainsProtected(*lines)) return true;
+        if (sel.Count() == 1) return false;
+    }
     return SelectionContainsProtected();
 }
 
@@ -1261,11 +1267,11 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
-    return !pdoc->IsReadOnly() && !ClipboardSelectionProtected() && EditorClipboard::HasText();
+    return !pdoc->IsReadOnly() && !ClipboardSelectionProtected(multiPasteMode) && EditorClipboard::HasText();
 }
 
 bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
-    return clipboardHasText && !pdoc->IsReadOnly() && !ClipboardSelectionProtected();
+    return clipboardHasText && !pdoc->IsReadOnly() && !ClipboardSelectionProtected(multiPasteMode);
 }
 
 void EditorControl::Core::Paste(bool) {
@@ -1298,14 +1304,14 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // boundary; ordinary Paste keeps its existing UTF-8 behavior.
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
-    if (!pdoc->IsReadOnly() && ClipboardSelectionProtected()) return false;
+    if (!pdoc->IsReadOnly() && ClipboardSelectionProtected(multiPasteMode)) return false;
     const auto target = CaptureEditTarget();
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
     // A forced caret Swap clears non-text formats, but a failed read
     // of an advertised text offer must leave it available for retry.
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
-    if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected())) return false;
+    if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
