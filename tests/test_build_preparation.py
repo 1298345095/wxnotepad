@@ -93,6 +93,28 @@ class PreparationTest(unittest.TestCase):
                 self.assertEqual(stamp.read_bytes(), expected)
                 self.assertEqual((staged / "scintilla/fixture.txt").read_bytes(), b"after\n")
 
+    def test_incomplete_prepared_tree_is_rebuilt_despite_matching_stamp(self):
+        staged = BUILD.prepare(self.root, None, self.reference)
+        for name in ("License.txt", "scintilla/fixture.txt"):
+            with self.subTest(name=name):
+                target = staged / name
+                expected = target.read_bytes()
+                target.unlink()
+                self.assertEqual(BUILD.prepare(self.root, None, self.reference), staged)
+                self.assertTrue(target.is_file(), name)
+                self.assertEqual(target.read_bytes(), expected)
+
+    def test_stale_or_extra_sources_do_not_survive_a_cache_hit(self):
+        staged = BUILD.prepare(self.root, None, self.reference)
+        patched = staged / "scintilla/fixture.txt"
+        patched.write_bytes(b"stale\n")
+        BUILD.prepare(self.root, None, self.reference)
+        self.assertEqual(patched.read_bytes(), b"after\n")
+        extra = staged / "scintilla/obsolete.cxx"
+        extra.write_bytes(b"int obsolete;\n")
+        BUILD.prepare(self.root, None, self.reference)
+        self.assertFalse(extra.exists())
+
     def test_patch_conflict_preserves_last_prepared_core(self):
         staged = BUILD.prepare(self.root, None, self.reference)
         stamp = staged / "wxnotepad-source.json"

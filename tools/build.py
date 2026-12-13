@@ -17,10 +17,23 @@ REVISION = "89b8b36e0ee2c23f73be922315f17261ccfbbe1a"
 UPSTREAM = "https://github.com/zufuliu/notepad4.git"
 ROOT = Path(__file__).resolve().parents[1]
 LF_GIT = ("git", "-c", "core.autocrlf=false", "-c", "core.eol=lf")
+SOURCE_STAMP = "wxnotepad-source.json"
 
 
 def run(command, **kwargs):
     subprocess.run([str(item) for item in command], check=True, **kwargs)
+
+
+def source_stamp(directory, record):
+    # CMake globs some sources, so a missing or stray file can silently
+    # change a build even when the archive and patch have not changed.
+    digest = hashlib.sha256()
+    files = (path for path in directory.rglob("*") if path.is_file() and path != directory / SOURCE_STAMP)
+    for path in sorted(files, key=lambda item: item.relative_to(directory).as_posix()):
+        digest.update(path.relative_to(directory).as_posix().encode("utf-8") + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    stamp = {**record, "prepared_sha256": digest.hexdigest()}
+    return (json.dumps(stamp, indent=2) + "\n").encode("utf-8")
 
 
 def prepare(build, source, archive):
@@ -68,9 +81,8 @@ def prepare(build, source, archive):
         "preparation_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     }
     staged = build / "original-core"
-    stamp = staged / "wxnotepad-source.json"
-    stamp_bytes = (json.dumps(record, indent=2) + "\n").encode("utf-8")
-    if stamp.is_file() and stamp.read_bytes() == stamp_bytes:
+    stamp = staged / SOURCE_STAMP
+    if stamp.is_file() and stamp.read_bytes() == source_stamp(staged, record):
         return staged
 
     # Keep the last usable tree in place until the new patch has applied.
@@ -80,7 +92,7 @@ def prepare(build, source, archive):
     try:
         candidate.mkdir()
         extract_and_patch(archive, patch, candidate)
-        (candidate / stamp.name).write_bytes(stamp_bytes)
+        (candidate / stamp.name).write_bytes(source_stamp(candidate, record))
         if staged.exists():
             staged.rename(previous)
         try:
