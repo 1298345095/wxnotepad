@@ -175,6 +175,36 @@ void Compare(EditorControl* editor, const DeleteReference::State& expected, cons
             "native deletion text, all selections, folding and history match original observations");
     }
 }
+void RepeatedColumnDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::UseFixedWidthFont(editor);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "abcX1\n\nx\nabcX2\nTAIL");
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 13 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 13);
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "abc1\n\nx\nabc2\nTAIL" &&
+                    editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin),
+                "clearing a column leaves thin carets spanning two shorter rows");
+        editor->Send(Clear);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "abc\n\nx\nabc\nTAIL",
+                    "Delete at virtual column carets must not insert spaces");
+            Require(editor->Send(GetSelectionEmpty) && editor->Send(GetSelections) == 4 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 10 : 3) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 10),
+                    "each repeated Delete moves the bottom corner with earlier changes");
+        };
+        check();
+        editor->Send(Clear);
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abc1\n\nx\nabc2\nTAIL" && editor->Send(GetSelections) == 4,
+                "Delete beyond the ends of all four rows creates no history");
+        editor->Send(Redo);
+        check();
+    }
+}
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -545,6 +575,7 @@ private:
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             SelectedLineDeletion(frame->Editor());
+            RepeatedColumnDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");
             result_ = 0;
         } catch (const std::exception& error) {
