@@ -7,6 +7,11 @@ The reference is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 
 A selection stops at its first CR, LF or tab. Without a selection, the original
 regular-expression delimiters, hotspot span and Markdown URL extraction apply.
+A comma between the two numbers in `(line,column)` stays inside the token
+when the caret is on either number. Scanning continues past the closing
+parenthesis to preserve literal names such as `log42(2,4).txt`.
+An inline Markdown destination can be a sibling file or a local fragment
+without a slash. A closing parenthesis on a later line cannot extend a URL.
 A filename containing spaces needs an explicit selection or a hotspot. Existing
 filenames and exact local fragments take precedence over trimming leading and
 trailing punctuation. Unrecognized targets are a no-op.

@@ -25,7 +25,15 @@
 
 namespace {
 using Scintilla::Message;
-std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end) {
+std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
+    // A complete Markdown link can point to a sibling filename or a local
+    // fragment without the slash used by the original URL pattern.
+    Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
+    if (caret > start && editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) >= 0) {
+        const auto destination = link.chrgText.cpMax;
+        const auto close = editor.Send(Message::BraceMatch, destination - 1, destination);
+        if (close >= caret && close <= end) return editor.RangeUtf8(destination, close);
+    }
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{};
     // Original Markdown URL: [alt](url), including balanced URL parentheses.
@@ -37,7 +45,8 @@ std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start
         const auto position = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&find));
         if (position < 0) break;
         const auto match = editor.Send(Message::BraceMatch, position, find.chrgText.cpMax);
-        const auto linkEnd = match < 0 ? end : match;
+        // A closing parenthesis on a later line does not extend the URL.
+        const auto linkEnd = match < 0 || match > lineEnd ? end : match;
         if (caret > position && caret <= linkEnd) return editor.RangeUtf8(position + 1, linkEnd);
         searchStart = find.chrgText.cpMax;
     }
@@ -64,7 +73,8 @@ std::string CaretTarget(EditorControl& editor) {
     const auto caret = editor.Send(Message::GetCurrentPos);
     const auto line = editor.Send(Message::LineFromPosition, caret);
     auto start = editor.Send(Message::PositionFromLine, line);
-    auto end = editor.Send(Message::GetLineEndPosition, line);
+    const auto lineEnd = editor.Send(Message::GetLineEndPosition, line);
+    auto end = lineEnd;
     if (start == end) return {};
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
     if (editor.Send(Message::StyleGetHotSpot, style)) {
@@ -99,7 +109,7 @@ std::string CaretTarget(EditorControl& editor) {
                   : editor.Send(Message::PositionBefore, position);
     }
     if (findDelimiter(start)) start = editor.Send(Message::PositionAfter, find.chrgText.cpMin);
-    return MarkdownTarget(editor, caret, start, end);
+    return MarkdownTarget(editor, caret, start, end, lineEnd);
 }
 std::string SelectedTarget(EditorControl& editor) {
     // Adapted from Notepad4 89b8b36 EditGetStringAroundCaret/EditOpenSelection.
