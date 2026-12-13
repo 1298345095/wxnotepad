@@ -401,6 +401,14 @@ std::optional<DocumentBackups::CreatedBackup> DocumentSession::WriteBackup(bool 
 SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecision& decideLoss,
                                    std::optional<SaveFileType> fileType, bool copy, SaveTimeMode timeMode,
                                    DocumentFiles::SaveDisposition disposition) {
+    // Capture the caller's directory before opening a modal confirmation.
+    // Keep literal environment names and links in the document identity.
+    wxFileName path(destination);
+    if (path.IsRelative()) {
+        if (!path.Normalize(wxPATH_NORM_ABSOLUTE) || !path.IsAbsolute())
+            return {SaveStatus::Failed, _("Could not open the destination for writing.")};
+        destination = path.GetFullPath();
+    }
     if (copy) {
         const auto error = DocumentFiles::PrepareSaveCopy(destination);
         if (!error.empty()) return {SaveStatus::Failed, error};
@@ -444,7 +452,7 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     // point alone for Save Copy; optional cleanup above remains in its history.
     if (!copy) CommitSaveState(destination, fileType);
     DiscardBackups();
-    return {SaveStatus::Saved, {}};
+    return {SaveStatus::Saved, {}, std::move(destination)};
 }
 
 void DocumentSession::CommitSaveState(const wxString& destination, std::optional<SaveFileType> fileType) {

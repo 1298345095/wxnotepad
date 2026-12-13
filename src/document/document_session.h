@@ -35,6 +35,7 @@ enum class FileNamePart { BaseName, FileName, FullPath };
 struct SaveResult {
     SaveStatus status;
     wxString error;
+    wxString savedPath{};
 };
 enum class OpenStatus { Opened, Cancelled, Failed };
 namespace DocumentLoad {

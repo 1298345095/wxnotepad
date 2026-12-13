@@ -2128,7 +2128,7 @@ msgstr ""
 msgid "Could not open the containing folder."
 msgstr ""
 
-#: src/document/document_file.cpp
+#: src/document/document_file.cpp src/document/document_session.cpp
 msgid "Could not open the destination for writing."
 msgstr ""
 

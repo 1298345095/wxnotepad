@@ -3,6 +3,8 @@
 #include "editor/editor_control.h"
 #include "file_helpers.h"
 #include <wx/utils.h>
+#include <wx/filefn.h>
+#include <wx/scopeguard.h>
 #include <array>
 #include <cstdio>
 #include <optional>
@@ -58,6 +60,49 @@ struct State {
           undoActions(editor.Send(Message::GetUndoActions)), modified(document.IsModified()) {}
     bool operator==(const State&) const = default;
 };
+
+void RelativeSaveDestinations(EditorControl& editor) {
+    const auto first = TestFiles::TemporaryDirectory("save-origin");
+    const auto second = TestFiles::TemporaryDirectory("save-other");
+    std::filesystem::create_directory(first);
+    std::filesystem::create_directory(second);
+    const auto cwd = wxGetCwd();
+    wxON_BLOCK_EXIT1(wxSetWorkingDirectory, cwd);
+    const auto enter = [](const auto& directory) {
+        Require(wxSetWorkingDirectory(TestFiles::Filename(directory)), "enter owned save directory");
+    };
+    DocumentSession document(editor);
+    document.New();
+    enter(first);
+    Append(editor, "original");
+    Require(document.SaveFirst("relative.txt").status == SaveStatus::Saved, "first save accepts a relative name");
+    enter(second);
+    TestFiles::WriteBytes(second / "relative.txt", "unrelated");
+    Append(editor, "!");
+    const bool retained = document.Save().status == SaveStatus::Saved &&
+                          TestFiles::Bytes(first / "relative.txt") == "original!" &&
+                          TestFiles::Bytes(second / "relative.txt") == "unrelated";
+    const auto changeDirectory = [&] {
+        enter(second);
+        return EncodingLossChoice::Replace;
+    };
+    document.SelectEncoding(EncodingChoice(FileEncoding::Gbk));
+    Append(editor, "😀");
+    enter(first);
+    const auto saved = document.SaveAs("loss.txt", changeDirectory);
+    const bool saveAs =
+        saved.status == SaveStatus::Saved && document.Path() == TestFiles::Filename(first / "loss.txt") &&
+        !std::filesystem::exists(second / "loss.txt") && TestFiles::Bytes(first / "loss.txt") == "original!??";
+    enter(first);
+    const auto copied = document.SaveCopy("copy.txt", changeDirectory);
+    const bool copy = copied.status == SaveStatus::Saved &&
+                      copied.savedPath == TestFiles::Filename(first / "copy.txt") &&
+                      document.Path() == saved.savedPath && !std::filesystem::exists(second / "copy.txt") &&
+                      TestFiles::Bytes(first / "copy.txt") == "original!??";
+    if (!retained || !saveAs || !copy)
+        std::fprintf(stderr, "relative targets: save=%d saveAs=%d copy=%d\n", retained, saveAs, copy);
+    Require(retained && saveAs && copy, "a working directory change must not redirect a save");
+}
 
 void PathlessIntents(EditorControl& editor) {
     DocumentSession document(editor);
@@ -325,6 +370,7 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
                     TestFiles::Bytes(other) == "other",
                 "save edits only to the selected file");
     }
+    RelativeSaveDestinations(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);
     DecisionOrder(editor);

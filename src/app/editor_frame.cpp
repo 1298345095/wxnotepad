@@ -945,9 +945,9 @@ SaveResult EditorFrame::SaveAs() {
 SaveResult EditorFrame::SaveCopy(const std::optional<wxString>& destination, const EncodingLossDecision& decideLoss) {
     const auto result =
         document_.SaveCopy(destination, decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); });
-    if (result.status == SaveStatus::Saved && destination) {
-        lastSaveCopyDirectory_ = wxFileName(*destination).GetPath();
-        fileChangeMonitor_.AcknowledgeCopy(*destination);
+    if (result.status == SaveStatus::Saved) {
+        lastSaveCopyDirectory_ = wxFileName(result.savedPath).GetPath();
+        fileChangeMonitor_.AcknowledgeCopy(result.savedPath);
     }
     return FinishSave(result, SaveAction::Copy);
 }
