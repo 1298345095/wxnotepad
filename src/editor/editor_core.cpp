@@ -258,6 +258,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
 #endif
+        // The pinned CR <-> LF loop retries the same byte forever when both
+        // insertion and deletion are refused. Keep protected selections intact.
+        if (message == Message::ConvertEOLs && pdoc->IsReadOnly()) return 0;
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;

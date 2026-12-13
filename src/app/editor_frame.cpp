@@ -39,6 +39,7 @@
 #include <gdk/gdkx.h>
 #include <X11/Xatom.h>
 #undef None
+#undef Status
 #endif
 #include <wx/msgdlg.h>
 #include <wx/statusbr.h>
@@ -1272,15 +1273,20 @@ EncodingLossChoice EditorFrame::ConfirmEncodingLoss() {
                : EncodingLossChoice::Cancel;
 }
 
+void EditorFrame::ConvertLineEndings(Scintilla::EndOfLine mode) {
+    using enum Scintilla::Message;
+    const auto value = static_cast<uintptr_t>(std::to_underlying(mode));
+    editor_->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+    editor_->Send(ConvertEOLs, value);
+    if (editor_->Send(GetStatus) == std::to_underlying(Scintilla::Status::Ok)) editor_->Send(SetEOLMode, value);
+}
+
 void EditorFrame::ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo) {
     const auto current = static_cast<Scintilla::EndOfLine>(editor_->Send(Scintilla::Message::GetEOLMode));
     LineEndingConversionDialog dialog(this, counts, current, warnLineEndings_, defaultNo);
     const auto choice = dialog.Choose();
     warnLineEndings_ = choice.warn;
-    if (choice.convert) {
-        editor_->Send(Scintilla::Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(choice.mode)));
-        editor_->Send(Scintilla::Message::ConvertEOLs, static_cast<uintptr_t>(std::to_underlying(choice.mode)));
-    }
+    if (choice.convert) ConvertLineEndings(choice.mode);
 }
 
 void EditorFrame::ApplyFontProfile(const FontSettings& fonts) {

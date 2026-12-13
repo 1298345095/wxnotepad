@@ -1,4 +1,5 @@
 #include "syntax_menu_helpers.h"
+#include "app/window_request.h"
 #include "diagnostics/print.h"
 #include "status_helpers.h"
 #include <print>
@@ -49,6 +50,31 @@ void Enter(EditorControl* editor) {
 #endif
     wxYield();
 }
+void ReadOnlyConversions(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    for (const auto mode : {Cr, Lf}) {
+        const char* source = mode == Cr ? "one\ntwo" : "one\rtwo";
+        Load(editor, source);
+        editor->Send(SetEOLMode, std::to_underlying(CrLf));
+        editor->Send(SetSel, 0, 2);
+        editor->Send(AddSelection, 7, 5);
+        editor->Send(SetReadOnly, 1);
+        if (mode == Cr) {
+            Convert(frame, "CR");
+        } else {
+            WindowRequest request;
+            request.eol = mode;
+            frame->ApplyStartupFormat(request);
+        }
+        Require(editor->Send(GetReadOnly) && editor->Send(GetSelections) == 2 && !editor->Send(CanUndo) &&
+                    NativeSearch::Text(editor) == source && editor->Send(GetEOLMode) == std::to_underlying(mode),
+                "protected CR/LF conversion changes only the preferred insertion mode");
+        editor->Send(SetReadOnly, 0);
+    }
+}
+
 void History(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -268,6 +294,7 @@ public:
                             "native Enter must insert each chosen line ending");
                     std::println("PASS: native {} conversion, insertion mode and status", mode.label);
                 }
+                ReadOnlyConversions(frame);
                 History(frame);
                 FoldedSelection(frame);
                 Files(frame, directory);

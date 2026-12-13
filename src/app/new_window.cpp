@@ -137,11 +137,7 @@ void EditorFrame::ApplyStartupFormat(const WindowRequest& request) {
     // Pinned startup/WM_COPYDATA passes flagSetEncoding as EditSetNewEncoding's
     // bNoUI argument; manual menu selection retains its confirmation callback.
     if (request.currentEncoding) document_.SelectEncoding(*request.currentEncoding);
-    if (request.eol) {
-        const auto mode = static_cast<uintptr_t>(std::to_underlying(*request.eol));
-        editor_->Send(Scintilla::Message::ConvertEOLs, mode);
-        editor_->Send(Scintilla::Message::SetEOLMode, mode);
-    }
+    if (request.eol) ConvertLineEndings(*request.eol);
     UpdateDocumentState();
     UpdateWindowUI(wxUPDATE_UI_RECURSE);
 }

@@ -1,4 +1,5 @@
 #include "completion_allocation_fault.h"
+#include "app/window_request.h"
 #include "native_completion_helpers.h"
 #include "native_transform_helpers.h"
 #include "search/search_session.h"
@@ -544,6 +545,34 @@ void CheckNativeDocumentInsertion(EditorFrame* frame) {
     Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
 }
 
+void CheckRejectedLineEndings(EditorFrame* frame) {
+    using enum Scintilla::EndOfLine;
+    auto* editor = frame->Editor();
+    std::string original = "first\nsecond\n";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const bool startup : {false, true}) {
+        EditorCoreObservation::SetNativeText(*editor, original, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetEOLMode, std::to_underlying(Lf));
+        const auto command = frame->GetMenuBar()->FindMenuItem("File", "Windows (CR+LF)");
+        Require(command != wxNOT_FOUND, "find the CRLF menu command");
+        WindowRequest request;
+        request.eol = CrLf;
+        RejectAllocation(editor, raw.size() + 1, [&] {
+            if (startup)
+                frame->ApplyStartupFormat(request);
+            else
+                NativeSearch::Command(frame, command);
+        });
+        if (editor->Send(GetEOLMode) != std::to_underlying(Lf) || TestEditor::Text(editor) != original ||
+            editor->Send(GetModify) || editor->Send(CanUndo) || *editor->RawNativeBytes() != raw)
+            retained = false;
+    }
+    Require(retained, "a rejected menu or startup conversion must not change the line ending preference");
+}
+
 void CheckRejectedSaveCleanup(EditorFrame* frame) {
     const auto path = TestFiles::TemporaryDirectory("failed-cleanup.txt");
     const auto destination = TestFiles::Filename(path);
@@ -597,6 +626,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);
                 CheckRejectedDocumentChanges(frame);
                 CheckNativeDocumentInsertion(frame);

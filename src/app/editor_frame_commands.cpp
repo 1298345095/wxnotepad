@@ -534,8 +534,7 @@ void EditorFrame::AppendLineEndingCommands(wxMenu* edit) {
         Bind(
             wxEVT_MENU,
             [this, mode](wxCommandEvent&) {
-                editor_->Send(Scintilla::Message::ConvertEOLs, static_cast<uintptr_t>(std::to_underlying(mode)));
-                editor_->Send(Scintilla::Message::SetEOLMode, static_cast<uintptr_t>(std::to_underlying(mode)));
+                ConvertLineEndings(mode);
                 UpdateDocumentState();
                 UpdateWindowUI(wxUPDATE_UI_RECURSE);
             },

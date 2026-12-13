@@ -373,6 +373,7 @@ private:
     OpenResult Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding, bool preserveReadOnly);
     bool CanDiscardUntitledWhitespace() const;
     EncodingLossChoice ConfirmEncodingLoss();
+    void ConvertLineEndings(Scintilla::EndOfLine mode);
     void ConfirmLineEndingConversion(const LineEndingCounts& counts, bool defaultNo);
     bool SaveSettings(bool explicitSave);
 };
