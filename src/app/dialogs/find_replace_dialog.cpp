@@ -466,7 +466,7 @@ void FindReplaceDialog::UpdateButtons() {
 }
 
 void FindReplaceDialog::SaveFindText() {
-    search_.SaveSelectionAsFindText(true);
+    if (!search_.SaveSelectionAsFindText(true)) return;
     query_->ChangeValue(search_.Request().query);
     regularExpression_->SetValue(false);
     dotAll_->SetValue(false);
