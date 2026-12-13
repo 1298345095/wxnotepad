@@ -25,15 +25,29 @@
 
 namespace {
 using Scintilla::Message;
-std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
-    // A complete Markdown link can point to a sibling filename or a local
-    // fragment without the slash used by the original URL pattern.
+std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
+                                                     intptr_t end) {
+    // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
-    if (caret > start && editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) >= 0) {
-        const auto destination = link.chrgText.cpMax;
-        const auto close = editor.Send(Message::BraceMatch, destination - 1, destination);
-        if (close >= caret && close <= end) return editor.RangeUtf8(destination, close);
-    }
+    if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
+    const auto destination = link.chrgText.cpMax;
+    const auto close = editor.Send(Message::BraceMatch, destination - 1, destination);
+    if (close < caret || close > end || editor.Send(Message::GetCharAt, destination) == '<') return {};
+    // A space or tab separates the optional title from an unquoted destination.
+    Scintilla::TextToFindFull space{{destination, close}, "[ \t]", 0, {0, 0}};
+    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
+    const auto separator = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&space));
+    if (separator < 0) return editor.RangeUtf8(destination, close);
+    if (caret > separator) return {};
+    auto title = separator;
+    while (title < close &&
+           (editor.Send(Message::GetCharAt, title) == ' ' || editor.Send(Message::GetCharAt, title) == '\t'))
+        ++title;
+    const auto ch = editor.Send(Message::GetCharAt, title);
+    if (title != close && ch != '"' && ch != '\'' && ch != '(') return {};
+    return editor.RangeUtf8(destination, separator);
+}
+std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{};
     // Original Markdown URL: [alt](url), including balanced URL parentheses.
@@ -87,6 +101,7 @@ std::string CaretTarget(EditorControl& editor) {
             ++end;
         return editor.RangeUtf8(start, end);
     }
+    if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return std::move(*target);
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
     Scintilla::TextToFindFull find{{caret, end}, "[\\s'`\"<>|*,;]", 0, {0, 0}};
     const auto findDelimiter = [&](intptr_t limit) {
