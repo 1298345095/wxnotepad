@@ -242,6 +242,29 @@ void SavedBytes(EditorFrame* frame) {
                                          "Undo and Save restore original encoded bytes",
                                          "Redo and Save restore incremented encoded bytes"});
     }
+#ifdef __WXMSW__
+    const auto native = directory / "native.txt";
+    TestFiles::OpenEmptyAnsi(frame, native, FileEncoding::Gbk);
+    Reset(editor, "7中", 0, 4);
+    Require(editor->ModifyNumber(false) && TestEditor::Text(editor) == "006",
+            "an ignored GBK suffix contributes two bytes to the decimal width");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "7中" && !editor->Send(GetModify), "Undo restores the GBK source");
+    TestFiles::OpenEmptyAnsi(frame, native, FileEncoding::Windows1252);
+    std::string input = "1";
+    for (int i = 0; i < 30; ++i)
+        input += "é";
+    Reset(editor, input, input.size(), 0);
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == std::string(30, '0') + "2",
+            "31 CP1252 bytes are still eligible even when the UTF-8 selection exceeds the buffer");
+    TestEditor::RequireSelection(editor, 31, 0, "native width determines the reversed output selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == input && !editor->Send(GetModify), "Undo restores the complete native suffix");
+    input += "é";
+    Reset(editor, input, 0, input.size());
+    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+            "32 CP1252 bytes still exceed the original input limit");
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: all delivered encoding kinds retain exact saved bytes and mixed EOLs through Undo/Redo");
 }
