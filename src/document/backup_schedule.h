@@ -1,5 +1,6 @@
 #pragma once
 
+#include "document/document_file.h"
 #include "settings/auto_save_options.h"
 #include <wx/timer.h>
 #include <functional>
@@ -20,10 +21,14 @@ public:
     void Reset(Retention retention);
 
 private:
+    struct ManagedBackup {
+        wxString path;
+        DocumentFiles::FileVersion version;
+    };
     void Notify() override { Save(true); }
     void UpdateTimer(bool restart);
     void StopAndRelease(Retention retention);
-    void RemoveManagedFile(const wxString& path) const;
+    void RemoveManagedFile(const ManagedBackup& backup) const;
 
     EditorControl& editor_;
     AutoSaveOptions options_;
@@ -31,5 +36,5 @@ private:
     uint64_t observedRevision_ = 0;
     std::optional<uint64_t> lastBackupRevision_;
     bool lastBackupManaged_ = false;
-    std::vector<wxString> managedPaths_;
+    std::vector<ManagedBackup> managedBackups_;
 };

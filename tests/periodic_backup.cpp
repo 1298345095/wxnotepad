@@ -183,6 +183,35 @@ void Rotation(EditorFrame& frame, const fs::path& root) {
     Require(Backups(folder).size() == 1 && TestFiles::Bytes(Backups(folder).front()) == expected,
             "ordinary Save deletes managed entries while preserving manual Save Backup");
 }
+void ReusedBackupPaths(EditorFrame& frame, const fs::path& root) {
+    const auto folder = root / "reused";
+    fs::create_directories(folder);
+    const auto source = folder / "source.txt";
+    TestFiles::WriteBytes(source, "seed");
+    Require(frame.Open(TestFiles::Filename(source)).status == OpenStatus::Opened, "open backup reuse fixture");
+    TestEditor::Append(&frame, "1");
+    Wait([&] { return Backups(folder).size() == 1; }, "first managed backup exists");
+    const auto modified = Backups(folder).front();
+    TestFiles::WriteBytes(modified, "edited independently");
+    TestEditor::Append(&frame, "2");
+    Wait([&] { return Backups(folder).size() == 2; }, "second managed backup exists");
+    const auto replaced = Backups(folder).back();
+    const auto time = fs::last_write_time(replaced);
+    fs::rename(replaced, folder / "moved.txt");
+    TestFiles::WriteBytes(replaced, "other!");
+    fs::last_write_time(replaced, time);
+    TestEditor::Append(&frame, "3");
+    Wait([&] { return Backups(folder).size() == 3; }, "third managed backup exists");
+    const auto destination = Backups(folder).back();
+    TestEditor::Append(&frame, "4");
+    Require(frame.SaveAs(TestFiles::Filename(destination)).status == SaveStatus::Saved && fs::exists(destination) &&
+                TestFiles::Bytes(destination) == "seed1234" && !frame.DocumentIsModified(),
+            "Save As to a managed backup retains the newly saved document");
+    Require(fs::exists(modified) && TestFiles::Bytes(modified) == "edited independently" && fs::exists(replaced) &&
+                TestFiles::Bytes(replaced) == "other!",
+            "cleanup preserves changed backups and same-size replacements with restored timestamps");
+}
+
 void SetOptions(EditorFrame& frame, bool enabled, bool retained, const char* seconds = "0.125") {
     Settings(frame, [enabled, retained, seconds](wxDialog* dialog) {
         auto* periodic = Check(dialog, "Periodic backup");
@@ -544,6 +573,7 @@ public:
                 InitialSettings(*frame, *store_, ini);
                 RealPeriodicTimer(*frame, ini.parent_path());
                 Rotation(*frame, ini.parent_path());
+                ReusedBackupPaths(*frame, ini.parent_path());
                 IntervalReset(*frame, ini.parent_path());
                 RetentionAndBoundaries(*frame, *store_, ini.parent_path());
                 Lifecycle(*frame, ini.parent_path());

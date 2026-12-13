@@ -36,20 +36,21 @@ void BackupSchedule::DocumentChanged() {
     UpdateTimer(false);
 }
 
-void BackupSchedule::RemoveManagedFile(const wxString& path) const {
+void BackupSchedule::RemoveManagedFile(const ManagedBackup& backup) const {
     if (options_.flags & AutoSaveOption::ManuallyDelete) return;
     const wxLogNull quiet;
-    wxRemoveFile(path);
+    // Save As, Save Copy or another writer can reuse the managed name.
+    if (DocumentFiles::ReadVersion(backup.path) == backup.version) wxRemoveFile(backup.path);
 }
 
 void BackupSchedule::StopAndRelease(Retention retention) {
     Stop();
     if (retention == Retention::CleanManaged && !(options_.flags & AutoSaveOption::ManuallyDelete)) {
-        for (const auto& path : managedPaths_)
-            RemoveManagedFile(path);
+        for (const auto& backup : managedBackups_)
+            RemoveManagedFile(backup);
         if (lastBackupManaged_) lastBackupRevision_.reset();
     }
-    managedPaths_.clear();
+    managedBackups_.clear();
     lastBackupManaged_ = false;
 }
 
@@ -67,9 +68,11 @@ void BackupSchedule::Save(bool automatic) {
     lastBackupRevision_ = revision;
     lastBackupManaged_ = automatic;
     if (!automatic) return; // Manual backups are never rotated or removed.
-    if (managedPaths_.size() == AutoSaveOption::MaximumManagedBackups) {
-        RemoveManagedFile(managedPaths_.front());
-        managedPaths_.erase(managedPaths_.begin());
+    const auto version = DocumentFiles::ReadVersion(path);
+    if (!version || !version->exists) return;
+    if (managedBackups_.size() == AutoSaveOption::MaximumManagedBackups) {
+        RemoveManagedFile(managedBackups_.front());
+        managedBackups_.erase(managedBackups_.begin());
     }
-    managedPaths_.push_back(path);
+    managedBackups_.push_back({path, *version});
 }
