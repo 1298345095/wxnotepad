@@ -1,10 +1,23 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <wx/string.h>
 
 namespace DocumentFiles {
+struct FileVersion {
+    bool exists = false;
+    uintmax_t device = 0;
+    uintmax_t file = 0;
+    uint64_t lastWrite = 0;
+    uintmax_t size = 0;
+    bool operator==(const FileVersion&) const = default;
+};
+// A missing destination is distinct from a failed metadata query.
+std::optional<FileVersion> ReadVersion(const wxString& path);
+
 struct ReadOnlyState {
     bool readOnly = false;
     bool flag = false;

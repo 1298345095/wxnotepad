@@ -124,6 +124,27 @@ void ChangedDuringLossDecision(EditorFrame* frame) {
     Require(frame->Open(TestFiles::Filename(path), FileEncoding::Windows1252).status == OpenStatus::Opened,
             "loss decision fixture opens");
     TestEditor::Append(frame, "中");
+    const auto other = TestFiles::TemporaryDirectory("western-appeared-during-save.txt");
+    const auto appeared = frame->SaveAs(TestFiles::Filename(other), [&] {
+        TestFiles::WriteBytes(other, "created elsewhere");
+        return EncodingLossChoice::Replace;
+    });
+    Require(appeared.status == SaveStatus::Failed && TestFiles::Bytes(other) == "created elsewhere" &&
+                frame->DocumentPath() == TestFiles::Filename(path) && frame->DocumentIsModified(),
+            "Save As cannot overwrite a file created while the loss warning was open");
+    const auto previous = TestFiles::TemporaryDirectory("western-previous.txt");
+    const auto replaced = frame->Save([&] {
+        const auto modified = std::filesystem::last_write_time(path);
+        std::filesystem::rename(path, previous);
+        TestFiles::WriteBytes(path, "peer");
+        std::filesystem::last_write_time(path, modified);
+        return EncodingLossChoice::Replace;
+    });
+    Require(replaced.status == SaveStatus::Failed && TestFiles::Bytes(path) == "peer" &&
+                TestFiles::Bytes(previous) == "seed" && frame->DocumentIsModified() &&
+                TestEditor::Text(frame) == "seed中",
+            "Save detects a replacement with the same byte count and modification time");
+    TestFiles::WriteBytes(path, "seed");
     const auto edited = frame->Save([frame] {
         TestEditor::Append(frame, "!");
         return EncodingLossChoice::Replace;

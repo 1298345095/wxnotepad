@@ -370,9 +370,11 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
     if (encoded->loss) {
         const auto revision = editor_.DocumentRevision();
         const auto source = path_;
+        const auto target = DocumentFiles::ReadVersion(destination);
         if (!decideLoss || decideLoss() != EncodingLossChoice::Replace) return {SaveStatus::Cancelled, {}};
-        // The modal decision can edit, replace or rename the live document.
-        if (revision != editor_.DocumentRevision() || encoding != CurrentEncoding() || source != path_)
+        // The modal decision can change the live document or give another writer time to replace the target.
+        if (revision != editor_.DocumentRevision() || encoding != CurrentEncoding() || source != path_ || !target ||
+            target != DocumentFiles::ReadVersion(destination))
             return {SaveStatus::Failed, _("The document changed during save confirmation. Please save again.")};
     }
     const auto error = transaction.Commit(destination, encoded->bytes);
