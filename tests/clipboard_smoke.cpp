@@ -2723,21 +2723,43 @@ void CheckProtectedClipboardRanges(EditorControl* editor) {
             retained = false;
         }
     }
-    for (const bool paste : {false, true}) {
+    const auto mode = editor->Send(GetMultiPaste);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto checkLine = [&](bool paste, bool secondary) {
         TestEditor::ResetStream(editor, "one\r\ntwo", 1, 1, Scintilla::EndOfLine::CrLf);
+        if (secondary) {
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 0);
+            editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+            editor->Send(AddSelection, 6, 6);
+            editor->Send(SetMainSelection, 0);
+        }
         editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        const auto count = secondary ? 2 : 1;
+        Require(editor->Send(GetSelections) == count, "expected line selection count before filtering");
         OfferWithReleaseCallback();
         protect(4, 1);
         const bool canPaste = editor->CanPasteText(true) || editor->Send(CanPaste);
         editor->Send(paste ? Paste : Cut);
         if (canPaste || Text(editor) != "one\r\ntwo" || editor->Send(GetModify) || editor->Send(CanUndo) ||
-            EditorClipboard::ReadPlainText(*editor) != "offer") {
-            std::println(stderr, "Line selection {} ignored protected LF: {}", paste ? "Paste" : "Cut", Text(editor));
+            editor->Send(GetSelections) != count || EditorClipboard::ReadPlainText(*editor) != "offer") {
+            std::println(stderr, "Line selection {} ignored protected LF with {} ranges: {}", paste ? "Paste" : "Cut",
+                         count, Text(editor));
             retained = false;
         }
+    };
+    for (const bool secondary : {false, true}) {
+        checkLine(false, secondary);
+        checkLine(true, secondary);
     }
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    Require(editor->CanPasteText(true) && editor->Send(CanPaste), "paste into both ranges leaves the LF outside them");
+    editor->Send(Paste);
+    Require(Text(editor) == "offer\r\ntofferwo", "paste into each range retains the protected CRLF");
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
     TestEditor::ResetStream(editor, "one two", 0, 3);
-    const auto mode = editor->Send(GetMultiPaste);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
     auto callback = std::make_shared<std::function<void()>>();
     {
