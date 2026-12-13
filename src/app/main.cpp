@@ -8,6 +8,7 @@
 #include <utility>
 #include "app/localization.h"
 #include "editor/editor_control.h"
+#include "document/document_file.h"
 #include "editor/title_excerpt.h"
 #include "editor/go_to_location.h"
 #include "app/process_observer.h"
@@ -487,9 +488,9 @@ public:
         desktopStartupId_.clear();
         waylandActivationToken_.clear();
         if (!options.request.startup.empty()) {
-            wxFileName path(options.request.startup);
-            path.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
-            options.request.startup = path.GetFullPath();
+            const auto path = DocumentFiles::AbsoluteDocumentPath(options.request.startup);
+            if (path.empty()) return false;
+            options.request.startup = path;
         }
         if (!options.schemeName.empty())
             options.request.scheme = StartupScheme(options.schemeName, settings_->values.schemeExtensions);

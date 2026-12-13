@@ -403,12 +403,17 @@ SaveResult DocumentSession::SaveTo(wxString destination, const EncodingLossDecis
                                    DocumentFiles::SaveDisposition disposition) {
     // Capture the caller's directory before opening a modal confirmation.
     // Keep literal environment names and links in the document identity.
+#ifdef __WXMSW__
     wxFileName path(destination);
     if (path.IsRelative()) {
         if (!path.Normalize(wxPATH_NORM_ABSOLUTE) || !path.IsAbsolute())
             return {SaveStatus::Failed, _("Could not open the destination for writing.")};
         destination = path.GetFullPath();
     }
+#else
+    destination = DocumentFiles::AbsoluteDocumentPath(destination);
+    if (destination.empty()) return {SaveStatus::Failed, _("Could not open the destination for writing.")};
+#endif
     if (copy) {
         const auto error = DocumentFiles::PrepareSaveCopy(destination);
         if (!error.empty()) return {SaveStatus::Failed, error};
@@ -531,8 +536,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     // FileLoad sets Current before reading; a failed same-path load keeps it
     // pending even if F10 is subsequently released before opening another file.
     pendingReadOnly_ |= keepReadOnly;
-    wxFileName loadPath(*plan.source);
-    loadPath.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
+    const wxFileName loadPath(DocumentFiles::AbsoluteDocumentPath(*plan.source));
     wxLogNull quiet;
     const auto sourceGuard = ProtectLoadSource(loadPath.GetFullPath());
     const auto readDocument = [&] {

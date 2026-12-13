@@ -59,6 +59,33 @@ std::optional<FileTimes> ReadFileTimes(const wxString& path) {
 
 } // namespace
 
+wxString DocumentFiles::AbsoluteDocumentPath(const wxString& path) {
+#ifdef __WXMSW__
+    wxFileName name(path);
+    name.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_LONG | wxPATH_NORM_SHORTCUT);
+    return name.GetFullPath();
+#else
+    std::error_code error;
+    auto absolute = std::filesystem::absolute(std::filesystem::path(path.utf8_string()), error);
+    if (error) return {};
+    // POSIX resolves directory links before "..". Resolve only through the
+    // last parent traversal so that later links retain their original names.
+    const auto& name = absolute.native();
+    constexpr std::string_view traversal = "/..";
+    const auto parent = name.ends_with(traversal) ? name.size() - traversal.size() : name.rfind("/../");
+    if (parent != std::string::npos) {
+        const auto end = parent + traversal.size();
+        const auto prefix = std::filesystem::canonical(name.substr(0, end), error);
+        // Preserve invalid paths for the normal open/create error handling.
+        // Lexically erasing a missing directory could select a different file.
+        if (error) return wxString::FromUTF8(name);
+        if (end == name.size()) return wxString::FromUTF8(prefix.native());
+        absolute = prefix / std::filesystem::path(name.substr(end)).relative_path();
+    }
+    return wxString::FromUTF8(absolute.lexically_normal().native());
+#endif
+}
+
 std::optional<wxString> DocumentFiles::ResolveSaveDestination(const wxString& destination) {
 #ifdef __WXMSW__
     const auto attributes = GetFileAttributesW(destination.wc_str());
@@ -72,7 +99,9 @@ std::optional<wxString> DocumentFiles::ResolveSaveDestination(const wxString& de
     if (error) return std::nullopt;
     constexpr unsigned MaximumLinkTraversals = 40;
     for (unsigned links = 0; links <= MaximumLinkTraversals; ++links) {
-        const auto parent = std::filesystem::weakly_canonical(target.parent_path(), error);
+        // A missing parent cannot host a safe-write sibling. In particular,
+        // weakly_canonical would erase a missing component followed by "..".
+        const auto parent = std::filesystem::canonical(target.parent_path(), error);
         if (error) return std::nullopt;
         target = parent / target.filename();
         const auto status = std::filesystem::symlink_status(target, error);

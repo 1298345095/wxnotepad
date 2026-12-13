@@ -61,6 +61,40 @@ struct State {
     bool operator==(const State&) const = default;
 };
 
+#ifndef __WXMSW__
+void ParentAfterLink(EditorControl& editor) {
+    TestFiles::TemporaryRoot root;
+    const auto directory = root.Path() / "real";
+    const auto entry = root.Path() / "alias";
+    std::filesystem::create_directories(directory / "child");
+    std::filesystem::create_directory_symlink(directory / "child", entry);
+    const auto selected = directory / "same.txt";
+    const auto unrelated = root.Path() / "same.txt";
+    const auto throughLink = TestFiles::Filename(entry / ".." / "same.txt");
+    TestFiles::WriteBytes(selected, "selected");
+    TestFiles::WriteBytes(unrelated, "unrelated");
+    DocumentSession document(editor);
+    const bool opened =
+        document.Load(DocumentLoad::Open{throughLink}).status == OpenStatus::Opened && Text(editor) == "selected";
+    Append(editor, "!");
+    const bool saved = document.Save().status == SaveStatus::Saved && TestFiles::Bytes(selected) == "selected!" &&
+                       TestFiles::Bytes(unrelated) == "unrelated";
+    const bool reloaded =
+        document.Load(DocumentLoad::Reload{}).status == OpenStatus::Opened && Text(editor) == "selected!";
+    const auto doubled = TestFiles::Filename(entry) + "/..//same.txt";
+    Require(DocumentFiles::AbsoluteDocumentPath(doubled) == TestFiles::Filename(selected),
+            "repeated separators after a parent traversal retain its directory");
+    TestFiles::WriteBytes(unrelated, "unrelated");
+    const auto missing = TestFiles::Filename(root.Path() / "missing" / ".." / "same.txt");
+    const bool rejected =
+        document.SaveAs(missing).status == SaveStatus::Failed && TestFiles::Bytes(unrelated) == "unrelated";
+    if (!opened || !saved || !reloaded || !rejected)
+        std::fprintf(stderr, "parent traversal: open=%d save=%d reload=%d rejected=%d\n", opened, saved, reloaded,
+                     rejected);
+    Require(opened && saved && reloaded && rejected, "resolve a parent only after traversing the preceding directory");
+}
+#endif
+
 void RelativeSaveDestinations(EditorControl& editor) {
     const auto first = TestFiles::TemporaryDirectory("save-origin");
     const auto second = TestFiles::TemporaryDirectory("save-other");
@@ -371,6 +405,9 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
                     TestFiles::Bytes(other) == "other",
                 "save edits only to the selected file");
     }
+#ifndef __WXMSW__
+    ParentAfterLink(editor);
+#endif
     RelativeSaveDestinations(editor);
     PathlessIntents(editor);
     SourceIdentity(editor);

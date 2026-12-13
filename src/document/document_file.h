@@ -41,6 +41,8 @@ std::optional<WriteTimeUpdate> UpdateWriteTime(const wxString& path);
 // Save Copy deliberately creates its destination before cleanup or an encoding
 // decision. A cancelled copy leaves a new empty file and retains existing bytes.
 wxString PrepareSaveCopy(const wxString& destination);
+// Anchor a literal document name before loading or forwarding it to another process.
+wxString AbsoluteDocumentPath(const wxString& path);
 // Resolve the directory entry used by a save, including a final symbolic link.
 std::optional<wxString> ResolveSaveDestination(const wxString& destination);
 
