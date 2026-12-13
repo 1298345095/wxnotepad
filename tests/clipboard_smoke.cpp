@@ -2252,15 +2252,22 @@ void UnchangedToolbarClipboard(EditorFrame* frame) {
 // Render an owned offer on demand inside the platform clipboard read.
 class DeferredText final : public wxTextDataObject {
 public:
-    explicit DeferredText(std::shared_ptr<std::function<void()>> callback)
-        : wxTextDataObject("offer"), callback_(std::move(callback)) {}
+    explicit DeferredText(std::shared_ptr<std::function<void()>> callback, bool onRelease = false)
+        : wxTextDataObject("offer"), callback_(std::move(callback)), onRelease_(onRelease) {}
+    ~DeferredText() override {
+        if (onRelease_) Dispatch();
+    }
     wxString GetText() const override {
-        if (auto render = std::exchange(*callback_, {})) render();
+        if (!onRelease_) Dispatch();
         return wxTextDataObject::GetText();
     }
 
 private:
+    void Dispatch() const {
+        if (auto callback = std::exchange(*callback_, {})) callback();
+    }
     std::shared_ptr<std::function<void()>> callback_;
+    bool onRelease_;
 };
 
 void CheckDeferredReads(EditorControl* editor) {
@@ -2299,6 +2306,39 @@ void CheckDeferredReads(EditorControl* editor) {
         }
     }
     Require(retained, "clipboard reads cannot replace a new document or selection");
+}
+
+void CheckClipboardRelease(EditorControl* editor) {
+    using enum Scintilla::Message;
+    bool retained = true;
+    for (const bool swap : {false, true}) {
+        TestEditor::ResetStream(editor, "one two", 0, 3);
+        auto callback = std::make_shared<std::function<void()>>();
+        {
+            wxClipboardLocker lock;
+            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, true)),
+                    "publish an owned offer with an ownership-loss callback");
+        }
+        bool released = false;
+        *callback = [&] {
+            released = true;
+            editor->Send(SetSel, 4, 7);
+        };
+        if (swap)
+            editor->SwapClipboard();
+        else
+            editor->Send(Cut);
+        *callback = {};
+        Require(released, "the previous offer was released during clipboard publication");
+        Require(EditorClipboard::ReadPlainText(*editor) == "one", "the clipboard received the original selection");
+        if (Text(editor) != "one two" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetAnchor) != 4 || editor->Send(GetCurrentPos) != 7) {
+            std::println(stderr, "{} edited the new selection on clipboard release: {}", swap ? "Swap" : "Cut",
+                         Text(editor));
+            retained = false;
+        }
+    }
+    Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
 }
 
 void ClipboardRoundtrip(EditorFrame* frame, EditorControl* editor, Peer& peer) {
@@ -2700,6 +2740,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
         } else {
             ClipboardRoundtrip(frame, editor, peer);
             CheckDeferredReads(editor);
+            CheckClipboardRelease(editor);
         }
     }
 }

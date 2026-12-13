@@ -914,21 +914,45 @@ void EditorControl::Core::CopyToClipboard(const core::SelectionText& text) const
     EditorClipboard::Write(window_, text);
 }
 
-void EditorControl::Core::Cut(bool, bool lineCopy) {
+bool EditorControl::Core::PrepareCut(bool lineCopy) {
     pdoc->CheckReadOnly();
-    if (pdoc->IsReadOnly() || SelectionContainsProtected()) return;
-    if (sel.Empty() && !lineCopy) {
-        // Original Cut skips Copy on an empty stream but still filters carets.
-        ClearSelection();
-        return;
-    }
+    if (pdoc->IsReadOnly() || SelectionContainsProtected()) return false;
+    // Original Cut skips Copy on an empty stream but still filters carets.
+    if (sel.Empty() && !lineCopy) return true;
+    const auto target = CaptureEditTarget();
     core::SelectionText text;
     if (lineCopy)
         text.Copy(RangeText(sel.RangeMain().Start().Position(), sel.RangeMain().End().Position()), pdoc->dbcsCodePage,
                   false, true);
     else
         CopySelectionRange(text);
-    if (EditorClipboard::Write(window_, text)) ClearSelection();
+    // Releasing the previous offer can synchronously change the editor.
+    return EditorClipboard::Write(window_, text) && IsCurrent(target) && !pdoc->IsReadOnly() &&
+           !SelectionContainsProtected();
+}
+
+void EditorControl::Core::Cut(bool, bool lineCopy) {
+    if (PrepareCut(lineCopy)) ClearSelection();
+}
+
+void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
+    // Publish before starting the undo group so a nested edit cannot become
+    // part of the swap. A protected Swap still repairs the original selection.
+    const bool readOnly = pdoc->IsReadOnly();
+    if (!readOnly && !PrepareCut(false)) return;
+    // Rectangular endpoints span all rows, including when the main
+    // selection is only the last row.
+    auto caret = window_.Send(Message::GetCurrentPos);
+    auto anchor = window_.Send(Message::GetAnchor);
+    const core::UndoGroup group(pdoc);
+    if (!readOnly) ClearSelection();
+    SetLastXChosen();
+    window_.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
+    if (caret > anchor)
+        caret = anchor + replacementLength;
+    else
+        anchor = caret + replacementLength;
+    window_.Send(Message::SetSel, anchor, caret);
 }
 
 bool EditorControl::Core::CanPaste() const noexcept {
