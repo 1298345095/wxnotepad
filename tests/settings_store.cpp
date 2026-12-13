@@ -304,6 +304,29 @@ void CheckLiteralPaths() {
     Require(RecentFiles::ExpandPath(linked) == selected &&
                 RecentFiles::ExpandPath(RecentFiles::PortablePath(linked, true, false)) == selected,
             "a recent file with a linked parent keeps the filesystem target when loaded and stored");
+    const auto linkedFile = TestFiles::Filename(root / "alias" / ".." / "item\nname.txt");
+    const auto linkedDirectory = TestFiles::Filename(root / "alias" / ".." / "$HOME");
+    const auto missing = TestFiles::Filename(root / "missing" / ".." / "item\nname.txt");
+    const auto missingParent = TestFiles::Filename(root / "missing" / "..");
+    const auto special = root / "linked\nparent";
+    std::filesystem::create_directories(special / "child");
+    std::filesystem::create_directory_symlink(special / "child", root / "plain");
+    for (const bool relative : {false, true}) {
+        using enum RecentFiles::PathKind;
+        const auto roundTrip = [&](const wxString& name, RecentFiles::PathKind kind) {
+            return RecentFiles::ExpandPath(RecentFiles::PortablePath(name, relative, false, kind), kind);
+        };
+        Require(roundTrip(linkedFile, File) == TestFiles::Filename(real / "item\nname.txt"),
+                "encoding a multiline path preserves the linked parent");
+        Require(roundTrip(linkedDirectory, Directory) == TestFiles::Filename(real / "$HOME"),
+                "encoding a literal directory preserves the linked parent");
+        const auto plain = TestFiles::Filename(root / "plain" / ".." / "item.txt");
+        Require(!RecentFiles::PortablePath(plain, relative, false).Contains("\n") &&
+                    roundTrip(plain, File) == TestFiles::Filename(special / "item.txt"),
+                "a linked parent cannot introduce extra INI lines");
+        Require(roundTrip(missing, File) == missing && roundTrip(missingParent, Directory) == missingParent,
+                "unresolved parents cannot turn into unrelated valid paths during serialization");
+    }
     const auto programs = root / "open with ";
     const auto quoted = root / R"("quoted")";
     const auto multiline = root / "line\r\nbreak";

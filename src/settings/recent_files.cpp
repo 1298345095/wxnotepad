@@ -6,6 +6,7 @@
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
 #include <algorithm>
+#include <string>
 #ifdef __WXMSW__
 #include <windows.h>
 #include <shlobj.h>
@@ -27,6 +28,25 @@ wxString DocumentsDirectory() {
     return wxStandardPaths::Get().GetDocumentsDir();
 #endif
 }
+#ifndef __WXMSW__
+// wxFileName::FileNameToURL collapses ".." even when a missing directory
+// prevents resolving the path. Escape the absolute spelling without changing it.
+wxString LiteralFileURL(const wxString& absolute) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::string url = "file://";
+    for (const unsigned char byte : absolute.utf8_string()) {
+        if ((byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+            byte == '/' || byte == '-' || byte == '_' || byte == '.' || byte == '~') {
+            url += byte;
+        } else {
+            url += '%';
+            url += hex[byte >> 4];
+            url += hex[byte & 15];
+        }
+    }
+    return wxString::FromUTF8(url);
+}
+#endif
 } // namespace
 
 bool RecentFiles::Equal(const wxString& left, const wxString& right) {
@@ -96,12 +116,14 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
 
 wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool portableDocuments, PathKind kind) {
 #ifndef __WXMSW__
-    // A line break cannot occur inside an INI record. Directory preferences
-    // also trim whitespace and expand environment references on loading.
-    if (path.find_first_of("\r\n") != wxString::npos ||
+    // Resolve linked parents first: their target spelling can itself contain
+    // line breaks or environment references that need escaping in the INI.
+    const auto resolved = DocumentFiles::AbsoluteDocumentPath(path);
+    if (resolved.empty()) return path;
+    if (path.find_first_of("\r\n") != wxString::npos || resolved.find_first_of("\r\n") != wxString::npos ||
         (kind == PathKind::Directory &&
-         (path.find_first_of(R"($%")") != wxString::npos || path.Strip(wxString::both) != path)))
-        return wxFileName::FileNameToURL(wxFileName(path));
+         (resolved.find_first_of(R"($%")") != wxString::npos || resolved.Strip(wxString::both) != resolved)))
+        return LiteralFileURL(resolved);
 #endif
     if (!relative) return path;
     const wxString application = ApplicationDirectory();
@@ -131,8 +153,7 @@ wxString RecentFiles::PortablePath(const wxString& path, bool relative, bool por
 #else
     // MakeRelativeTo collapses parent components lexically. Keep an
     // unresolved name literal if its parent directory does not yet exist.
-    const auto resolved = DocumentFiles::AbsoluteDocumentPath(path);
-    if (resolved.empty() || resolved.Contains("/../")) return path;
+    if (resolved.Contains("/../") || resolved.EndsWith("/..")) return path;
     wxFileName filename(resolved);
     const wxString prefix = documents + wxFileName::GetPathSeparator();
     if (portableDocuments && !documents.empty() && application != documents && !application.StartsWith(prefix)) {
