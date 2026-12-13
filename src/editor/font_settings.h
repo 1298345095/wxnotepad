@@ -7,6 +7,7 @@
 #include <wx/settings.h>
 #include <array>
 #include <map>
+#include <optional>
 #include <utility>
 
 class EditorControl;
@@ -51,7 +52,7 @@ wxColour StyleSystemColour(wxSystemColour colour);
 bool SystemHighContrast();
 wxString MergeChosenFont(const wxString& style, const wxFont& font);
 void ApplyFontSettings(EditorControl& editor, SyntaxLanguage language);
-wxString StyleProperty(const wxString& style, const wxString& key);
+std::optional<unsigned> StyleColour(const wxString& style, const wxString& key);
 bool StyleAttribute(const wxString& style, const wxString& attribute);
 int StyleInteger(const wxString& style, const wxString& key, int fallback);
 unsigned StyleColour(const wxString& style, const wxString& key, unsigned fallback);

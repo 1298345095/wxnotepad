@@ -154,8 +154,8 @@ void ApplyStyle(EditorControl& editor, const FontSettings& settings, const wxStr
 }
 } // namespace
 
-wxString StyleProperty(const wxString& style, const wxString& key) {
-    return Value(style, key);
+std::optional<unsigned> StyleColour(const wxString& style, const wxString& key) {
+    return Colour(Value(style, key));
 }
 bool StyleAttribute(const wxString& style, const wxString& attribute) {
     return Attribute(style, attribute);
@@ -164,7 +164,7 @@ int StyleInteger(const wxString& style, const wxString& key, int fallback) {
     return Integer(Value(style, key)).value_or(fallback);
 }
 unsigned StyleColour(const wxString& style, const wxString& key, unsigned fallback) {
-    return Colour(Value(style, key)).value_or(fallback);
+    return StyleColour(style, key).value_or(fallback);
 }
 void ApplyStyleText(EditorControl& editor, int id, const wxString& style, int baseSize) {
     ApplyStyle(editor, editor.Fonts(), style, baseSize, static_cast<uintptr_t>(id));

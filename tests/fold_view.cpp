@@ -53,6 +53,20 @@ void BlockHighlightPaint(EditorFrame* frame, int highlight) {
                 std::count(disabled.begin(), disabled.end(), wxColour(128, 128, 255)) > 0 &&
                 MarkerPixels(editor, 0) == outer,
             "disabling block highlight must restore blue markers without changing the outer block");
+    const auto original = editor->Fonts();
+    auto fonts = original;
+    fonts.theme = StyleTheme::Dark;
+    fonts.globalStyles["Folding Marker"] = "fore:#808080; back:#606060";
+    editor->SetFontSettings(fonts);
+    ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+    const auto dark = MarkerPixels(editor, 1);
+    Require(dark != disabled, "explicit dark folding colors change the native marker");
+    fonts.globalStyles["Folding Marker"] = "";
+    editor->SetFontSettings(fonts);
+    ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+    Require(MarkerPixels(editor, 1) == dark, "empty dark folding styles use the dark marker palette");
+    editor->SetFontSettings(original);
+    ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
     NativeSearch::Command(frame, highlight);
     Require(MarkerPixels(editor, 1) == selected,
             "reenabling at a stationary caret must restore the selected folding marker paint");

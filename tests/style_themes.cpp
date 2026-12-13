@@ -352,6 +352,12 @@ private:
         TestEditor::ResetStream(editor, "a b");
         editor->Send(Message::SetViewWS, std::to_underlying(Scintilla::WhiteSpace::VisibleAlways));
         NativePaint::Complete(editor);
+        fonts.globalStyles["Whitespace"] = "fore:invalid; back:#xyz; alpha:45";
+        editor->SetFontSettings(fonts);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        for (const auto element : {Scintilla::Element::WhiteSpace, Scintilla::Element::WhiteSpaceBack})
+            Require(!editor->Send(Message::GetElementIsSet, std::to_underlying(element)),
+                    "invalid whitespace colors clear the previous override");
         editor->Send(Message::SetZoom, 200);
         fonts.globalStyles["Whitespace"] = "size:1500000000";
         for (const auto* spacing : {"size:-1300000000", "size:-2147483648"}) {
@@ -388,6 +394,24 @@ private:
                     colour(Scintilla::Element::CaretAdditional) == 0xff0000ff,
                 "contrasting additional caret becomes opaque independently of primary fallback");
         NativePaint::Complete(editor);
+#ifdef __WXGTK__
+        wxString oldTheme;
+        const bool hadTheme = wxGetEnv("GTK_THEME", &oldTheme);
+        Require(wxSetEnv("GTK_THEME", "HighContrast"), "activate the process-local high contrast override");
+        editor->SetCurrentLineHighlightMode(LineHighlightMode::BackgroundColor);
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "high contrast suppresses the line tint");
+        editor->Send(Message::SetZoom, 150);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "zoom preserves high contrast line suppression");
+        editor->SetCurrentLineHighlightMode(LineHighlightMode::OutlineFrame);
+        Require(colour(Scintilla::Element::CaretLineBack) == 0, "changing highlight mode keeps high contrast");
+        if (hadTheme)
+            wxSetEnv("GTK_THEME", oldTheme);
+        else
+            wxUnsetEnv("GTK_THEME");
+        ApplySyntaxStyles(*editor, SyntaxLanguage::Cpp);
+        Require(colour(Scintilla::Element::CaretLineBack) != 0, "leaving high contrast restores the chosen mode");
+#endif
     }
     void Associations(EditorFrame* frame) {
         std::println(stderr, "style associations: open default ambiguity");

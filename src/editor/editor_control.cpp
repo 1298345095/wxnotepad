@@ -244,6 +244,11 @@ void EditorControl::SetLineSelectionMode(LineSelectionMode mode) {
 void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     lineHighlightMode_ = mode;
     const auto element = static_cast<uintptr_t>(std::to_underlying(Scintilla::Element::CaretLineBack));
+    // Zoom and mode changes also reach this path outside a full profile refresh.
+    if (SystemHighContrast()) {
+        Send(Message::SetElementColour, element, 0);
+        return;
+    }
     if (mode == LineHighlightMode::None) {
         Send(Message::ResetElementColour, element);
         return;
@@ -252,9 +257,8 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     // One rounding step preserves ScaleStylePixel's DPI * zoom scaling.
     const bool outline = mode == LineHighlightMode::OutlineFrame;
     const auto style = Fonts().GlobalStyle("Current Line");
-    constexpr auto noColour = std::numeric_limits<unsigned>::max();
-    const auto colour = StyleColour(style, outline ? "fore" : "back", noColour);
-    if (colour == noColour) {
+    const auto colour = StyleColour(style, outline ? "fore" : "back");
+    if (!colour) {
         Send(Message::ResetElementColour, element);
         return;
     }
@@ -263,7 +267,7 @@ void EditorControl::SetCurrentLineHighlightMode(LineHighlightMode mode) {
     Send(Message::SetCaretLineFrame, width);
     Send(Message::SetCaretLineLayer, static_cast<uintptr_t>(std::to_underlying(Scintilla::Layer::UnderText)));
     const auto alpha = std::clamp(StyleInteger(style, outline ? "outline" : "alpha", 255), 0, 255);
-    Send(Message::SetElementColour, element, colour | (static_cast<unsigned>(alpha) << 24U));
+    Send(Message::SetElementColour, element, *colour | (static_cast<unsigned>(alpha) << 24U));
 }
 
 void EditorControl::ApplyStylePixelSettings(std::optional<SyntaxLanguage> language) {
