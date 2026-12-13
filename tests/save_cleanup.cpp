@@ -311,6 +311,20 @@ void Failures(EditorFrame* frame, const std::filesystem::path& directory) {
     Require(frame->SaveAs(Filename(blocked)).status == SaveStatus::Failed && NativeSearch::Text(editor) == source &&
                 Bytes(blocked / "sentinel") == "keep",
             "unopenable destination must not run cleanup");
+#ifndef __WXMSW__
+    const auto undecodable = directory / "invalid-\xff.txt";
+    const auto alias = directory / "destination-link";
+    std::ofstream(undecodable) << "keep";
+    std::filesystem::create_symlink(undecodable.filename(), alias);
+    bool prompted = false;
+    const auto result = frame->SaveAs(Filename(alias), [&] {
+        prompted = true;
+        return EncodingLossChoice::Cancel;
+    });
+    Require(result.status == SaveStatus::Failed && !prompted && NativeSearch::Text(editor) == source &&
+                !editor->Send(Message::CanUndo) && Bytes(undecodable) == "keep",
+            "an undecodable link target must fail before cleanup and encoding confirmation");
+#endif
     const auto output = directory / "lossy.txt";
     bool sawCleaned = false;
     Require(frame->SaveAs(
