@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
@@ -28,6 +29,7 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
                                    pattern.data(),
                                    static_cast<Scintilla::Position>(pattern.size()),
                                    {0, 0}};
+    const auto lines = editor.Send(GetLineCount);
     bool editing = false;
     while (editor.Send(FindTextFull, static_cast<uintptr_t>(std::to_underlying(Scintilla::FindOption::RegExp)),
                        reinterpret_cast<intptr_t>(&find)) >= 0 &&
@@ -42,6 +44,7 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
         if (editor.DocumentRevision() == revision) {
+            RepairJoinedLineEndings(editor, lines);
             editor.Send(EndUndoAction);
             return;
         }
@@ -55,8 +58,10 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         if (find.chrg.cpMin == find.chrg.cpMax) break;
     }
     if (editing) {
+        RepairJoinedLineEndings(editor, lines);
         editor.Send(EndUndoAction);
-        const auto end = editor.Send(GetTargetEnd);
+        // The old deletion target may now be between the joined CR and LF.
+        const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);
         if (editor.Send(GetSelectionEnd) < end) {
             const auto anchor = editor.Send(GetAnchor);
             const auto caret = editor.Send(GetCurrentPos);
@@ -75,7 +80,8 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
     editor.Send(BeginUndoAction);
     // Keep the save cleanup order. Clearing a whitespace-only line can join
     // CR and LF, shifting every remaining line up by one.
-    for (auto remaining = editor.Send(GetLineCount); remaining > 0; --remaining) {
+    const auto lines = editor.Send(GetLineCount);
+    for (auto remaining = lines; remaining > 0; --remaining) {
         const auto line = editor.Send(GetLineCount) - remaining;
         const auto start = editor.Send(PositionFromLine, line);
         if (leading) {
@@ -85,6 +91,7 @@ void StripBlanks(EditorControl& editor, bool leading, bool wholeDocument = false
             break;
         }
     }
+    RepairJoinedLineEndings(editor, lines);
     editor.Send(EndUndoAction);
 }
 } // namespace

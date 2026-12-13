@@ -231,6 +231,13 @@ void Selections(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores all selected markers");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "a\r\nb\n// outside", "Redo leaves the unselected marker intact");
+    TestEditor::ResetStream(editor, "a\r//\nb", 3, 3);
+    Toggle(frame);
+    Require(TestEditor::Text(editor) == "a\r\nb", "uncommenting a marker-only line joins its two line endings");
+    Range(editor, 3, 3);
+    editor->Send(Undo);
+    editor->Send(Redo);
+    Range(editor, 3, 3);
     TestEditor::ResetStream(editor, "  plain\n  // existing\n");
     editor->Send(SelectAll);
     Toggle(frame);

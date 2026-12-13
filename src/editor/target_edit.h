@@ -5,6 +5,7 @@
 
 // Some Notepad4 commands reposition the selection even when read-only protection rejects the edit.
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret);
+void RepairJoinedLineEndings(EditorControl& editor, intptr_t previousLineCount);
 
 inline bool DeleteTextRange(EditorControl& editor, intptr_t start, intptr_t end) {
     if (start >= end) return true;
