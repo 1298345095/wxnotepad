@@ -316,21 +316,23 @@ bool EditorControl::CopyAdd() {
     }
     const bool empty = Send(Message::GetSelectionEmpty);
     if (!empty && Send(Message::SelectionIsRectangle)) return false;
-    std::string added;
-    if (empty) {
-        added = core_->ClipboardRange(0, Send(Message::GetLength));
-        if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
-    } else {
-        added = SelectionUtf8();
-    }
-    if (added.empty()) return true;
-    auto old = EditorClipboard::ReadPlainText(*GetParent());
-    if (!old) return true;
-    old->append("\r\n\r\n");
-    old->append(added);
-    core::SelectionText text;
-    text.Copy(*old, Scintilla::CpUtf8, false, false);
-    EditorClipboard::Write(*GetParent(), text);
+    core_->RunNativeOperation([&] {
+        std::string added;
+        if (empty) {
+            added = core_->ClipboardRange(0, Send(Message::GetLength));
+            if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
+        } else {
+            added = SelectionUtf8();
+        }
+        if (added.empty()) return;
+        auto old = EditorClipboard::ReadPlainText(*GetParent());
+        if (!old) return;
+        old->append("\r\n\r\n");
+        old->append(added);
+        core::SelectionText text;
+        text.Copy(*old, Scintilla::CpUtf8, false, false);
+        EditorClipboard::Write(*GetParent(), text);
+    });
     return true;
 }
 
@@ -344,25 +346,27 @@ StartupClipboardResult EditorControl::CapturePasteBoardClipboard() {
 
 void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
     // Notepad4.cpp::IDM_EDIT_SWAP at 89b8b36; see licenses/Notepad4.txt.
-    if (Send(Message::GetSelectionEmpty)) {
-        if (core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos)))
-            EditorClipboard::Clear(*GetParent());
-        return;
-    }
-    const auto target = core_->CaptureEditTarget();
-    auto text = EditorClipboard::ReadPlainText(*GetParent());
-    if (!text || text->empty() || !core_->IsCurrent(target)) return;
-    text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
-    const bool protectedDefault = nativeCodePage && Send(Message::GetReadOnly);
-    size_t nativeLength = 0;
-    if (nativeCodePage)
-        text = NativeDefaultEncodingText(wxString::FromUTF8(*text), *nativeCodePage,
-                                         protectedDefault ? &nativeLength : nullptr)
-                   .ToStdString(wxConvUTF8);
-    // Protected writes insert nothing: retain the original raw native-byte
-    // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.
-    const auto replacementLength = static_cast<intptr_t>(protectedDefault ? nativeLength : text->size());
-    core_->RunNativeOperation([&] { core_->SwapSelection(*text, replacementLength); });
+    core_->RunNativeOperation([&] {
+        if (Send(Message::GetSelectionEmpty)) {
+            if (core_->PasteWithEncoding(nativeCodePage, Send(Message::GetCurrentPos)))
+                EditorClipboard::Clear(*GetParent());
+            return;
+        }
+        const auto target = core_->CaptureEditTarget();
+        auto text = EditorClipboard::ReadPlainText(*GetParent());
+        if (!text || text->empty() || !core_->IsCurrent(target)) return;
+        text = core::Document::TransformLineEnds(*text, static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode)));
+        const bool protectedDefault = nativeCodePage && Send(Message::GetReadOnly);
+        size_t nativeLength = 0;
+        if (nativeCodePage)
+            text = NativeDefaultEncodingText(wxString::FromUTF8(*text), *nativeCodePage,
+                                             protectedDefault ? &nativeLength : nullptr)
+                       .ToStdString(wxConvUTF8);
+        // Protected writes insert nothing: retain the original raw native-byte
+        // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.
+        const auto replacementLength = static_cast<intptr_t>(protectedDefault ? nativeLength : text->size());
+        core_->SwapSelection(*text, replacementLength);
+    });
 }
 
 void EditorControl::Cut() {

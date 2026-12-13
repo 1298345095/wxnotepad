@@ -6,6 +6,9 @@
 #include <wx/dataobj.h>
 #include <wx/window.h>
 #include <wx/weakref.h>
+#include <wx/scopeguard.h>
+#include <new>
+#include <stdexcept>
 #include <cstring>
 #include <limits>
 #include <tuple>
@@ -60,6 +63,19 @@ struct StartupClipboardSnapshot {
     EditorClipboard::StartupReadResult result;
     const std::function<bool()>& selectionEmpty;
     bool received = false;
+
+    // GTK owns the callback stack. Always return to the waiting event loop,
+    // leaving the default Failed result intact when the copy cannot fit.
+    void CopyText(std::string_view text) noexcept {
+        try {
+            result.value.text.assign(text);
+            result.status = EditorClipboard::StartupReadStatus::Ready;
+        } catch (const std::bad_alloc&) {
+            result.status = EditorClipboard::StartupReadStatus::Failed;
+        } catch (const std::length_error&) {
+            result.status = EditorClipboard::StartupReadStatus::Failed;
+        }
+    }
 };
 void ReceiveStartupContents(GtkClipboard*, GtkSelectionData* data, gpointer context) {
     auto& state = *static_cast<StartupClipboardSnapshot*>(context);
@@ -68,17 +84,13 @@ void ReceiveStartupContents(GtkClipboard*, GtkSelectionData* data, gpointer cont
         const auto* bytes = reinterpret_cast<const char*>(gtk_selection_data_get_data(data));
         auto& value = state.result.value;
         value.rectangular = length > 2 && bytes[length - 1] == '\0' && bytes[length - 2] == '\n';
-        if (length) value.text.assign(bytes, length - (value.rectangular ? 1 : 0));
-        state.result.status = EditorClipboard::StartupReadStatus::Ready;
+        state.CopyText(length ? std::string_view(bytes, length - (value.rectangular ? 1 : 0)) : std::string_view{});
     }
     state.received = true;
 }
 void ReceiveStartupText(GtkClipboard*, const gchar* text, gpointer context) {
     auto& state = *static_cast<StartupClipboardSnapshot*>(context);
-    if (text) {
-        state.result.value.text = text;
-        state.result.status = EditorClipboard::StartupReadStatus::Ready;
-    }
+    if (text) state.CopyText(text);
     state.received = true;
 }
 void ReceiveStartupTargets(GtkClipboard* clipboard, GdkAtom* targets, gint count, gpointer context) {
@@ -444,12 +456,12 @@ std::optional<std::string> EditorClipboard::ReadPlainText(wxWindow& owner) {
     auto* data = gtk_clipboard_wait_for_contents(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
                                                  gdk_atom_intern_static_string(PlainTextFormat));
     if (data) {
+        wxON_BLOCK_EXIT1(gtk_selection_data_free, data);
         const int length = gtk_selection_data_get_length(data);
         if (length >= 0) {
             result.emplace();
             if (length) result->assign(reinterpret_cast<const char*>(gtk_selection_data_get_data(data)), length);
         }
-        gtk_selection_data_free(data);
     }
 #endif
     if (!result) {
@@ -485,21 +497,21 @@ EditorClipboard::Read([[maybe_unused]] wxWindow& owner, [[maybe_unused]] const s
         data = gtk_clipboard_wait_for_contents(clipboard, gdk_atom_intern_static_string("text/plain;charset=utf-8"));
     }
     if (data && gtk_selection_data_get_length(data) >= 0) {
+        wxON_BLOCK_EXIT1(gtk_selection_data_free, data);
         const int length = gtk_selection_data_get_length(data);
         const auto* bytes = reinterpret_cast<const char*>(gtk_selection_data_get_data(data));
         result.rectangular = length > 2 && bytes[length - 1] == '\0' && bytes[length - 2] == '\n';
         if (length) result.text.assign(bytes, length - (result.rectangular ? 1 : 0));
         WXNOTE_TRACE("clipboard.received", "\ttarget=%p\tformat=%s\tlength=%d\trectangular=%d\tline=%d",
                      static_cast<void*>(&owner), receivedFormat, length, result.rectangular, result.lineCopy);
-        gtk_selection_data_free(data);
     } else {
         if (data) gtk_selection_data_free(data);
         auto* value = gtk_clipboard_wait_for_text(clipboard);
         if (!value) return std::nullopt;
+        wxON_BLOCK_EXIT1(g_free, value);
         result.text = value;
         WXNOTE_TRACE("clipboard.received", "\ttarget=%p\tformat=GTK-text\tlength=%llu\tline=%d",
                      static_cast<void*>(&owner), static_cast<unsigned long long>(result.text.size()), result.lineCopy);
-        g_free(value);
     }
 #elif defined(__WXMSW__)
     const NativeClipboard clipboard(static_cast<HWND>(owner.GetHandle()));
@@ -508,10 +520,12 @@ EditorClipboard::Read([[maybe_unused]] wxWindow& owner, [[maybe_unused]] const s
     if (!memory) return std::nullopt;
     const auto* bytes = static_cast<const wchar_t*>(::GlobalLock(memory));
     if (!bytes) return std::nullopt;
-    const wxString value(bytes);
-    const auto buffer = value.ToUTF8();
-    result.text.assign(buffer.data(), buffer.length());
-    ::GlobalUnlock(memory);
+    {
+        wxON_BLOCK_EXIT1(::GlobalUnlock, memory);
+        const wxString value(bytes);
+        const auto buffer = value.ToUTF8();
+        result.text.assign(buffer.data(), buffer.length());
+    }
     result.lineCopy =
         selectionEmpty() && (::IsClipboardFormatAvailable(::RegisterClipboardFormatW(L"MSDEVLineSelect")) ||
                              ::IsClipboardFormatAvailable(

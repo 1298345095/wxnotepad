@@ -1,5 +1,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/clipboard.h"
+#include "completion_allocation_fault.h"
+#include <new>
 #include "diagnostics/print.h"
 #include <string_view>
 #include <SciLexer.h>
@@ -2689,6 +2691,48 @@ void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& pee
             "a pending external offer must not make Paste Board import its own copy");
 }
 
+void CheckClipboardReadFailures(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string offer(2047, 'x');
+    Gesture(editor);
+    TestEditor::ResetStream(editor, offer.c_str(), 0, offer.size());
+    editor->Send(Copy);
+    Require(EditorClipboard::ReadPlainText(*editor) == offer, "read the complete offer before injecting failures");
+    const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(offer.capacity() + 1);
+    bool retained = true;
+    for (const std::string_view operation : {"startup", "board", "swap", "caret", "copy add"}) {
+        const auto anchor = operation == "caret" ? 0 : 3;
+        TestEditor::ResetStream(editor, "one two", anchor, 0);
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        bool handled = true;
+        bool injected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            try {
+                if (operation == "startup")
+                    handled = editor->ImportStartupClipboard() == StartupClipboardResult::Failed;
+                else if (operation == "board")
+                    handled = editor->CapturePasteBoardClipboard() == StartupClipboardResult::Failed;
+                else if (operation == "copy add")
+                    editor->CopyAdd();
+                else
+                    editor->SwapClipboard();
+            } catch (const std::bad_alloc&) {
+                handled = false;
+            }
+            injected = failure.Injected();
+        }
+        if (!handled || !injected || Text(editor) != "one two" || editor->Send(GetAnchor) != anchor ||
+            editor->Send(GetCurrentPos) != 0 || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            EditorClipboard::ReadPlainText(*editor) != offer) {
+            std::println(stderr, "Clipboard {}: injected={} handled={}", operation, injected, handled);
+            retained = false;
+        }
+    }
+    Require(retained, "failed reads retain the clipboard offer, editor selection and history for retry");
+    editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+}
+
 void CheckDeferredImports(EditorControl* editor) {
     using enum Scintilla::Message;
     bool retained = true;
@@ -3131,6 +3175,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             CheckProtectedClipboardRanges(editor);
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
+            CheckClipboardReadFailures(editor);
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
 #endif

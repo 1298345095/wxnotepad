@@ -1148,7 +1148,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
 StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoard) {
     if (!core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     const auto revision = window_.DocumentRevision();
-    auto text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); });
+    EditorClipboard::StartupReadResult text;
+    if (!RunNativeOperation([&] { text = EditorClipboard::ReadStartup(window_, [this] { return sel.Empty(); }); }))
+        return StartupClipboardResult::Failed;
     // Append to the document that requested the offer. Rendering delayed
     // data can replace that document or make it read-only.
     if (window_.DocumentRevision() != revision || !core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
