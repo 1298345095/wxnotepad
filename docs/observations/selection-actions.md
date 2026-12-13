@@ -9,7 +9,10 @@ The implementation reads the original `[Settings2]` keys `GoogleSearchUrl`,
 `BingSearchUrl`, `WikiSearchUrl`, `CustomAction1` and `CustomAction2` at invocation.
 It preserves the original 519 UTF-16-unit template capacity, `%s` substitution,
 `%%`, Windows environment expansion, trimming and non-component URL escaping.
-The original `wsprintfW` limits the formatted command to 1024 UTF-16 units.
+Each `%s` inserts the same escaped selection. A doubled percent sign produces
+one literal percent sign. Other percent sequences stay literal, so the URL
+escape in `path%20section` cannot consume a selection as a field-width argument.
+The formatted command retains the original limit of 1024 UTF-16 units.
 Wikipedia defaults to the Chinese site in both Chinese application languages.
 Named documents supply their directory; untitled documents use the executable
 directory. Actions launch without saving, prompting to save, or editing the

@@ -240,6 +240,18 @@ void ExecutableActions(EditorFrame* frame, SettingsStore& settings) {
     cases.Stream("$WX265_VALUE O'Reilly", "$WX265_VALUE%20O'Reilly");
     cases.Stream("%WX265_VALUE%", "expanded 中文 value");
     cases.commands[3] = cases.command;
+    cases.commands[3].Replace("%s", "path%20section");
+    cases.Configure();
+    cases.Stream("query", "path%20section");
+    cases.commands[3] = cases.command;
+    cases.commands[3].Replace("%s", "%s-%%s-%s");
+    cases.Configure();
+    cases.Stream("one two", "one%20two-%s-one%20two");
+    cases.commands[3] = cases.command;
+    cases.commands[3].Replace("%s", "%s%");
+    cases.Configure();
+    cases.Stream("query", "query%");
+    cases.commands[3] = cases.command;
     cases.commands[3].Replace("\"%s\"", "%s");
     cases.Configure();
     cases.Stream("O'Reilly", "O'Reilly");
