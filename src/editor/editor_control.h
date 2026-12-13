@@ -224,7 +224,9 @@ private:
     struct ColorCallTipRange {
         intptr_t start;
         intptr_t end;
+        uint64_t revision;
         uint32_t color;
+        ColorCallTipMode mode;
     };
     std::optional<ColorCallTipRange> colorCallTip_;
     void ShowColorCallTip(intptr_t position);
