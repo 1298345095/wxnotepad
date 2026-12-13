@@ -292,11 +292,19 @@ void OccurrenceMarking::Continue() {
         if (index && (flags_ & SelectMatches)) IgnoreCurrentSelectionUpdate();
         index = 0;
     };
+    // Other commands can set a failure status between timer slices.
+    editor_.Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
         const auto found = editor_.Send(Message::FindTextFull, flags_, reinterpret_cast<intptr_t>(&find));
         if (found < 0) {
+            // A failed slice cannot establish a final count. Drop the
+            // partial result instead of continuing at the next boundary.
+            if (editor_.Send(Message::GetStatus) != std::to_underlying(Scintilla::Status::Ok)) {
+                Clear();
+                return;
+            }
             stop = limit;
             break;
         }

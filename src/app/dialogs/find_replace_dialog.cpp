@@ -319,10 +319,11 @@ void FindReplaceDialog::FindAll(bool selectAll) {
     ConfigureSearch();
     CloseAfterAction();
     const auto result = search_.FindAll(selectAll);
-    findAllErrorRevision_ =
-        result.status == FindStatus::InvalidPattern ? std::optional(editor_.DocumentRevision()) : std::nullopt;
-    if (result.status == FindStatus::InvalidPattern) {
-        findAllResult_->SetLabel(_("Invalid regular expression"));
+    const bool failed = result.status == FindStatus::InvalidPattern || result.status == FindStatus::Failed;
+    findAllErrorRevision_ = failed ? std::optional(editor_.DocumentRevision()) : std::nullopt;
+    if (failed) {
+        findAllResult_->SetLabel(result.status == FindStatus::Failed ? _("Search failed")
+                                                                     : _("Invalid regular expression"));
         DialogLayout::Fit(*this, GetSizer(), DialogLayout::Resize::Horizontal, true);
     } else {
         UpdateFindAllCount(result.count);

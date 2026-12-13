@@ -4,6 +4,7 @@
 #include "search/search_session.h"
 #include "file_helpers.h"
 #include "editor/platform/native_encoding.h"
+#include <ScintillaStructures.h>
 #include <cstdio>
 #include <exception>
 
@@ -157,6 +158,63 @@ void CheckRejectedFork(EditorFrame* frame) {
     std::puts("PASS: rejected insertion/deletion forks retain redo bytes, provenance and reverse selection");
 }
 
+void CheckRejectedSearches(EditorControl& editor) {
+    // Document::FindText uses a heap buffer for long case-folded queries.
+    const std::string query(1024, 'a');
+    constexpr size_t utf8MaxBytes = 4;
+    constexpr size_t maxFoldingExpansion = 3;
+    const auto size = (query.size() + utf8MaxBytes) * maxFoldingExpansion + 1;
+    const auto failSearch = [&](const auto& action) {
+        editor.Send(SetStatus, Ok);
+        const CompletionAllocationFault::ScopedFailure failure(size);
+        const bool rejected = action();
+        return failure.Injected() && rejected && editor.Send(GetStatus) == BadAlloc;
+    };
+    bool correct = true;
+    TestEditor::ResetStream(&editor, "keep this text", 0, 14);
+    editor.Send(SetSearchFlags, 0);
+    for (const auto command : {SearchInTarget, FindTextFull, SearchNext, SearchPrev}) {
+        editor.Send(TargetWholeDocument);
+        Scintilla::TextToFindFull find{{0, 14}, query.c_str(), static_cast<intptr_t>(query.size()), {0, 0}};
+        if (!failSearch([&] {
+                if (command == FindTextFull) return editor.Send(command, 0, reinterpret_cast<intptr_t>(&find)) == -1;
+                return editor.Send(command, command == SearchInTarget ? query.size() : 0,
+                                   reinterpret_cast<intptr_t>(query.c_str())) == -1;
+            })) {
+            std::fprintf(stderr, "Failed search returned a match for message %d\n", static_cast<int>(command));
+            correct = false;
+        }
+    }
+    SearchSession search(editor);
+    search.Configure({wxString::FromUTF8(query), "x", {}, false});
+    for (const std::string_view action : {"find", "find all", "replace", "replace all", "selection"}) {
+        TestEditor::ResetStream(&editor, "keep this text", 0, 14);
+        const bool rejected = failSearch([&] {
+            if (action == "find") return search.Find(SearchDirection::Forward).status == FindStatus::Failed;
+            if (action == "find all") return search.FindAll(false).status == FindStatus::Failed && !search.MatchCount();
+            if (action == "replace") {
+                const auto result = search.ReplaceOne();
+                return result.editFailed && !result.changed && !result.next;
+            }
+            const auto result = action == "replace all" ? search.ReplaceAll() : search.ReplaceInSelection();
+            return result.status == ReplaceAllStatus::EditFailed && !result.count && !result.changed;
+        });
+        if (!rejected || TestEditor::Text(&editor) != "keep this text" || editor.Send(GetModify) ||
+            editor.Send(CanUndo) || editor.Send(GetAnchor) != 0 || editor.Send(GetCurrentPos) != 14) {
+            std::fprintf(stderr, "Failed %s: status=%lld, document length=%lld\n", action.data(),
+                         static_cast<long long>(editor.Send(GetStatus)),
+                         static_cast<long long>(editor.Send(GetLength)));
+            correct = false;
+        }
+    }
+    Require(correct, "a failed search must never expose the whole target as a match");
+    auto& marks = editor.Occurrences();
+    marks.FindAll("keep", Scintilla::FindOption::MatchCase, false, false);
+    Require(marks.FindAllCount() == 1, "a later scan must not inherit the previous search error");
+    marks.Clear();
+    editor.Send(SetStatus, Ok);
+}
+
 void CheckRejectedReplacements(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
@@ -227,6 +285,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "native compositor presents the provenance allocation fixture");
+                CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 NativeByteRanges raw;
                 const auto decoded = NativeDefaultEncodingBuffer(std::string(1, '\xff'), raw);

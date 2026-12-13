@@ -298,6 +298,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     } catch (const std::runtime_error&) {
         RecoverFromResourceFailure(Scintilla::Status::Failure);
     }
+    // Zero is a valid match at the start of the document. On failure the
+    // untouched target still spans the entire search range.
+    if (message == Message::SearchInTarget || message == Message::FindTextFull || message == Message::SearchNext ||
+        message == Message::SearchPrev)
+        return -1;
     return 0;
 }
 

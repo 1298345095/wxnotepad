@@ -40,7 +40,7 @@ struct SearchRequest {
 };
 
 enum class SearchDirection : uint8_t { Forward, Backward };
-enum class FindStatus : uint8_t { Found, NotFound, InvalidPattern, EmptyQuery, Cancelled };
+enum class FindStatus : uint8_t { Found, NotFound, InvalidPattern, EmptyQuery, Cancelled, Failed };
 struct FindResult {
     FindStatus status;
     bool wrapped = false;

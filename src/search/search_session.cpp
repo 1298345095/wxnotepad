@@ -163,6 +163,12 @@ private:
     bool started_ = false;
 };
 
+FindStatus UnmatchedSearchStatus(EditorControl& editor) {
+    const auto status = static_cast<Scintilla::Status>(editor.Send(Scintilla::Message::GetStatus));
+    if (status == Scintilla::Status::RegEx) return FindStatus::InvalidPattern;
+    return status == Scintilla::Status::Ok ? FindStatus::NotFound : FindStatus::Failed;
+}
+
 struct TargetReplacement {
     intptr_t length;
     bool changed;
@@ -329,11 +335,8 @@ FindAllResult SearchSession::FindAll(bool selectAll) {
         ((!request_.options.regularExpression || request_.options.transformBackslashes) &&
          query.find_first_of("\r\n") != std::string::npos);
     editor_.Occurrences().FindAll(query, SearchFlags(), multiline, request_.bookmarkMatchedLines, selectAll);
-    if (editor_.Send(Message::GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))) {
-        editor_.Occurrences().Clear();
-        return {InvalidPattern};
-    }
-    return {Found, *editor_.Occurrences().FindAllCount()};
+    if (const auto count = editor_.Occurrences().FindAllCount()) return {Found, *count};
+    return {UnmatchedSearchStatus(editor_)};
 }
 
 void SearchSession::SetWrapConfirmation(std::function<bool(SearchDirection)> confirm) {
@@ -373,9 +376,7 @@ FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, 
         editor_.Send(SetTargetEnd, to);
         if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0)
             return FindStatus::Found;
-        return editor_.Send(GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx))
-                   ? FindStatus::InvalidPattern
-                   : FindStatus::NotFound;
+        return UnmatchedSearchStatus(editor_);
     };
     bool wrapped = false;
     // EditFindNext/EditFindPrev use the selection endpoint directly, even
@@ -436,6 +437,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     const auto end = editor_.Send(GetSelectionEnd);
     // Pinned EditReplace revalidates captures from selection start to EOF.
     const auto match = FindTarget(start, SearchDirection::Forward, true);
+    if (match.status == FindStatus::Failed) return {false, std::nullopt, true};
     if (match.status != FindStatus::Found) return {false, match};
     if (match.wrapped || match.start != start || match.end != end) {
         SelectMatch(match);
@@ -491,8 +493,10 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             editor_.Send(SetTargetStart, cursor.position);
             editor_.Send(SetTargetEnd, cursor.limit);
             if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) < 0) {
-                if (editor_.Send(GetStatus) == static_cast<intptr_t>(std::to_underlying(Scintilla::Status::RegEx)))
+                const auto status = UnmatchedSearchStatus(editor_);
+                if (status == FindStatus::InvalidPattern)
                     return {ReplaceAllStatus::InvalidPattern, count, undo.Started()};
+                if (status == FindStatus::Failed) return {ReplaceAllStatus::EditFailed, count, undo.Started()};
                 break;
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};

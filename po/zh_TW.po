@@ -5249,6 +5249,11 @@ msgstr "腳本 She&bang 行"
 msgid "Scroll Past &Last Line"
 msgstr "捲動超出最後一行(&L)"
 
+#. TRANSLATORS: The search engine could not complete the requested search.
+#: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
+msgid "Search failed"
+msgstr "搜尋失敗"
+
 #: src/app/editor_frame_commands.cpp
 msgid "Search on &Wikipedia"
 msgstr "在維基百科中搜尋(&W)"

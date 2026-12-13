@@ -4893,6 +4893,11 @@ msgstr ""
 msgid "Scroll Past &Last Line"
 msgstr ""
 
+#. TRANSLATORS: The search engine could not complete the requested search.
+#: src/app/dialogs/find_replace_dialog.cpp src/app/editor_frame.cpp
+msgid "Search failed"
+msgstr ""
+
 #: src/app/editor_frame_commands.cpp
 msgid "Search on &Wikipedia"
 msgstr ""

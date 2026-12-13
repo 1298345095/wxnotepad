@@ -749,6 +749,10 @@ void EditorFrame::ReportFind(const FindResult& result) {
         SetStatusText(_("No match found"), StatusField::Feedback);
         ShowFeedbackMessage(Feedback::NotFound, _("The specified text was not found."));
         break;
+    case Failed:
+        // TRANSLATORS: The search engine could not complete the requested search.
+        SetStatusText(_("Search failed"), StatusField::Feedback);
+        break;
     case InvalidPattern:
         SetStatusText(_("Invalid regular expression"), StatusField::Feedback);
         break;
