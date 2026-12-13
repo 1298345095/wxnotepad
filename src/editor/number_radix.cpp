@@ -1,8 +1,11 @@
 #include "editor/editor_control.h"
 #include "editor/ascii_character.h"
+#include "editor/editor_core.h"
+#include "editor/native_byte_runs.h"
 #include <array>
 #include <charconv>
 #include <string>
+#include <utility>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
@@ -119,6 +122,8 @@ bool EditorControl::ConvertNumberRadix(unsigned radix) {
     if (Send(Message::SelectionIsRectangle)) return false;
     std::string input(static_cast<size_t>(length) + 1, '\0');
     Send(Message::GetSelText, 0, reinterpret_cast<intptr_t>(input.data()));
+    const auto raw = core_->SelectedNativeRanges();
+    NativeByteRuns::OrderedCopy copied(raw);
     std::string output;
     // Preserve the pinned EditConvertNumRadix scanner, including unsigned wrap,
     // incomplete prefixes, underscores and the already-matching radix shortcut.
@@ -128,18 +133,20 @@ bool EditorControl::ConvertNumberRadix(unsigned radix) {
             ConvertLeadingZero(output, p, radix);
         } else if ((*p >= '1' && *p <= '9') && radix != 10) {
             ConvertNumRadix(output, ReadDecimal(p), radix);
-        } else if (IsAlphaNumeric(*p) || *p == '_') {
-            do {
-                output += *p++;
-            } while (IsAlphaNumeric(*p) || *p == '_');
         } else {
-            output += *p++;
+            const auto first = p++;
+            if (IsAlphaNumeric(*first) || *first == '_') {
+                while (IsAlphaNumeric(*p) || *p == '_')
+                    ++p;
+            }
+            copied.Copy(first - input.data(), output.size(), p - first);
+            output.append(first, p);
         }
     }
     // Original EditReplaceMainSelection: GetSelText may concatenate multiple
     // selections, but replacement and direction use only the main selection.
     const auto start = Send(Message::GetSelectionStart);
     const auto end = Send(Message::GetSelectionEnd);
-    ReplaceRangeAndSelect(start, end, output);
+    ReplaceRangeAndSelect(start, end, output, std::move(copied.output));
     return true;
 }

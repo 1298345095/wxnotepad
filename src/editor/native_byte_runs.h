@@ -18,6 +18,40 @@ inline void CopyRanges(NativeByteRanges& output, std::span<const NativeByteRange
         output.push_back({std::max(first, range->start) + shift, std::min(last, range->end) + shift});
 }
 
+// Formatters emit source spans in order, interleaved with generated text.
+// Walk the native ranges once, merging adjacent bytes in the new output.
+class OrderedCopy {
+public:
+    explicit OrderedCopy(std::span<const NativeByteRange> ranges, intptr_t base = 0)
+        : remaining_(ranges), base_(base) {}
+
+    void Copy(size_t source, size_t destination, size_t length = 1) {
+        if (remaining_.empty()) return;
+        const auto first = base_ + static_cast<intptr_t>(source);
+        const auto last = first + static_cast<intptr_t>(length);
+        const auto shift = static_cast<intptr_t>(destination) - first;
+        while (!remaining_.empty() && remaining_.front().start < last) {
+            const auto range = remaining_.front();
+            if (range.end > first) {
+                const auto start = std::max(first, range.start) + shift;
+                const auto end = std::min(last, range.end) + shift;
+                if (!output.empty() && output.back().end == start)
+                    output.back().end = end;
+                else
+                    output.push_back({start, end});
+            }
+            if (range.end > last) break;
+            remaining_ = remaining_.subspan(1);
+        }
+    }
+
+    NativeByteRanges output;
+
+private:
+    std::span<const NativeByteRange> remaining_;
+    intptr_t base_;
+};
+
 // Malformed bytes in unmarked text also retain their original native value.
 inline void AppendUnmarked(std::string& result, std::string_view text, const auto& encodeText) {
     using namespace Scintilla::Internal;

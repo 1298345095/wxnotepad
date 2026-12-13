@@ -103,6 +103,7 @@ public:
     std::string UrlEncodedSelection();
     bool ConvertBase64(Base64Conversion command, const wxString& path = {}, bool defaultEncoding = false);
     void CopyAsRtf(bool nativeAnsi);
+    bool CanFormatCode(const SyntaxDefinition& syntax);
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
     std::string SelectedBytes(bool nativeDefaultEncoding, SelectionFormat format);

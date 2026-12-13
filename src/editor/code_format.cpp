@@ -2,6 +2,7 @@
 // EditFormatCode. Original BSD 3-Clause notice: licenses/Notepad4.txt.
 #include "editor/editor_control.h"
 #include "editor/default_word_character.h"
+#include "editor/native_byte_runs.h"
 #include "syntax/syntax_catalog.h"
 #include <Scintilla.h>
 #include <SciLexer.h>
@@ -10,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 enum {
@@ -57,9 +59,9 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
 class PrettyFormatter {
 public:
     PrettyFormatter(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
-                    EditorControl& editor)
-        : output(output), syntax(syntax), styledText(styledText), textLength(textLength), editor(editor),
-          textBuffer(styledText + textLength + 1), stylePrev(styledText[0]), styleBefore(stylePrev) {
+                    EditorControl& editor, NativeByteRuns::OrderedCopy& copied)
+        : output(output), copied(copied), syntax(syntax), styledText(styledText), textLength(textLength),
+          editor(editor), textBuffer(styledText + textLength + 1), stylePrev(styledText[0]), styleBefore(stylePrev) {
         eolWidth = static_cast<unsigned>(editor.Send(Scintilla::Message::GetEOLMode));
         eol >>= 8 * (eolWidth >> 1);
         eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
@@ -93,6 +95,7 @@ private:
     static constexpr uint8_t braceTemplate = '{' + 2;
     static constexpr uint8_t bracketArray = '[' + 1;
     std::string& output;
+    NativeByteRuns::OrderedCopy& copied;
     const SyntaxDefinition& syntax;
     const char* styledText;
     size_t textLength;
@@ -362,6 +365,7 @@ private:
             return;
         }
         if (ch > ' ' && style > syntax.original.commentStyleMarker) chPrevNonWhite = ch;
+        copied.Copy(offset, output.size() + fmtlen, std::max(1u, operatorLen));
         if (operatorLen > 1) {
             memcpy(&fmtbuf[fmtlen], textBuffer + offset, operatorLen);
             fmtlen += operatorLen;
@@ -391,11 +395,6 @@ private:
         }
     }
 };
-
-void CodePretty(std::string& output, const SyntaxDefinition& syntax, const char* styledText, size_t textLength,
-                EditorControl& editor) {
-    PrettyFormatter(output, syntax, styledText, textLength, editor).Run();
-}
 
 std::string_view JavaScriptLineTerminator(std::string_view text) {
     if (text.starts_with("\r\n")) return text.substr(0, 2);
@@ -427,12 +426,18 @@ struct CompressionEdges {
 };
 
 std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
-                              CompressionEdges edges) {
+                              CompressionEdges edges, NativeByteRuns::OrderedCopy& copied) {
     auto* styledText = packed.data();
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
     std::string_view pendingBreak;
     size_t index = 0;
+    const auto emitBreak = [&] {
+        copied.Copy(pendingBreak.data() - text.data(), index, pendingBreak.size());
+        pendingBreak.copy(styledText + index, pendingBreak.size());
+        index += pendingBreak.size();
+        pendingBreak = {};
+    };
     int chPrev = 0;
     int stylePrev = static_cast<uint8_t>(styledText[0]);
     int tokenStyle = SCE_JS_DEFAULT;
@@ -459,9 +464,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         }
         const int spaceOption = style != stylePrev ? AddStyleSeparator(syntax, ch, chPrev, style) : SpaceOption_None;
         if (!pendingBreak.empty()) {
-            pendingBreak.copy(styledText + index, pendingBreak.size());
-            index += pendingBreak.size();
-            pendingBreak = {};
+            emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
                     (index ? KeepJavaScriptSpace(tokenStyle, chPrev, ch)
@@ -469,6 +472,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             styledText[index++] = ' ';
         }
         tokenStyle = style;
+        copied.Copy(offset, index);
         chPrev = ch;
         styledText[index++] = static_cast<char>(ch);
         if (spaceOption & SpaceOption_SpaceAfter) {
@@ -478,8 +482,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         stylePrev = style;
     }
     if (edges.after >= 0 && !pendingBreak.empty()) {
-        pendingBreak.copy(styledText + index, pendingBreak.size());
-        index += pendingBreak.size();
+        emitBreak();
     } else if (syntax.lexer == SCLEX_JAVASCRIPT && edges.after >= 0 &&
                stylePrev <= syntax.original.commentStyleMarker &&
                KeepJavaScriptEdgeSpace(index ? tokenStyle : edges.beforeStyle, index ? chPrev : edges.before,
@@ -491,9 +494,18 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
 
 } // namespace
 
+bool EditorControl::CanFormatCode(const SyntaxDefinition& syntax) {
+    // Both formatters discard style zero. Without style storage this would
+    // delete every byte, even when the selected scheme supports formatting.
+    using enum Scintilla::Message;
+    return (syntax.original.lexerAttributes & SyntaxLexerAttribute::CodePretty) &&
+           !(Send(GetDocumentOptions) & std::to_underlying(Scintilla::DocumentOption::StylesNone)) &&
+           Send(GetLexer) == syntax.lexer;
+}
+
 void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& syntax) {
     using enum Scintilla::Message;
-    if (!(syntax.original.lexerAttributes & SyntaxLexerAttribute::CodePretty)) return;
+    if (!CanFormatCode(syntax)) return;
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     const bool wholeDocument = start == end;
@@ -508,6 +520,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
+        const auto raw = RawNativeBytes();
+        NativeByteRuns::OrderedCopy copied(*raw, start);
         std::string output;
         std::string_view result;
         bool changed = false;
@@ -520,10 +534,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
                 }
                 if (end < Send(GetLength)) edges.after = static_cast<int>(Send(GetCharAt, end));
             }
-            result = CompressCode(packed, textLength, syntax, edges);
+            result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
-            CodePretty(output, syntax, packed.data(), textLength, *this);
+            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run();
             changed = output.size() != textLength;
             result = output;
         }
@@ -531,9 +545,9 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         if (changed) {
             if (wholeDocument) {
                 Send(TargetWholeDocument);
-                Send(ReplaceTarget, result.size(), reinterpret_cast<intptr_t>(result.data()));
+                ReplaceTargetWithNativeBytes(result, std::move(copied.output));
             } else {
-                ReplaceRangeAndSelect(start, end, result);
+                ReplaceRangeAndSelect(start, end, result, std::move(copied.output));
             }
         }
     } catch (...) {

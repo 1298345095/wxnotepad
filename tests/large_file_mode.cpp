@@ -133,6 +133,33 @@ void ReloadCurrentFormat(EditorFrame& frame) {
     std::puts("PASS: current/source encoding distinction and original style-free large reload");
 }
 
+void UnstyledFormatting(EditorFrame& frame) {
+    using enum Scintilla::Message;
+    const auto source = TestFiles::TemporaryDirectory("large-mode-format.js");
+    constexpr auto text = "const x = 10;\n";
+    TestFiles::WriteBytes(source, text);
+    Require(frame.Open(TestFiles::Filename(source), FileEncoding::Utf8).status == OpenStatus::Opened,
+            "open JavaScript with syntax styles");
+    auto* editor = frame.Editor();
+    auto* bar = frame.GetMenuBar();
+    const auto compress = bar->FindMenuItem("Tools", "CSS/JS/JSON Compress");
+    const auto pretty = bar->FindMenuItem("Tools", "CSS/JS/JSON Pretty");
+    frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    Require(bar->IsEnabled(compress) && bar->IsEnabled(pretty), "JavaScript enables both formatters");
+    NativeSearch::Command(&frame, Command(frame, "Reload"));
+    Require(editor->Send(GetDocumentOptions) == OriginalUnstyledLargeOptions, "reload without syntax storage");
+    frame.UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    for (auto id : {compress, pretty}) {
+        if (id == pretty) editor->Send(SetSel, 6, 12);
+        wxCommandEvent event(wxEVT_MENU, id);
+        frame.GetEventHandler()->ProcessEvent(event);
+        Require(NativeSearch::Text(editor) == text && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "formatting without styles must not erase the document or selection");
+        Require(!bar->IsEnabled(id), "formatting is disabled without syntax storage");
+    }
+    std::filesystem::remove(source);
+}
+
 void ConversionSettings(EditorFrame& frame) {
     using enum Scintilla::Message;
     const auto source = TestFiles::TemporaryDirectory("large-mode-view.cpp");
@@ -536,6 +563,7 @@ public:
                     RunCase(*settings_, MeasureHundredMiB, false);
                     RunCase(*settings_, NormalLifecycle, false);
                 } else {
+                    RunCase(*settings_, UnstyledFormatting);
                     RunCase(*settings_, Conversion);
                     RunCase(*settings_, DirtyConversion);
                     RunCase(*settings_, ReloadCurrentFormat);

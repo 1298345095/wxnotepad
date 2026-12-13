@@ -15,10 +15,7 @@ void EditorFrame::AppendCodeFormatting(wxMenu* web) {
             [this, command](wxCommandEvent&) { editor_->FormatCode(command, SyntaxFor(document_.Language())); }, id);
         Bind(
             wxEVT_UPDATE_UI,
-            [this](wxUpdateUIEvent& event) {
-                event.Enable(SyntaxFor(document_.Language()).original.lexerAttributes &
-                             SyntaxLexerAttribute::CodePretty);
-            },
+            [this](wxUpdateUIEvent& event) { event.Enable(editor_->CanFormatCode(SyntaxFor(document_.Language()))); },
             id);
     }
 }

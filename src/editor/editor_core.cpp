@@ -1011,18 +1011,37 @@ std::string EditorControl::Core::SelectedBytes(bool nativeDefaultEncoding, Selec
     return std::string(selected.AsView());
 }
 
-std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
-    std::string result;
-    const auto raw = nativeBytes_.Snapshot();
+void EditorControl::Core::ForEachSelectedRange(const auto& append) {
     const auto ranges = sel.SortedRanges();
     const bool separate = sel.IsRectangular() || ranges.size() > 1;
     const std::string_view separator = sel.IsRectangular() || copySeparator.empty() ? pdoc->EOLString() : copySeparator;
     for (size_t index = 0; index < ranges.size(); ++index) {
         const auto start = ranges[index]->Start().Position();
         const auto end = ranges[index]->End().Position();
-        result += NativeBytesFromRanges(RangeText(start, end), start, *raw);
-        if (separate && index + 1 != ranges.size()) result += separator;
+        append(start, end, separate && index + 1 != ranges.size() ? separator : std::string_view{});
     }
+}
+
+NativeByteRanges EditorControl::Core::SelectedNativeRanges() {
+    NativeByteRanges result;
+    const auto raw = nativeBytes_.Snapshot();
+    if (raw->empty()) return result;
+    // Match GetSelText's sorted selections and intervening copy separators.
+    intptr_t offset = 0;
+    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+        NativeByteRuns::CopyRanges(result, *raw, start, end, offset);
+        offset += end - start + static_cast<intptr_t>(separator.size());
+    });
+    return result;
+}
+
+std::string EditorControl::Core::NativeSelectedBytes(bool binary) {
+    std::string result;
+    const auto raw = nativeBytes_.Snapshot();
+    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+        result += NativeBytesFromRanges(RangeText(start, end), start, *raw);
+        result += separator;
+    });
     if (!binary) std::replace(result.begin(), result.end(), '\0', ' ');
     return result;
 }

@@ -5,6 +5,7 @@
 #include "encoded_file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "native_transform_helpers.h"
 #include "number_radix_fixtures.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -196,6 +197,19 @@ void SavedBytes(EditorFrame* frame) {
                                          "Undo and Save restore independent original disk bytes",
                                          "Redo and Save restore independent converted disk bytes"});
     }
+#ifdef __WXMSW__
+    TestFiles::CheckNativeTransform(frame, directory / "native.txt", "255 \xc2\x81", "0xff \xc2\x81",
+                                    [](EditorControl& editor) {
+                                        editor.Send(Message::SelectAll);
+                                        editor.ConvertNumberRadix(16);
+                                    });
+    TestFiles::CheckNativeTransform(frame, directory / "multiple.txt", "255 \xc2\x81", "255 0xff\n\xc2\x81",
+                                    [](EditorControl& editor) {
+                                        editor.Send(Message::SetSel, 0, 3);
+                                        editor.Send(Message::AddSelection, 6, 4);
+                                        editor.ConvertNumberRadix(16);
+                                    });
+#endif
     std::filesystem::remove_all(directory);
     std::puts("PASS: encoded disk bytes, BOM/EOL metadata and saved Undo/Redo");
 }

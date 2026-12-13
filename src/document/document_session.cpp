@@ -247,14 +247,15 @@ ReloadView CaptureReloadView(EditorControl& editor) {
     return {caret, anchor, line, column, visibleTop, documentTop, editor.Send(GetXOffset), editor.Send(GetScrollWidth)};
 }
 
-void RestoreReloadView(EditorControl& editor, const ReloadView& view) {
+void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool largeModeReload) {
     using enum Scintilla::Message;
     // ClearAll resets width tracking. Restore the current file's measured range
     // before its view, so native layout cannot clamp the saved offset before paint.
     editor.Send(SetScrollWidth, static_cast<uintptr_t>(view.scrollWidth));
     editor.Send(SetSel, view.anchor, view.caret);
-    // Saved byte offsets can bisect a new UTF-8 character or CRLF pair.
-    FixSelectionBoundaries(editor);
+    // Reload in Large File Mode keeps the original byte view even when the
+    // current format reinterprets the source. Ordinary reloads align to text.
+    if (!largeModeReload) FixSelectionBoundaries(editor);
     // Original FileLoad compares the saved one-based line against the restored
     // zero-based line, then uses EditJumpTo/EditSelectEx.
     constexpr intptr_t ReloadLineDisplacementTolerance = 5;
@@ -499,7 +500,7 @@ OpenResult DocumentSession::Load(const DocumentLoad::Intent& intent,
     if (configureLoadedDocument) configureLoadedDocument();
     if (pendingReadOnly_ || IsReadOnlyFile()) editor_.Send(Scintilla::Message::SetReadOnly, 1);
     pendingReadOnly_ = false;
-    if (samePath) RestoreReloadView(editor_, view);
+    if (samePath) RestoreReloadView(editor_, view, plan.largeFileMode);
     backups_.Reset(samePath ? BackupSchedule::Retention::CleanManaged : BackupSchedule::Retention::KeepFiles);
     return result;
 }

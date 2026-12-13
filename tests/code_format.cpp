@@ -4,6 +4,7 @@
 #include "syntax_menu_helpers.h"
 #include "syntax/syntax_catalog.h"
 #include "file_helpers.h"
+#include "native_transform_helpers.h"
 #include <array>
 #include <fstream>
 #include <sstream>
@@ -151,6 +152,21 @@ FileEncoding Encoding(const std::string& name) {
     if (name == "windows-1252") return FileEncoding::Windows1252;
     return FileEncoding::Utf8;
 }
+#ifdef __WXMSW__
+void NativeTransforms(EditorFrame* frame) {
+    const auto directory = TestFiles::TemporaryDirectory("native-code-format");
+    std::filesystem::create_directory(directory);
+    TestFiles::CheckNativeTransform(
+        frame, directory / "native.js", "x   =   \"\xc2\x81\";", "x=\"\xc2\x81\";", [](EditorControl& editor) {
+            editor.FormatCode(CodeFormatting::Compress, SyntaxFor(SyntaxLanguage::JavaScript));
+        });
+    TestFiles::CheckNativeTransform(
+        frame, directory / "pretty.js", "x=\"\xc2\x81\";", "x = \"\xc2\x81\";\n", [](EditorControl& editor) {
+            editor.Send(SelectAll);
+            editor.FormatCode(CodeFormatting::Pretty, SyntaxFor(SyntaxLanguage::JavaScript));
+        });
+}
+#endif
 void CapturedFiles(EditorFrame* frame) {
     auto* editor = frame->Editor();
     editor->Send(SetReadOnly, 0);
@@ -217,6 +233,9 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor presents the owned application");
+#ifdef __WXMSW__
+                NativeTransforms(frame);
+#endif
                 auto* bar = frame->GetMenuBar();
                 TestSyntax::SelectScheme(frame, LanguageName(SyntaxLanguage::Json));
                 const int command = bar->FindMenuItem("Tools", "CSS/JS/JSON Compress");
