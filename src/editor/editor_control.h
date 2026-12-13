@@ -208,7 +208,7 @@ public:
 private:
     friend struct EditorCoreObservation;
     friend class DocumentSession;
-    void LoadNativeText(std::string_view text, NativeByteSnapshot ranges);
+    void SetInitialNativeBytes(NativeByteSnapshot ranges);
     // Interpret marked byte runs using the document's current ANSI page.
     std::optional<unsigned> nativeBufferCodePage_;
     friend void ApplySyntaxStyles(EditorControl& editor, SyntaxLanguage language);

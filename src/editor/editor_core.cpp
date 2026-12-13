@@ -1159,11 +1159,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         else if (has(InsertText | DeleteText)) {
             // BatchUpdate can suppress parent notifications. Publish provenance
             // and invalidate cached document state before any UI callbacks.
-            if (initialNativeBytes_ && has(InsertText) && modification.position == 0 &&
-                modification.length == pdoc->Length() && !pdoc->IsCollectingUndo())
-                nativeBytes_.Reset(std::move(initialNativeBytes_));
-            else
-                nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
+            nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
             ++window_.documentRevision_;
             if (modification.position <= countedEnd_) selectionCountDirty_ = true;
             if (modification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
@@ -1261,14 +1257,6 @@ Sci::Position EditorControl::Core::InsertDocumentCopy(Sci::Position position, Na
     nativeBytes_.ExpectInsertion(position, static_cast<intptr_t>(copy.bytes.size()), std::move(copy.raw));
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     return pdoc->InsertString(position, copy.bytes);
-}
-
-void EditorControl::Core::LoadNativeText(std::string_view text, NativeByteSnapshot ranges) {
-    // The snapshot already describes the complete incoming document. Install
-    // it on the insertion notification without rebuilding it after ClearAll.
-    initialNativeBytes_ = std::move(ranges);
-    WndProc(Message::AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
-    initialNativeBytes_.reset();
 }
 
 intptr_t EditorControl::Core::ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges) {

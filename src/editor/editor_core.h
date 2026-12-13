@@ -39,7 +39,7 @@ public:
     uint64_t SelectionByteCount() const noexcept;
     intptr_t SelectionCharacterCount();
     bool CanPasteText(bool clipboardHasText) const noexcept;
-    void LoadNativeText(std::string_view text, NativeByteSnapshot ranges);
+    void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
@@ -125,7 +125,6 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
-    NativeByteSnapshot initialNativeBytes_;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);

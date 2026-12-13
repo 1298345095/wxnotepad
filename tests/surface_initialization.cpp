@@ -2,6 +2,8 @@
 #include "editor/editor_core.h"
 #include "editor/platform/text_measurement.h"
 #include "completion_allocation_fault.h"
+#include "file_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_renderer_helpers.h"
@@ -554,6 +556,57 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckDocumentAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const auto path = TestFiles::TemporaryDirectory("incoming.txt");
+    const std::string text(8192, 'a');
+    TestFiles::WriteBytes(path, text);
+    // The loader asks for a spare byte, and SplitVector adds a zero sentinel.
+    const auto requested = text.size() + 1 + sizeof(int);
+    const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(requested);
+    bool preserved = true;
+    for (const bool convert : {false, true}) {
+        // The second equal-sized allocation holds the style bytes.
+        for (const size_t skip : {0u, 1u}) {
+            EditorControl editor(frame);
+            DocumentSession document(editor);
+            document.New();
+            document.SelectLanguage(SyntaxLanguage::Cpp);
+            const auto lexer = editor.Send(GetLexer);
+            const std::string previous = convert ? text : "unsaved edits";
+            editor.Send(AddText, previous.size(), reinterpret_cast<intptr_t>(previous.data()));
+            editor.Send(SetSel, 3, 1);
+            const auto current = document.CurrentEncoding();
+            const auto replace = [&] {
+                if (convert) return document.SelectEncoding(EncodingChoice(FileEncoding::Windows1252, false, true));
+                return document.Load(DocumentLoad::Open{TestFiles::Filename(path), FileEncoding::Utf8}).status ==
+                       OpenStatus::Opened;
+            };
+            bool accepted = false;
+            bool injected = false;
+            {
+                const CompletionAllocationFault::ScopedFailure failure(bytes, skip);
+                accepted = replace();
+                injected = failure.Injected();
+            }
+            if (!injected || accepted || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != previous ||
+                !document.Path().empty() || document.CurrentEncoding() != current || !document.IsModified() ||
+                !editor.Send(CanUndo) || editor.Send(GetAnchor) != 3 || editor.Send(GetCurrentPos) != 1) {
+                std::println(stderr, "Rejected allocation: convert={} injected={} accepted={} length={} status={}",
+                             convert, injected, accepted, editor.Send(GetLength), editor.Send(GetStatus));
+                preserved = false;
+                continue;
+            }
+            editor.Send(SetStatus, Ok);
+            Require(replace() && TestEditor::Text(&editor) == text && !editor.Send(CanUndo),
+                    "retry installs the complete incoming document");
+            if (convert) Require(editor.Send(GetLexer) == lexer, "encoding conversion retains the current lexer");
+        }
+    }
+    std::filesystem::remove(path);
+    Require(preserved, "document storage must be available before clearing unsaved text");
+}
+
 void CheckBufferGrowth(EditorControl& editor) {
     core::SplitVector<char> bytes;
     bytes.ReAllocate(8);
@@ -609,6 +662,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckUndoRecovery(frame->Editor());
     CheckRectangularUndoRecovery(frame->Editor());
     CheckBufferGrowth(*frame->Editor());
+    CheckDocumentAllocation(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {

@@ -8,6 +8,7 @@
 #include "document/encoding/document_codec.h"
 #include "editor/platform/native_encoding.h"
 #include "ScintillaTypes.h"
+#include "ILoader.h"
 #include <wx/translation.h>
 #include <wx/file.h>
 #include <wx/filename.h>
@@ -88,6 +89,30 @@ void ReplaceEditorDocument(EditorControl& editor, intptr_t document) {
     for (size_t index = 0; index < properties.size(); ++index)
         editor.Send(properties[index].second, static_cast<uintptr_t>(values[index]));
     editor.Send(SetUndoCollection, 0);
+}
+
+std::optional<DocumentHistoryOptions> InstallDocument(EditorControl& editor, std::string_view text, intptr_t options,
+                                                      bool cancel) {
+    using enum Scintilla::Message;
+    if (text.empty() && editor.Send(GetDocumentOptions) == options) return ClearForReplacement(editor, cancel);
+
+    // Prepare text, styles and line storage without modifying the live buffer.
+    // ConvertToDocument transfers the loader's reference to the editable document.
+    auto* loader = reinterpret_cast<Scintilla::ILoader*>(editor.Send(CreateLoader, text.size() + 1, options));
+    if (!loader) return std::nullopt;
+    const auto status = loader->AddData(text.data(), static_cast<Scintilla::Position>(text.size()));
+    if (status != std::to_underlying(Scintilla::Status::Ok)) {
+        loader->Release();
+        editor.Send(SetStatus, status);
+        return std::nullopt;
+    }
+    const auto document = reinterpret_cast<intptr_t>(loader->ConvertToDocument());
+    const auto history = ClearForReplacement(editor, cancel);
+    if (history)
+        ReplaceEditorDocument(editor, document);
+    else
+        editor.Send(ReleaseDocument, 0, document);
+    return history;
 }
 
 LineEndingCounts CountLineEndings(std::string_view bytes) {
@@ -557,27 +582,19 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
             return {OpenStatus::Failed, _("Could not replace the current document.")};
         }
     }
-    intptr_t replacement = 0;
     constexpr auto largeMask =
         std::to_underlying(Scintilla::DocumentOption::TextLarge | Scintilla::DocumentOption::StylesNone);
-    const auto options = editor_.Send(GetDocumentOptions);
-    if ((largeFileMode || IsLargeFileMode() || bytes.size() + lineCount >= MaxSmallDocumentUnits) &&
-        (options & largeMask) != largeMask) {
-        replacement = editor_.Send(CreateDocument, bytes.size() + 1, options | largeMask);
-        if (!replacement) return {OpenStatus::Failed, _("Could not create large-file storage.")};
-    }
-    const auto history = ClearForReplacement(editor_);
+    auto options = editor_.Send(GetDocumentOptions);
+    const bool large = largeFileMode || IsLargeFileMode() || bytes.size() + lineCount >= MaxSmallDocumentUnits;
+    if (large) options |= largeMask;
+    const auto history = InstallDocument(editor_, bytes, options, false);
     if (!history) {
-        if (replacement) editor_.Send(ReleaseDocument, 0, replacement);
+        if (large) return {OpenStatus::Failed, _("Could not create large-file storage.")};
         // TRANSLATORS: The editor could not clear the previous document for Open or New.
         return {OpenStatus::Failed, _("Could not replace the current document.")};
     }
+    if (initial) editor_.SetInitialNativeBytes(std::move(initial));
     editor_.Send(MarkerDeleteAll, EditorMarker::Bookmark);
-    if (replacement) ReplaceEditorDocument(editor_, replacement);
-    if (initial)
-        editor_.LoadNativeText(bytes, std::move(initial));
-    else
-        editor_.Send(AddText, bytes.size(), reinterpret_cast<intptr_t>(bytes.data()));
     editor_.Send(SetEOLMode, static_cast<uintptr_t>(std::to_underlying(SelectEol(lineEndings, defaultEolMode_))));
     editor_.Send(SetUndoCollection, 1);
     editor_.Send(EmptyUndoBuffer);
@@ -595,8 +612,11 @@ OpenResult DocumentSession::Replace(const std::string& bytes, const wxString& pa
         markupDialect_.reset();
         unknownLanguage = !DetectAutomaticLanguage();
         ApplyEmptySchemeDefaults(false);
-        ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     }
+    // A normal reload needs the retained scheme on the new document.
+    // Reload in large-file mode deliberately keeps the new storage unstyled.
+    if (!keepLanguage || (!large && !bytes.empty()))
+        ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     return {OpenStatus::Opened, {}, lineEndings, unknownLanguage};
 }
 
@@ -631,18 +651,9 @@ bool DocumentSession::ConvertToLargeFileMode() {
     const auto raw = editor_.RawNativeBytes();
     const auto xOffset = editor_.Send(GetXOffset);
     const auto scrollWidth = editor_.Send(GetScrollWidth);
-    const auto document = editor_.Send(CreateDocument, static_cast<uintptr_t>(length + 1), options);
-    if (!document) return false;
-    const auto history = ClearForReplacement(editor_, true);
-    if (!history) {
-        editor_.Send(ReleaseDocument, 0, document);
-        return false;
-    }
-    ReplaceEditorDocument(editor_, document);
-    if (raw->empty())
-        editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
-    else
-        editor_.LoadNativeText(text, raw);
+    const auto history = InstallDocument(editor_, text, options, true);
+    if (!history) return false;
+    if (!raw->empty()) editor_.SetInitialNativeBytes(raw);
     editor_.Send(SetUndoCollection, 1);
     editor_.Send(EmptyUndoBuffer);
     editor_.Send(SetSavePoint);
@@ -708,14 +719,15 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
             if (!converted) return false;
             text = std::move(*converted);
         }
-        const auto history = ClearForReplacement(editor_, true);
+        const bool restoreLexer = !text.empty() && editor_.Send(GetLexer);
+        const auto history = InstallDocument(editor_, text, editor_.Send(GetDocumentOptions), true);
         if (!history) return false;
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
-        editor_.Send(AppendText, text.size(), reinterpret_cast<intptr_t>(text.data()));
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
         history->Restore(editor_);
+        if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     }
     // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
     // Untitled document adopts the format; a named one compares BOM presence.
