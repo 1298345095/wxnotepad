@@ -41,6 +41,17 @@ void Left(EditorControl* editor) {
             "one Undo restores original bytes and save point");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "  one two\r\n  three\nTAIL", "Redo restores left alignment");
+    const char* joined = "a\r \t\nb   c\nout   side";
+    TestEditor::ResetStream(editor, joined);
+    editor->Send(SetSel, 0, editor->Send(PositionFromLine, 3));
+    Require(editor->AlignLines(AlignmentMode::Left) == AlignmentResult::Complete &&
+                TestEditor::Text(editor) == "a\r\nb c\nout   side",
+            "joining CR and LF never applies alignment outside the selected lines");
+    TestEditor::RequireSelection(editor, 0, 7, "alignment ends before the unselected line after a join");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == joined && !editor->Send(CanUndo), "one Undo restores the separate endings");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 0, 7, "Redo selects only the aligned lines after a join");
 }
 void Right(EditorControl* editor) {
     TestEditor::ResetStream(editor, "  a   b \n    c d\n  12345678", 26, 1);

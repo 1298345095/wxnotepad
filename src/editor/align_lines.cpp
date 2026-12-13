@@ -165,6 +165,9 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
     auto last = Send(Message::LineFromPosition, end);
     if (end <= Send(Message::PositionFromLine, last) && last - first >= 1) --last;
     const auto columns = MeasureLines(*this, first, last);
+    // Clearing a whitespace-only line can join CR and LF. The number of
+    // lines after the selection stays fixed even when its last line shifts.
+    const auto linesAfter = Send(Message::GetLineCount) - last - 1;
     const auto result = columns.maximumColumn < AlignmentBufferUnits ? Complete : LinesTooLong;
     const TargetEditGroup group(*this, result == Complete);
     if (result == Complete) {
@@ -172,13 +175,14 @@ AlignmentResult EditorControl::AlignLines(AlignmentMode mode) {
         const auto replace = [this](NativeTextCopy aligned) {
             ReplaceTargetWithNativeBytes(aligned.bytes, std::move(aligned.raw));
         };
-        for (auto line = first; line <= last; ++line) {
+        for (auto remaining = last - first + 1; remaining > 0; --remaining) {
+            const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
             AlignLine<WhitespaceEdit>(*this, line, mode, columns, first == last, replace);
             if (AlignmentFailed(*this)) return EditFailed;
         }
     }
     const auto selectionStart = Send(Message::PositionFromLine, first);
-    const auto selectionEnd = Send(Message::PositionFromLine, last + 1);
+    const auto selectionEnd = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);
     Send(Message::SetSel, reversed ? selectionEnd : selectionStart, reversed ? selectionStart : selectionEnd);
     return result;
 }

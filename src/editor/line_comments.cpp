@@ -104,13 +104,17 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
 
     auto action = CommentAction::None;
     const std::string padded = std::string(prefix) + (spaceAfterComment ? " " : "");
+    // A marker-only line between CR and LF disappears when uncommented.
+    // Count from the end so the next edit and final selection stay in scope.
+    const auto linesAfter = Send(Message::GetLineCount) - lastLine - 1;
     // Pinned EditToggleLineComments records Redo before expanding the
     // visible selection to whole lines.
     {
         constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
         Send(Message::SetStatus, ok);
         const TargetEditGroup group(*this);
-        for (auto line = firstLine; line <= lastLine; ++line) {
+        for (auto remaining = lastLine - firstLine + 1; remaining > 0; --remaining) {
+            const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
             ToggleLineComment(*this, line, commentColumn, prefix, prefixLength, padded, spaceAfterComment,
                               requireBoundary, action);
             if (Send(Message::GetStatus) != ok) return true;
@@ -118,7 +122,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     }
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
-        const auto end = Send(Message::PositionFromLine, lastLine + 1);
+        const auto end = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);
         Send(Message::SetSel, current == selectionStart ? end : start, current == selectionStart ? start : end);
     }
     return true;
