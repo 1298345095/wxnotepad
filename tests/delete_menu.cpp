@@ -192,6 +192,40 @@ void SelectedLineDeletion(EditorControl* editor) {
     };
     const auto lexer = editor->Send(GetLexer);
     editor->Send(SetLexer, SCLEX_CONTAINER);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->Send(SetSelectionMode, lines);
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext" : "a\nB\nnext"),
+                "Delete Line only removes the row at the caret");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "a\nnext", "the remaining line selection excludes the following row");
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the remaining row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\nB\nC\nnext" && !editor->Send(CanUndo),
+                "the two deletion commands undo separately");
+    }
+    for (const auto input : {"a\nB\nnext", "a\rB\n\nnext"}) {
+        const bool mixed = input[1] == '\r';
+        const auto expected = mixed ? "a\r\n\nnext" : "a\nnext";
+        const int after = mixed ? 3 : 2;
+        TestEditor::ResetStream(editor, input, 2, 2);
+        editor->Send(SetSelectionMode, lines);
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == expected, "Delete Line retains a neighboring unselected blank line");
+        Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+                "Delete Line consumes the selected row without selecting the next one");
+        TestEditor::RequireSelection(editor, after, after, "Delete Line leaves a normal caret");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && editor->Send(GetSelectionMode) == lines && !editor->Send(CanUndo),
+                "Undo restores the row selected for Delete Line");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == expected, "Redo removes only the selected row");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == (mixed ? "a\r\nnext" : "a\next"),
+                "Delete after Delete Line removes only one character");
+    }
     for (const auto command : {DeleteBack, DeleteBackNotLine, Clear}) {
         for (const auto& [input, anchor, caret, expected, after] : cases) {
             TestEditor::ResetStream(editor, input, anchor, caret);
