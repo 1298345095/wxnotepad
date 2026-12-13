@@ -222,7 +222,16 @@ ResolvedPath ResolvePath(const wxString& target, const wxString& document) {
         location.present = false;
     return {std::move(path), std::move(location)};
 }
+bool IsBareWebAddress(const wxString& target) {
+    if (!target.StartsWith("www.")) return false;
+    const auto authority = target.substr(0, target.find_first_of("/?#"));
+    if (authority.Contains('@')) return false;
+    const auto port = authority.AfterFirst(':');
+    return !authority.Contains(':') || (!port.empty() && port.IsNumber());
+}
 wxString TrimSchemePrefix(wxString target) {
+    // A scheme inside the path or query belongs to the outer address.
+    if (target.StartsWith("//") || IsBareWebAddress(target)) return target;
     // Original EditOpenSelection ignores punctuation before a scheme/drive name.
     // Preserve absolute native paths that legitimately contain a location colon.
     if (const auto colon = target.find(':');
@@ -247,12 +256,12 @@ wxString ExternalTarget(const wxString& target, const std::optional<wxString>& p
         external = *path;
     else if (target.StartsWith("//"))
         external = "http:" + target;
+    else if (IsBareWebAddress(target))
+        external = "http://" + target;
     else if (target.Contains(':'))
         external = target;
     else if (target.Contains('@'))
         external = "mailto:" + target;
-    else if (target.StartsWith("www."))
-        external = "http://" + target;
     return external;
 }
 } // namespace
@@ -319,7 +328,13 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
     }
     const auto& path = resolved.path;
     const auto& location = resolved.location;
-    if (containingFolder && path) return ShowContainingFolder(*path);
+    if (containingFolder) {
+        if (path) return ShowContainingFolder(*path);
+        // The original can still navigate a local anchor, but never hands
+        // an unresolved folder request to a browser or mail handler.
+        FindAnchor(*editor_, target);
+        return true;
+    }
     if (path && !wxDirExists(*path)) {
         const wxFileName name(*path);
         const auto extension = name.GetExt().Lower();

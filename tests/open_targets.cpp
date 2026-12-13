@@ -231,7 +231,13 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
         run("[alt](https://example.invalid/path(one))", "https://example.invalid/path(one)", 12);
         run("prefix(https://example.invalid/target", "https://example.invalid/target");
         run("//example.invalid/path%20name", "http://example.invalid/path%20name");
+        run("//example.invalid/next?url=https://other.invalid/page",
+            "http://example.invalid/next?url=https://other.invalid/page");
+        run("www.example.invalid/next?url=https://other.invalid/page",
+            "http://www.example.invalid/next?url=https://other.invalid/page");
         run("www.example.invalid/path", "http://www.example.invalid/path");
+        run("www.example.invalid:1234/path?q=a@b", "http://www.example.invalid:1234/path?q=a@b");
+        run("www.reader@example.invalid", "mailto:www.reader@example.invalid");
         MailTargets(frame);
         std::puts(
             "PASS: real standard-scheme handlers preserve explicit URLs, Markdown, mail, www and relative protocols");
@@ -244,6 +250,20 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     const auto directory = TestFiles::Filename(Directory() / "documents");
     run(directory.utf8_string(), directory.utf8_string());
 #endif
+    const auto marker = Directory() / "desktop-received";
+    std::filesystem::remove(marker);
+    const auto uri = protocol + "://host/has-no-containing-folder";
+    auto* editor = frame->Editor();
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(uri.c_str()));
+    editor->Send(Message::SetSel, 0, static_cast<intptr_t>(uri.size()));
+    NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Tools", "Open Containing Folder"));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (!std::filesystem::exists(marker) && std::chrono::steady_clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(10);
+    }
+    Require(!std::filesystem::exists(marker), "Open Containing Folder must not launch a URI handler");
+    TestEditor::RequireSelection(editor, 0, static_cast<intptr_t>(uri.size()), "a non-file retains its selection");
     std::puts("PASS: controlled real desktop handlers preserve URI ports, encoding and unsupported files");
 }
 #ifdef __WXMSW__
