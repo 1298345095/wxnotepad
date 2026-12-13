@@ -25,6 +25,19 @@ original core contract; opening or using the list retains editor keyboard focus.
 handling and fill-up keys. Its optional LaTeX lookup compiles the unchanged
 pinned algorithm and tables.
 
+## Local input and encoding rules
+
+Quote pairing and word completion count consecutive literal escape characters.
+An odd count escapes the next character. A backslash inside a native GBK pair
+cannot start a LaTeX command or escape a quote. Deleting the lead byte makes
+the remaining backslash available for both operations.
+
+The collector decodes native spans in document candidates before passing them
+to the UTF-8 popup. Both manual and automatic completion skip a typed prefix
+that overlaps a marked native span. Scintilla uses one byte length to match
+and replace that prefix, and decoding can change its length and meaning.
+For example, GBK `C3 A9` represents 茅 while UTF-8 `C3 A9` represents é.
+
 ## Independent reference and tests
 
 `tests/reference_capture/capture_word_completion.py ORIGINAL_EXE OUTPUT_DIR`

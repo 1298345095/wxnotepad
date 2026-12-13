@@ -16,6 +16,33 @@ successfully. A patch conflict stops the build and preserves the previous tree.
 Original checkout files are never modified. The archive includes the original vendored Boost regex;
 no separate Boost package is needed.
 
+## Updating the pinned core
+
+1. Update `REVISION` in `tools/build.py` and the expected commit in
+   `cmake/Dependencies.cmake` together. Regenerate `patches/source.sha256`
+   from the exact LF-configured Git archive of `scintilla` and `License.txt`
+   used by `prepare()`. Keep historical fixture revisions tied to the binary
+   that produced them. Check separate data importers such as
+   `tools/scheme_data.py` when refreshing schemes.
+2. Run `python tools/build.py --source ../notepad4 --prepare-only` with the
+   new commit available locally. Review each hunk of `original-core.patch`
+   against the new upstream implementation, including hunks that apply cleanly.
+   Remove redundant changes when upstream covers the same behavior. Rebuild
+   the affected targets and follow [native validation](../docs/ci.md).
+3. The archive excludes Notepad4's application-level `src/`. When porting
+   those commands manually, compare the local behavior below before replacing
+   code in `src/editor/`. The tests include wxnotepad-specific regressions
+   alongside captured original behavior.
+
+| Upstream command area | Local behavior to preserve | Targeted CTest names |
+| --- | --- | --- |
+| `EditAutoC.cpp` block comments | Only standalone delimiters can remove whole lines. Keep AutoIt text such as `#csharp` and `#ceiling`. | `original_all_scheme_comments` |
+| `EditAutoC.cpp` typing and completion | Count literal escapes, distinguish native trail bytes from syntax and protect native word prefixes. See [word completion](../docs/observations/word-completion.md). | `original_auto_insertion`, `original_complete_word`, `original_automatic_completion`, `original_latex_input_method` |
+| `Edit.cpp` number commands | Preserve native character boundaries when detecting identifiers and [hexadecimal markers](../docs/observations/modify-number.md). | `original_number_radix`, `original_modify_number` |
+| `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
+
+## Portability patch
+
 The patch has these narrowly scoped purposes:
 
 - `VectorISA.h` and `UniqueString.h`: supply GCC x64 intrinsics and explicit
