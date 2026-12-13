@@ -359,16 +359,31 @@ void EditorControl::Cut() {
         Send(Message::Cut);
         return;
     }
-    const CommandUndoGroup group(*core_);
-    const auto column = Send(Message::GetColumn, Send(Message::GetCurrentPos), -1);
-    Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
-    auto line = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
-    if (lineSelectionMode_ == LineSelectionMode::OldVisualStudio && line > 0) --line;
-    const Scintilla::CharacterRangeFull range{line, column};
+    core_->CutLines(Send(Message::GetColumn, Send(Message::GetCurrentPos), -1));
+}
+
+void EditorControl::Core::CutLines(std::optional<intptr_t> column) {
+    const auto mode = window_.GetLineSelectionMode();
+    auto initial = CommandUndoGroup::Capture(*this);
+    // Match Editor::WndProc(LineCut), including its inclusive last line
+    // and reversed endpoints. Clipboard callbacks must run outside our undo group.
+    const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
+    const auto last = pdoc->SciLineFromPosition(SelectionEnd().Position());
+    SetSelection(pdoc->LineStart(first), pdoc->LineStart(last + 1));
+    const auto status = PrepareCut((std::to_underlying(mode) & 1) != 0);
+    if (status == CutStatus::Stale) return;
+
+    const CommandUndoGroup group(*this, std::move(initial));
+    if (status == CutStatus::Ready) ClearSelection();
+    SetLastXChosen();
+    if (!column) return;
+    auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
+    if (mode == LineSelectionMode::OldVisualStudio && line > 0) --line;
+    const Scintilla::CharacterRangeFull range{line, *column};
     const auto position =
-        Send(Message::FindColumnEx, static_cast<uintptr_t>(std::to_underlying(Scintilla::ColumnType::Default)),
-             reinterpret_cast<intptr_t>(&range));
-    JumpToPosition(position);
+        window_.Send(Message::FindColumnEx, static_cast<uintptr_t>(std::to_underlying(Scintilla::ColumnType::Default)),
+                     reinterpret_cast<intptr_t>(&range));
+    window_.JumpToPosition(position);
 }
 
 void EditorControl::CopyLine() {
@@ -377,9 +392,8 @@ void EditorControl::CopyLine() {
 }
 
 void EditorControl::CutLine() {
-    const CommandUndoGroup group(*core_);
     // Explicit Cut Line retains the core's position, unlike caret-only Cut.
-    Send(Message::LineCut, static_cast<uintptr_t>(std::to_underlying(lineSelectionMode_)) & 1);
+    core_->CutLines(std::nullopt);
 }
 
 void EditorControl::DeleteLine() {

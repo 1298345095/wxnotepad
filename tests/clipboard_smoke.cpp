@@ -2309,17 +2309,20 @@ void CheckDeferredReads(EditorControl* editor) {
     Require(retained, "clipboard reads cannot replace a new document or selection");
 }
 
+auto OfferWithReleaseCallback() {
+    auto callback = std::make_shared<std::function<void()>>();
+    wxClipboardLocker lock;
+    Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, true)),
+            "publish an owned offer with an ownership-loss callback");
+    return callback;
+}
+
 void CheckClipboardRelease(EditorControl* editor) {
     using enum Scintilla::Message;
     bool retained = true;
     for (const bool swap : {false, true}) {
         TestEditor::ResetStream(editor, "one two", 0, 3);
-        auto callback = std::make_shared<std::function<void()>>();
-        {
-            wxClipboardLocker lock;
-            Require(!!lock && wxTheClipboard->SetData(new DeferredText(callback, true)),
-                    "publish an owned offer with an ownership-loss callback");
-        }
+        auto callback = OfferWithReleaseCallback();
         bool released = false;
         *callback = [&] {
             released = true;
@@ -2340,6 +2343,41 @@ void CheckClipboardRelease(EditorControl* editor) {
         }
     }
     Require(retained, "clipboard ownership changes cannot redirect Cut or Swap to another selection");
+}
+
+void CheckLineCutRelease(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetLineSelectionMode(LineSelectionMode::VisualStudio);
+    bool retained = true;
+    for (const bool explicitLine : {false, true}) {
+        for (const bool edit : {false, true}) {
+            TestEditor::ResetStream(editor, "one\ntwo", 1, explicitLine ? 2 : 1);
+            auto callback = OfferWithReleaseCallback();
+            bool released = false;
+            *callback = [&] {
+                released = true;
+                editor->Send(SetSel, 4, 7);
+                if (edit) editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("other"));
+            };
+            if (explicitLine)
+                editor->CutLine();
+            else
+                editor->Cut();
+            *callback = {};
+            Require(released, "line cut released the previous offer");
+            if (edit) {
+                Require(Text(editor) == "one\nother" && editor->Send(CanUndo), "only the nested edit was applied");
+                editor->Send(Undo);
+            }
+            if (Text(editor) != "one\ntwo" || editor->Send(CanUndo) || editor->Send(GetModify) ||
+                editor->Send(GetAnchor) != 4 || editor->Send(GetCurrentPos) != 7) {
+                std::println(stderr, "{} changed the nested selection {}: {} -> {}", explicitLine ? "Cut Line" : "Cut",
+                             edit ? "on Undo" : "on release", editor->Send(GetAnchor), editor->Send(GetCurrentPos));
+                retained = false;
+            }
+        }
+    }
+    Require(retained, "line cuts leave the new selection and nested undo history intact");
 }
 
 void CheckPendingPasteBoard(EditorFrame* frame, EditorControl* editor, Peer& peer) {
@@ -2798,6 +2836,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
             ClipboardRoundtrip(frame, editor, peer);
             CheckDeferredReads(editor);
             CheckClipboardRelease(editor);
+            CheckLineCutRelease(editor);
             CheckPendingPasteBoard(frame, editor, peer);
             CheckDeferredImports(editor);
         }

@@ -69,6 +69,7 @@ public:
     bool IsCurrent(const EditTarget& target) const;
     // A stale Swap must not clear the clipboard when its Paste was abandoned.
     bool PasteWithEncoding(std::optional<unsigned> nativeCodePage, std::optional<intptr_t> selectFrom = std::nullopt);
+    void CutLines(std::optional<intptr_t> column);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
@@ -132,7 +133,8 @@ private:
     void SetHorizontalScrollPos() override;
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
-    bool PrepareCut(bool lineCopy);
+    enum class CutStatus { Ready, Blocked, Stale };
+    CutStatus PrepareCut(bool lineCopy);
     void Copy(bool) const override;
     NativeTextCopy PrepareDrop(std::string_view value) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
