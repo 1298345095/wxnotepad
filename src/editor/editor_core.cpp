@@ -279,20 +279,17 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             RememberCurrentSelectionForRedoOntoStack();
             return 0;
         }
-        const auto replace = [&](Sci::Position start, Sci::Position end) {
+        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
+            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
+                                            pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
-        };
-        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly())
-            return replace(targetRange.start.Position(), targetRange.end.Position());
-        if (message == Message::ReplaceSel && lParam && *reinterpret_cast<const char*>(lParam) && !pdoc->IsReadOnly() &&
-            sel.Count() == 1 && !sel.IsRectangular() && !sel.Empty()) {
-            // Mirror ClearSelection's single deletion before inserting the replacement.
-            auto range = sel.RangeMain();
-            if (sel.selType == core::Selection::SelTypes::lines)
-                range = LineSelectionRange(range.caret, range.anchor, true);
-            return replace(range.Start().Position(), range.End().Position());
+        }
+        if (message == Message::ReplaceSel && lParam && *reinterpret_cast<const char*>(lParam) &&
+            !nativeBytes_.Snapshot()->empty()) {
+            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+            ReserveSelectionReplacement();
+            return ScintillaBase::WndProc(message, wParam, lParam);
         }
         switch (message) {
         case Message::SetSelectionNCaret:
@@ -1064,6 +1061,14 @@ void EditorControl::Core::Cut(bool, bool lineCopy) {
     if (PrepareCut(lineCopy) == CutStatus::Ready) ClearSelection();
 }
 
+void EditorControl::Core::ReserveSelectionReplacement() {
+    if (pdoc->IsReadOnly() || sel.Count() != 1 || sel.IsRectangular() || sel.Empty()) return;
+    // Mirror ClearSelection's single deletion before inserting the replacement.
+    auto range = sel.RangeMain();
+    if (sel.selType == core::Selection::SelTypes::lines) range = LineSelectionRange(range.caret, range.anchor, true);
+    nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
+}
+
 void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
@@ -1073,6 +1078,8 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // selection is only the last row.
     auto caret = window_.Send(Message::GetCurrentPos);
     auto anchor = window_.Send(Message::GetAnchor);
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    if (!text.empty()) ReserveSelectionReplacement();
     const core::UndoGroup group(pdoc);
     if (!readOnly) ClearSelection();
     SetLastXChosen();
@@ -1130,7 +1137,7 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
-    if (text) PasteText(*text, nativeCodePage, PastePlacement::Selection);
+    if (text && !RunNativeOperation([&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); })) return false;
     if (selectFrom) window_.Send(Message::SetSel, *selectFrom, window_.Send(Message::GetCurrentPos));
     return true;
 }
@@ -1144,7 +1151,9 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     if (window_.DocumentRevision() != revision || !core::Editor::CanPaste()) return StartupClipboardResult::Skipped;
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
-    PasteText(text.value, std::nullopt, pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines);
+    const auto placement = pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines;
+    if (!RunNativeOperation([&] { PasteText(text.value, std::nullopt, placement); }))
+        return StartupClipboardResult::Failed;
     return StartupClipboardResult::Imported;
 }
 
@@ -1152,34 +1161,40 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                                     PastePlacement placement) {
     if (nativeCodePage)
         text.text = NativeDefaultEncodingText(wxString::FromUTF8(text.text), *nativeCodePage).ToStdString(wxConvUTF8);
+    // Convert before removing the selection or appending a separator. The
+    // pinned InsertPasteShape otherwise allocates after these edits.
+    if (convertPastes) text.text = core::Document::TransformLineEnds(text.text, pdoc->eolMode);
+    const auto shape = text.rectangular ? PasteShape::rectangular
+                       : text.lineCopy  ? PasteShape::line
+                                        : PasteShape::stream;
     const bool append = placement != PastePlacement::Selection;
-    const bool autoIndent = window_.AutoIndentEnabled();
-    if (append) window_.SetAutoIndent(false);
-    {
-        const core::UndoGroup undo(pdoc);
-        if (append) {
-            window_.Send(Message::DocumentEnd);
-            if (pdoc->Length() != 0) window_.Send(Message::NewLine);
-        }
+    const auto insert = [&] {
         ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
-        auto shape = PasteShape::stream;
-        if (text.rectangular)
-            shape = PasteShape::rectangular;
-        else if (text.lineCopy)
-            shape = PasteShape::line;
+        wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
+        convertPastes = false;
         InsertPasteShape(text.text, shape);
-        if (append) {
-            // /c always inserts a final newline; pinned PasteBoardTimer only
-            // inserts one when the final document byte is not already an EOL.
-            const int last = pdoc->CharAt(pdoc->Length() - 1);
-            if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
-                window_.Send(Message::NewLine);
-        }
+    };
+    if (!append) {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
+        const core::UndoGroup undo(pdoc);
+        insert();
+        return;
     }
-    if (append) {
-        window_.SetAutoIndent(autoIndent);
-        window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
+    {
+        wxON_BLOCK_EXIT_OBJ1(window_, EditorControl::SetAutoIndent, window_.AutoIndentEnabled());
+        window_.SetAutoIndent(false);
+        const core::UndoGroup undo(pdoc);
+        window_.Send(Message::DocumentEnd);
+        if (pdoc->Length() != 0) window_.Send(Message::NewLine);
+        insert();
+        // /c always inserts a final newline; pinned PasteBoardTimer only
+        // inserts one when the final document byte is not already an EOL.
+        const int last = pdoc->CharAt(pdoc->Length() - 1);
+        if (placement == PastePlacement::AppendWithNewlines || (last != '\r' && last != '\n'))
+            window_.Send(Message::NewLine);
     }
+    window_.JumpToInitialPosition(window_.Send(Message::GetCurrentPos));
 }
 
 void EditorControl::Core::NotifyChange() const noexcept {

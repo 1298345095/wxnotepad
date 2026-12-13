@@ -362,7 +362,7 @@ void EditorControl::SwapClipboard(std::optional<unsigned> nativeCodePage) {
     // Protected writes insert nothing: retain the original raw native-byte
     // displacement and SetSel's clamp. Writable replacements use UTF-8 bytes.
     const auto replacementLength = static_cast<intptr_t>(protectedDefault ? nativeLength : text->size());
-    core_->SwapSelection(*text, replacementLength);
+    core_->RunNativeOperation([&] { core_->SwapSelection(*text, replacementLength); });
 }
 
 void EditorControl::Cut() {

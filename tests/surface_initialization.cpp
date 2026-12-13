@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "editor/editor_core.h"
+#include "editor/platform/clipboard.h"
 #include "editor/platform/text_measurement.h"
 #include "completion_allocation_fault.h"
 #include "file_helpers.h"
@@ -21,6 +22,15 @@
 
 // Observe the production paint state without adding an application test API.
 struct EditorCoreObservation {
+    static bool Paste(EditorControl& editor, EditorClipboard::ReadResult& text, bool append) {
+        using Placement = EditorControl::Core::PastePlacement;
+        return editor.core_->RunNativeOperation([&] {
+            editor.core_->PasteText(text, std::nullopt, append ? Placement::AppendWithNewlines : Placement::Selection);
+        });
+    }
+    static void SetRaw(EditorControl& editor, NativeByteSnapshot raw) {
+        editor.core_->SetInitialNativeBytes(std::move(raw));
+    }
     static bool PaintIdle(const EditorControl& editor) {
         return editor.core_->paintState == decltype(editor.core_->paintState)::notPainting;
     }
@@ -556,6 +566,44 @@ void CheckNativeRecovery(EditorControl* editor) {
     std::puts("PASS: native measurement/paint failures recover without changing document history");
 }
 
+void CheckPasteAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool preserved = true;
+    for (const std::string_view operation : {"convert", "append", "ranges"}) {
+        EditorControl editor(frame);
+        const std::string original = "é é é é é é";
+        TestEditor::ResetStream(&editor, original.c_str(), 2, 0);
+        editor.Send(SetPasteConvertEndings, 1);
+        editor.SetAutoIndent(true);
+        editor.Send(SetStatus, Ok);
+        const bool append = operation == "append";
+        const bool ranges = operation == "ranges";
+        EditorClipboard::ReadResult text{ranges ? "X" : std::string(1000, 'x')};
+        // Use the same string growth policy as TransformLineEnds.
+        const auto converted = core::Document::TransformLineEnds(text.text, Scintilla::EndOfLine::CrLf);
+        auto bytes = converted.capacity() + 1;
+        if (ranges) {
+            const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+            EditorCoreObservation::SetRaw(editor, std::make_shared<const NativeByteRanges>(raw));
+            bytes = CompletionAllocationFault::ByteVectorAllocationSize(raw.size() * sizeof(NativeByteRange));
+        }
+        const auto before = editor.RawNativeBytes();
+        bool rejected = false;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            rejected = !EditorCoreObservation::Paste(editor, text, append) && failure.Injected();
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != original ||
+            *editor.RawNativeBytes() != *before || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) || !editor.AutoIndentEnabled()) {
+            std::println(stderr, "Paste {}: rejected={} length={} indent={}", operation, rejected,
+                         editor.Send(GetLength), editor.AutoIndentEnabled());
+            preserved = false;
+        }
+    }
+    Require(preserved, "failed paste preparation retains text, selection, history and indentation");
+}
+
 void CheckSelectionAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -708,6 +756,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckBufferGrowth(*frame->Editor());
     CheckDocumentAllocation(frame);
     CheckSelectionAllocation(frame);
+    CheckPasteAllocation(frame);
 }
 
 class SurfaceInitializationApp final : public wxApp {
