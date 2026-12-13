@@ -275,6 +275,14 @@ public:
                 Require(NativeSearch::Text(editor) == "alpha\r\nbeta\r\n" && editor->Send(GetAnchor) == 11 &&
                             editor->Send(GetCurrentPos) == 8 && !editor->Send(GetModify) && !editor->Send(CanUndo),
                         "read-only native Move Down retains original selection repair without changing bytes/history");
+                TestEditor::ResetStream(editor, "abc\n中x", 3, 1);
+                editor->Send(SetReadOnly, 1);
+                editor->MoveLines(false);
+                TestEditor::RequireSelection(editor, 7, 4, "protected Move Down avoids partial destination characters");
+                TestEditor::ResetStream(editor, "a\r\nabc", 5, 5);
+                editor->Send(SetReadOnly, 1);
+                editor->MoveLines(true);
+                TestEditor::RequireSelection(editor, 1, 1, "protected Move Up avoids the middle of CRLF");
                 editor->Send(SetReadOnly, 0);
                 std::puts("PASS: original read-only menu/keyboard availability and selection effects");
                 const std::string longLine = "first " + std::string(300, 'x');

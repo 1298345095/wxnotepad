@@ -26,12 +26,7 @@ bool EditorControl::EncloseSelection(const wxString& before, const wxString& aft
     const TargetEditGroup group(*this);
     if (!prefix.empty() && !group.Insert(start, prefix)) return true;
     if (!suffix.empty() && !group.Insert(end + length, suffix)) return true;
-    if (start == end) {
-        Send(Message::SetSel, start + length, start + length);
-    } else if (Send(Message::GetCurrentPos) < Send(Message::GetAnchor)) {
-        Send(Message::SetSel, end + length, start + length);
-    } else {
-        Send(Message::SetSel, start + length, end + length);
-    }
+    const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
+    SetSelectionAfterEdit(*this, (reversed ? end : start) + length, (reversed ? start : end) + length);
     return true;
 }

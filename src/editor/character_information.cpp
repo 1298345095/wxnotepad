@@ -2,6 +2,7 @@
 #include "editor/character_information.h"
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/target_edit.h"
 #include <string>
 #include <format>
 #include <iterator>
@@ -83,7 +84,7 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
     // Read-only Show Hex retains the original clamped selection movement.
     if (editor.DocumentRevision() == revision && !editor.Send(GetReadOnly)) return true;
-    editor.Send(SetSel, end, end + static_cast<intptr_t>(output.size()));
+    SetSelectionAfterEdit(editor, end, end + static_cast<intptr_t>(output.size()));
     return true;
 }
 

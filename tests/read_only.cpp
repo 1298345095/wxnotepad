@@ -192,7 +192,15 @@ void CommandOutcomes(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == "alpha\r\nbeta\r\n" && !editor->Send(Message::GetModify) &&
                     editor->Send(Message::GetUndoActions) == 0 && editor->Send(Message::GetEOLMode) == eol,
                 "protected native commands preserve original bytes, save point and history");
-        TestEditor::RequireSelection(editor, anchor, caret, ("original protected selection: " + label).c_str());
+        if (label == "Toggle Block Comment") {
+            // The captured anchor (6) splits the first CRLF. Keep the original fixture as evidence.
+            TestEditor::RequireSelection(editor, 5, caret, "protected block comment stops before CRLF");
+            editor->Send(Message::SetReadOnly, 0);
+            editor->Send(Message::Clear);
+            Require(TestEditor::Text(editor) == "alp\r\nbeta\r\n", "deleting after unlock preserves the whole CRLF");
+        } else {
+            TestEditor::RequireSelection(editor, anchor, caret, ("original protected selection: " + label).c_str());
+        }
     }
     editor->Send(Message::SetReadOnly, 0);
     std::puts("PASS: original native command availability and command-specific protected selection effects");

@@ -136,6 +136,18 @@ void SelectionAndHistory(EditorFrame* frame) {
             "read-only core preserves original bytes and save point");
     TestEditor::RequireSelection(editor, 0, 3, "read-only replacement retains captured formatted endpoint");
     editor->Send(SetReadOnly, 0);
+    for (const char* suffix : {"中", "😀", "\r\n"}) {
+        for (bool reverse : {true, false}) {
+            Reset(editor, std::string("12") + suffix, reverse ? 2 : 0, reverse ? 0 : 2);
+            editor->Send(SetReadOnly, 1);
+            Menu(frame, "To Hexadecimal");
+            editor->Send(SetReadOnly, 0);
+            TestEditor::RequireSelection(editor, reverse ? 2 : 0, reverse ? 0 : 2,
+                                         "read-only conversion does not split the next character or CRLF");
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == suffix, "deleting the selection preserves all adjacent bytes");
+        }
+    }
 
     TestEditor::ResetStream(editor, "head12tail", 4, 6);
     Menu(frame, "To Hexadecimal");
@@ -207,6 +219,22 @@ void SavedBytes(EditorFrame* frame) {
         const EncodingChoice gbk(FileEncoding::Gbk, false, true);
         Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
                 "open a native GBK document for numeric conversion");
+        EditorCoreObservation::SetNativeText(control, "12\x81Z", {{2, 4}});
+        control.Send(SetSel, 2, 0);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside a GBK character");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 2, 0, "read-only conversion keeps the GBK pair together");
+        control.Send(Clear);
+        Require(TestEditor::Text(&control) == "\x81Z" && *control.RawNativeBytes() == NativeByteRanges{{0, 2}},
+                "deleting the selection preserves the adjacent GBK character and its byte range");
+        // The first three bytes of the two GBK pairs also encode a single UTF-8 character.
+        EditorCoreObservation::SetNativeText(control, "1\xe4\xb8\xadZ", {{1, 5}});
+        control.Send(SetSel, 0, 1);
+        control.Send(SetReadOnly, 1);
+        Require(control.ConvertNumberRadix(16), "attempt read-only conversion beside two GBK characters");
+        control.Send(SetReadOnly, 0);
+        TestEditor::RequireSelection(&control, 0, 3, "a valid boundary between GBK pairs stays selectable");
         NativeTextCopy source{"\x81Z15 \x81_16 id17", {{0, 1}, {5, 6}}};
         control.PrepareHexReplacement(source);
         Require(source.raw == NativeByteRanges{{0, 2}, {5, 7}}, "GBK lead bytes consume their ASCII trails");
