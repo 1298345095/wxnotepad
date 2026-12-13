@@ -98,6 +98,7 @@ public:
 
 private:
     bool TransposeAcrossMixedEndings();
+    bool DeletionMayJoinLines(Scintilla::Message message);
     bool DeleteNativeWord(bool left);
     intptr_t NativeColumn(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
@@ -146,6 +147,7 @@ private:
     enum class CutStatus { Ready, Blocked, Stale };
     bool ClipboardSelectionProtected() const noexcept;
     CutStatus PrepareCut(bool lineCopy);
+    void ClearCutSelection();
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
     NativeTextCopy PrepareDrop(std::string_view value) override;

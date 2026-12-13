@@ -6,6 +6,7 @@
 #endif
 #include "editor/display_units.h"
 #include "editor/character_boundary.h"
+#include "editor/target_edit.h"
 #include "editor/bookmarks.h"
 #include "editor/editor_ids.h"
 #include "editor/latex_input.h"
@@ -276,6 +277,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::CutAllowLine || message == Message::CopyAllowLine) {
             ClipboardAllowLine(message == Message::CutAllowLine);
             return 0;
+        }
+        if (message == Message::Clear && DeletionMayJoinLines(message)) {
+            const auto lines = pdoc->LinesTotal();
+            const core::UndoGroup group(pdoc);
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            RepairJoinedLineEndings(window_, lines);
+            return result;
         }
         if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeBufferCodePage_ &&
             !nativeBytes_.Snapshot()->empty()) {
@@ -737,16 +745,51 @@ void EditorControl::Core::Character(std::string_view text) {
     RememberCurrentSelectionForRedoOntoStack();
 }
 
+bool EditorControl::Core::DeletionMayJoinLines(Message message) {
+    using enum Scintilla::Message;
+    const auto caret = sel.MainCaret();
+    switch (message) {
+    case LineDelete: {
+        const auto line = pdoc->SciLineFromPosition(caret);
+        const auto start = pdoc->LineStart(line);
+        return start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(pdoc->LineStart(line + 1)) == '\n';
+    }
+    case DelLineLeft:
+    case DelWordLeft:
+        return sel.Count() > 1 || pdoc->CharAt(caret) == '\n';
+    case DelLineRight:
+    case DelWordRight:
+    case DelWordRightEnd:
+        return sel.Count() > 1 || (caret > 0 && pdoc->CharAt(caret - 1) == '\r');
+    case Clear:
+    case DeleteBack:
+    case DeleteBackNotLine:
+        // Preserve the core's coalescing of ordinary single-character edits.
+        if (sel.Count() > 1 || !sel.Empty()) return true;
+        if (message == Clear)
+            return caret > 0 && pdoc->CharAt(caret - 1) == '\r' &&
+                   pdoc->CharAt(SnapToCharacterBoundary(window_, caret + 1, BoundaryDirection::Forward)) == '\n';
+        return caret > 1 && pdoc->CharAt(caret) == '\n' &&
+               pdoc->CharAt(SnapToCharacterBoundary(window_, caret - 1, BoundaryDirection::Backward) - 1) == '\r';
+    default:
+        return false;
+    }
+}
+
 int EditorControl::Core::KeyCommand(Message message) {
     if (message == Message::NewLine) StyleBeforeInput('\n');
     wxON_BLOCK_EXIT_SET(duplicatingLines_, duplicatingLines_);
     duplicatingLines_ = message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty());
+    const bool deleting = DeletionMayJoinLines(message);
+    const auto lines = deleting ? pdoc->LinesTotal() : 0;
+    const core::UndoGroup group(pdoc, deleting);
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          (message == Message::DelWordLeft && DeleteNativeWord(true)) ||
                          (message == Message::DelWordRight && DeleteNativeWord(false));
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
+    if (deleting) RepairJoinedLineEndings(window_, lines);
     // Editor::WndProc returns directly for key commands, bypassing its final
     // selection snapshot. Record it before navigation or a UI update can intervene.
     RememberCurrentSelectionForRedoOntoStack();
@@ -1068,7 +1111,7 @@ void EditorControl::Core::ClipboardAllowLine(bool cut) {
     if (!sel.Empty()) {
         if (cut) {
             if (PrepareCut(false) == CutStatus::Ready) {
-                ClearSelection();
+                ClearCutSelection();
                 SetLastXChosen();
             }
         } else {
@@ -1092,12 +1135,19 @@ void EditorControl::Core::ClipboardAllowLine(bool cut) {
     if (!EditorClipboard::Write(window_, text) || !cut || !IsCurrent(target) || pdoc->IsReadOnly() ||
         RangeContainsProtected(start, deleteEnd))
         return;
-    LineDelete();
+    KeyCommand(Message::LineDelete);
     SetLastXChosen();
 }
 
 void EditorControl::Core::Cut(bool, bool lineCopy) {
-    if (PrepareCut(lineCopy) == CutStatus::Ready) ClearSelection();
+    if (PrepareCut(lineCopy) == CutStatus::Ready) ClearCutSelection();
+}
+
+void EditorControl::Core::ClearCutSelection() {
+    const core::UndoGroup group(pdoc);
+    const auto lines = pdoc->LinesTotal();
+    ClearSelection();
+    RepairJoinedLineEndings(window_, lines);
 }
 
 void EditorControl::Core::ReserveSelectionReplacement() {

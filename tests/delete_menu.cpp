@@ -178,6 +178,26 @@ void OriginalEditing(EditorFrame* frame, const std::array<int, 4>& commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     TestEditor::UseFixedWidthFont(editor);
+    for (const auto command : {Clear, DeleteBack}) {
+        const auto caret = command == Clear ? 2 : 5;
+        TestEditor::ResetStream(editor, "a\rABC\nq", caret, caret);
+        editor->Send(command);
+        editor->Send(command);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rABC\nq" && !editor->Send(CanUndo),
+                "adjacent character deletions still coalesce without joining CRLF");
+    }
+    for (const auto command : {LineDelete, DelLineLeft, DelLineRight, DelWordLeft, DelWordRight, Clear, DeleteBack}) {
+        const auto caret = command == DelLineLeft || command == DelWordLeft || command == DeleteBack ? 3 : 2;
+        TestEditor::ResetStream(editor, command == LineDelete ? "a\rB\n\nq" : "a\rB\nq", caret, caret);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\r\nq", "deletion joins surrounding CR and LF");
+        TestEditor::RequireSelection(editor, 3, 3, "deletion keeps caret outside CRLF");
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, caret, caret, "Undo restores original caret");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, 3, 3, "Redo keeps caret outside CRLF");
+    }
     for (const auto& row : DeleteReference::fixtures) {
         for (const bool keyboard : {false, true}) {
             Prepare(editor, row);
