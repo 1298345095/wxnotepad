@@ -3,6 +3,7 @@
 #include "app/localization.h"
 #include "diagnostics/print.h"
 #include "delete_menu_reference.h"
+#include "document/document_session.h"
 #include "editor_test_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
@@ -200,6 +201,75 @@ void OriginalEditing(EditorFrame* frame, const std::array<int, 4>& commands) {
     }
     std::puts("PASS: 56 pinned original cases via native menu and keys, including exact selections and Undo/Redo");
 }
+void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetReadOnly, 0);
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "words.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "load native GBK word deletion fixture");
+    const auto check = [&](const std::string& before, NativeByteRanges raw, intptr_t caret, bool left,
+                           const std::string& after) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(GotoPos, caret);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        NativeSearch::Command(frame, commands[left ? 2 : 3]);
+        if (TestEditor::Text(editor) != after) {
+            std::println(stderr, "native deletion left={} caret={} length={} expected={}", left, caret,
+                         editor->Send(GetLength), after.size());
+            return false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                    !editor->Send(GetModify),
+                "Undo restores the native word");
+        editor->Send(Redo);
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
+                "Redo saves complete native characters");
+        return true;
+    };
+    bool passed = check("\x81]!", {{0, 2}}, 0, false, "!");
+    passed &= check("!\x81]", {{1, 3}}, 3, true, "!");
+    passed &= check("\x81]!", {{0, 2}}, 3, true, "\x81]");
+    passed &= check("!\x81]", {{1, 3}}, 0, false, "\x81]");
+    passed &= check("\x81]\x81[  end", {{0, 4}}, 0, false, "end");
+    passed &= check("start \x81]\x81[  ", {{6, 10}}, 12, true, "start ");
+    passed &= check("\x81]!", {{0, 2}}, 1, true, "!");
+    passed &= check("!\x81]", {{1, 3}}, 2, false, "!");
+    passed &= check("!\x81\x81\x81]", {{1, 5}}, 5, true, "!");
+    passed &= check("!\x81\x81]", {{1, 4}}, 4, true, "!\x81\x81");
+    passed &= check("中\x81]!end", {{3, 5}}, 0, false, "!end");
+    Require(passed, "word deletion separates GBK characters from adjacent punctuation");
+
+    const std::string before = "\x81]!\n\x81[!";
+    const NativeByteRanges raw{{0, 2}, {4, 6}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, raw);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetSelection, 0, 0);
+    editor->Send(AddSelection, 4, 4);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetReadOnly, 1);
+    NativeSearch::Command(frame, commands[3]);
+    Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+            "read-only native deletion leaves both words intact");
+    editor->Send(SetReadOnly, 0);
+    NativeSearch::Command(frame, commands[3]);
+    Require(TestEditor::Text(editor) == "!\n!" && editor->RawNativeBytes()->empty() &&
+                editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+            "multi-caret deletion tracks native ranges as earlier words disappear");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+            "one Undo restores both native words");
+    Require(frame->NewDocument(), "close native word fixture");
+}
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -254,6 +324,7 @@ private:
         try {
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
+            NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             std::puts("PASS: original deletion menu, shortcuts and file policy");
