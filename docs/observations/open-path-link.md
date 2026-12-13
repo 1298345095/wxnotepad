@@ -13,8 +13,10 @@ parenthesis to preserve literal names such as `log42(2,4).txt`.
 An inline Markdown destination can be a sibling file or a local fragment
 without a slash. A closing parenthesis on a later line cannot extend a URL.
 For single-line inline links, the destination retains commas and semicolons.
-A separate quoted or parenthesized link title is excluded from the target.
-A filename containing spaces needs an explicit selection or a hotspot. Existing
+Surrounding spaces, tabs and a separate quoted or parenthesized link title are
+excluded from the target. Angle brackets keep a filename with spaces together
+as in `[label](<selected target.txt>)`. Outside these brackets, a filename with
+spaces needs an explicit selection or a hotspot. Existing
 filenames and exact local fragments take precedence over trimming leading and
 trailing punctuation. Unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
