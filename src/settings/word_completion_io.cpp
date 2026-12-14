@@ -20,7 +20,12 @@ WordCompletionSettings Read(const IniDocument& document) {
     completion.minNumberLength = std::max(document.ReadInt("AutoCMinNumberLength", completion.minNumberLength),
                                           WordCompletionLimits::MinNumberLength);
     completion.fillUpMask = document.ReadInt("AutoCFillUpMask", completion.fillUpMask);
-    completion.SetFillUpPunctuation(document.ReadString("AutoCFillUpPunctuation", completion.fillUpPunctuation));
+    // The original reads the section value directly. Quotes are completion
+    // characters themselves, and an empty field keeps the default set.
+    if (const auto field = document.FindValue("AutoCFillUpPunctuation", "Settings")) {
+        const auto punctuation = field->Strip(wxString::both);
+        if (!punctuation.empty()) completion.SetFillUpPunctuation(punctuation);
+    }
     return completion;
 }
 

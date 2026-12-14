@@ -241,6 +241,22 @@ void CheckSchemeIndentation(const wxString& path) {
             "restoring scheme defaults removes only its overrides and preserves unrelated sections");
 }
 
+void CheckCompletionPunctuation(const wxString& path) {
+    const auto emoji = wxString::FromUTF8("😀");
+    WriteSettings(path, "[Settings]\nAutoCFillUpPunctuation=" + wxString('a', 28) + emoji + "!?\n");
+    Require(SettingsStore(path).values.completion.fillUpPunctuation == "!",
+            "completion punctuation is filtered after applying the 31 UTF-16 unit limit");
+    for (const wxString punctuation : {"\"!\"", "\"\"", "\"!;?\""}) {
+        SettingsStore settings(path);
+        settings.values.completion.SetFillUpPunctuation(punctuation);
+        Require(settings.Save(true) && SettingsStore(path).values.completion.fillUpPunctuation == punctuation,
+                "leading and trailing double quotes are literal completion punctuation after restart");
+    }
+    WriteSettings(path, "[Settings]\nAutoCFillUpPunctuation=\n");
+    Require(SettingsStore(path).values.completion.fillUpPunctuation == WordCompletionSettings{}.fillUpPunctuation,
+            "an empty punctuation field still selects the original default");
+}
+
 void CheckIniLineEndings(const wxString& path) {
     const auto value = wxString::FromUTF8("中文😀");
     WriteSettings(path,
@@ -621,6 +637,7 @@ public:
             CheckDamagedSettings();
             CheckUtf16Bounds(path);
             CheckScalarSettings(path);
+            CheckCompletionPunctuation(path);
             CheckIniLineEndings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
