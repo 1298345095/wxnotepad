@@ -89,23 +89,28 @@ void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
 }
 void CheckPartialUtf8(EditorControl& editor, SearchSession& search) {
     using enum Message;
-    constexpr std::array<std::pair<const char*, const char*>, 4> forms{{
+    constexpr std::array<std::pair<const char*, const char*>, 7> forms{{
         {R"(\xE4)", "\xe4"},
         {R"(\xE4\xB8)", "\xe4\xb8"},
         {R"(\xF0\x9F\x98)", "\xf0\x9f\x98"},
         {R"(\xB8\xAD)", "\xb8\xad"},
+        {R"(\xEF\xB7)", "\xef\xb7"},
+        {R"(\xF0\x9F\xBF)", "\xf0\x9f\xbf"},
+        {R"(\xBF\xBF)", "\xbf\xbf"},
     }};
     for (const auto& [query, bytes] : forms) {
-        const std::string prefix = "中😀 ";
-        const auto text = prefix + bytes + " 中😀";
+        const std::string surrounding = "中😀\uFDD0\U0001FFFF";
+        const auto prefix = surrounding + " ";
+        const auto text = prefix + bytes + " " + surrounding;
         for (const bool matchCase : {true, false}) {
             Load(editor, text);
             search.Configure({query, "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
             const auto replaced = search.ReplaceAll();
-            if (Text(editor) != "中😀 X 中😀")
+            const auto expected = prefix + "X " + surrounding;
+            if (Text(editor) != expected)
                 std::println(stderr, "query={} case={} replacements={} length={}", query, matchCase, replaced.count,
                              Text(editor).size());
-            Require(replaced.count == 1 && Text(editor) == "中😀 X 中😀",
+            Require(replaced.count == 1 && Text(editor) == expected,
                     "hex replacement cannot leave dangling UTF-8 continuation bytes");
             editor.Send(Undo);
             Require(Text(editor) == text && !editor.Send(CanUndo), "Undo restores only the isolated bytes");

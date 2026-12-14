@@ -1,7 +1,6 @@
 #pragma once
 
 #include "editor/editor_control.h"
-#include "editor/character_boundary.h"
 #include "editor/native_byte_runs.h"
 #include <CaseConvert.h>
 #include <ScintillaStructures.h>
@@ -87,8 +86,7 @@ public:
 
     bool Accepts(intptr_t start, intptr_t end) const {
         using enum Scintilla::Message;
-        if (checkStart_ && SnapToCharacterBoundary(editor_, start, BoundaryDirection::Backward) != start) return false;
-        if (checkEnd_ && SnapToCharacterBoundary(editor_, end, BoundaryDirection::Forward) != end) return false;
+        if ((checkStart_ && SplitsCharacter(start)) || (checkEnd_ && SplitsCharacter(end))) return false;
         if (!native_) return true;
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
@@ -100,6 +98,29 @@ public:
     }
 
 private:
+    // Scintilla permits caret stops inside Unicode noncharacters. Literal
+    // byte searches must still keep their complete UTF-8 encoding together.
+    bool SplitsCharacter(intptr_t position) const {
+        using enum Scintilla::Message;
+        using namespace Scintilla::Internal;
+        const auto length = editor_.Send(GetLength);
+        if (position <= 0 || position >= length) return false;
+        if (NativeByteRuns::Intersects(*editor_.RawNativeBytes(), position, position + 1))
+            return editor_.IsNativeTrailByte(position);
+        constexpr intptr_t context = UTF8MaxBytes - 1;
+        const auto first = std::max<intptr_t>(0, position - context);
+        const auto last = position + std::min(context, length - position);
+        char bytes[2 * context + 1];
+        const Scintilla::TextRangeFull range{{first, last}, bytes};
+        editor_.Send(GetTextRangeFull, 0, reinterpret_cast<intptr_t>(&range));
+        auto start = position;
+        while (start > first && UTF8IsTrailByte(static_cast<unsigned char>(bytes[start - first])))
+            --start;
+        if (start == position) return false;
+        const auto width = UTF8Classify(bytes + (start - first), last - start) & UTF8MaskWidth;
+        return start + width > position;
+    }
+
     // A prefix may mix Unicode with several retained byte pairs. Consume
     // complete characters so the final pair cannot steal a Unicode suffix.
     bool StartsAtBoundary(std::string_view text, size_t offset) const {
