@@ -80,7 +80,8 @@ bool IniDocument::SectionLess::operator()(const wxString& left, const wxString& 
     return CompareIniNames(left, right) < 0;
 }
 
-void IniDocument::IndexValues() {
+void IniDocument::IndexValues() const {
+    if (index_) return;
     std::map<wxString, Fields, SectionLess> sections;
     Fields* fields = nullptr;
     for (auto line : lines_) {
@@ -167,18 +168,20 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
     return history;
 }
 
-void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history) {
+void IniDocument::RemoveSections(const std::function<bool(const wxString&)>& matches) {
     index_.reset();
-    const auto header = "[" + sectionName + "]";
     bool section = false;
-    // Compact once even when a large history precedes unrelated sections.
     std::erase_if(lines_, [&](const wxString& original) {
         const auto line = original.Strip(wxString::both);
-        if (line.StartsWith("[")) section = CompareIniNames(line, header) == 0;
+        if (line.StartsWith("[")) section = line.EndsWith("]") && matches(line.Mid(1, line.size() - 2));
         return section;
     });
+}
+
+void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history) {
+    RemoveSections([&](const wxString& name) { return CompareIniNames(name, sectionName) == 0; });
     if (history.empty()) return;
-    lines_.push_back(header);
+    lines_.push_back("[" + sectionName + "]");
     for (size_t index = 0; index < history.size(); ++index)
         lines_.push_back(wxString::Format("%02zu=\"", index + 1) + history[index] + "\"");
 }
@@ -192,27 +195,25 @@ void IniDocument::WriteString(const wxString& key, const wxString& value, const 
     const bool remove = value == defaultValue && !includeDefault;
     if (remove && index_ && !FindValue(key, sectionName)) return;
     index_.reset();
+    const auto header = "[" + sectionName + "]";
     bool settings = false;
-    bool foundSection = false;
-    size_t insertion = lines_.size();
-    for (size_t index = 0; index < lines_.size();) {
-        wxString line = lines_[index];
-        line.Trim().Trim(false);
-        if (line.StartsWith("[")) {
-            settings = CompareIniNames(line, "[" + sectionName + "]") == 0;
-            if (settings && !foundSection) {
-                insertion = index + 1;
-                foundSection = true;
-            }
-        } else if (settings && line.Contains('=') && line.BeforeFirst('=').Trim().Trim(false) == key) {
-            lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(index));
-            continue;
-        }
+    size_t insertion = 0;
+    size_t index = 0;
+    // Nothing is removed before the first matching header, so its insertion
+    // point stays valid while duplicate keys are compacted in one pass.
+    std::erase_if(lines_, [&](const wxString& original) {
         ++index;
-    }
+        const auto line = original.Strip(wxString::both);
+        if (line.StartsWith("[")) {
+            settings = CompareIniNames(line, header) == 0;
+            if (settings && !insertion) insertion = index;
+            return false;
+        }
+        return settings && line.Contains('=') && line.BeforeFirst('=').Trim().Trim(false) == key;
+    });
     if (remove) return;
-    if (!foundSection) {
-        lines_.push_back("[" + sectionName + "]");
+    if (!insertion) {
+        lines_.push_back(header);
         insertion = lines_.size();
     }
     lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(insertion), key + "=" + value);

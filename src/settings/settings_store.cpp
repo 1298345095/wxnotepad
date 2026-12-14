@@ -122,6 +122,7 @@ int SettingsStore::OriginalRunCommandWidth(int screenWidth, int screenHeight) co
     if (matching > 0) return matching;
     // Imported Windows monitor dimensions may not exist on the current desktop.
     // Reuse the first saved original width without creating a new monitor schema.
+    document_.IndexValues();
     for (const auto& name : document_.SectionNames()) {
         if (!IsResolutionSection(name)) continue;
         const int width = document_.ReadInt("RunDlgSizeX", 0, name);
@@ -610,9 +611,9 @@ bool SettingsStore::ClearWindowPositionHistory() {
     IniDirectoryUpdate update(Path());
     IniDocument latest(Path());
     if (!update.Load(latest) || latest.ReadBool("StickyWindowPosition", false, "Settings2")) return false;
-    for (const auto& section : latest.SectionNames())
-        if (IsResolutionSection(section) || LowerAscii(section) == "wxnotepad wayland window")
-            latest.ReplaceHistorySection(section, {});
+    latest.RemoveSections([](const wxString& section) {
+        return IsResolutionSection(section) || LowerAscii(section) == "wxnotepad wayland window";
+    });
     // Run's port-specific DIP width is outside the shared original resolution records.
     latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
     if (!update.Commit(latest)) return false;
