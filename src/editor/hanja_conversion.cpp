@@ -1,6 +1,7 @@
 // Adapted from pinned Scintilla HanjaDic.cxx / ScintillaWin::SelectionToHangul.
 // Copyright 2015 Neil Hodgson; see licenses/Scintilla.txt.
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include <wx/string.h>
 #include <windows.h>
 #include <ole2.h>
@@ -105,8 +106,8 @@ bool EditorControl::Core::ConvertHanja() {
     if (!dictionary.Open()) return false;
     if (dictionary.Map(text)) {
         const auto output = wxString(text).ToStdString(wxConvUTF8);
+        const CommandUndoGroup undo(*this);
         ApplyStreamRanges(adjusted);
-        const Scintilla::Internal::UndoGroup undo(pdoc);
         ClearSelection();
         InsertPaste(output);
     }
