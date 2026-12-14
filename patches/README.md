@@ -114,6 +114,9 @@ The patch has these narrowly scoped purposes:
   `InsertCharacter` groups virtual padding with typing, and `DelCharBack`
   moves one virtual column even next to protected text. Check these cases
   with `original_editing_keys` on upgrades.
+- `Editor::PositionFromLineX` is virtual so rectangle paste can advance
+  past a retained DBCS pair before inserting the next row. Check this
+  projection with `live_position_selection_status` on upgrades.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
   ANSI range and returns its start for overtype. Ordinary text still uses

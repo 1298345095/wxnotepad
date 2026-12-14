@@ -98,6 +98,13 @@ void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
         AlignNativeRange(sel.Range(i));
 }
 
+Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
+    // PasteRectangular projects each subsequent row independently of
+    // selection ranges. Match an empty column caret inside a native pair.
+    const auto pos = ScintillaBase::PositionFromLineX(line, x);
+    return IsNativeTrailByte(pos) ? pos + 1 : pos;
+}
+
 void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
     const auto start = range.Start().Position();
     const auto end = range.End().Position();

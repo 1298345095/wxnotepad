@@ -613,6 +613,15 @@
  
  namespace Scintilla::Internal {
  
+@@ -347,7 +349,7 @@
+ 	SelectionPosition SCICALL SPositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false, bool virtualSpace = true);
+ 	Sci::Position SCICALL PositionFromLocation(Point pt, bool canReturnInvalid = false, bool charPosition = false);
+ 	SelectionPosition SPositionFromLineX(Sci::Line lineDoc, int x);
+-	Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
++	virtual Sci::Position PositionFromLineX(Sci::Line lineDoc, int x);
+ 	Sci::Line SCICALL LineFromLocation(Point pt) const noexcept;
+ 	void SetTopLine(Sci::Line topLineNew) noexcept;
+ 
 @@ -560,6 +562,10 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
