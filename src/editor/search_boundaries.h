@@ -28,10 +28,10 @@ public:
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
             return editor_.Send(IsRangeWord, start, end) != 0;
-        if (editor_.IsNativeTrailByte(start) || editor_.IsNativeTrailByte(end)) return false;
-        // Word Start accepts a prefix. Test the edge of the entire first
-        // character class run, including punctuation, instead of the prefix.
-        return !wordFlags_ || editor_.Send(IsRangeWord, start, editor_.Send(WordEndPosition, start, false));
+        if (editor_.IsNativeTrailByte(end)) return false;
+        // Word Start accepts prefixes. Scanning to the end of the word for
+        // every candidate makes repeated letters quadratic.
+        return wordFlags_ ? editor_.IsNativeWordStart(start) : !editor_.IsNativeTrailByte(start);
     }
 
 private:

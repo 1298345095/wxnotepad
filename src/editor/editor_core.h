@@ -41,6 +41,7 @@ public:
     bool CanPasteText(bool clipboardHasText) const noexcept;
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
+    bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
     // Pass selected text when parsing ASCII syntax across native byte marks.
@@ -113,7 +114,6 @@ private:
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
-    bool IsNativeWordRange(intptr_t start, intptr_t end);
     const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
     std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
     int nativeWordPage_ = 0;
