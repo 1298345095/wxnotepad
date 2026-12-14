@@ -1,5 +1,6 @@
 #include "syntax/syntax_detection.h"
 #include "syntax/scheme_favorites.h"
+#include "text/ascii_case.h"
 #include <wx/filename.h>
 #include <wx/tokenzr.h>
 #include <algorithm>
@@ -330,15 +331,6 @@ SyntaxLanguage ExtensionDialect(SyntaxLanguage language, const wxString& extensi
             if (extension == candidate) return definition.language;
     }
     return language;
-}
-
-// ASCII filenames and syntax identifiers must also match under Turkish LC_CTYPE.
-wxString LowerAscii(wxString text) {
-    for (size_t index = 0; index < text.length(); ++index) {
-        const auto ch = text[index].GetValue();
-        if (ch >= 'A' && ch <= 'Z') text[index] = ch + ('a' - 'A');
-    }
-    return text;
 }
 
 wxString AssociationExtensions(std::optional<SyntaxLanguage> language, std::string_view stockExtensions,

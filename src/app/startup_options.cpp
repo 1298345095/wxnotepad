@@ -3,6 +3,7 @@
 #include "settings/original_settings.h"
 #include "settings/original_settings_constants.h"
 #include "editor/title_excerpt.h"
+#include "text/ascii_case.h"
 #include <wx/app.h>
 #include <array>
 #include <algorithm>
@@ -155,7 +156,7 @@ struct StartupParser {
 
     bool ParseCurrentEncoding(const wxString& option) {
         // Pinned ParseCommandLineEncoding/ParseCommandLineOption grammar.
-        auto suffix = option.Lower();
+        auto suffix = LowerAscii(option);
         if (suffix == "a" || suffix == "ansi" || suffix == "mbcs") {
             options.request.currentEncoding = NativeEncodingChoice();
             return options.request.currentEncoding.has_value();
@@ -216,7 +217,7 @@ struct StartupParser {
             options.pasteBoard = true;
         else if (option.CmpNoCase("c") == 0)
             options.clipboardImport = true;
-        else if (option.CmpNoCase("i") == 0)
+        else if (option == "i" || option == "I")
             options.startInTray = true;
         else if (option.CmpNoCase("ro") == 0)
             options.request.readOnly = true;
