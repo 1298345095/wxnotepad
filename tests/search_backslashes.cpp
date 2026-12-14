@@ -663,6 +663,24 @@ void CheckHistoryEscapes(EditorControl& editor) {
     }
 
     const SearchOptions regex{.regularExpression = true};
+    bool sameMatch = true;
+    for (const auto& [pattern, expected] : std::array{
+             std::pair{"\\Qa\tb\\E", "a\tb"},
+             std::pair{"(?x)a\tb", "ab"},
+             std::pair{"\\Qa\bb\\E", "a\bb"},
+             std::pair{"(?x:a\fb)", "ab"},
+         }) {
+        Load(editor, expected);
+        search.Configure({pattern, "X", regex, false});
+        Require(search.FindAll().count == 1, "the submitted regex matches before history recall");
+        search.Remember(false);
+        search.Configure({search.RecentFind().front(), "X", regex, false});
+        if (search.ReplaceAll().count != 1 || Text(editor) != "X") {
+            std::println(stderr, "Regex history changed the match for [{}]", search.Request().query.utf8_str().data());
+            sameMatch = false;
+        }
+    }
+    Require(sameMatch, "regex history preserves controls in quoted spans and extended mode");
     search.Configure({"(\\d+)\n", "\\1\t", regex, false});
     search.Remember(true);
     Load(editor, "42\n");

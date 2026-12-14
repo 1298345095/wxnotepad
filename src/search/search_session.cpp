@@ -531,16 +531,18 @@ void SearchSession::Remember(bool replacement, bool seeded) {
 
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
-    const auto add = [](std::vector<wxString>& history, const wxString& text, FindEscapeOptions options) {
+    const auto add = [this](std::vector<wxString>& history, const wxString& text, FindEscapeOptions options) {
         size_t length = 0;
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        // Single-line literals fit in a quoted INI entry. Escaping a tab
-        // here would recall the literal characters "\t" with transforms off.
-        const bool literal = !options.preserveEscapes && text.find_first_of("\r\n") == wxString::npos &&
-                             text.find(wxUniChar(0)) == wxString::npos;
-        auto entry = literal ? text : EscapeFindText(text, options).text;
+        // A quoted INI entry can keep single-line text verbatim. Escaping
+        // tabs changes literals, Boost \Q spans and whitespace in (?x) mode.
+        const bool boostSyntax =
+            options.regexPattern && request_.options.boostRegex && (text.Contains("\\Q") || text.Contains("(?"));
+        const bool verbatim = (!options.preserveEscapes || boostSyntax) &&
+                              text.find_first_of("\r\n") == wxString::npos && text.find(wxUniChar(0)) == wxString::npos;
+        auto entry = verbatim ? text : EscapeFindText(text, options).text;
         std::erase(history, entry);
         history.insert(history.begin(), std::move(entry));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);

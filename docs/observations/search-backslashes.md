@@ -19,10 +19,12 @@ from the two characters `\t`. The capture formatter reads named escapes
 such as `\n` but leaves `\xHH` unchanged, so history stores controls without
 a named escape directly inside the quoted replacement.
 
-In regex queries, prefill and history encode literal backspace and vertical
-tab as `\x08` and `\x0B`. This keeps them distinct from Boost's word boundary
-and vertical whitespace expressions. Explicitly typed `\b` and `\v` keep
-their regex meanings.
+When escaping regex queries, prefill and history encode literal backspace
+and vertical tab as `\x08` and `\x0B`. This keeps them distinct from Boost's
+word boundary and vertical whitespace expressions. Explicitly typed `\b`
+and `\v` keep their regex meanings. History stores single-line Boost queries
+containing `\Q` or `(?` verbatim. A tab inside `\Q...\E` must stay a tab,
+and extended mode can ignore a literal tab where `\t` would require one.
 
 | Input | Prepared bytes |
 | --- | --- |
