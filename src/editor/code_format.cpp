@@ -120,9 +120,10 @@ bool IsCssMathSign(int ch, int style) {
 bool CssValuesWouldMerge(int previous, int previousStyle, int next) {
     // A comment alone can separate a condition keyword from '(' or a
     // number from a fraction. A tag such as h1 can still adjoin a class.
-    if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
     if (next == '.') return previousStyle == SCE_CSS_NUMBER;
-    return IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-');
+    // CSS identifiers can end in a hyphen or continue with an escape.
+    return (IsDefaultWordCharacter(previous) || previous == '-') &&
+           (IsDefaultWordCharacter(next) || next == '-' || next == '\\' || next == '(');
 }
 
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
