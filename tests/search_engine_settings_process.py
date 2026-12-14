@@ -40,4 +40,19 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-engine-settings-") as name:
     run("restored-posix", 624, 514)
     config.write_text("[Settings]\nSaveFindReplace=1\nSelectOption=0\nUnrelatedSetting=keep\n", encoding="utf-16")
     run("fresh", 160, 3)
+    # Older -mr requests could leave wildcard or transform enabled alongside regex.
+    regex = 0xA0
+    wildcard = 16 << 10
+    transform = 8 << 10
+    unrelated = 512
+    for mode, conflict, expected in (
+        ("transform-conflict", transform, regex),
+        ("wildcard-conflict", wildcard, wildcard | transform),
+    ):
+        config.write_text(
+            "[Settings]\nSaveFindReplace=1\nSelectOption=2\nUnrelatedSetting=keep\n"
+            f'FindReplaceFlag={unrelated | regex | conflict}\n[Recent Find]\n01="\\ba"\n',
+            encoding="utf-16",
+        )
+        run(mode, unrelated | expected, 3)
 print("Search word-start/DotAll and separate preferred/submitted engines persist through real INI/restart")
