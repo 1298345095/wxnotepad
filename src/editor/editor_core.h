@@ -224,7 +224,7 @@ private:
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;
-    NativeTextCopy PrepareDrop(std::string_view value) override;
+    NativeTextCopy PrepareDrop(std::string_view value, Scintilla::Internal::SelectionPosition& position) override;
     NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const override;
     Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) override;
     Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) override;
