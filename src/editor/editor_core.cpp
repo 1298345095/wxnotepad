@@ -362,7 +362,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             if (!PrepareNativeSelectionEdit()) return 0;
             const auto lines = pdoc->LinesTotal();
             std::optional<CommandUndoGroup> overwrite;
-            MergeNativeOverwriteCarets(overwrite);
+            if (sel.Empty()) MergeNativeOverwriteCarets(overwrite);
             const core::UndoGroup group(pdoc);
             RunFilteredEdit([&] {
                 ScintillaBase::WndProc(message, wParam, lParam);
@@ -951,11 +951,14 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 
 void EditorControl::Core::MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group) {
     if (sel.Count() < 2 || sel.selType != core::Selection::SelTypes::stream || !additionalSelectionTyping ||
-        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries() || !sel.Empty())
+        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
         return;
     // Delete and overtype consume the entire pair at either byte. Normalize
     // before the first edit can expose the next character to a second caret.
     for (size_t i = 0; i < sel.Count(); ++i) {
+        // Overtype replaces selected text and overwrites at empty carets
+        // in the same command. Only the latter need to move to the lead.
+        if (!sel.Range(i).Empty()) continue;
         const auto pos = sel.Range(i).caret.Position();
         if (!IsNativeTrailByte(pos) || RangeContainsProtected(pos - 1, pos + 1)) continue;
         if (!group) {
