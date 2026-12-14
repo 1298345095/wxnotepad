@@ -70,6 +70,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
     ModifyLinesText prefix(before, firstLine, lastLine, mode);
     ModifyLinesText suffix(after, firstLine, lastLine, mode);
     const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
     const bool multiline = prefix.lineCount || suffix.lineCount;
     for (auto line = firstLine, destination = firstLine; line <= lastLine; ++line, ++destination) {
         const auto lineStart = Send(Message::PositionFromLine, destination);
@@ -92,8 +93,8 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
             Send(Message::SetSel, caret, anchor);
         else
             Send(Message::SetSel, anchor, caret);
-    } else if (multiline) {
-        RepairJoinedCharacters(*this);
+    } else {
+        RepairLineEditSelections(*this, revision, multiline);
     }
     return true;
 }

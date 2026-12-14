@@ -16,6 +16,7 @@ bool EditorControl::StripFirstCharacter() {
         if (end <= Send(Message::PositionFromLine, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
     const auto lines = Send(Message::GetLineCount);
     // Removing a lone character between CR and LF renumbers all later lines.
     for (auto line = lastLine; line >= firstLine; --line) {
@@ -24,7 +25,7 @@ bool EditorControl::StripFirstCharacter() {
         const auto after = Send(Message::PositionAfter, position);
         if (!DeleteTextRange(*this, position, after)) break;
     }
-    RepairJoinedCharacters(*this, lines);
+    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     return true;
 }
 
@@ -41,6 +42,7 @@ bool EditorControl::StripLastCharacter() {
         if (end < Send(Message::GetLineEndPosition, lastLine)) --lastLine;
     }
     const TargetEditGroup group(*this);
+    const auto revision = DocumentRevision();
     const auto lines = Send(Message::GetLineCount);
     // As above, keep unvisited line numbers stable when CR and LF join.
     for (auto line = lastLine; line >= firstLine; --line) {
@@ -51,6 +53,6 @@ bool EditorControl::StripLastCharacter() {
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    RepairJoinedCharacters(*this, lines);
+    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     return true;
 }
