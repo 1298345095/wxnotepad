@@ -336,6 +336,25 @@ public:
                     });
                 }
                 bool selectorsCorrect = true;
+                for (const auto* source :
+                     {"@media (width >= 600px) { a { color: red; } }",
+                      "@container (width <= 900px) { b { margin: 1px; } }", "foo[class~=item] { color: red; }"}) {
+                    const std::string input(source);
+                    const auto equals = input.find('=');
+                    const auto op = input.substr(equals - 1, 2);
+                    for (const auto end : {size_t{0}, equals}) {
+                        TestEditor::ResetStream(frame->Editor(), source, end, 0);
+                        NativeSearch::Command(frame, pretty);
+                        const auto actual = TestEditor::Text(frame);
+                        if (!actual.contains(op) || (end && !actual.ends_with(input.substr(end - 1))) ||
+                            (op == "~=" && !actual.starts_with("foo[class~=item]"))) {
+                            std::println(stderr, "CSS Pretty split {} at {} in <{}>", op, end, actual);
+                            selectorsCorrect = false;
+                        }
+                        if (actual != input) frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the CSS comparison");
+                    }
+                }
                 for (const auto* selector : {"div   /**/.card", "div/**/   .card", "div   /**/[hidden]",
                                              "div/**/   :hover", "div/**/   span"}) {
                     const auto rule = std::string(selector) + " { color: red; }";

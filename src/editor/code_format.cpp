@@ -250,6 +250,10 @@ public:
                     ContinuesJavaScriptOperator(textBuffer[textLength - 1], edges.after)) {
                     spaceOption &= ~SpaceOption_SpaceAfter;
                     if (ch == '?' && edges.after == '.') spaceOption &= ~SpaceOption_SpaceBefore;
+                } else if (syntax.lexer == SCLEX_CSS && offset + 1 == textLength && edges.after == '=') {
+                    // A truncated >= or ~= looks like a selector combinator.
+                    if (ch == '>') spaceOption &= ~SpaceOption_SpaceAfter;
+                    if (ch == '~') spaceOption &= ~(SpaceOption_SpaceBefore | SpaceOption_SpaceAfter);
                 }
             }
             if (cssSpace) {
@@ -435,6 +439,10 @@ private:
 
     int CssOperatorSpacing(uint8_t style, uint8_t ch, size_t offset, unsigned& operatorLen) const {
         const uint8_t chNext = textBuffer[offset + 1];
+        if ((ch == '>' || ch == '<') && chNext == '=') {
+            operatorLen = 2;
+            return SpaceOption_SpaceBefore | SpaceOption_SpaceAfter;
+        }
         // KeepCssSpace preserves explicit descendant combinators around
         // the nesting selector. Adding spaces here would split &[attr] or &&.
         if (style == SCE_CSS_OPERATOR2 || ch == '>' // child combinator
