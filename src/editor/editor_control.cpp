@@ -618,8 +618,11 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     UpdateLineNumberMargin();
     UpdateBookmarkMargin();
     if (message == Message::FoldAll) core_->RepairFoldSelection();
-    if (message == Message::SetZoom || message == Message::ZoomIn || message == Message::ZoomOut)
+    if (message == Message::SetZoom || message == Message::ZoomIn || message == Message::ZoomOut) {
         ApplyStylePixelSettings();
+        // Margin and font measurements can each reproject the selection.
+        core_->RestoreNativeRectangleCorners(true);
+    }
     core_->SelectionRevision();
     return result;
 }

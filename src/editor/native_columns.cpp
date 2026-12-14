@@ -45,10 +45,13 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 }
 } // namespace
 
-void EditorControl::Core::RestoreNativeRectangleCorners() {
+void EditorControl::Core::RestoreNativeRectangleCorners(bool refreshStyles) {
     if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return;
+    // Resolve pending zoom metrics now so painting cannot reproject the
+    // rectangle after the byte positions have been restored.
+    if (refreshStyles && !stylesValid) RunNativeOperation([&] { RefreshStyleData(); });
     // SetRectangularRange projects both corners through pixel coordinates.
     // Adjacent native bytes may share a glyph when they spell valid UTF-8.
     const auto corners = sel.RectangularCopy();
