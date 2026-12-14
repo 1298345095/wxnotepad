@@ -1167,6 +1167,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
+                         (message == Message::BackTab && NativeBackTab()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
