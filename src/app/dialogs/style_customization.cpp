@@ -24,6 +24,9 @@
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
 #include <commdlg.h>
+#elif defined(__WXGTK__)
+#include <wx/fontutil.h>
+#include <gtk/gtk.h>
 #endif
 
 namespace {
@@ -414,7 +417,7 @@ private:
                                  : settings_.fonts.Scheme(selected->global ? current_ : selected->language).useCode;
         const auto initial = StyleFont(settings_.fonts, edit_->GetValue(), useCode, globalBase);
         wxFontData data;
-        data.SetInitialFont(initial);
+        data.SetInitialFont(FontChooserInitialFont(*this, initial));
         auto foreground = DefaultStyleForeground(settings_.fonts, useCode);
         foreground.SetRGB(StyleColour(edit_->GetValue(), "fore", foreground.GetRGB()));
         data.SetColour(foreground);
@@ -516,6 +519,24 @@ private:
     wxButton *font_, *fore_, *back_, *reset_;
 };
 } // namespace
+
+wxFont FontChooserInitialFont([[maybe_unused]] wxWindow& parent, const wxFont& requested) {
+#ifdef __WXGTK__
+    // GTK can render an alias or synthetic weight without a matching chooser
+    // entry. Select Pango's actual face, retaining the requested point size.
+    auto* context = gtk_widget_get_pango_context(GTK_WIDGET(parent.GetHandle()));
+    if (auto* loaded = pango_context_load_font(context, requested.GetNativeFontInfo()->description)) {
+        wxNativeFontInfo native;
+        native.description = pango_font_describe(loaded);
+        g_object_unref(loaded);
+        wxFont effective(native);
+        effective.SetFractionalPointSize(requested.GetFractionalPointSize());
+        return effective;
+    }
+#endif
+    return requested;
+}
+
 void CustomizeSyntaxStyles(wxWindow* parent, SyntaxLanguage current, OriginalSettings& settings, SettingsStore* store,
                            const std::function<void()>& preview) {
     const auto backup = settings.fonts;

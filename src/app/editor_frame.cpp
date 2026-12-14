@@ -34,7 +34,6 @@
 #include <wx/fontdlg.h>
 #ifdef __WXGTK__
 #include <wx/display.h>
-#include <wx/fontutil.h>
 #include <gtk/gtk.h>
 #include <gdk/gdkx.h>
 #include <X11/Xatom.h>
@@ -1312,21 +1311,8 @@ void EditorFrame::ChooseDefaultFont(bool code) {
     auto& style = code ? fonts.codeStyle : fonts.textStyle;
     const auto initial = DefaultStyleFont(fonts, code);
     wxFontData data;
-    data.SetInitialFont(initial);
+    data.SetInitialFont(FontChooserInitialFont(*editor_, initial));
     data.SetColour(DefaultStyleForeground(fonts, code));
-#ifdef __WXGTK__
-    // A synthetic weight can render correctly but have no face in GTK's
-    // chooser. Start at Pango's loaded face, as a native font chooser does.
-    auto* context = gtk_widget_get_pango_context(GTK_WIDGET(editor_->GetHandle()));
-    if (auto* loaded = pango_context_load_font(context, initial.GetNativeFontInfo()->description)) {
-        wxNativeFontInfo native;
-        native.description = pango_font_describe(loaded);
-        wxFont effective(native);
-        effective.SetFractionalPointSize(initial.GetFractionalPointSize());
-        data.SetInitialFont(effective);
-        g_object_unref(loaded);
-    }
-#endif
     data.EnableEffects(true);
     wxFontDialog dialog(this, data);
     dialog.SetTitle(code ? _("Default Code Font") : _("Default Text Font"));
