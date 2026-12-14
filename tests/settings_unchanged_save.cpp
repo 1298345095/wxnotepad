@@ -209,6 +209,7 @@ void RetryHistoryChanges(const std::filesystem::path& directory) {
     SettingsStore other(path);
     other.AddRecentFile(external);
     other.values.recentFind.insert(other.values.recentFind.begin(), "external query");
+    other.values.recentReplace.insert(other.values.recentReplace.begin(), "Old replacement");
     Require(other.Save(false), "another instance saves its entries before the retry");
     settings.values.recentFind = {"new query"};
     Require(settings.Save(true) && SettingsStore(path).values.recentFiles == other.values.recentFiles,
@@ -217,8 +218,8 @@ void RetryHistoryChanges(const std::filesystem::path& directory) {
     const SettingsStore restarted(path);
     Require(restarted.values.recentFiles == std::vector<wxString>({first, external}) &&
                 restarted.values.recentFind == std::vector<wxString>({"new query", "external query"}) &&
-                restarted.values.recentReplace.empty(),
-            "retry removes old entries while preserving subsequent local and external entries");
+                restarted.values.recentReplace == std::vector<wxString>{"Old replacement"},
+            "retry preserves new local and peer entries, including differently cased replacement text");
     {
         const DenyIniAccess denied(path);
         Require(settings.Save(false), "a completed retry no longer reopens the INI");
