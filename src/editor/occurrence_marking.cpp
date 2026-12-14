@@ -307,7 +307,7 @@ void OccurrenceMarking::Continue() {
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     const auto previousStatus = wasPending || !(flags_ & FromFindAll) ? editor_.Send(Message::GetStatus) : ok;
     editor_.Send(Message::SetStatus, ok);
-    const SearchBoundaries boundaries(editor_, flags_);
+    const SearchBoundaries boundaries(editor_, flags_, text_);
     const auto searchFlags = boundaries.CandidateFlags(flags_);
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {

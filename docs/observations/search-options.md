@@ -19,6 +19,10 @@ candidate bytes and then use the editor's native character classes to check
 word edges. Whole Word requires both edges. Word Start also permits prefixes.
 Find, Find All, automatic occurrence marking and replacement use the same
 checks, including when a GBK trail byte resembles an ASCII letter.
+Case-insensitive literal matches require the original bytes of retained
+double-byte characters to agree. For example, GBK 81 5A and 81 7A are
+distinct even though 5A and 7A spell Z and z in ASCII. Surrounding
+Unicode text still uses the core's normal case folding.
 
 `tests/search_options_smoke.cpp` drives native checkbox notifications, native menu
 and dialog commands, dialog F3, Enter, and the application's F3 event. The following
