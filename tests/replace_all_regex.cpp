@@ -139,6 +139,17 @@ public:
                 // With multiline off the pinned matcher anchors to the
                 // start of each target, skipping later physical line starts.
                 example("x\nx\ngap\nx\nend", "(?-m)^x\\n", "Y", "YYgap\nx\nend", "2 replacements");
+                example("x\ny\ny\nend", "(?-m:^x\\n)|^y\\n", "Y", "YYYend", "3 replacements");
+                example("x\ny\ny\nend", "(?:(?-m)^x\\n)|^y\\n", "Y", "YYYend", "3 replacements");
+                example("x\ny\ny\nend", "(?-m)(?m:^x\\n|^y\\n)", "Y", "YYYend", "3 replacements");
+                example("x\nx\nx\nend", "(?-m)(?m)^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nx\nx\nend", "a?^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nx\nx\nend", "[ ]*^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nx\nx\nend", "(?:a){0,2}^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nx\nx\nend", "^^x\\n", "Y", "YYYend", "3 replacements");
+                example("x\nx\n^\nend", "^x\\n|\\^\\n", "Y", "YYYend", "3 replacements");
+                example("x\n\x1e\nx\nend", "^x\\n|\\c^\\n", "Y", "YYYend", "3 replacements");
+                example("xx\nxx\nxx\nend", "^(?<a^>x)\\k<a^>\\n", "Y", "YYYend", "3 replacements");
                 example("x\nx\n^|end", "^x\\n|[|^]", "Y", "YYYYend", "4 replacements");
                 example("x\nx\n|^end", "^x\\n|\\Q|^\\E", "Y", "YYYend", "3 replacements");
                 example("x\nxx\nx\nend", "^x\\n", "Y", "Yxx\nYend", "2 replacements");
