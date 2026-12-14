@@ -744,8 +744,9 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
                 if (!raw->empty() || !IsUtf8(text)) {
                     // Binary edits may also introduce unmarked native bytes.
                     const auto page = FindFileEncodingInfo(source).codePage;
-                    text = NativeDefaultEncodingUnicode(NativeBytesFromRanges(text, 0, *raw, page), page);
-                    if (!IsUtf8(text)) return std::unexpected(wxString{});
+                    auto decoded = NativeBufferToUnicode(text, *raw, page);
+                    if (!decoded || !IsUtf8(*decoded)) return std::unexpected(wxString{});
+                    text = std::move(*decoded);
                 }
             }
             if (target != FileEncoding::Utf8) {
