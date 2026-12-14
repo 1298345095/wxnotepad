@@ -241,6 +241,25 @@ FindStatus UnmatchedSearchStatus(EditorControl& editor) {
     return status == Scintilla::Status::Ok ? FindStatus::NotFound : FindStatus::Failed;
 }
 
+bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from, intptr_t to) {
+    using enum Scintilla::Message;
+    const bool forward = from <= to;
+    for (;;) {
+        editor.Send(SetTargetStart, from);
+        editor.Send(SetTargetEnd, to);
+        const auto start = editor.Send(SearchInTarget, pattern.size(), reinterpret_cast<intptr_t>(pattern.data()));
+        if (start < 0) return false;
+        if (!editor.UsesNativeWordBoundaries()) return true;
+        const auto end = editor.Send(GetTargetEnd);
+        if (!editor.IsNativeTrailByte(start) && !editor.IsNativeTrailByte(end)) return true;
+        // A trail byte can look like literal text. Skip the partial match
+        // without consuming a possible overlapping match on either side.
+        const auto next = forward ? editor.Send(PositionAfter, start) : editor.Send(PositionBefore, end);
+        if (forward ? next <= from || next > to : next >= from || next <= to) return false;
+        from = next;
+    }
+}
+
 struct TargetReplacement {
     intptr_t length;
     bool changed;
@@ -485,10 +504,7 @@ FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, 
         using enum Scintilla::Message;
         editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
         editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
-        editor_.Send(SetTargetStart, from);
-        editor_.Send(SetTargetEnd, to);
-        if (editor_.Send(SearchInTarget, query.length(), reinterpret_cast<intptr_t>(query.data())) >= 0)
-            return FindStatus::Found;
+        if (SearchTarget(editor_, query, from, to)) return FindStatus::Found;
         return UnmatchedSearchStatus(editor_);
     };
     bool wrapped = false;
@@ -628,15 +644,12 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
         // once a replacement reaches the updated document end.
         while (cursor.position < cursor.limit || (regex && cursor.position == cursor.limit)) {
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
-            editor_.Send(SetTargetStart, cursor.position);
-            editor_.Send(SetTargetEnd, cursor.limit);
             if (suppressLineStart)
                 editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
             const auto& pattern = joinedLineStart ? *joinedQuery : *query;
-            const auto found =
-                editor_.Send(SearchInTarget, pattern.length(), reinterpret_cast<intptr_t>(pattern.data()));
+            const bool found = SearchTarget(editor_, pattern, cursor.position, cursor.limit);
             if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
-            if (found < 0) {
+            if (!found) {
                 const auto status = UnmatchedSearchStatus(editor_);
                 if (status == FindStatus::InvalidPattern)
                     return {ReplaceAllStatus::InvalidPattern, count, undo.Started()};

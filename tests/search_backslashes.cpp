@@ -94,6 +94,56 @@ void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
     }
 }
 
+void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, DocumentSession& document,
+                                const std::filesystem::path& path) {
+    using enum Message;
+    const std::string text = "\x81@ @ \x81@";
+    const NativeByteRanges raw{{0, 2}, {5, 7}};
+    EditorCoreObservation::SetNativeText(editor, text, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    for (const auto options : {SearchOptions{}, SearchOptions{.matchCase = true},
+                               SearchOptions{.regularExpression = true}, SearchOptions{.wildcardSearch = true}}) {
+        search.Configure({"@", "XY", options, false});
+        for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+            const auto start = direction == SearchDirection::Forward ? 0 : editor.Send(GetLength);
+            editor.Send(SetSel, start, start);
+            const auto found = search.Find(direction);
+            Require(found.status == FindStatus::Found && found.start == 3 && found.end == 4,
+                    "Find skips ASCII-looking GBK trails in both directions");
+        }
+        Require(search.FindAll().count == 1, "Find All counts only the standalone character");
+        const auto result = search.ReplaceAll();
+        Require(result.changed && result.count == 1 && Text(editor) == "\x81@ XY \x81@" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{0, 2}, {6, 8}},
+                "Replace All retains both GBK characters and shifts their byte marks");
+        editor.Send(Undo);
+        Require(Text(editor) == text && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "Undo restores the only standalone match");
+    }
+    search.Configure({R"(\x81)", "X", {.matchCase = true, .transformBackslashes = true}, false});
+    Require(!search.ReplaceAll().count && !editor.Send(CanUndo), "a partial lead-byte match cannot split a pair");
+    search.Configure({R"(\x81@)", "X", {.matchCase = true, .transformBackslashes = true}, false});
+    Require(search.ReplaceAll().count == 2 && Text(editor) == "X @ X", "full native pairs remain searchable");
+    editor.Send(Undo);
+    editor.Send(SetSel, text.size(), 0);
+    search.Configure({"(?=@)", "X", {.regularExpression = true}, false});
+    const auto inserted = search.ReplaceInSelection();
+    Require(inserted.count == 1 && inserted.changed && Text(editor) == "\x81@ X@ \x81@",
+            "zero-width assertions can insert only between complete characters");
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\x81@ X@ \x81@",
+            "Save keeps the native pair bytes after a reversed selection replacement");
+    editor.Send(Undo);
+    Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == text,
+            "Undo and Save restore native matches exactly");
+
+    EditorCoreObservation::SetNativeText(editor, "\x81@@@", {{0, 2}});
+    editor.Send(SetSel, 0, 0);
+    search.Configure({"@@", "X", {}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "\x81@X",
+            "skipping a partial match preserves the next overlapping candidate");
+}
+
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     using enum Message;
     const auto path = TestFiles::TemporaryDirectory("native-captures.txt");
@@ -102,6 +152,7 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const EncodingChoice gbk(FileEncoding::Gbk, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
             "open a native GBK session for capture replacement");
+    CheckNativeMatchBoundaries(editor, search, document, path);
 #ifdef __WXMSW__
     const auto checkFind = [&](const std::string& raw, const std::string& unicode) {
         const auto width = static_cast<intptr_t>(raw.size());
