@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/win_edit_line_endings.h"
@@ -31,6 +32,13 @@ void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::
                       std::string_view suffix) {
     using enum Scintilla::Message;
     const bool reversed = editor.Send(GetCurrentPos) < editor.Send(GetAnchor);
+    // Keep a caret empty and expand a byte selection outwards. Resolve both
+    // offsets before inserting either delimiter can change the boundaries.
+    if (!editor.Send(GetReadOnly)) {
+        const bool empty = start == end;
+        end = SnapToCharacterBoundary(editor, end, BoundaryDirection::Forward);
+        start = empty ? end : SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+    }
     const auto length = static_cast<intptr_t>(prefix.size());
     const TargetEditGroup group(editor);
     if (!prefix.empty() && !group.Insert(start, prefix)) return;
