@@ -69,6 +69,32 @@ void BasicShebang(EditorFrame* frame) {
         editor->Send(Message::Redo);
         TestEditor::RequireSelection(editor, caret, caret, "Redo restores the shebang caret");
     }
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto multiple = editor->Send(GetMultipleSelection);
+    enum class Shape { Adjacent, MainOnly, Lines };
+    for (const auto shape : {Shape::Adjacent, Shape::MainOnly, Shape::Lines}) {
+        const auto before = shape == Shape::Lines ? "X\r\n\nB" : "XY\nB";
+        TestEditor::ResetStream(editor, before, 1, 0, Scintilla::EndOfLine::Cr);
+        if (shape == Shape::Lines) {
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        } else {
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, shape == Shape::Adjacent);
+            editor->Send(AddSelection, 2, 1);
+            editor->Send(SetMainSelection, 0);
+        }
+        NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
+        const auto after = TestEditor::Text(editor);
+        Require(after.starts_with("#!") && after.ends_with(shape == Shape::MainOnly ? "\rY\nB" : "\r\n\nB"),
+                "the header separator accounts for exactly the ranges cleared by ReplaceSel");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "Undo restores all header ranges");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo retains the blank line after the header");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
     TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
 }
 using TestFiles::Unhex;
