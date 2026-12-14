@@ -304,6 +304,36 @@ void PartialNativeSelections(EditorControl* editor) {
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }
+void PartialNativeCopy(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 1, 3);
+    editor->Send(Copy);
+    const auto pair = EditorClipboard::ReadPlainText(*editor);
+    Require(pair && !pair->empty(), "copy the entire native character for comparison");
+    for (const int edge : {1, 3}) {
+        editor->Send(SetSel, 2, edge);
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        editor->Send(edge == 1 ? Copy : CopyAllowLine);
+        Require(EditorClipboard::ReadPlainText(*editor) == pair, "Copy includes the complete native character");
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        Require(editor->CopyAdd() && EditorClipboard::ReadPlainText(*editor) == "X\r\n\r\n" + *pair,
+                "Copy Add appends the same native character");
+        Require(editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == edge &&
+                    editor->SelectionUtf8() == editor->RangeUtf8(std::min(2, edge), std::max(2, edge)),
+                "copying keeps the actual byte selection unchanged");
+    }
+    editor->Send(SetSel, 1, 2);
+    editor->Send(AddSelection, 3, 2);
+    editor->Send(Copy);
+    Require(EditorClipboard::ReadPlainText(*editor) == pair && editor->Send(GetSelections) == 2 &&
+                TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+            "two selected halves copy a single native character without changing the document");
+}
 void PartialNativeCut(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string before = "a\x81]b";
@@ -581,6 +611,7 @@ void NativeColumns(EditorFrame* frame) {
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
     PartialNativeSelections(editor);
+    PartialNativeCopy(editor);
     PartialNativeCut(editor);
     MultiplePartialNativeSelections(editor);
     MixedNativeInsertionCarets(editor);
