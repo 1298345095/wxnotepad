@@ -137,6 +137,53 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
 }
 } // namespace
 
+int EditorControl::Core::BackspaceAtCarets(Message message) {
+    // A smart Backspace can consume another caret's entire deletion. Keep
+    // the rightmost such caret so the next one cannot erase a line break.
+    constexpr int unindent = 1;
+    constexpr int smartBackspace = 2;
+    auto merged = sel;
+    const auto sorted = merged.SortedRanges();
+    const auto step = pdoc->IndentSize();
+    const auto deletionStart = [&](Sci::Position pos) {
+        const auto line = pdoc->SciLineFromPosition(pos);
+        const auto start = pdoc->LineStart(line);
+        if (pos <= start || (pdoc->CharAt(pos - 1) != ' ' && pdoc->CharAt(pos - 1) != '\t')) return pos;
+        if (pdoc->backspaceUnindents & unindent) {
+            const auto end = pdoc->GetLineIndentPosition(line);
+            if (pos <= end) return RangeContainsProtected(start, end) ? pos : start;
+        }
+        if (!(pdoc->backspaceUnindents & smartBackspace)) return pos;
+        const auto column = window_.UsesNativeWordBoundaries() ? NativeColumn(Message::GetColumn, pos, line)
+                                                               : pdoc->GetColumn(pos, line);
+        const auto boundary = pos - (column % step ? column % step : step);
+        if (boundary < start || RangeContainsProtected(boundary, pos)) return pos;
+        for (auto i = boundary; i < pos; ++i)
+            if (pdoc->CharAt(i) != ' ') return pos;
+        return boundary;
+    };
+    bool overlap = false;
+    for (size_t i = sorted.size(); i > 1;) {
+        const auto* current = sorted[--i];
+        if (current->caret.VirtualSpace()) continue;
+        const auto start = deletionStart(current->caret.Position());
+        while (i && sorted[i - 1]->caret.Position() > start) {
+            *sorted[--i] = *current;
+            overlap = true;
+        }
+    }
+    if (!overlap) return ApplyKeyCommand(message);
+    merged.RemoveDuplicates();
+    const CommandUndoGroup group(*this);
+    int result = 0;
+    RunSelectionEdit([&] {
+        InvalidateWholeSelection();
+        sel = std::move(merged);
+        result = ApplyKeyCommand(message);
+    });
+    return result;
+}
+
 int EditorControl::Core::TabAtStreamRanges(Message message) {
     const auto blocks = IndentBlocks(sel, *pdoc, message);
     // Tab stops depend on earlier insertions and leading dedents.
