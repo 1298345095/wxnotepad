@@ -120,6 +120,33 @@ void SelectedLineIndent(EditorControl* editor) {
     Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 2) == 5,
             "Undo restores two disjoint selections and a line-start caret");
 }
+void WholeLineIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    Reset(editor, "abc\nxyz", 1, 1);
+    editor->Send(SetSelectionMode, lines);
+    editor->IndentLines(true);
+    History(editor, "  abc\nxyz", "abc\nxyz");
+    Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetSelectionStart) == 0 &&
+                editor->Send(GetSelectionEnd) == 5,
+            "indent keeps the whole-line selection before its terminator");
+    editor->IndentLines(false);
+    Require(NativeSearch::Text(editor) == "abc\nxyz" && editor->Send(GetSelectionEnd) == 3,
+            "unindent targets the same whole line");
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "a\n\n  xyz", reverse ? 2 : 0, reverse ? 0 : 2);
+        editor->Send(SetSelectionMode, lines);
+        editor->IndentLines(true);
+        History(editor, "  a\n\n  xyz", "a\n\n  xyz");
+        Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == (reverse ? 4 : 0) &&
+                    editor->Send(GetCurrentPos) == (reverse ? 0 : 4),
+                "whole-line indentation includes a final empty row in either direction");
+        editor->IndentLines(false);
+        Require(NativeSearch::Text(editor) == "a\n\n  xyz", "unindent leaves the next row untouched");
+    }
+}
 void RectangleLineIndent(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
@@ -518,6 +545,7 @@ public:
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
                 CurrentLineIndent(editor);
                 SelectedLineIndent(editor);
+                WholeLineIndent(editor);
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
                 RectangleTab(editor);

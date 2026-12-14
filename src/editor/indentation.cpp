@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <vector>
 
 using Scintilla::Message;
 
@@ -91,7 +92,9 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         auto last = doc.SciLineFromPosition(range.End().Position());
         // Only a stream selection crossing a line break excludes its final
         // column-zero endpoint. A selected prefix includes its own line.
-        if (!rectangle && first < last && range.End().Position() == doc.LineStart(last)) --last;
+        if (selection.selType == core::Selection::SelTypes::stream && first < last &&
+            range.End().Position() == doc.LineStart(last))
+            --last;
         blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main()});
     }
     if (blocks.size() == 1) return blocks;
@@ -149,10 +152,15 @@ int EditorControl::Core::IndentCaretLines(Message message) {
         if (block.reverse) sel.Rectangular().Swap();
         SetRectangularRange();
     } else {
+        // A Lines selection ends before the last terminator. Using the next
+        // line start here would include an extra row on the next command.
+        sel.selType = original.selType;
+        const bool wholeLines = sel.selType == core::Selection::SelTypes::lines;
         for (size_t i = 0; i < blocks.size(); ++i) {
             const auto& block = blocks[i];
             auto& range = sel.Range(i);
-            range = core::SelectionRange(pdoc->LineStart(block.last + 1), pdoc->LineStart(block.first));
+            const auto end = wholeLines ? pdoc->LineEnd(block.last) : pdoc->LineStart(block.last + 1);
+            range = core::SelectionRange(end, pdoc->LineStart(block.first));
             if (block.reverse) range.Swap();
         }
     }
