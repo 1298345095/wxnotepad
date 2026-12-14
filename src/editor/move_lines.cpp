@@ -9,6 +9,14 @@
 using Scintilla::Message;
 
 namespace {
+bool ProtectedLineMove(const auto& core, Sci::Line first, Sci::Line last, bool upwards) {
+    // A block rotation moves the adjacent row as well, including its
+    // separator. At EOF the core may replace the preceding separator.
+    const auto start = core.pdoc->LineStart(upwards ? first - 1 : first);
+    const auto end = core.pdoc->LineStart(upwards ? last + 1 : last + 2);
+    return core.RangeContainsProtected(start, end);
+}
+
 bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool upwards, Scintilla::EndOfLine& mode) {
     using enum Scintilla::Message;
     // The core rotates two adjacent blocks, deleting the selected one
@@ -50,6 +58,7 @@ bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool 
 bool EditorControl::Core::TransposeAcrossMixedEndings() {
     const auto line = pdoc->SciLineFromPosition(sel.MainCaret());
     if (!line || pdoc->IsReadOnly()) return false;
+    if (RangeContainsProtected(pdoc->LineStart(line - 1), pdoc->LineEnd(line))) return true;
 
     // LineTranspose swaps content while leaving separators in place.
     // Moving an empty line between CR and LF would collapse two lines.
@@ -80,7 +89,7 @@ void EditorControl::Core::ReverseSelectedLines() {
     const bool whole = sel.selType == Scintilla::Internal::Selection::SelTypes::lines;
     const auto first = pdoc->SciLineFromPosition(range.Start().Position());
     const auto last = pdoc->SciLineFromPosition(range.End().Position() - (whole ? 0 : 1));
-    if (first >= last) return;
+    if (first >= last || RangeContainsProtected(pdoc->LineStart(first), pdoc->LineEnd(last))) return;
     const CommandUndoGroup group(*this);
     for (auto destination = last; destination > 0 && destination >= first; --destination) {
         const auto start = pdoc->LineStart(destination);
@@ -176,6 +185,7 @@ bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     // A stream endpoint at the next line start excludes that row, even at EOF.
     if (last > first && end == pdoc->LineStart(last)) --last;
     if (upwards ? first == 0 : last + 1 >= pdoc->LinesTotal()) return false;
+    if (ProtectedLineMove(*this, first, last, upwards)) return false;
 
     auto& mode = pdoc->eolMode;
     wxON_BLOCK_EXIT_SET(mode, mode);
@@ -204,6 +214,15 @@ void EditorControl::MoveLines(bool upwards) {
     auto last = std::max(caretLine, anchorLine);
     if (!singleLine && !includeLastRow && std::max(caret, anchor) <= Send(Message::PositionFromLine, last)) --last;
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
+    // Check before navigating to the destination or collapsing a shaped selection.
+    if (singleLine) {
+        const auto lower = upwards ? first : first + 1;
+        if (core_->RangeContainsProtected(Send(Message::PositionFromLine, lower - 1),
+                                          Send(Message::GetLineEndPosition, lower)))
+            return;
+    } else if (ProtectedLineMove(*core_, first, last, upwards)) {
+        return;
+    }
 
     const CommandUndoGroup group(*core_);
     core_->RunSelectionEdit([&] {
