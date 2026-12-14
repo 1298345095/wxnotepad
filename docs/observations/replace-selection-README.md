@@ -23,12 +23,14 @@ only a prefix still visits each original line start once.
 
 When a replacement joins two lines, the next Boost search also accepts the
 original line start at the beginning of the remaining range. For that search,
-`(?:^|\G)` replaces a leading `^` in ordinary branches and capturing or
-noncapturing groups, preserving capture numbers. The adapter skips quoted
-spans and character classes and recognizes lookarounds and common inline
-modifiers such as `(?i)` and `(?i:...)`. At modifiers that disable multiline
-mode, extended syntax or other unrecognized group prefixes it leaves the
-remaining pattern unchanged. Anchors in that suffix use the original
+`(?:^|\G)` replaces a leading `^` in ordinary branches, named and numbered
+captures, noncapturing groups, atomic groups and branch reset groups.
+Capture numbers stay unchanged. The anchor can also follow a lookahead.
+The adapter skips quoted spans, character classes and inline comments.
+It recognizes common inline modifiers such as `(?i)` and `(?i:...)`.
+The adapter leaves the rest of the pattern unchanged when a modifier
+disables multiline mode, enables extended syntax or introduces an
+unrecognized group prefix. Anchors in that suffix use the original
 engine's interpretation of the current search range.
 
 For Boost patterns with alternatives, skipping to the next line would miss
