@@ -54,9 +54,19 @@ void EditorControl::Core::RestoreNativeRectangleCorners(bool refreshStyles) {
     if (refreshStyles && !stylesValid) RunNativeOperation([&] { RefreshStyleData(); });
     // SetRectangularRange projects both corners through pixel coordinates.
     // Adjacent native bytes may share a glyph when they spell valid UTF-8.
+    const auto restore = [&](core::SelectionPosition& projected, core::SelectionPosition corner) {
+        const auto from = projected.Position();
+        const auto to = corner.Position();
+        // Leave virtual space and boundaries in ordinary UTF-8 text to the core.
+        if (from == to || to < 0 || to > pdoc->LengthNoExcept() ||
+            !NativeByteRuns::Intersects(*RawNativeBytes(), std::min(from, to), std::max(from, to)) ||
+            window_.IsNativeTrailByte(to))
+            return;
+        projected = corner;
+    };
     const auto corners = sel.RectangularCopy();
-    sel.Range(0).anchor = corners.anchor;
-    sel.Range(sel.Count() - 1).caret = corners.caret;
+    restore(sel.Range(0).anchor, corners.anchor);
+    restore(sel.Range(sel.Count() - 1).caret, corners.caret);
 }
 
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {
