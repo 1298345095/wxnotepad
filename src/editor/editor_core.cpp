@@ -1832,8 +1832,20 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     }
     ScintillaBase::NotifyModified(document, modification, userData);
     // RestoreSelection has just reconstructed the ranges from the saved corners.
-    if (document == pdoc && has(Undo | Redo) && has(LastStepInUndoRedo) && !pdoc->TentativeActive())
+    if (document == pdoc && has(Undo | Redo) && has(LastStepInUndoRedo) && !pdoc->TentativeActive()) {
         RestoreNativeRectangleRanges();
+        // Without selection history the core restores the edit offset. It
+        // may now be between two bytes of a single character or CRLF.
+        if (!Scintilla::FlagSet(undoSelectionHistoryOption, Scintilla::UndoSelectionHistoryOption::Enabled) &&
+            sel.Count() == 1 && sel.Empty() && !sel.IsRectangular()) {
+            const auto caret = sel.MainCaret();
+            const auto fixed = SnapToCharacterBoundary(window_, caret, BoundaryDirection::Forward);
+            if (fixed != caret) {
+                SetEmptySelection(fixed);
+                EnsureCaretVisible();
+            }
+        }
+    }
 }
 
 std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
