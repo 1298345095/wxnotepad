@@ -6,7 +6,8 @@ The reference is Notepad4 `89b8b36e0ee2c23f73be922315f17261ccfbbe1a`:
 `licenses/Notepad4.txt`.
 
 A selection stops at its first CR, LF or tab. Without a selection, the original
-regular-expression delimiters, hotspot span and Markdown URL extraction apply.
+regular-expression delimiters and Markdown URL extraction apply. A hotspot
+keeps spaces within the styled text but stops at the current line boundaries.
 A comma between the two numbers in `(line,column)` stays inside the token
 when the caret is on either number. Scanning continues past the closing
 parenthesis to preserve literal names such as `log42(2,4).txt`.
@@ -18,7 +19,9 @@ excluded from the target. Angle brackets keep a filename with spaces together
 as in `[label](<selected target.txt>)`. Outside these brackets, a filename with
 spaces needs an explicit selection or a hotspot. Existing
 filenames and exact local fragments take precedence over trimming leading and
-trailing punctuation. Unrecognized targets are a no-op.
+trailing punctuation. After checking the raw selection, the command tries
+the text without surrounding whitespace, then the contents of matching
+quotes, backticks or angle brackets. Unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
 attribute. Attribute names are case-insensitive and fragment values are
 case-sensitive. After checking for an existing file, a leading `#` keeps the
@@ -31,8 +34,9 @@ relative name already present in the process working directory keeps that
 original preference; otherwise the current document directory is tried. Leading
 Windows `%VARIABLE%`, or Linux `$VARIABLE`/`~`, use native filesystem notation.
 URI percent escapes are retained. Colon and parenthesized line/column suffixes
-are committed only if the resulting filesystem target exists. Existing full
-names and URI ports retain their original classification. Existing filenames
+are committed only if the resulting filesystem target exists. The filename
+can be quoted separately, as in `"file name.txt"(2,4)` or `"file name.txt":2:4`.
+Existing full names and URI ports retain their original classification. Filenames
 ending in a period take precedence over stripping sentence punctuation.
 Existing names and location-suffixed files are resolved before stripping
 punctuation from a possible URI scheme. This preserves selected relative names
