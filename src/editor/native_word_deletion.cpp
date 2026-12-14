@@ -203,6 +203,10 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return false;
     if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
         const auto caret = sel.RangeMain().caret;
+        if (message == Clear && sel.Empty() && CharacterBoundary(caret.Position(), -1) != caret.Position()) {
+            RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
+            return true;
+        }
         if (!sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
         // A single Delete can join the following line, but never beyond EOF.
         return message == DelLineRight ||
@@ -216,7 +220,17 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     };
     // Removing a separator can pair a previously isolated lead with the
     // next caret's character. Resolve all native spans before editing.
-    if (message == Clear && (!sel.Empty() || (!window_.UsesNativeWordBoundaries() && !hasVirtualCaret()))) return false;
+    if (message == Clear) {
+        if (!sel.Empty()) return false;
+        if (!window_.UsesNativeWordBoundaries() && !hasVirtualCaret()) {
+            bool aligned = true;
+            for (size_t i = 0; i < sel.Count() && aligned; ++i) {
+                const auto pos = sel.Range(i).caret.Position();
+                aligned = CharacterBoundary(pos, -1) == pos;
+            }
+            if (aligned) return false;
+        }
+    }
     // For line deletion, disjoint rows retain the core's original selection
     // and Undo behavior unless realizing a virtual caret would add padding.
     if ((message == DelLineLeft || message == DelLineRight) && DistinctCaretLines().size() == sel.Count() &&
@@ -267,14 +281,13 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
             }
             sel.Range(i).ClearVirtualSpace();
         }
-        auto pos = caret.Position();
-        if (native && window_.IsNativeTrailByte(pos)) pos += left ? 1 : -1;
+        const auto pos = CharacterBoundary(caret.Position(), left ? 1 : -1);
         const auto line = pdoc->SciLineFromPosition(pos);
         const auto start = pdoc->LineStart(line);
         auto boundary = pos;
         if (message == Clear) {
             // Multiple Delete never removes a line ending.
-            if (pdoc->IsPositionInLineEnd(pos)) continue;
+            if (sel.Count() > 1 && pdoc->IsPositionInLineEnd(pos)) continue;
             boundary = window_.Send(PositionAfter, pos);
         } else if (toLineEdge) {
             boundary = left ? start : pdoc->LineEnd(line);

@@ -949,29 +949,29 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
     return position;
 }
 
-void EditorControl::Core::MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group) {
-    if (sel.Count() < 2 || sel.selType != core::Selection::SelTypes::stream || !additionalSelectionTyping ||
-        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
-        return;
-    // Overtype consumes the entire pair at either byte. Normalize
-    // before the first edit can expose the next character to a second caret.
+void EditorControl::Core::AlignDeletionCarets(std::optional<CommandUndoGroup>& group, bool backspace) {
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return;
+    // Resolve carets targeting the same character before the first edit
+    // exposes its neighbor. Backspace needs the far edge, overtype the near one.
     for (size_t i = 0; i < sel.Count(); ++i) {
-        // Overtype replaces selected text and overwrites at empty carets
-        // in the same command. Only the latter need to move to the lead.
-        if (!sel.Range(i).Empty()) continue;
+        if ((!additionalSelectionTyping && i != sel.Main()) || !sel.Range(i).Empty()) continue;
         const auto pos = sel.Range(i).caret.Position();
-        if (!IsNativeTrailByte(pos) || RangeContainsProtected(pos - 1, pos + 1)) continue;
+        const auto fixed = CharacterBoundary(pos, backspace ? 1 : -1);
+        if (fixed == pos) continue;
+        if (IsNativeTrailByte(pos) && RangeContainsProtected(pos - 1, pos + 1)) continue;
         if (!group) {
             group.emplace(*this);
             InvalidateWholeSelection();
         }
-        sel.Range(i) = core::SelectionRange(pos - 1);
+        sel.Range(i) = core::SelectionRange(fixed);
     }
     if (group) sel.RemoveDuplicates();
 }
 
 void EditorControl::Core::Character(std::string_view text) {
     if (!PrepareStreamEdit(inOverstrike ? StreamEdit::Selection : StreamEdit::Insert)) return;
+    std::optional<CommandUndoGroup> overwrite;
+    if (inOverstrike) AlignDeletionCarets(overwrite, false);
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
@@ -989,8 +989,6 @@ void EditorControl::Core::Character(std::string_view text) {
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
     } else if (!nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
-        std::optional<CommandUndoGroup> overwrite;
-        if (inOverstrike) MergeNativeOverwriteCarets(overwrite);
         NativeByteRanges enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
@@ -1209,10 +1207,14 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    std::optional<CommandUndoGroup> backspace;
     // Duplicate copies every selected range, regardless of the typing mode.
     if (message == SelectionDuplicate && !PrepareStreamEdit(StreamEdit::SelectionEach)) return 0;
     if (!ac.Active()) {
-        if ((message == DeleteBack || message == DeleteBackNotLine) && !PrepareStreamEdit()) return 0;
+        if (message == DeleteBack || message == DeleteBackNotLine) {
+            if (!PrepareStreamEdit()) return 0;
+            if (sel.Empty()) AlignDeletionCarets(backspace, true);
+        }
         if (message == Tab && !PrepareStreamEdit(StreamEdit::InsertEach)) return 0;
         if ((message == NewLine || message == FormFeed) && !PrepareStreamEdit(StreamEdit::Insert)) return 0;
     }
