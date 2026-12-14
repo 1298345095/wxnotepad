@@ -150,20 +150,16 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
 
 void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::vector<wxString>& history) {
     index_.reset();
+    const auto header = "[" + sectionName + "]";
     bool section = false;
-    for (size_t index = 0; index < lines_.size();) {
-        wxString line = lines_[index];
-        line.Trim().Trim(false);
-        if (line.StartsWith("[")) {
-            section = line.CmpNoCase("[" + sectionName + "]") == 0;
-        }
-        if (section)
-            lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(index));
-        else
-            ++index;
-    }
+    // Compact once even when a large history precedes unrelated sections.
+    std::erase_if(lines_, [&](const wxString& original) {
+        const auto line = original.Strip(wxString::both);
+        if (line.StartsWith("[")) section = line.CmpNoCase(header) == 0;
+        return section;
+    });
     if (history.empty()) return;
-    lines_.push_back("[" + sectionName + "]");
+    lines_.push_back(header);
     for (size_t index = 0; index < history.size(); ++index)
         lines_.push_back(wxString::Format("%02zu=\"", index + 1) + history[index] + "\"");
 }
