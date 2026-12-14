@@ -395,8 +395,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             vs.ProtectionActive() && !pdoc->IsReadOnly() &&
             ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
             return 0;
-        if (message == Message::ReplaceRectangular && lParam && sel.IsRectangular() && !sel.Empty() &&
-            !pdoc->IsReadOnly()) {
+        if (message == Message::ReplaceRectangular && lParam && !pdoc->IsReadOnly() &&
+            (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular())) {
             EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
             return 0;
@@ -1953,6 +1953,11 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         // InsertPaste already replaces each range. Clearing the entire
         // rectangle first can merge CR and LF and lose an insertion site.
         if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        // PasteRectangular restores the start byte it was given. Realizing
+        // virtual space can shorten a blank prefix to a single tab, leaving
+        // the old byte inside the first pasted character.
+        if (shape == PasteShape::rectangular && !pdoc->IsReadOnly() && sel.Start().VirtualSpace())
+            SetEmptySelection(RealizeVirtualSpace(sel.Start()));
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
         InsertPasteShape(text.text, shape);
