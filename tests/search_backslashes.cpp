@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace {
 using Scintilla::Message;
@@ -647,6 +648,36 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
             "open a single-byte ANSI session");
+    for (const bool matchCase : {false, true}) {
+        // The marked prefix and unmarked suffix have identical bytes.
+        const std::string half = "é中Z";
+        const std::string text = half + " " + half;
+        const NativeByteRanges marked{{0, static_cast<intptr_t>(half.size())}};
+        for (const auto& [query, start, end] : std::array{
+                 std::tuple{R"(\xE4\xB8)", 2, 4}, std::tuple{R"(\xB8\xAD)", 3, 5}, std::tuple{R"(\xA9\xE4\xB8)", 1, 4},
+                 std::tuple{R"(\xADZ)", 4, 6}, std::tuple{R"(\xC3\xA9\xE4)", 0, 3}}) {
+            EditorCoreObservation::SetNativeText(editor, text, marked);
+            editor.Send(EmptyUndoBuffer);
+            search.Configure({query, "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+            for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+                editor.Send(GotoPos, direction == SearchDirection::Forward ? 0 : text.size());
+                const auto found = search.Find(direction);
+                Require(found.status == FindStatus::Found && found.start == start && found.end == end,
+                        "a run of single-byte characters can start or end inside apparent UTF-8");
+            }
+            Require(search.FindAll().count == 1 && search.ReplaceAll().count == 1 &&
+                        Text(editor) == text.substr(0, start) + "X" + text.substr(end),
+                    "a byte sequence never splits the corresponding unmarked Unicode scalar");
+            editor.Send(Undo);
+            Require(Text(editor) == text && *editor.RawNativeBytes() == marked, "Undo restores single-byte runs");
+        }
+        EditorCoreObservation::SetNativeText(editor, "É é É é", {{0, 5}});
+        search.Configure({R"(\xC3\xA9)", "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+        const size_t expected = matchCase ? 2 : 3;
+        Require(search.FindAll().count == expected && search.ReplaceAll().count == expected &&
+                    Text(editor) == (matchCase ? "É X É X" : "É X X X"),
+                "case folding applies to Unicode but cannot equate Windows-1252 bytes 89 and A9");
+    }
     for (const bool matchCase : {false, true}) {
         for (const bool first : {true, false}) {
             // Only the first C3 A9 is two independent Windows-1252 bytes.
