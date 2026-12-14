@@ -63,27 +63,34 @@ void Status(EditorFrame* frame, const wxString& expected) {
 void PressRight(EditorControl* editor, bool shift = false);
 void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
-    bool passed = true;
+    const auto original = TestEditor::Text(editor);
+    const auto raw = editor->RawNativeBytes();
+    const auto erased = original.substr(0, start) + original.substr(end);
     for (const bool right : {true, false}) {
         const auto from = right ? start : end;
         const auto to = right ? end : start;
+        const auto exactRectangle = [&] {
+            return editor->Send(SelectionIsRectangle) && editor->Send(GetRectangularSelectionAnchor) == from &&
+                   editor->Send(GetRectangularSelectionCaret) == to && editor->Send(GetSelectionNAnchor, 0) == from &&
+                   editor->Send(GetSelectionNCaret, 0) == to;
+        };
         editor->Send(SetSel, from, from);
         editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
-        if (!editor->Send(SelectionIsRectangle) || editor->Send(GetRectangularSelectionAnchor) != from ||
-            editor->Send(GetRectangularSelectionCaret) != to || editor->Send(GetSelectionNAnchor, 0) != from ||
-            editor->Send(GetSelectionNCaret, 0) != to) {
-            std::println(stderr, "Native rectangle {}..{} got corners {}..{} and range {}..{}", from, to,
-                         editor->Send(GetRectangularSelectionAnchor), editor->Send(GetRectangularSelectionCaret),
-                         editor->Send(GetSelectionNAnchor, 0), editor->Send(GetSelectionNCaret, 0));
-            passed = false;
-        }
+        Require(exactRectangle(), "rectangle extension selects one complete native character");
         editor->Send(right ? CharLeftRectExtend : CharRightRectExtend);
         Require(editor->Send(GetSelectionEmpty) && editor->Send(GetRectangularSelectionCaret) == from &&
                     editor->Send(GetSelectionNCaret, 0) == from,
                 "reversing a native rectangle step returns to its initial byte boundary");
+        editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
+        for (const auto command : {Clear, Redo, Clear}) {
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == erased, "only the selected native character is removed");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == original && *editor->RawNativeBytes() == *raw && exactRectangle(),
+                    "Undo restores the native bytes, markings and exact selection for another Delete");
+        }
     }
     editor->Send(SetSel, start, start);
-    Require(passed, "rectangle extension selects one complete native character");
 }
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;

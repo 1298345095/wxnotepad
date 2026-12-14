@@ -45,6 +45,17 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 }
 } // namespace
 
+void EditorControl::Core::RestoreNativeRectangleCorners() {
+    if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
+        *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
+        return;
+    // SetRectangularRange projects both corners through pixel coordinates.
+    // Adjacent native bytes may share a glyph when they spell valid UTF-8.
+    const auto corners = sel.RectangularCopy();
+    sel.Range(0).anchor = corners.anchor;
+    sel.Range(sel.Count() - 1).caret = corners.caret;
+}
+
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {
     const auto base = sel.IsRectangular() ? sel.RectangularCopy() : sel.RangeMain();
     const auto from = base.caret.Position();
@@ -64,9 +75,7 @@ bool EditorControl::Core::ExtendNativeRectangle(bool right) {
     sel.selType = core::Selection::SelTypes::rectangle;
     sel.Rectangular() = core::SelectionRange(core::SelectionPosition(to), base.anchor);
     SetRectangularRange();
-    // A pixel round trip can merge adjacent native bytes that spell UTF-8.
-    sel.Range(0).anchor = base.anchor;
-    sel.Range(sel.Count() - 1).caret = core::SelectionPosition(to);
+    RestoreNativeRectangleCorners();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();

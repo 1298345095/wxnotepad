@@ -1769,6 +1769,9 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         if (has(ChangeStyle | LexerState)) braceStyleChanged_ = true;
     }
     ScintillaBase::NotifyModified(document, modification, userData);
+    // RestoreSelection has just reconstructed the ranges from the saved corners.
+    if (document == pdoc && has(Undo | Redo) && has(LastStepInUndoRedo) && !pdoc->TentativeActive())
+        RestoreNativeRectangleCorners();
 }
 
 std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
