@@ -211,7 +211,9 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
             if (sel.Range(i).caret.VirtualSpace()) return true;
         return false;
     };
-    if (message == Clear && (!sel.Empty() || !hasVirtualCaret())) return false;
+    // Removing a separator can pair a previously isolated lead with the
+    // next caret's character. Resolve all native spans before editing.
+    if (message == Clear && (!sel.Empty() || (!window_.UsesNativeWordBoundaries() && !hasVirtualCaret()))) return false;
     // For line deletion, disjoint rows retain the core's original selection
     // and Undo behavior unless realizing a virtual caret would add padding.
     if ((message == DelLineLeft || message == DelLineRight) && DistinctCaretLines().size() == sel.Count() &&
