@@ -762,6 +762,36 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(SetBackSpaceUnIndents, smartBackspace);
     editor->Send(SetIndent, 4);
     for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (const intptr_t spaces : {4, 5, 6, 7}) {
+            const std::string source = std::string("\x81Z") + std::string(spaces, ' ') + "!";
+            editor->Send(ClearSelections);
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(source, {{0, 2}});
+            editor->Send(SetSel, spaces + 2, spaces + 2);
+            editor->Send(EmptyUndoBuffer);
+            Require(editor->Send(GetColumn, spaces + 2, -1) == spaces + 1, "GBK pair occupies one column");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "\x81Z   !", "smart Backspace stops at native column four");
+            TestEditor::RequireSelection(editor, 5, 5, "caret follows three remaining spaces after a GBK pair");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && !editor->Send(CanUndo), "Undo restores the native padding");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, 5, 5, "Redo restores the native indentation stop");
+        }
+        const std::string mixedRows = "a    !\n\x81Z      !";
+        editor->Send(ClearSelections);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(mixedRows, {{7, 9}});
+        editor->Send(SetSelection, 5, 5);
+        editor->Send(AddSelection, 15, 15);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a   !\n\x81Z   !" && editor->Send(GetSelectionNCaret, 0) == 4 &&
+                    editor->Send(GetSelectionNCaret, 1) == 11 && editor->Send(GetBackSpaceUnIndents) == smartBackspace,
+                "ordinary and native rows use their own indentation stops without changing Backspace settings");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixedRows && !editor->Send(CanUndo),
+                "one Undo restores padding at both carets");
         for (const bool native : {true, false}) {
             const std::string source = native ? "abc\x81    \x81" : "A\r    \nB";
             const auto expected = native ? "abc\x81\x81" : "A\r\nB";

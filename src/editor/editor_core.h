@@ -162,6 +162,7 @@ private:
     } pairChain_{};
     enum class LineBreakInsertion { None, NewLine, DuplicateLine };
     LineBreakInsertion lineBreakInsertion_ = LineBreakInsertion::None;
+    bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
