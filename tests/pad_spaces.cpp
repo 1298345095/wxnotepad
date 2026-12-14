@@ -117,6 +117,30 @@ void Rectangle(EditorControl* editor, intptr_t anchor, intptr_t caret, intptr_t 
 }
 void Rectangles(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    for (const bool reverse : {false, true}) {
+        using enum Scintilla::Message;
+        constexpr auto thin = std::to_underlying(Scintilla::SelectionMode::Thin);
+        Reset(editor, "a\nbb\nc\nTAIL", 0, 0);
+        Rectangle(editor, reverse ? 6 : 1, reverse ? 1 : 6, 3, 3);
+        editor->Send(ChangeSelectionMode, thin);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+                "each thin caret starts in virtual space at column four");
+        Menu(frame);
+        const auto check = [&] {
+            Require(NativeSearch::Text(editor) == "a   \nbb  \nc   \nTAIL" && editor->Send(GetSelectionMode) == thin &&
+                        editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 9 &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 1),
+                    "padding reaches a wholly virtual column without touching the next line");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\nbb\nc\nTAIL" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 2,
+                "Undo restores thin carets beyond each line end");
+        editor->Send(Redo);
+        check();
+    }
     TestEditor::RequireThinRectangleUnchanged(
         editor, [&] { Menu(frame); }, "padding a cleared first column leaves the blank rows and carets intact");
     const char* before = "LLLLLL\nabcd\nx\nabcde\nZ\nTAIL";
