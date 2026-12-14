@@ -239,6 +239,10 @@ void PartialComments(EditorFrame* frame) {
              std::tuple{SyntaxLanguage::JavaScript, "[const  x = 1;/* no]te */", "const x=1;/* note */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a *[/let  x = 1;/]* b */", "/* a */let x=1;/* b */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a */[/* b */let  x = 1;]", "/* a */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* a *[ gap ]/ disabled(); */", "/* a * gap / disabled(); */"},
+             std::tuple{SyntaxLanguage::Css, "/* a *[ gap ]/ .hidden {} */", "/* a * gap / .hidden {} */"},
+             std::tuple{SyntaxLanguage::Json, "/* a *[ gap ]/ false */ true", "/* a * gap / false */ true"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* a *[ gap ]b */", "/* a *b */"},
              std::tuple{SyntaxLanguage::Css, "/* a[bc */a { color: red; }]", "/* abc */a{color:red;}"},
              std::tuple{SyntaxLanguage::Css, "div/* a[bc */   .card { color: red; }]",
                         "div/* abc */ .card{color:red;}"},
@@ -272,6 +276,7 @@ void PartialComments(EditorFrame* frame) {
             std::println(stderr, "Compressed <{}> to <{}>, expected <{}>", marked, actual, expected);
             correct = false;
         }
+        if (input == expected) Require(!editor->Send(CanUndo), "unchanged comments create no undo step");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial comments");
     }
