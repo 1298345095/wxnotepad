@@ -186,7 +186,18 @@ void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     editor->Send(SetTabWidth, 4);
+    TestEditor::ResetStream(editor, "word\nx  y", 4, 0);
+    editor->Send(AddSelection, 9, 9);
+    editor->WrapToColumn(2);
+    Require(TestEditor::Text(editor) == "word\nx  y" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+            "wrapping cannot expand an empty main range into an unselected line");
     for (const char* command : {"Tabify Selection", "Untabify Selection", "Tabify Indent", "Untabify Indent"}) {
+        constexpr auto mixed = "word\n    \tX";
+        TestEditor::ResetStream(editor, mixed, 0, 4);
+        editor->Send(AddSelection, 11, 11);
+        Menu(frame, command);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "tab conversion cannot expand an empty main range into an unselected line");
         TestEditor::ResetStream(editor, "abc d", 1, 4);
         editor->Send(InsertText, 5, reinterpret_cast<intptr_t>("!"));
         editor->Send(Undo);

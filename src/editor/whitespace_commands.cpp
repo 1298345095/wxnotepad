@@ -114,6 +114,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
     auto selectionEnd = Send(Message::GetSelectionEnd);
     const bool wholeLines = IsWholeLineSelection(*this);
     if (selectionStart == selectionEnd && !wholeLines) {
+        if (!Send(Message::GetSelectionEmpty)) return true;
         selectionStart = 0;
         selectionEnd = Send(Message::GetLength);
     }
@@ -157,7 +158,7 @@ bool EditorControl::CompressWhitespace() {
     char previous = '\n';
     char next = '\n';
     if (start == end) {
-        if (IsWholeLineSelection(*this)) return true;
+        if (IsWholeLineSelection(*this) || !Send(Message::GetSelectionEmpty)) return true;
         start = 0;
         end = length;
     } else {
