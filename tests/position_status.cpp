@@ -5,6 +5,7 @@
 #include "steady_stopwatch.h"
 #include "editor/editor_control.h"
 #include "editor/go_to_location.h"
+#include "editor/platform/clipboard.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
@@ -303,6 +304,39 @@ void PartialNativeSelections(EditorControl* editor) {
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }
+void PartialNativeCut(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    for (const bool swap : {false, true}) {
+        for (const int edge : {1, 3}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(before, raw);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            // Use the platform's own Unicode conversion for a full selection.
+            editor->Send(SetSel, 1, 3);
+            editor->Send(Copy);
+            const auto pair = EditorClipboard::ReadPlainText(*editor);
+            Require(pair && !pair->empty() && *pair != "X", "copy a full native pair as the clipboard reference");
+            editor->Send(SetSel, 2, edge);
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            if (swap)
+                editor->SwapClipboard();
+            else
+                editor->Send(edge == 1 ? Cut : CutAllowLine);
+            const auto after = swap ? "aXb" : "ab";
+            Require(TestEditor::Text(editor) == after && editor->RawNativeBytes()->empty(),
+                    "Cut and Swap remove the complete GBK character");
+            Require(EditorClipboard::ReadPlainText(*editor) == pair, "Cut and Swap publish the complete GBK character");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                    "one Undo restores both native bytes after Cut or Swap");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores the byte-aligned cut or swap");
+        }
+    }
+}
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;
     // The same leading byte is isolated on the first row and paired on
@@ -447,6 +481,7 @@ void NativeColumns(EditorFrame* frame) {
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
     PartialNativeSelections(editor);
+    PartialNativeCut(editor);
     NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);
