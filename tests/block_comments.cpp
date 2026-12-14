@@ -4,6 +4,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include "syntax/syntax_scheme.h"
@@ -121,6 +122,25 @@ public:
     }
     int count = 0;
 };
+void ProtectedDelimiters(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool whole : {false, true}) {
+        const std::string input = whole ? "  /*\r\nabc\n*/\r\n" : "/*abc*/";
+        const auto start = static_cast<intptr_t>(input.find("abc"));
+        for (const auto position : {size_t{0}, input.size() - 1}) {
+            TestEditor::ResetStream(editor, input.c_str(), start + 3, start);
+            editor->Send(StartStyling, 0);
+            editor->Send(SetStyling, input.size(), 1);
+            style.Protect(position);
+            editor->ToggleBlockComments("/*", "*/", TestEditor::ProtectedStyle::locked, whole);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "protection on either delimiter prevents both deletions, including indentation and line endings");
+            TestEditor::RequireSelection(editor, start + 3, start,
+                                         "blocked uncomment preserves the reversed selection");
+        }
+    }
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -363,6 +383,7 @@ public:
                 Keys(frame);
                 Cases(frame);
                 PausedStyles(frame);
+                ProtectedDelimiters(editor);
                 Protection(frame);
                 MultipleSelections(frame);
                 SavedBytes(frame);

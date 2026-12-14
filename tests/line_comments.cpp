@@ -5,6 +5,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -82,6 +83,24 @@ public:
     }
     int count = 0;
 };
+void ProtectedMarkers(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const auto position : {0, 3, 4}) {
+        constexpr auto before = "  // \n// next";
+        TestEditor::ResetStream(editor, before, 12, 1);
+        style.Protect(position);
+        editor->ToggleLineComments("//", true);
+        Require(TestEditor::Text(editor) == "  // \nnext", "protect the entire marker removal and handle later rows");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo restores editable prefixes");
+    }
+    TestEditor::ResetStream(editor, "// word", 6, 3);
+    style.Protect(1);
+    editor->ToggleLineComments("//", true);
+    Require(TestEditor::Text(editor) == "// word" && !editor->Send(CanUndo), "a locked prefix stays intact");
+    Range(editor, 6, 3);
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -291,6 +310,7 @@ public:
                     BlankLineComments(frame);
                     Selections(frame);
                 }
+                ProtectedMarkers(editor);
                 Protection(frame);
                 for (const auto* language : {"C/C++", "Python", "JSON"}) {
                     Choose(frame, language);

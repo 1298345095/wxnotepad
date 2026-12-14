@@ -1,3 +1,4 @@
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <algorithm>
@@ -45,7 +46,7 @@ void AddLineComment(EditorControl& editor, intptr_t line, intptr_t end, std::opt
 
 void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intptr_t> column, const char* prefix,
                        intptr_t prefixLength, const std::string& padded, bool spaceAfterComment, bool requireBoundary,
-                       CommentAction& action) {
+                       CommentAction& action, const auto& removeMarker) {
     using enum CommentAction;
     using enum Scintilla::Message;
     const auto indent = editor.Send(GetLineIndentPosition, line);
@@ -65,7 +66,7 @@ void ToggleLineComment(EditorControl& editor, intptr_t line, std::optional<intpt
         auto commentEnd = indent + prefixLength;
         if (spaceAfterComment && length > prefixLength && bytes[prefixLength] == ' ') ++commentEnd;
         if (commentEnd == end) commentStart = editor.Send(PositionFromLine, line);
-        editor.Send(DeleteRange, commentStart, commentEnd - commentStart);
+        removeMarker(commentStart, commentEnd);
         return;
     }
     const auto position = editor.Send(FindColumn, line, column.value_or(0));
@@ -110,6 +111,13 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     const auto lines = Send(Message::GetLineCount);
     const auto revision = DocumentRevision();
     const auto linesAfter = lines - lastLine - 1;
+    bool skipped = false;
+    const auto removeMarker = [&](intptr_t start, intptr_t end) {
+        if (core_->RangeContainsProtected(start, end))
+            skipped = true;
+        else
+            Send(Message::DeleteRange, start, end - start);
+    };
     // Pinned EditToggleLineComments records Redo before expanding the
     // visible selection to whole lines.
     {
@@ -119,11 +127,12 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
         for (auto remaining = lastLine - firstLine + 1; remaining > 0; --remaining) {
             const auto line = Send(Message::GetLineCount) - linesAfter - remaining;
             ToggleLineComment(*this, line, commentColumn, prefix, prefixLength, padded, spaceAfterComment,
-                              requireBoundary, action);
+                              requireBoundary, action, removeMarker);
             if (Send(Message::GetStatus) != ok) return true;
         }
         RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     }
+    if (skipped && DocumentRevision() == revision) return true;
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);
         const auto end = Send(Message::PositionFromLine, Send(Message::GetLineCount) - linesAfter);

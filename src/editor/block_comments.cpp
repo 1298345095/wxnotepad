@@ -1,3 +1,4 @@
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include <ScintillaTypes.h>
@@ -139,6 +140,10 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
+        // Check both markers before removing either half of the pair.
+        if (core_->RangeContainsProtected(start, opening.chrgText.cpMax) ||
+            core_->RangeContainsProtected(end, closing.chrgText.cpMax))
+            return true;
         const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
         const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);

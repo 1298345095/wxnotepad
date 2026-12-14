@@ -7,6 +7,7 @@
 namespace TestEditor {
 class ProtectedStyle {
 public:
+    static constexpr int locked = 60;
     explicit ProtectedStyle(EditorControl* editor)
         : editor_(editor), lexer_(editor->Send(Scintilla::Message::GetLexer)) {
         using enum Scintilla::Message;
@@ -28,7 +29,6 @@ public:
     }
 
 private:
-    static constexpr int locked = 60;
     EditorControl* editor_;
     intptr_t lexer_;
 };
