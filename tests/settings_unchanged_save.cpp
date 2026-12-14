@@ -949,6 +949,31 @@ void ConcurrentFullHistory(const std::filesystem::path& directory) {
             "a stale promotion must not evict a peer's new query or replacement on the next addition");
 }
 
+void ResizeFileHistory(const std::filesystem::path& directory) {
+    const auto file = directory / "resize-history.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int originalCapacity = 40;
+    constexpr int reducedCapacity = 32;
+    std::string ini = "[Settings]\nSaveRecentFiles=" + std::to_string(originalCapacity * 2 + 1) + "\n[Recent Files]\n";
+    for (int index = 0; index < originalCapacity; ++index)
+        ini += std::to_string(index + 1) + "=item" + std::to_string(index) + ".txt\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore shrink(path);
+    SettingsStore peer(path);
+    peer.AddRecentFile(TestFiles::Filename(directory / "peer.txt"));
+    Require(peer.Save(false), "a second window adds a file before the reduction");
+    auto expected = peer.values.recentFiles;
+    Require(expected.size() == originalCapacity, "load the full file history before reducing capacity");
+    expected.resize(reducedCapacity);
+    shrink.values.maxRecentFiles = reducedCapacity;
+    Require(shrink.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "reducing capacity keeps the most recent files");
+    SettingsStore grow(path);
+    grow.values.maxRecentFiles = originalCapacity;
+    Require(grow.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "increasing capacity cannot bring back files evicted by the previous reduction");
+}
+
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
     const auto file = directory / "shared-history-options.ini";
     const auto path = TestFiles::Filename(file);
@@ -1372,6 +1397,7 @@ public:
             ConcurrentHistoryCleanup(file.parent_path());
             ConcurrentSearchFlags(file.parent_path());
             ConcurrentFullHistory(file.parent_path());
+            ResizeFileHistory(file.parent_path());
             ConcurrentHistoryOptions(file.parent_path());
             ConcurrentEditingPreferences(file.parent_path());
             ConcurrentCompletionPreferences(file.parent_path());
