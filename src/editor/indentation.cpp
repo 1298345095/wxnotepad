@@ -79,10 +79,13 @@ struct IndentBlock {
     size_t index;
     bool reverse;
     bool main;
+    bool multiline;
 };
 
-std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc) {
+std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
     std::vector<IndentBlock> blocks;
+    std::vector<IndentBlock> independent;
+    const bool tabKey = message == Message::Tab || message == Message::BackTab;
     const bool rectangle = selection.IsRectangular();
     const auto count = rectangle ? 1 : selection.Count();
     blocks.reserve(count);
@@ -90,14 +93,24 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         const auto range = rectangle ? selection.RectangularCopy() : selection.Range(i);
         const auto first = doc.SciLineFromPosition(range.Start().Position());
         auto last = doc.SciLineFromPosition(range.End().Position());
+        const bool multiline = first < last;
+        if (tabKey && !multiline) {
+            // Preserve inline stops and single-line replacements. Only a
+            // leading caret or BackTab inside indentation rewrites the row.
+            if (!doc.tabIndents || range.caret.VirtualSpace() || (message == Message::Tab && !range.Empty()) ||
+                range.caret.Position() > doc.GetLineIndentPosition(first)) {
+                independent.push_back({first, last, i, false, i == selection.Main(), false});
+                continue;
+            }
+        }
         // Only a stream selection crossing a line break excludes its final
         // column-zero endpoint. A selected prefix includes its own line.
         if (selection.selType == core::Selection::SelTypes::stream && first < last &&
             range.End().Position() == doc.LineStart(last))
             --last;
-        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main()});
+        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline});
     }
-    if (blocks.size() == 1) return blocks;
+    if (blocks.empty()) return independent;
 
     // Disjoint byte ranges can still cover the same logical row. Merge
     // overlapping line spans, retaining selection order and the main direction.
@@ -114,15 +127,45 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         if (next.main || (!block.main && next.index < block.index)) block.reverse = next.reverse;
         block.index = std::min(block.index, next.index);
         block.main |= next.main;
+        block.multiline |= next.multiline;
     }
     blocks.resize(current + 1);
+    blocks.insert(blocks.end(), independent.begin(), independent.end());
     std::ranges::sort(blocks, {}, &IndentBlock::index);
     return blocks;
 }
 } // namespace
 
+int EditorControl::Core::TabAtStreamRanges(Message message) {
+    const auto blocks = IndentBlocks(sel, *pdoc, message);
+    if (blocks.size() == sel.Count()) return ApplyKeyCommand(message);
+    std::vector<core::SelectionRange> ranges;
+    ranges.reserve(blocks.size());
+    size_t main = 0;
+    for (const auto& block : blocks) {
+        if (block.main) main = ranges.size();
+        if (block.multiline) {
+            // Keep the exclusive end at column zero so the core treats the
+            // range as a block even when it covers just one complete row.
+            ranges.emplace_back(pdoc->LineStart(block.last + 1), pdoc->LineStart(block.first));
+            if (block.reverse) ranges.back().Swap();
+        } else {
+            ranges.push_back(sel.Range(block.index));
+        }
+    }
+    const CommandUndoGroup group(*this);
+    int result = 0;
+    RunSelectionEdit([&] {
+        InvalidateWholeSelection();
+        sel.SetRanges(ranges);
+        sel.SetMain(main);
+        result = ApplyKeyCommand(message);
+    });
+    return result;
+}
+
 int EditorControl::Core::IndentCaretLines(Message message) {
-    const auto blocks = IndentBlocks(sel, *pdoc);
+    const auto blocks = IndentBlocks(sel, *pdoc, message);
     const CommandUndoGroup group(*this);
     auto original = sel;
     const auto revision = window_.DocumentRevision();
