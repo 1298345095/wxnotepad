@@ -764,7 +764,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         const auto previous = start ? static_cast<unsigned char>(editor_.Send(GetCharAt, start - 1)) : 0;
         const bool mayJoin = previous == '\r' ||
                              (previous >= 0x80 && editor_.Send(PositionBefore, start) == start - 1) ||
-                             (start > 0 && editor_.UsesNativeWordBoundaries() &&
+                             (start > 0 && editor_.UsesNativeCharacterBoundaries() &&
                               NativeByteRuns::Intersects(*editor_.RawNativeBytes(), start - 1, start));
         const auto result =
             ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex(), mayJoin ? &undo : nullptr);

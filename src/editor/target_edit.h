@@ -12,7 +12,7 @@ void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::
 void RepairJoinedCharacters(EditorControl& editor);
 void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, bool mayJoinLines);
 inline void RepairJoinedCharacters(EditorControl& editor, intptr_t previousLineCount) {
-    if (editor.Send(Scintilla::Message::GetLineCount) < previousLineCount || editor.UsesNativeWordBoundaries())
+    if (editor.Send(Scintilla::Message::GetLineCount) < previousLineCount || editor.UsesNativeCharacterBoundaries())
         RepairJoinedCharacters(editor);
 }
 

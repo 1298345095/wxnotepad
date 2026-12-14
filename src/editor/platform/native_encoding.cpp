@@ -1,4 +1,5 @@
 #include "editor/platform/native_encoding.h"
+#include "text/gb18030_mappings.h"
 #include "editor/native_byte_runs.h"
 #include "ScintillaTypes.h"
 #include "ILexer.h"
@@ -194,7 +195,7 @@ size_t NativeUtf16Units(std::string_view bytes, unsigned page) {
     return units;
 }
 
-uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]] unsigned page) {
+uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page) {
     if (bytes.empty()) return 0;
     const auto first = static_cast<unsigned char>(bytes.front());
     if (first <= 0x7f) return first;
@@ -206,6 +207,18 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]]
         if (wide[0] >= 0xd800 && wide[0] <= 0xdbff && wide[1] >= 0xdc00 && wide[1] <= 0xdfff)
             return 0x10000 + ((static_cast<uint32_t>(wide[0]) - 0xd800) << 10) + wide[1] - 0xdc00;
         return static_cast<uint32_t>(wide[0]);
+    }
+#else
+    if (page == Gb18030CodePage && NativeLegacyCharacterWidth(bytes, page) == 4) {
+        unsigned value = 0;
+        for (const unsigned char byte : bytes.substr(0, 4))
+            value = (value << 8) | byte;
+        for (const auto& mapping : Gb18030::gbMappings) {
+            if (value == mapping.four) return mapping.revised;
+        }
+        static thread_local const wxCSConv converter("GB18030");
+        wchar_t scalar{};
+        if (converter.ToWChar(&scalar, 1, bytes.data(), 4) == 1) return static_cast<uint32_t>(scalar);
     }
 #endif
     const auto status = Scintilla::Internal::UTF8Classify(bytes);

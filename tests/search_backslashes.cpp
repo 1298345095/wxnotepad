@@ -749,6 +749,25 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
         editor.Send(Undo);
         saved(gbText);
     }
+    const std::string ideograph = "\x95\x32\x82\x36";
+    // Keep the same word class so replacing the prefix cannot create a new word start.
+    const std::string other = "\x95\x32\x82\x37";
+    const auto words = ideograph + " " + ideograph + ideograph;
+    EditorCoreObservation::SetNativeText(editor, words, {{0, 4}, {5, 13}});
+    editor.Send(EmptyUndoBuffer);
+    for (const bool whole : {true, false}) {
+        search.Configure({R"(\x95\x32\x82\x36)",
+                          R"(\x95\x32\x82\x37)",
+                          {.wholeWord = whole, .transformBackslashes = true, .wordStart = !whole},
+                          false});
+        const auto count = whole ? 1U : 2U;
+        Require(search.FindAll().count == count && search.ReplaceAll().count == count &&
+                    Text(editor) == other + " " + (whole ? ideograph : other) + ideograph,
+                "GB18030 hex matches distinguish complete words from prefixes");
+        editor.Send(Undo);
+        Require(Text(editor) == words && *editor.RawNativeBytes() == NativeByteRanges{{0, 4}, {5, 13}},
+                "Undo restores the standalone GB18030 word and its longer neighbor");
+    }
     for (const auto* replacement : {R"(\x94\x39\xFC\x36\x81\x5Cn)", R"(\x949\xFC6\x81\\n)"}) {
         Load(editor, "X");
         search.Configure({"X", replacement, {.transformBackslashes = true, .wildcardSearch = true}, false});

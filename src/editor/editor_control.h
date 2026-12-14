@@ -111,7 +111,7 @@ public:
     bool UsesNativeCharacterBoundaries() const;
     intptr_t NativeCharacterBoundary(intptr_t position, int direction);
     bool IsNativePair(std::string_view bytes) const;
-    bool UsesNativeWordBoundaries() const;
+    bool UsesDbcsCodePage() const;
     bool IsNativeWordStart(intptr_t position);
     // Decode only literal native spans. Offsets remain core byte positions.
     std::string RangeUtf8(intptr_t start, intptr_t end);

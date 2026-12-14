@@ -3,6 +3,7 @@
 #include "document/encoding/chinese_codec.h"
 #include "document/encoding/chinese_cns_codec.h"
 #include "document/encoding/wx_conversion.h"
+#include "text/gb18030_mappings.h"
 #include "UniConversion.h"
 #include <algorithm>
 #include <array>
@@ -17,24 +18,6 @@ const wxCSConv& ChineseConverter(FileEncoding encoding) {
     static thread_local const wxCSConv cp950("CP950");
     return encoding == FileEncoding::Gb18030 ? gb18030 : cp950;
 }
-// Windows CP54936 retains the original GB18030 mapping. glibc implements
-// newer revisions: these 19 two-byte/four-byte swaps were measured against
-// Windows for every BMP scalar and every valid two-byte sequence.
-struct GbMapping {
-    unsigned pair;
-    wchar_t pua;
-    wchar_t revised;
-    unsigned four;
-};
-constexpr std::array<GbMapping, 19> gbMappings = {{
-    {0xa6d9, 0xe78d, 0xfe10, 0x84318236}, {0xa6da, 0xe78e, 0xfe12, 0x84318238}, {0xa6db, 0xe78f, 0xfe11, 0x84318237},
-    {0xa6dc, 0xe790, 0xfe13, 0x84318239}, {0xa6dd, 0xe791, 0xfe14, 0x84318330}, {0xa6de, 0xe792, 0xfe15, 0x84318331},
-    {0xa6df, 0xe793, 0xfe16, 0x84318332}, {0xa6ec, 0xe794, 0xfe17, 0x84318333}, {0xa6ed, 0xe795, 0xfe18, 0x84318334},
-    {0xa6f3, 0xe796, 0xfe19, 0x84318335}, {0xa8bc, 0xe7c7, 0x1e3f, 0x8135f437}, {0xfe59, 0xe81e, 0x9fb4, 0x82359037},
-    {0xfe61, 0xe826, 0x9fb5, 0x82359038}, {0xfe66, 0xe82b, 0x9fb6, 0x82359039}, {0xfe67, 0xe82c, 0x9fb7, 0x82359130},
-    {0xfe6d, 0xe832, 0x9fb8, 0x82359131}, {0xfe7e, 0xe843, 0x9fb9, 0x82359132}, {0xfe90, 0xe854, 0x9fba, 0x82359133},
-    {0xfea0, 0xe864, 0x9fbb, 0x82359134},
-}};
 struct Big5PuaRange {
     unsigned firstLead;
     unsigned lastLead;
@@ -65,7 +48,7 @@ std::optional<wchar_t> CompatibilityDecode(std::string_view bytes, FileEncoding 
     for (const unsigned char byte : bytes)
         value = (value << 8) | byte;
     if (encoding != FileEncoding::Gb18030) return CompatibilityDecodeBig5(value, bytes.size());
-    for (const auto& mapping : gbMappings) {
+    for (const auto& mapping : Gb18030::gbMappings) {
         if (value == mapping.pair) return mapping.pua;
         if (value == mapping.four) return mapping.revised;
     }
@@ -99,7 +82,7 @@ std::string PackedBytes(unsigned value) {
 }
 std::optional<std::string> CompatibilityEncode(unsigned scalar, FileEncoding encoding) {
     if (encoding == FileEncoding::Gb18030) {
-        for (const auto& mapping : gbMappings) {
+        for (const auto& mapping : Gb18030::gbMappings) {
             if (scalar == static_cast<unsigned>(mapping.pua)) return PackedBytes(mapping.pair);
             if (scalar == static_cast<unsigned>(mapping.revised)) return PackedBytes(mapping.four);
         }

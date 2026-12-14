@@ -632,6 +632,49 @@ void Gb18030Mouse(EditorControl* editor) {
     Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "Undo restores the clicked text");
 }
 
+void Gb18030Words(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // U+20000 and U+20001 each contain two ASCII-looking digits.
+    const std::string text = "!\x95\x32\x82\x36\x95\x32\x82\x37!";
+    const NativeByteRanges raw{{1, 9}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        editor->Send(GotoPos, command == DelWordLeft ? 9 : 1);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "!!" && editor->RawNativeBytes()->empty() &&
+                    editor->Send(GetCurrentPos) == 1,
+                "word deletion removes both GB18030 ideographs without touching punctuation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "Undo restores the native word");
+    }
+    for (const auto command : {WordRight, WordRightEnd, WordPartRight, WordLeft, WordPartLeft}) {
+        const bool left = command == WordLeft || command == WordPartLeft;
+        editor->Send(GotoPos, left ? 9 : 1);
+        editor->Send(command);
+        const auto target = left ? 1 : 9;
+        TestEditor::RequireSelection(editor, target, target, "word navigation steps over both GB18030 ideographs");
+    }
+    Require(editor->Send(IsRangeWord, 1, 9) && !editor->Send(IsRangeWord, 1, 5) && !editor->Send(IsRangeWord, 2, 3) &&
+                editor->Send(WordStartPosition, 7, true) == 1 && editor->Send(WordEndPosition, 3, true) == 9,
+            "word queries distinguish a complete GB18030 word from embedded digits and partial words");
+    for (int pos = 1; pos <= 9; ++pos) {
+        editor->Send(GotoPos, pos);
+        editor->SelectWord();
+        TestEditor::RequireSelection(editor, 1, 9, "Select Word includes the entire native word at any byte offset");
+    }
+    for (const auto command : {DelLineLeft, DelLineRight}) {
+        editor->Send(GotoPos, 3);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == (command == DelLineLeft ? text.substr(5) : "!"),
+                "deleting to a line edge includes all four bytes under the caret");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw,
+                "Undo restores the line and native word");
+    }
+}
+
 void Gb18030Columns(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string four = "\x94\x39\xfc\x36";
@@ -833,6 +876,7 @@ void NativeColumns(EditorFrame* frame) {
                 OpenStatus::Opened,
             "open GB18030 column fixture");
     Gb18030Columns(editor);
+    Gb18030Words(editor);
     Gb18030Mouse(editor);
     NativeRectanglePaste(editor, "\x94\x39\xfc\x36");
 }

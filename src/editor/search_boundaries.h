@@ -7,13 +7,12 @@
 #include <iterator>
 #include <utility>
 
-// The UTF-8 matcher cannot classify words in marked double-byte text.
+// The UTF-8 matcher cannot classify words in marked multibyte text.
 // Match candidate bytes first, then use the same edges as Select Word.
 class SearchBoundaries {
 public:
     SearchBoundaries(EditorControl& editor, unsigned flags, std::string_view pattern)
-        : editor_(editor), native_(editor.UsesNativeWordBoundaries()),
-          checkNativeEdges_(!native_ && editor.UsesNativeCharacterBoundaries()) {
+        : editor_(editor), native_(editor.UsesNativeCharacterBoundaries()) {
         using enum Scintilla::FindOption;
         if (flags & std::to_underlying(RegExp)) return;
         caseFlag_ = flags & std::to_underlying(MatchCase);
@@ -25,8 +24,9 @@ public:
             checkEnd_ = !UTF8IsAscii(pattern.back()) && !UTF8IsValid(pattern);
         }
         middle_ = pattern;
-        if (!native_ && !editor.RawNativeBytes()->empty()) {
-            if (!(flags & std::to_underlying(WholeWord | WordStart))) SplitSingleByteEdges(pattern);
+        if (native_) wordFlags_ = flags & std::to_underlying(WholeWord | WordStart);
+        if (!editor.UsesDbcsCodePage() && !editor.RawNativeBytes()->empty()) {
+            if (native_ || !(flags & std::to_underlying(WholeWord | WordStart))) SplitSingleByteEdges(pattern);
             if (!caseFlag_ && !middle_.empty()) foldedLiteral_ = pattern;
             return;
         }
@@ -48,7 +48,6 @@ public:
             }
         }
         if (native_ && !caseFlag_ && !middle_.empty()) foldedLiteral_ = pattern;
-        if (native_) wordFlags_ = flags & std::to_underlying(WholeWord | WordStart);
     }
 
     unsigned CandidateFlags(unsigned flags) const { return flags & ~wordFlags_; }
@@ -104,15 +103,13 @@ public:
         using enum Scintilla::Message;
         if ((checkStart_ && SplitsCharacter(start)) || (checkEnd_ && SplitsCharacter(end))) return false;
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
-        if (!native_)
-            return !checkNativeEdges_ || (editor_.NativeCharacterBoundary(start, -1) == start &&
-                                          editor_.NativeCharacterBoundary(end, 1) == end);
+        if (!native_) return true;
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
             return editor_.Send(IsRangeWord, start, end) != 0;
-        if (editor_.IsNativeTrailByte(end)) return false;
+        if (editor_.NativeCharacterBoundary(end, 1) != end) return false;
         // Word Start accepts prefixes. Scanning to the end of the word for
         // every candidate makes repeated letters quadratic.
-        return wordFlags_ ? editor_.IsNativeWordStart(start) : !editor_.IsNativeTrailByte(start);
+        return wordFlags_ ? editor_.IsNativeWordStart(start) : editor_.NativeCharacterBoundary(start, -1) == start;
     }
 
 private:
@@ -252,7 +249,6 @@ private:
 
     EditorControl& editor_;
     bool native_;
-    bool checkNativeEdges_;
     bool singleByteEdges_ = false;
     bool checkStart_ = false;
     bool checkEnd_ = false;
