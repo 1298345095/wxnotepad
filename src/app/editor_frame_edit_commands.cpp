@@ -295,7 +295,8 @@ void EditorFrame::AppendEnclosureCommands(wxMenu* edit) {
     enclosure->Append(customEnclosure, _("&With...\tAlt+Q"));
     const int encloseTag = wxWindow::NewControlId();
     enclosure->Append(encloseTag, _("&HTML/XML Tag...\tAlt+X"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_); }, encloseTag);
+    Bind(
+        wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_, document_.Language()); }, encloseTag);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, encloseTag);
     enclosure->AppendSeparator();
     Bind(
@@ -786,7 +787,7 @@ void EditorFrame::AppendDateTimeCommands(wxMenu* edit) {
     insert->AppendSeparator();
     const int insertTag = wxWindow::NewControlId();
     insert->Append(insertTag, _("&HTML/XML Tag...\tAlt+X"));
-    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_); }, insertTag);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { ShowInsertTagDialog(this, *editor_, document_.Language()); }, insertTag);
     Bind(wxEVT_UPDATE_UI, [](wxUpdateUIEvent& event) { event.Enable(true); }, insertTag);
     const int guid = wxWindow::NewControlId();
     insert->Append(guid, _("New &GUID"));

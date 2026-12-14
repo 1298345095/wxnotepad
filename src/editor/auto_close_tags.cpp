@@ -1,25 +1,12 @@
 // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditAutoCloseXMLTag.
 #include "editor/editor_control.h"
-#include "editor/ascii_character.h"
+#include "editor/html_tag.h"
 #include <SciLexer.h>
 #include <algorithm>
 #include <array>
-#include <string_view>
 
 namespace {
 constexpr intptr_t TagLookBackBytes = 511;
-bool IsTagCharacter(unsigned ch) {
-    return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == ':' || ch == '_' ||
-           ch == '-' || ch == '.';
-}
-bool IsVoidTag(std::string tag) {
-    // Original Helpers.h::IsHtmlVoidTag. The caller excludes one-letter <p>.
-    constexpr std::string_view VoidTags = " area base basefont br col command embed frame hr img input isindex keygen "
-                                          "link meta p param source track wbr ";
-    for (auto& ch : tag)
-        ch = static_cast<char>(Ascii::Lower(ch));
-    return VoidTags.find(" " + tag + " ") != std::string_view::npos;
-}
 bool IsPreprocessorLine(EditorControl& editor, intptr_t position) {
     using enum Scintilla::Message;
     auto lineStart = editor.Send(PositionFromLine, editor.Send(LineFromPosition, position));
@@ -59,10 +46,10 @@ bool TypingAssistance::CloseTag() {
          (styles.lexer == SCLEX_HTML && (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))))
         return true;
     std::string tag;
-    for (++opening; IsTagCharacter(static_cast<unsigned char>(text[opening])); ++opening)
+    for (++opening; HtmlTag::IsNameCharacter(static_cast<unsigned char>(text[opening])); ++opening)
         tag += text[opening];
     if (tag.empty()) return false;
-    if (tag.size() > 1 && !styles.xml && IsVoidTag(tag)) return true;
+    if (!styles.xml && HtmlTag::IsVoid(tag)) return true;
     const auto insertion = "</" + tag + ">";
     editor_.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(insertion.c_str()));
     editor_.Send(Message::SetSel, position, position);

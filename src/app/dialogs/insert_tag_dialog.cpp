@@ -4,6 +4,8 @@
 #include "app/dialogs/win_edit_input.h"
 #include <wx/translation.h>
 #include "editor/editor_control.h"
+#include "editor/html_tag.h"
+#include "syntax/syntax_catalog.h"
 #include <wx/dialog.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
@@ -12,32 +14,23 @@
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 namespace {
-bool TagCharacter(wxUniChar ch) {
-    const auto value = ch.GetValue();
-    return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
-           value == ':' || value == '_' || value == '-' || value == '.';
-}
-wxString ClosingTag(const wxString& text) {
+wxString ClosingTag(const wxString& text, bool xml) {
     // Original EditInsertTagDlgProc scans the first '<' and first following '>'.
     if (text.length() < 3) return {};
     const auto start = text.find('<');
     if (start == wxString::npos) return {};
     auto current = start + 1;
-    while (current < text.length() && TagCharacter(text[current]))
+    while (current < text.length() && HtmlTag::IsNameCharacter(text[current].GetValue()))
         ++current;
     const auto name = text.Mid(start + 1, current - start - 1);
     const auto end = text.find('>', current);
     if (name.empty() || end == wxString::npos || text[end - 1] == '/') return {};
-    // All currently delivered language contexts take the original non-XML path.
-    // The one-letter <p> deliberately bypasses the void-element check.
-    const wxString voidTags = " area base basefont br col command embed frame hr img input isindex keygen link meta p "
-                              "param source track wbr ";
-    if (name.length() > 1 && name.length() < 13 && voidTags.Contains(" " + name.Lower() + " ")) return {};
+    if (!xml && name.length() < 13 && HtmlTag::IsVoid(name.utf8_string())) return {};
     return "</" + name + ">";
 }
 } // namespace
 
-void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor) {
+void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage language) {
     // Original Notepad4 89b8b36 Edit.cpp::EditInsertTagDlgProc and IDD_INSERTTAG.
     wxDialog dialog(parent, wxID_ANY, _("Insert HTML/XML Tag"), wxDefaultPosition, wxDefaultSize,
                     wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
@@ -50,9 +43,10 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor) {
     auto* opening = AddWinEditInput(dialog, *fields, _("&Opening tag (with attributes):"), "Opening tag", "<tag>");
     auto* closing = AddWinEditInput(dialog, *fields, _("&Closing tag (can be edited):"), "Closing tag", "</tag>");
     contents->Add(fields.release(), 1, wxEXPAND);
-    opening->Bind(wxEVT_TEXT, [opening, closing](wxCommandEvent&) {
+    const bool xml = SyntaxSettingsLanguage(language) == SyntaxLanguage::Xml;
+    opening->Bind(wxEVT_TEXT, [opening, closing, xml](wxCommandEvent&) {
         // A new opening edit overwrites even an explicitly edited closing tag.
-        closing->ChangeValue(ClosingTag(opening->GetValue()));
+        closing->ChangeValue(ClosingTag(opening->GetValue(), xml));
     });
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(10));
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Both);

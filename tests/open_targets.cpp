@@ -8,6 +8,7 @@
 #include "encoded_file_helpers.h"
 #include "native_transform_helpers.h"
 #include "native_key_helpers.h"
+#include "turkish_ctype.h"
 #include "file_helpers.h"
 #include "open_target_windows.h"
 #include "open_target_manager.h"
@@ -243,6 +244,11 @@ void FileTarget(EditorFrame* frame) {
     run(expanded, 0, expanded.size(), "through-link.txt", 0);
 #endif
     run("target.cpp", 0, 10, "target.cpp", 0);
+    {
+        const TurkishCtype locale;
+        TestFiles::WriteBytes(folder / "target.FCGI", contents);
+        run("target.FCGI", 0, 11, "target.FCGI", 0);
+    }
     run("name)", 0, 5, "name)", 0);
     const auto quoted = "  '" + TestFiles::Filename(folder / NativePath(wxString::FromUTF8("目标 file.txt"))) + "'  ";
     run(quoted, 0, static_cast<intptr_t>(quoted.utf8_string().size()), "目标 file.txt", 0);

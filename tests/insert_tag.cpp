@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "turkish_ctype.h"
 #include <print>
 #include "encoded_file_helpers.h"
 #include <wx/textctrl.h>
@@ -184,12 +185,36 @@ void Keyboard(EditorFrame* frame, int id) {
     }
     std::puts("PASS: native Alt+X, exact modifiers and original Enter/Shift+Enter");
 }
+void XmlTags(EditorFrame* frame, int id) {
+    for (const char* language : {"XML Document", "SVG Document"}) {
+        TestSyntax::SelectScheme(frame, language, NativeSearch::Command);
+        TestEditor::ResetStream(frame->Editor(), "x", 0, 1);
+        Dialog(frame, id, [](wxDialog* dialog) {
+            auto* opening = Field(dialog, "Opening tag");
+            auto* closing = Field(dialog, "Closing tag");
+            Edit(opening, "<img/>");
+            Require(closing->IsEmpty(), "self-closing XML tags need no end tag");
+            Edit(opening, "<img>");
+            Require(closing->GetValue() == "</img>", "XML elements do not inherit HTML void tag rules");
+            NativeSearch::Click(dialog, wxID_OK);
+        });
+        Require(TestEditor::Text(frame->Editor()) == "<img>x</img>", "XML tag insertion encloses the selection");
+    }
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+}
 void Regeneration(EditorFrame* frame, int id) {
     auto* editor = frame->Editor();
     TestEditor::ResetStream(editor, "x", 0, 1);
     Dialog(frame, id, [](wxDialog* dialog) {
         auto* opening = Field(dialog, "Opening tag");
         auto* closing = Field(dialog, "Closing tag");
+        {
+            const TurkishCtype locale;
+            for (const auto* tag : {"<IMG>", "<Input type='text'>", "<LINK>"}) {
+                Edit(opening, tag);
+                Require(closing->IsEmpty(), "the tag dialog recognizes ASCII void elements in every locale");
+            }
+        }
         Edit(opening, "<DiV class='main'>");
         Require(closing->GetValue() == "</DiV>", "native opening edit regenerates closing and preserves tag case");
         NativeSearch::Click(dialog, wxID_OK);
@@ -469,6 +494,7 @@ public:
                     tags[index++] = entry->GetSubMenu()->FindItem("HTML/XML Tag...");
                 }
                 std::puts("PASS: original native tag entry points");
+                XmlTags(frame, tags[0]);
                 for (int id : tags)
                     Regeneration(frame, id);
                 Keyboard(frame, tags[0]);
