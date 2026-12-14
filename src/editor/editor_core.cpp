@@ -891,7 +891,14 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     if (message == Message::Cut && carets) return false;
     const bool lineFragment = message == Message::DelLineLeft || message == Message::DelLineRight;
     if (lineFragment && !additionalSelectionTyping) return false;
+    // Match DeleteCharacterAt and DeleteNativeWordOrLine. A caret inside
+    // a native pair deletes both bytes, which may expose a CR/LF join.
+    const auto deletionEdge = [&](Sci::Position caret, bool left) {
+        if (window_.IsNativeTrailByte(caret)) caret += left ? 1 : -1;
+        return caret;
+    };
     const auto fragment = [&](Sci::Position caret) {
+        caret = deletionEdge(caret, message == Message::DelLineLeft);
         return message == Message::DelLineLeft ? std::pair{pdoc->LineStartPosition(caret), caret}
                                                : std::pair{caret, pdoc->LineEndPosition(caret)};
     };
@@ -927,11 +934,13 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         if (lineFragment) {
             std::tie(start, end) = fragment(range.caret.Position());
         } else if (forward) {
+            start = deletionEdge(start, false);
             if (pdoc->IsPositionInLineEnd(start)) continue;
             end = window_.Send(Message::PositionAfter, start);
         } else if (carets) {
             // Backspace still runs through the core for indentation and
             // virtual space. Only a caret before LF can join two rows.
+            end = deletionEdge(end, true);
             if (pdoc->CharAt(end) != '\n') continue;
             const auto line = pdoc->SciLineFromPosition(end);
             start = pdoc->LineStart(line);
