@@ -22,11 +22,11 @@
 
 // Observe the production paint state without adding an application test API.
 struct EditorCoreObservation {
-    static bool MoveToStart(EditorControl& editor) {
+    static bool MoveSelection(EditorControl& editor, intptr_t offset = 0, intptr_t virtualSpace = 0) {
         auto& core = *editor.core_;
         core.dragSource_ = core.CaptureEditTarget();
         core.inDragDrop = decltype(core.inDragDrop)::dragging;
-        const bool accepted = core.DropTextAt({editor.DocumentRevision(), 0, 0}, "offer", true);
+        const bool accepted = core.DropTextAt({editor.DocumentRevision(), offset, virtualSpace}, "offer", true);
         core.inDragDrop = decltype(core.inDragDrop)::none;
         core.dragSource_.reset();
         return accepted;
@@ -760,7 +760,7 @@ void CheckMoveAllocation(EditorFrame* frame) {
         bool rejected;
         {
             const CompletionAllocationFault::ScopedFailure failure(bytes);
-            rejected = !EditorCoreObservation::MoveToStart(editor) && failure.Injected();
+            rejected = !EditorCoreObservation::MoveSelection(editor) && failure.Injected();
         }
         if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != original ||
             *editor.RawNativeBytes() != raw || editor.Send(CanUndo) || editor.Send(GetModify) ||
@@ -771,7 +771,7 @@ void CheckMoveAllocation(EditorFrame* frame) {
             continue;
         }
         editor.Send(SetStatus, Ok);
-        Require(EditorCoreObservation::MoveToStart(editor), "retry the rejected native move");
+        Require(EditorCoreObservation::MoveSelection(editor), "retry the rejected native move");
         const auto expected = original.substr(start, end - start) + original.substr(0, start) + original.substr(end);
         const auto ranges = marked ? NativeByteRanges{{0, 4}, {5, 7}, {8, 10}, {11, 13}, {14, 16}}
                                    : NativeByteRanges{{4, 6}, {7, 9}, {10, 12}, {13, 15}, {16, 18}, {19, 21}};
@@ -785,6 +785,65 @@ void CheckMoveAllocation(EditorFrame* frame) {
                 "Redo replays the successful move and native ranges");
     }
     Require(preserved, "failed drag insertion preparation preserves selected text and native ranges");
+}
+
+void CheckVirtualDrop(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const std::string original = "A\né é é é é é tail";
+    const NativeByteRanges raw{{2, 4}, {5, 7}, {8, 10}, {11, 13}, {14, 16}, {17, 19}};
+    constexpr intptr_t padding = 2047;
+    const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(std::string(padding, ' ').capacity() + 1);
+    bool preserved = true;
+    for (const bool marked : {false, true}) {
+        EditorControl editor(frame);
+        const auto start = marked ? 17 : 20;
+        const auto end = marked ? 19 : 24;
+        TestEditor::ResetStream(&editor, original.c_str(), start, end);
+        EditorCoreObservation::SetRaw(editor, std::make_shared<const NativeByteRanges>(raw));
+        editor.Send(SetStatus, Ok);
+        bool rejected;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            rejected = !EditorCoreObservation::MoveSelection(editor, 1, padding) && failure.Injected();
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != original ||
+            *editor.RawNativeBytes() != raw || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetAnchor) != start || editor.Send(GetCurrentPos) != end) {
+            std::println(stderr, "Virtual drop marked={} rejected={} length={}", marked, rejected,
+                         editor.Send(GetLength));
+            preserved = false;
+            continue;
+        }
+        editor.Send(SetStatus, Ok);
+        Require(EditorCoreObservation::MoveSelection(editor, 1, 3), "retry drop beyond a nonempty line");
+        const auto expected =
+            "A   " + original.substr(start, end - start) + original.substr(1, start - 1) + original.substr(end);
+        const auto ranges = marked ? NativeByteRanges{{4, 6}, {7, 9}, {10, 12}, {13, 15}, {16, 18}, {19, 21}}
+                                   : NativeByteRanges{{9, 11}, {12, 14}, {15, 17}, {18, 20}, {21, 23}, {24, 26}};
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == ranges &&
+                        editor.Send(GetAnchor) == 4 && editor.Send(GetCurrentPos) == 4 + end - start,
+                    "virtual drop selects only the moved text and adjusts its native ranges");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores both the padding and the drag source");
+        editor.Send(Redo);
+        check();
+    }
+    Require(preserved, "failed padding preparation preserves the drag source");
+    for (const bool tabs : {false, true}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "abc\n\nlast", 0, 2);
+        editor.Send(SetTabWidth, 4);
+        editor.Send(SetUseTabs, tabs);
+        Require(EditorCoreObservation::MoveSelection(editor, 4, 6), "move to virtual space on an empty line");
+        const auto anchor = tabs ? 5 : 8;
+        Require(TestEditor::Text(&editor) == (tabs ? "c\n\t  ab\nlast" : "c\n      ab\nlast") &&
+                    editor.Send(GetAnchor) == anchor && editor.Send(GetCurrentPos) == anchor + 2,
+                "virtual drop honors indentation tabs and selects just the source after deletion");
+    }
 }
 
 void CheckLineCutAllocation(EditorFrame* frame) {
@@ -977,6 +1036,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckPasteBoundaries(frame);
     CheckPasteAllocation(frame);
     CheckMoveAllocation(frame);
+    CheckVirtualDrop(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);

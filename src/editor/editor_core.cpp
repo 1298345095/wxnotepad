@@ -2441,19 +2441,49 @@ bool EditorControl::Core::DragSourceUnchanged() const {
     return dragSource_ && IsCurrent(*dragSource_);
 }
 
+namespace {
+// Match Editor::RealizeVirtualSpace before deleting the source. The core
+// still handles rows where SetLineIndentation must rewrite existing whitespace.
+std::string DropPadding(const core::Document& doc, TextDropPosition target) {
+    const auto line = doc.SciLineFromPosition(target.offset);
+    const bool empty = target.offset == doc.LineStart(line);
+    if (!empty && target.offset == doc.GetLineIndentPosition(line)) return {};
+    std::string padding;
+    if (empty && doc.useTabs) {
+        padding.assign(target.virtualSpace / doc.tabInChars, '\t');
+        target.virtualSpace %= doc.tabInChars;
+    }
+    padding.append(target.virtualSpace, ' ');
+    return padding;
+}
+} // namespace
+
 bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view text, bool move) {
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
     bool accepted = false;
     return RunNativeOperation([&] {
                if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
-               wxON_BLOCK_EXIT_SET(movingDrop_, movingDrop_);
+               std::string padding;
+               wxON_BLOCK_EXIT_SET(movePadding_, movePadding_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-               movingDrop_ = move && inDragDrop == DragDrop::dragging;
+               if (move && inDragDrop == DragDrop::dragging) {
+                   if (target.virtualSpace > 0 && !PositionInSelection(target.offset))
+                       padding = DropPadding(*pdoc, target);
+                   movePadding_ = &padding;
+               }
                // DropAt selects the inserted bytes. Keep both endpoints outside
                // newly joined CRLF and native pairs before recording Redo.
                const core::UndoGroup group(pdoc);
-               DropAt(core::SelectionPosition(target.offset, target.virtualSpace), text, move, false);
-               if (window_.DocumentRevision() != target.revision) RepairJoinedCharacters(window_);
+               DropAt(core::SelectionPosition(target.offset, padding.empty() ? target.virtualSpace : 0), text, move,
+                      false);
+               if (window_.DocumentRevision() != target.revision) {
+                   if (!padding.empty()) {
+                       auto anchor = sel.RangeMain().anchor;
+                       anchor.Add(static_cast<Sci::Position>(padding.size()));
+                       SetSelection(sel.RangeMain().caret, anchor);
+                   }
+                   RepairJoinedCharacters(window_);
+               }
                accepted = true;
            }) &&
            accepted;
@@ -2469,7 +2499,17 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
     const auto first = SelectionStart().Position();
     const auto last = SelectionEnd().Position();
     const auto prepare = [&](NativeTextCopy copy) {
-        if (movingDrop_) nativeBytes_.ReserveReplacement(first, last, pdoc->IsCollectingUndo(), &copy);
+        if (movePadding_) {
+            if (!movePadding_->empty()) {
+                copy.bytes.insert(0, *movePadding_);
+                const auto offset = static_cast<intptr_t>(movePadding_->size());
+                for (auto& range : copy.raw) {
+                    range.start += offset;
+                    range.end += offset;
+                }
+            }
+            nativeBytes_.ReserveReplacement(first, last, pdoc->IsCollectingUndo(), &copy);
+        }
         return copy;
     };
     auto source = CopyDocumentRange(first, last);
