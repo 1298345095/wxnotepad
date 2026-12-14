@@ -2198,9 +2198,19 @@ void EditorControl::Core::ForEachSelectedRange(const auto& append, bool wholeCha
             end = CharacterBoundary(end, 1);
             // Two or more ranges can divide one character. Decode them
             // together without duplicating it or inserting a separator.
-            while (index + 1 < ranges.size() && ranges[index + 1]->Start().Position() < end &&
-                   ranges[index + 1]->Length()) {
-                end = std::max(end, CharacterBoundary(ranges[++index]->End().Position(), 1));
+            size_t carets = 0;
+            while (index + 1 < ranges.size() && ranges[index + 1]->Start().Position() < end) {
+                const auto& next = *ranges[++index];
+                if (next.Length())
+                    end = std::max(end, CharacterBoundary(next.End().Position(), 1));
+                else
+                    ++carets;
+            }
+            // Empty ranges still contribute separators after the merged
+            // text, but cannot interrupt a character shared by two ranges.
+            for (; carets; --carets) {
+                append(start, end, separator);
+                start = end;
             }
         }
         append(start, end, index + 1 != ranges.size() ? separator : std::string_view{});

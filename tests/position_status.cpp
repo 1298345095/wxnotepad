@@ -375,6 +375,34 @@ void PartialNativeCopy(EditorControl* editor) {
     Require(EditorClipboard::ReadPlainText(*editor) == pair && editor->Send(GetSelections) == 2 &&
                 TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
             "two selected halves copy a single native character without changing the document");
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>("|"));
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto* unit : {"中", "😀"}) {
+        const std::string original = std::string("a") + unit + "bc";
+        const auto end = static_cast<intptr_t>(original.size()) - 1;
+        TestEditor::ResetStream(editor, original.c_str(), 1, 2);
+        editor->Send(AddSelection, 2, 2);
+        editor->Send(AddSelection, 3, end);
+        Require(editor->Send(GetSelections) == 3, "an empty caret separates two selected character fragments");
+        const std::string expected = std::string(unit) + "b|";
+        editor->Send(Copy);
+        Require(EditorClipboard::ReadPlainText(*editor) == expected,
+                "an intervening caret keeps its separator without duplicating the expanded character");
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 2 &&
+                    TestEditor::Text(editor) == original && !editor->Send(CanUndo),
+                "copying leaves all three original ranges in place");
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        Require(editor->CopyAdd() && EditorClipboard::ReadPlainText(*editor) == "X\r\n\r\n" + expected,
+                "Copy Add uses the merged range and the empty caret's separator");
+        editor->Send(Cut);
+        Require(EditorClipboard::ReadPlainText(*editor) == expected && TestEditor::Text(editor) == "ac",
+                "Cut publishes the selected character once and removes it once");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo), "one Undo restores the copied text");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetCopySeparator, 0, reinterpret_cast<intptr_t>(""));
 }
 void PartialNativeCut(EditorControl* editor) {
     using enum Scintilla::Message;
