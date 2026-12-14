@@ -11,18 +11,21 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-bool StripTrailingLineBlanks(EditorControl& editor, intptr_t line, intptr_t start) {
+intptr_t TrailingBlanksStart(EditorControl& editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
-    const auto end = editor.Send(GetLineEndPosition, line);
     auto position = end;
-    while (position >= start) {
-        const auto ch = editor.Send(GetCharAt, --position);
+    while (position > start) {
+        const auto ch = editor.Send(GetCharAt, position - 1);
         if (ch != ' ' && ch != '\t') break;
+        --position;
     }
-    return DeleteTextRange(editor, position + 1, end);
+    return position;
 }
-void StripSelectedBlanks(EditorControl& editor, bool leading) {
+} // namespace
+
+void EditorControl::Core::StripSelectedBlanks(bool leading) {
     using enum Scintilla::Message;
+    auto& editor = window_;
     // EditReplaceAllInSelection searches through EOF with real line anchors,
     // accepting only complete matches inside the live selection endpoint.
     const std::string_view pattern = leading ? "^[ \t]+" : "[ \t]+$";
@@ -35,6 +38,10 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
     while (editor.Send(FindTextFull, static_cast<uintptr_t>(std::to_underlying(Scintilla::FindOption::RegExp)),
                        reinterpret_cast<intptr_t>(&find)) >= 0 &&
            find.chrgText.cpMax <= editor.Send(GetSelectionEnd)) {
+        if (RangeContainsProtected(find.chrgText.cpMin, find.chrgText.cpMax)) {
+            find.chrg.cpMin = find.chrgText.cpMax;
+            continue;
+        }
         if (!editing) {
             editor.Send(BeginUndoAction);
             editing = true;
@@ -71,15 +78,13 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
     }
 }
 
-} // namespace
-
 void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
     using enum Scintilla::Message;
     auto& editor = window_;
     // Notepad4 89b8b36 EditStripLeadingBlanks / EditStripTrailingBlanks.
     if (!wholeDocument && !editor.Send(SelectionIsRectangle)) {
         if (!editor.Send(GetSelectionEmpty)) {
-            StripSelectedBlanks(editor, leading);
+            StripSelectedBlanks(leading);
             return;
         }
         if (IsWholeLineSelection(editor)) return;
@@ -91,13 +96,10 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
     const auto lines = editor.Send(GetLineCount);
     for (auto remaining = lines; remaining > 0; --remaining) {
         const auto line = editor.Send(GetLineCount) - remaining;
-        const auto start = editor.Send(PositionFromLine, line);
-        if (leading) {
-            const auto end = editor.Send(GetLineIndentPosition, line);
-            if (!DeleteTextRange(editor, start, end)) break;
-        } else if (!StripTrailingLineBlanks(editor, line, start)) {
-            break;
-        }
+        const auto lineStart = editor.Send(PositionFromLine, line);
+        const auto end = editor.Send(leading ? GetLineIndentPosition : GetLineEndPosition, line);
+        const auto start = leading ? lineStart : TrailingBlanksStart(editor, lineStart, end);
+        if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
     RepairLineEditSelections(editor, revision, editor.Send(GetLineCount) < lines);
     if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
@@ -137,13 +139,17 @@ bool EditorControl::RemoveBlankLines(bool merge) {
         if (blanks == 0 || (blanks == 1 && merge)) {
             line += blanks + 1;
         } else {
-            if (merge) --blanks;
+            const auto deleted = merge ? blanks - 1 : blanks;
             const auto start = Send(Message::PositionFromLine, line);
-            auto end = Send(Message::PositionFromLine, line + blanks);
+            auto end = Send(Message::PositionFromLine, line + deleted);
             if (merge || wholeLines) end = LineDeletionEnd(*this, start, end);
+            if (core_->RangeContainsProtected(start, end)) {
+                line += blanks;
+                continue;
+            }
             if (!DeleteTextRange(*this, start, end)) break;
             if (merge) ++line;
-            lastLine -= blanks;
+            lastLine -= deleted;
         }
     }
     RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);

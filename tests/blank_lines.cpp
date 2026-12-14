@@ -1,5 +1,6 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include "file_helpers.h"
@@ -164,6 +165,26 @@ public:
     }
     int count = 0;
 };
+void ProtectedRuns(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool merge : {true, false}) {
+        constexpr auto before = "A\n \r\n\nB\n \n\nC";
+        const auto after = merge ? "A\n \r\n\nB\n\nC" : "A\n \r\n\nB\nC";
+        TestEditor::ResetStream(editor, before);
+        style.Protect(4);
+        editor->RemoveBlankLines(merge);
+        Require(TestEditor::Text(editor) == after, "a protected LF preserves its blank run but allows later cleanup");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo restores the editable blank run");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo preserves the protected run");
+    }
+    TestEditor::ResetStream(editor, "A\n \n\nB", 5, 2);
+    style.Protect(4);
+    editor->RemoveBlankLines(true);
+    Require(TestEditor::Text(editor) == "A\n\nB", "merge may keep a protected final blank line");
+}
 void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const bool merge : {true, false}) {
@@ -319,6 +340,7 @@ public:
                 WholeLines(frame);
                 Fixtures(frame);
                 NoChange(frame);
+                ProtectedRuns(frame->Editor());
                 Protection(frame);
                 Shortcuts(frame);
                 SavedBytes(frame);

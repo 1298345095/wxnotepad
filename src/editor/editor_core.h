@@ -134,6 +134,7 @@ public:
     void UpdateVisualBraceMatching();
 
 private:
+    void StripSelectedBlanks(bool leading);
     void ConvertLineEndings(uintptr_t mode);
     void SyncColumnCarets();
     void SyncColumnRanges(Scintilla::Internal::Selection::SelTypes mode);
