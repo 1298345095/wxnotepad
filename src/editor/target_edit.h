@@ -6,7 +6,7 @@
 
 // Some Notepad4 commands reposition the selection even when read-only protection rejects the edit.
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret);
-std::pair<intptr_t, intptr_t> EnclosureRange(EditorControl& editor);
+std::pair<intptr_t, intptr_t> AlignedSelectionRange(EditorControl& editor);
 void EncloseTextRange(EditorControl& editor, intptr_t start, intptr_t end, std::string_view prefix,
                       std::string_view suffix);
 void RepairJoinedCharacters(EditorControl& editor);

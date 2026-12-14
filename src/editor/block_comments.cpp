@@ -17,7 +17,7 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
         // needs an EOL before its delimiter.
         const auto mode = static_cast<Scintilla::EndOfLine>(editor.Send(Message::GetEOLMode));
         const char* eol = mode == Scintilla::EndOfLine::CrLf ? "\r\n" : mode == Scintilla::EndOfLine::Cr ? "\r" : "\n";
-        auto [start, end] = EnclosureRange(editor);
+        auto [start, end] = AlignedSelectionRange(editor);
         const bool wholeLines = IsWholeLineSelection(editor) && end < editor.Send(Message::GetLength);
         if (wholeLines) {
             // Move the closing marker past the selected line's own separator.
@@ -139,7 +139,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
-        const auto [alignedStart, alignedEnd] = EnclosureRange(*this);
+        const auto [alignedStart, alignedEnd] = AlignedSelectionRange(*this);
         const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);

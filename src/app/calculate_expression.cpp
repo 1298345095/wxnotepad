@@ -3,6 +3,7 @@
 #include "app/expression_evaluator.h"
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/target_edit.h"
 #include <wx/msgdlg.h>
 #include <wx/translation.h>
 #include <algorithm>
@@ -85,16 +86,21 @@ void EditorFrame::CalculateExpression(ExpressionScope scope) {
         result.text = NativeDefaultEncodingText(result.text, *nativeCodePage);
         result.error = NativeDefaultEncodingText(result.error, *nativeCodePage);
     }
-    const auto start = editor_->Send(Message::GetSelectionStart);
-    const auto end = editor_->Send(Message::GetSelectionEnd);
     if (!result.error.empty()) {
+        const auto start = editor_->Send(Message::GetSelectionStart);
         const auto position = ErrorPosition(*editor_, start, result);
         const auto error = result.error.utf8_string();
         editor_->Send(Message::ShowNotification, static_cast<uintptr_t>(position) << 2,
                       reinterpret_cast<intptr_t>(error.c_str()));
     } else if (!result.text.empty()) {
         const auto inserted = (" " + result.text).utf8_string();
+        // Evaluation still reads the original ranges. Only the insertion
+        // point moves when the main endpoint splits a character or CRLF.
+        const auto end = AlignedSelectionRange(*editor_).second;
+        const auto revision = editor_->DocumentRevision();
+        const TargetEditGroup group(*editor_);
         editor_->Send(Message::InsertText, end, reinterpret_cast<intptr_t>(inserted.c_str()));
-        editor_->Send(Message::SetSel, end, end + static_cast<intptr_t>(inserted.size()));
+        if (editor_->DocumentRevision() != revision || editor_->Send(Message::GetReadOnly))
+            SetSelectionAfterEdit(*editor_, end, end + static_cast<intptr_t>(inserted.size()));
     }
 }

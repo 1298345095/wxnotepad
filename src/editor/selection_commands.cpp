@@ -20,6 +20,20 @@ std::pair<intptr_t, intptr_t> OutsideJoinedCharacters(EditorControl& editor, int
 }
 } // namespace
 
+std::pair<intptr_t, intptr_t> AlignedSelectionRange(EditorControl& editor) {
+    using enum Scintilla::Message;
+    auto start = editor.Send(GetSelectionStart);
+    auto end = editor.Send(GetSelectionEnd);
+    // Keep a caret empty and expand a byte selection outwards. Resolve both
+    // offsets before any edit can change the character boundaries.
+    if (!editor.Send(GetReadOnly)) {
+        const bool empty = start == end;
+        end = SnapToCharacterBoundary(editor, end, BoundaryDirection::Forward);
+        start = empty ? end : SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+    }
+    return {start, end};
+}
+
 void SetSelectionAfterEdit(EditorControl& editor, intptr_t anchor, intptr_t caret) {
     using enum Scintilla::Message;
     if (editor.Send(GetReadOnly)) {
