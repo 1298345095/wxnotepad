@@ -389,7 +389,7 @@ bool SettingsStore::HasPendingChanges() const {
     if (values.saveFindReplace &&
         (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
         return true;
-    if (values.saveRecentFiles && values.recentFiles != savedValues_->recentFiles) return true;
+    if (values.saveRecentFiles && (promotedFileCount_ || values.recentFiles != savedValues_->recentFiles)) return true;
     // Keep the existing save/error path when runtime preferences did change,
     // even if ordinary preference persistence is currently disabled.
     if (!values.saveSettings) return values != *savedValues_;
@@ -474,6 +474,7 @@ bool SettingsStore::Save(bool explicitSave) {
     if (saved) {
         if (!explicitSave) {
             if (mergedFiles && values.saveRecentFiles) values.recentFiles = std::move(*mergedFiles);
+            if (values.saveRecentFiles) promotedFileCount_ = 0;
             ConfirmHistoryRemovals(recentFiles_);
             ConfirmHistoryRemovals(recentFind_);
             ConfirmHistoryRemovals(recentReplace_);

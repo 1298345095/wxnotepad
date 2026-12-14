@@ -64,16 +64,18 @@ int RecentFiles::Compare(const wxString& left, const wxString& right) {
 #endif
 }
 
-void RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int capacity) {
-    if (path.empty()) return;
+std::optional<size_t> RecentFiles::Add(std::vector<wxString>& history, const wxString& path, int capacity) {
+    if (path.empty()) return std::nullopt;
     const auto existing =
         std::find_if(history.begin(), history.end(), [&](const auto& item) { return Equal(item, path); });
+    const auto index = static_cast<size_t>(existing - history.begin());
     // MRUList::Add retains an existing entry's spelling when moving it to front.
     if (existing != history.end())
         std::rotate(history.begin(), existing, existing + 1);
     else
         history.insert(history.begin(), path);
     if (history.size() > static_cast<size_t>(capacity)) history.resize(capacity);
+    return index;
 }
 
 void RecentFiles::ClearKeepingCurrent(std::vector<wxString>& history, const wxString& currentPath) {

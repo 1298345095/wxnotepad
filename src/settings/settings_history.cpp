@@ -111,12 +111,17 @@ void SettingsStore::WriteHistory(const HistorySection& section, const HistoryEnt
 }
 
 void SettingsStore::AddRecentFile(const wxString& path) {
-    RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
+    // Reopening several files can restore their original order. Remember the
+    // distinct promoted prefix even when a snapshot comparison cannot see it.
+    const auto index = RecentFiles::Add(values.recentFiles, path, recentFileCapacity_);
+    if (index && *index >= promotedFileCount_)
+        promotedFileCount_ = std::min(promotedFileCount_ + 1, values.recentFiles.size());
 }
 
 void SettingsStore::ClearRecentFiles(const wxString& currentPath) {
     if (values.saveRecentFiles) RemoveStoredHistory(recentFiles_);
     RecentFiles::ClearKeepingCurrent(values.recentFiles, currentPath);
+    promotedFileCount_ = values.recentFiles.size();
 }
 
 void SettingsStore::ClearSearchHistory(bool replacement) {
@@ -126,6 +131,12 @@ void SettingsStore::ClearSearchHistory(bool replacement) {
 }
 
 void SettingsStore::RemoveRecentFile(size_t index) {
+    const auto& files = values.recentFiles;
+    if (index >= files.size()) return;
+    // Removing an imported duplicate also removes its promoted copy.
+    if (std::any_of(files.begin(), files.begin() + std::min(promotedFileCount_, files.size()),
+                    [&](const auto& file) { return RecentFiles::Equal(file, files[index]); }))
+        --promotedFileCount_;
     if (const auto removed = RecentFiles::RemoveAt(values.recentFiles, index))
         RemoveStoredHistory(recentFiles_, &*removed);
 }
@@ -174,7 +185,8 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
     if (enabled) {
         const HistoryEntries empty;
         const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
-        if (section.removed.empty() && local == previous && merged != local) return merged;
+        const auto promoted = section.IsFileHistory() ? std::min(promotedFileCount_, local.size()) : 0;
+        if (!promoted && section.removed.empty() && local == previous && merged != local) return merged;
         const int capacity =
             section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);
         const auto equal = [&](const wxString& left, const wxString& right) {
@@ -184,7 +196,8 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
         // in its original relative order, possibly with gaps.
         auto prior = previous.rbegin();
         auto changed = local.rbegin();
-        for (; changed != local.rend(); ++changed) {
+        const auto limit = local.rend() - promoted;
+        for (; changed != limit; ++changed) {
             prior = std::find_if(prior, previous.rend(), [&](const auto& old) { return equal(old, *changed); });
             if (prior == previous.rend() || section.removed.contains(*changed)) break;
             ++prior;
