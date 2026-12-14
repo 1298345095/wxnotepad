@@ -301,6 +301,11 @@ void PartialNativeSelections(EditorControl* editor) {
     Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
                 editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 3,
             "an unselected protected lead byte blocks replacement and deletion without moving the selection");
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    editor->Send(Cut);
+    Require(EditorClipboard::ReadPlainText(*editor) == "X" && TestEditor::Text(editor) == before &&
+                !editor->Send(CanUndo) && editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 3,
+            "a protected lead byte blocks Cut before the previous clipboard offer is lost");
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }

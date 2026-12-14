@@ -1720,15 +1720,26 @@ bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode
 
 EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     pdoc->CheckReadOnly();
-    // Publish exactly the character range that ClearSelection will remove.
-    if (pdoc->IsReadOnly() || !PrepareNativeSelectionEdit() || ClipboardSelectionProtected()) return CutStatus::Blocked;
+    if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
+    // Check both bytes before publishing, without moving the selection
+    // while clipboard acquisition can still fail or run a callback.
+    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream &&
+        window_.UsesNativeWordBoundaries()) {
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            auto range = sel.Range(i);
+            if (!range.Length()) continue;
+            AlignNativeRange(range);
+            if (range != sel.Range(i) && RangeContainsProtected(range)) return CutStatus::Blocked;
+        }
+    }
     const auto target = CaptureEditTarget();
     // Releasing the previous offer can synchronously change the editor.
     const bool written = WriteClipboardSelection(lineCopy);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
-    return written ? CutStatus::Ready : CutStatus::Blocked;
+    if (!written) return CutStatus::Blocked;
+    return PrepareNativeSelectionEdit() ? CutStatus::Ready : CutStatus::Stale;
 }
 
 void EditorControl::Core::ClipboardAllowLine(bool cut) {
