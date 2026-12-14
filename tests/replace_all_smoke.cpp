@@ -176,6 +176,17 @@ public:
                 Require(query->GetValue() == "missing" && result->GetLabel().empty(),
                         "saving selected text as the next query clears the old replacement result only");
                 unchanged("one", "one", "3 replacements");
+                auto* findAll = wxDynamicCast(wxWindow::FindWindowByName("Find All", frame), wxButton);
+                auto* matches = wxDynamicCast(wxWindow::FindWindowByName("Find All result", frame), wxStaticText);
+                Require(findAll && matches, "Replace exposes the independent Find All count");
+                Click(dialog, findAll->GetId());
+                replacement->SetValue("different");
+                Require(result->GetLabel() == "3 replacements", "a draft retains the submitted replacement count");
+                Click(dialog, findAll->GetId());
+                Require(result->GetLabel().empty() && matches->GetLabel() == "3 matches" &&
+                            editor->Send(Message::IndicatorValueAt, 8, 0),
+                        "submitting a different replacement clears only the stale replacement count");
+                unchanged("one", "one", "3 replacements");
                 unchanged("", "X", "3 replacements");
                 query->SetValue("one ");
                 editor->Send(Message::GotoPos, 0);
