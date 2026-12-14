@@ -879,6 +879,11 @@ void NativeColumns(EditorFrame* frame) {
     Gb18030Words(editor);
     Gb18030Mouse(editor);
     NativeRectanglePaste(editor, "\x94\x39\xfc\x36");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("[\x94\x39\xfc\x36\x81]x]", {{1, 7}});
+    Require(editor->Send(BraceMatch, 0, -1) == 8 && editor->Send(BraceMatch, 8, -1) == 0 &&
+                editor->Send(BraceMatch, 6, -1) == -1,
+            "brace matching skips an ASCII-looking trail after a four-byte GB18030 character");
 }
 void PressRight(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__

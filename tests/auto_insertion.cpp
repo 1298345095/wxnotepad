@@ -167,6 +167,20 @@ void CheckBeforePaint(EditorControl* editor) {
     if (!passed) throw std::runtime_error("typing before repaint must use the current syntax context");
 }
 
+void CheckGb18030Insertion(EditorControl* editor) {
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "auto-insertion.cpp";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    if (document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status != OpenStatus::Opened)
+        throw std::runtime_error("open a GB18030 document for automatic insertion");
+    CheckNativeBraceInsertion(editor);
+    CheckQuoteEscapes(editor);
+    CheckSingleQuotePrefixes(editor);
+    if (document.New().status != OpenStatus::Opened) throw std::runtime_error("reset automatic insertion document");
+}
+
 class AutoInsertionApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -195,6 +209,7 @@ private:
                 CheckSingleQuotePrefixes(editor);
                 CheckNativeBraceInsertion(editor);
                 CheckNativeEnclosure(editor);
+                CheckGb18030Insertion(editor);
 #ifdef __WXMSW__
                 TestFiles::CheckNativeTransform(frame_, TestFiles::TemporaryDirectory("typed-quote.txt"), "a\xc2\x81z",
                                                 "\"a\xc2\x81z\"", [](EditorControl& control) {

@@ -678,7 +678,7 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
 }
 
 bool EditorControl::IsNativeTrailByte(intptr_t position) {
-    return core_->IsNativeTrailByte(position);
+    return NativeCharacterBoundary(position, -1) != position;
 }
 
 bool EditorControl::IsNativePair(std::string_view bytes) const {
