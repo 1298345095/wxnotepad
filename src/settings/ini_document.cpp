@@ -29,6 +29,38 @@ std::strong_ordering CompareIniNames(const wxString& left, const wxString& right
                                                   [fold](wxUniChar a, wxUniChar b) { return fold(a) <=> fold(b); });
 }
 
+// Only marked history keys use escapes. Older numbered entries may
+// contain literal backslashes, even when the text looks like an escape.
+constexpr auto MultilineSuffix = ".multiline";
+
+bool IsSearchHistory(const wxString& section) {
+    return CompareIniNames(section, "Recent Find") == 0 || CompareIniNames(section, "Recent Replace") == 0;
+}
+
+wxString DecodeHistoryLines(const wxString& value) {
+    wxString result;
+    bool escaped = false;
+    for (const auto ch : value) {
+        if (escaped) {
+            if (ch == 'r')
+                result += '\r';
+            else if (ch == 'n')
+                result += '\n';
+            else {
+                if (ch != '\\') result += '\\';
+                result += ch;
+            }
+            escaped = false;
+        } else if (ch == '\\') {
+            escaped = true;
+        } else {
+            result += ch;
+        }
+    }
+    if (escaped) result += '\\';
+    return result;
+}
+
 std::optional<std::wstring> DecodeIni(std::string_view bytes) {
     // wxConvAuto expects more input for a BOM alone, including an ambiguous UTF-16LE prefix.
     if (bytes.empty() || bytes == "\x{ff}\x{fe}") return std::wstring{};
@@ -153,6 +185,7 @@ void IniDocument::WriteBool(const wxString& key, bool value, bool defaultValue, 
 std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size_t capacity,
                                                bool preserveWhitespace) const {
     std::vector<wxString> history;
+    const bool search = IsSearchHistory(sectionName);
     bool section = false;
     for (const auto& raw : lines_) {
         wxString line = raw;
@@ -167,6 +200,7 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
                 value = trimmed.Mid(1, trimmed.length() - 2);
             else if (!preserveWhitespace)
                 value = trimmed;
+            if (search && line.BeforeFirst('=').EndsWith(MultilineSuffix)) value = DecodeHistoryLines(value);
             if (!value.empty()) history.push_back(value);
             if (history.size() == capacity) break;
         }
@@ -188,8 +222,18 @@ void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::
     RemoveSections([&](const wxString& name) { return CompareIniNames(name, sectionName) == 0; });
     if (history.empty()) return;
     lines_.push_back("[" + sectionName + "]");
-    for (size_t index = 0; index < history.size(); ++index)
-        lines_.push_back(wxString::Format("%02zu=\"", index + 1) + history[index] + "\"");
+    const bool search = IsSearchHistory(sectionName);
+    for (size_t index = 0; index < history.size(); ++index) {
+        auto key = wxString::Format("%02zu", index + 1);
+        auto value = history[index];
+        if (search && value.find_first_of("\r\n") != wxString::npos) {
+            key += MultilineSuffix;
+            value.Replace("\\", "\\\\");
+            value.Replace("\r", "\\r");
+            value.Replace("\n", "\\n");
+        }
+        lines_.push_back(key + "=\"" + value + "\"");
+    }
 }
 
 void IniDocument::WriteInt(const wxString& key, int value, int defaultValue, const wxString& sectionName) {

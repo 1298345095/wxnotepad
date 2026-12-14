@@ -589,14 +589,13 @@ void SearchSession::Remember(bool replacement, bool seeded) {
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
         if (text.empty() || length >= SearchLimits::HistoryTextUtf16Units) return;
-        // A quoted INI entry can keep single-line text verbatim. Escaping
-        // tabs changes literals, Boost \Q spans and whitespace in (?x) mode.
+        // Literal searches never decode escapes. Keep real line endings
+        // distinct from typed \r and \n until the INI writer encodes them.
         const bool boostSyntax =
             options.regexPattern && request_.options.boostRegex && (text.Contains("\\Q") || text.Contains("(?"));
-        const bool verbatim = (!options.preserveEscapes || boostSyntax) &&
-                              text.find_first_of("\r\n") == wxString::npos && text.find(wxUniChar(0)) == wxString::npos;
+        const bool verbatim = !options.preserveEscapes || (boostSyntax && text.find_first_of("\r\n") == wxString::npos);
         wxString entry;
-        if (verbatim)
+        if (verbatim && text.find(wxUniChar(0)) == wxString::npos)
             entry = text;
         else if (boostSyntax && text.find(wxUniChar(0)) == wxString::npos)
             entry = SingleLineBoostPattern(text);
