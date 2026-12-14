@@ -198,6 +198,36 @@ void NativeWordParts(EditorControl* editor) {
     editor->Send(WordPartLeft);
     TestEditor::RequireSelection(editor, 2, 2, "backward word part consumes the entire pair");
 }
+void NativeInsertionCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    for (const auto command : {ReplaceSel, ReplaceRectangular, Paste}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, 2, 2);
+        if (command == Paste) {
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            editor->Send(Paste);
+        } else {
+            editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\x81]Xb" && *editor->RawNativeBytes() == raw,
+                    "a stream insertion point inside GBK moves past the pair before editing");
+            const auto pos = command == ReplaceRectangular ? 3 : 4;
+            TestEditor::RequireSelection(editor, pos, pos, "insertion leaves a complete character boundary");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "one Undo restores both bytes of the original GBK character");
+        editor->Send(Redo);
+        check();
+    }
+}
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;
     // The same leading byte is isolated on the first row and paired on
@@ -340,6 +370,7 @@ void NativeColumns(EditorFrame* frame) {
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
     NativeWordParts(editor);
+    NativeInsertionCarets(editor);
     NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);

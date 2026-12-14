@@ -390,11 +390,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                                             pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
-        // ClearSelection can skip protected ranges after deleting writable rows.
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
-            vs.ProtectionActive() && !pdoc->IsReadOnly() &&
-            ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
-            return 0;
+            !pdoc->IsReadOnly()) {
+            // ClearSelection can skip protected ranges after deleting writable rows.
+            if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
+                return 0;
+            if (sel.Empty()) AlignNativeStreamRanges(false);
+        }
         if (message == Message::ReplaceRectangular && lParam && !pdoc->IsReadOnly() &&
             (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular())) {
             EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
@@ -1941,6 +1943,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
     const bool append = placement != PastePlacement::Selection;
+    // Align the initial insertion points before ClearSelection. The core
+    // projects subsequent rectangle rows through PositionFromLineX.
+    if (!append && shape != PasteShape::line && !pdoc->IsReadOnly() && sel.Empty()) AlignNativeStreamRanges(false);
     const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
                               sel.IsRectangular() && !pdoc->IsReadOnly();
     const auto insert = [&] {
