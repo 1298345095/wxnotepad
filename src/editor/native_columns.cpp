@@ -269,22 +269,32 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
     for (size_t index = 0; index < sel.Count(); ++index) {
         auto& range = sel.Range(index);
+        // Plain Left/Right collapse to the selection edge in the direction
+        // of travel. A byte selection may end inside a native character.
+        if (!display && !extend && !range.Empty()) {
+            AlignNativeRange(range);
+            range = core::SelectionRange(right ? range.End() : range.Start());
+            continue;
+        }
         const auto from = range.caret.Position();
-        auto next = PositionMove(message, range.caret).Position();
+        const auto moved = PositionMove(message, range.caret);
+        auto next = moved.Position();
         core::SelectionPosition caret;
         if (display) {
             if (window_.IsNativeTrailByte(next)) next = DisplayBoundary(*pdoc, message, from, next);
             caret = MovePositionSoVisible(next, next < from ? -1 : 1);
-        } else if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
+        } else if (next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
                    !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
                    RangeContainsProtected(next - 1, next + 1)) {
-            range = SelectionMove(message, index);
-            continue;
+            caret = MovePositionSoVisible(moved, moved < range.caret ? -1 : 1);
         } else {
             caret = core::SelectionPosition(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
         }
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
-        if (extend) sel.TrimOtherSelections(index, range);
+        if (extend) {
+            AlignNativeRange(range);
+            sel.TrimOtherSelections(index, range);
+        }
     }
     sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);

@@ -245,6 +245,31 @@ void NativeInsertionCarets(EditorControl* editor) {
     editor->Send(SetEOLMode, eol);
     editor->Send(SetUseTabs, tabs);
 }
+void PartialNativeMovement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("!\x81]!", {{1, 3}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    for (const bool left : {false, true}) {
+        const int edge = left ? 3 : 1;
+        const int target = left ? 1 : 3;
+        for (const bool reverse : {false, true}) {
+            editor->Send(SetSel, reverse ? 2 : edge, reverse ? edge : 2);
+            editor->Send(left ? CharLeft : CharRight);
+            TestEditor::RequireSelection(editor, target, target,
+                                         "collapsing a partial native selection stops outside the pair");
+        }
+        for (const auto message : {left ? CharLeftExtend : CharRightExtend, left ? WordLeftExtend : WordRightExtend,
+                                   left ? WordPartLeftExtend : WordPartRightExtend}) {
+            editor->Send(SetSel, 2, 2);
+            editor->Send(message);
+            TestEditor::RequireSelection(editor, edge, target,
+                                         "extending from a native trail anchors at the opposite character edge");
+        }
+    }
+    Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "native boundary movement is observational");
+}
 void PartialNativeSelections(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string before = "a\x81]b";
@@ -615,6 +640,7 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetMultipleSelection, multiple);
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
+    PartialNativeMovement(editor);
     PartialNativeSelections(editor);
     PartialNativeCopy(editor);
     PartialNativeCut(editor);
