@@ -137,6 +137,30 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: 128 exact Latin saved-byte workflows");
 }
+void PartialTransliteration(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy",
+            "ELS receives the complete Cyrillic letter at a split selection");
+    TestEditor::RequireSelection(editor, 2, 1, "ELS selects the reversed transliteration");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "xМy" && !editor->Send(CanUndo), "Undo restores the Cyrillic letter");
+    editor->Send(SetSel, 2, 3);
+    {
+        TestEls::ApiPatch absent("MappingGetServices");
+        absent.Fail();
+        Require(!editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin), "failed ELS reports failure");
+    }
+    TestEditor::RequireSelection(editor, 2, 3, "failed ELS preserves the exact partial selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy", "failed ELS keeps pending Redo");
+
+    TestEditor::ResetStream(editor, "xМy", 2, 1);
+    editor->Send(AddSelection, 2, 3);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xMy" &&
+                editor->Send(GetSelections) == 1,
+            "two selected halves of one letter produce a single ELS mapping");
+    TestEditor::RequireSelection(editor, 2, 1, "the merged result keeps the primary selection direction");
+}
 void NativeTransliteration(EditorFrame* frame) {
     EditorControl editor(frame);
     const std::string before = "Привет \xc2\x81 Москва";
@@ -287,6 +311,7 @@ public:
                 if (localized)
                     LocalizedCommands(frame, language);
                 else {
+                    PartialTransliteration(frame->Editor());
                     Reference(frame);
                     SavedBytes(frame);
                     Failures(frame);

@@ -93,8 +93,11 @@ bool EditorControl::Core::ConvertHanja() {
     // Pinned ToggleHanja rejects multiple carets before SelectionToHangul.
     // The menu is disabled without a selection, so it never invokes IME candidates.
     if (sel.Count() > 1 || sel.Empty()) return true;
-    const auto start = sel.RangeMain().Start().Position();
-    const auto length = sel.RangeMain().Length();
+    AdjustedRanges adjusted;
+    if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return true;
+    const auto& range = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges.front();
+    const auto start = range.Start().Position();
+    const auto length = range.Length();
     if (pdoc->CountUTF16(start, start + length) <= 0) return true;
     const auto input = RangeText(start, start + length);
     auto text = wxString::FromUTF8(input.data(), input.size()).ToStdWstring();
@@ -102,6 +105,7 @@ bool EditorControl::Core::ConvertHanja() {
     if (!dictionary.Open()) return false;
     if (dictionary.Map(text)) {
         const auto output = wxString(text).ToStdString(wxConvUTF8);
+        ApplyStreamRanges(adjusted);
         const Scintilla::Internal::UndoGroup undo(pdoc);
         ClearSelection();
         InsertPaste(output);

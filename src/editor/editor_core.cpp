@@ -2532,11 +2532,14 @@ std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMap
 bool EditorControl::Core::TransliterateSelections(int command) {
     // ELS must finish every range before the original core opens its UndoGroup:
     // a failed later service call must retain text, save point and pending Redo.
+    AdjustedRanges adjusted;
+    if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return true;
     const bool preserveNative = !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
     std::vector<NativeTextCopy> native;
     std::vector<std::string> mapped;
-    for (size_t index = 0; index < sel.Count(); ++index) {
-        auto range = sel.Range(index);
+    const auto count = adjusted.ranges.empty() ? sel.Count() : adjusted.ranges.size();
+    for (size_t index = 0; index < count; ++index) {
+        auto range = adjusted.ranges.empty() ? sel.Range(index) : adjusted.ranges[index];
         range.ClearVirtualSpace();
         if (!range.Length()) continue;
         const auto start = range.Start().Position();
@@ -2553,6 +2556,7 @@ bool EditorControl::Core::TransliterateSelections(int command) {
             mapped.push_back(std::move(*result));
         }
     }
+    ApplyStreamRanges(adjusted);
     if (!native.empty()) return MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
     preparedElsMappings_ = mapped;
     struct ClearMappings {

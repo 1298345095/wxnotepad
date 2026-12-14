@@ -147,6 +147,13 @@ private:
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
     enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText };
+    struct AdjustedRanges {
+        std::vector<Scintilla::Internal::SelectionRange> ranges;
+        size_t main = 0;
+        bool removeDuplicates = false;
+    };
+    bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
+    void ApplyStreamRanges(const AdjustedRanges& adjusted);
     bool PrepareStreamEdit(StreamEdit edit = StreamEdit::Selection);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
