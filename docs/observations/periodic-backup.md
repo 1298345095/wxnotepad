@@ -3,7 +3,8 @@
 Settings → **AutoSave Settings** provides periodic enablement, seconds, manual
 backup deletion, Open Folder and OK/Cancel. Periodic backups default off; the
 original interval is five seconds. OK updates the live repeating timer. Cancel
-retains the previous options and timer. Seconds use the original float conversion
+retains the previous options and timer. The seconds field accepts both the
+displayed decimal point and the system decimal separator. Seconds use the original float conversion
 and truncation to milliseconds, including fractional milliseconds becoming zero.
 Zero disables scheduling. Defined negative conversions retain the original DWORD
 bits; native timer intervals use the original Win32 maximum of 2147483647 ms.
