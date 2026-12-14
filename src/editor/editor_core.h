@@ -139,6 +139,8 @@ private:
     void DeleteCaretRanges(bool left, bool toLineEdge);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
+    std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;
+    void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
     void AlignNativeStreamRanges(bool ensureVisible);
