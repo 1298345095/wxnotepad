@@ -1865,7 +1865,7 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     // original offsets split characters, select the actual replacement.
     if (!readOnly && (safeStart != start || safeEnd != end)) {
         const auto insertedEnd = sel.MainCaret();
-        safeStart = SnapToCharacterBoundary(window_, insertedEnd - replacementLength, BoundaryDirection::Backward);
+        safeStart = SnapToCharacterBoundary(window_, insertedEnd - replacementLength, BoundaryDirection::Forward);
         safeEnd = SnapToCharacterBoundary(window_, insertedEnd, BoundaryDirection::Backward);
     }
     window_.Send(Message::SetSel, caret > anchor ? safeStart : safeEnd, caret > anchor ? safeEnd : safeStart);
@@ -1921,6 +1921,13 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
         const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::Insert;
         if (!PrepareStreamEdit(text->lineCopy ? StreamEdit::Selection : edit)) return false;
     }
+    // A single stream insertion can move a byte caret to the next character
+    // boundary. Measure its actual span before Paste repairs a joined CRLF.
+    const bool simpleSwap = selectFrom && text && !text->lineCopy && !text->rectangular && !target.readOnly &&
+                            sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 &&
+                            !sel.RangeMain().caret.VirtualSpace();
+    const auto start = simpleSwap ? sel.MainCaret() : 0;
+    const auto before = simpleSwap ? pdoc->LengthNoExcept() : 0;
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
@@ -1933,7 +1940,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
             return false;
         }
     }
-    if (selectFrom) {
+    if (simpleSwap) {
+        SetSelectionAfterEdit(window_, start, start + (pdoc->LengthNoExcept() - before));
+    } else if (selectFrom) {
         const auto anchor = SnapToCharacterBoundary(window_, *selectFrom, BoundaryDirection::Backward);
         const auto caret =
             SnapToCharacterBoundary(window_, window_.Send(Message::GetCurrentPos), BoundaryDirection::Backward);
