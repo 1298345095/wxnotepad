@@ -726,9 +726,10 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
         } else if (const auto close = text.find("*/"); close != text.npos) {
             first = close + 2;
         } else {
-            // A selection wholly inside the comment can still remove body
-            // text, unless it also touches half of either delimiter.
-            if ((edges.before == '/' && text.front() == '*') || (text.back() == '*' && edges.after == '/'))
+            // Removing comment text must neither split a delimiter nor
+            // join the unselected edges into a new closing delimiter.
+            if ((edges.before == '/' && text.front() == '*') || (text.back() == '*' && edges.after == '/') ||
+                (edges.before == '*' && edges.after == '/'))
                 return {0, 0};
             return {0, limit};
         }
