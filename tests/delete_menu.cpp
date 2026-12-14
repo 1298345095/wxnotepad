@@ -542,6 +542,42 @@ void OvertypeX(EditorControl* editor) {
     editor->GetEventHandler()->ProcessEvent(event);
     editor->Send(SetOvertype, 0);
 }
+void InteriorCharacterCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "b";
+        const auto end = static_cast<intptr_t>(before.size() - 1);
+        for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, EditToggleOvertype}) {
+            const bool overtype = command == EditToggleOvertype;
+            const bool back = command == DeleteBack || command == DeleteBackNotLine;
+            const bool keepLine = unit == "\r\n" && command == DeleteBackNotLine;
+            const auto after = keepLine ? before : overtype ? (unit == "\r\n" ? "ax\r\nb" : "axb") : "ab";
+            for (intptr_t pos = 2; pos < end; ++pos) {
+                for (const bool multiple : {false, true}) {
+                    if (multiple && unit == "\r\n") continue;
+                    TestEditor::ResetStream(editor, before.c_str(), pos, pos);
+                    if (multiple) editor->Send(AddSelection, back ? end : 1, back ? end : 1);
+                    if (overtype)
+                        OvertypeX(editor);
+                    else
+                        editor->Send(command);
+                    Require(TestEditor::Text(editor) == after && editor->Send(GetSelections) == 1,
+                            "interior Delete, Backspace and overtype carets cannot split a character or consume its "
+                            "neighbor");
+                    if (keepLine) {
+                        Require(!editor->Send(CanUndo), "Backspace without line joining leaves CRLF intact");
+                        continue;
+                    }
+                    editor->Send(Undo);
+                    Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                            "one Undo restores the character at an interior caret");
+                    editor->Send(Redo);
+                    Require(TestEditor::Text(editor) == after, "Redo changes only the original character");
+                }
+            }
+        }
+    }
+}
 void ProtectedCharacterDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -1363,6 +1399,7 @@ private:
             const auto commands = MenuCommands(frame, language);
             WordDeletionAtCarets(frame, commands);
             VirtualForwardDeletion(frame->Editor());
+            InteriorCharacterCarets(frame->Editor());
             MixedWordSelections(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);

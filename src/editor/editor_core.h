@@ -135,7 +135,7 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
-    void MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group);
+    void AlignDeletionCarets(std::optional<CommandUndoGroup>& group, bool backspace);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
