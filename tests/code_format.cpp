@@ -599,6 +599,22 @@ public:
                             "JavaScript compression preserves the restricted return production");
                 }
                 for (const char* separator : {"\xe2\x80\xa8", "\xe2\x80\xa9"}) {
+                    for (const char* comment : {"// note", "/// TODO: note"}) {
+                        const std::string prefix = "x   =   1;";
+                        const auto suffix = std::string(separator) + "run();const t=`one\n  two`;";
+                        const auto script = prefix + comment + suffix;
+                        for (const bool selected : {false, true}) {
+                            TestEditor::ResetStream(frame->Editor(), script.c_str(), selected ? script.size() : 0, 0);
+                            NativeSearch::Command(frame, command);
+                            Require(TestEditor::Text(frame) == "x=1;" + suffix,
+                                    "compressed line comments retain executable code after a Unicode separator");
+                            frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == script, "undo restores the Unicode line comment");
+                            frame->Editor()->Send(Redo);
+                            Require(TestEditor::Text(frame) == "x=1;" + suffix,
+                                    "redo keeps multiline template content");
+                        }
+                    }
                     const auto input = std::string("let a = 1 /*") + separator + "*/ ++b;";
                     TestEditor::ResetStream(frame->Editor(), input.c_str());
                     NativeSearch::Command(frame, command);

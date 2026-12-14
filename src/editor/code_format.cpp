@@ -60,10 +60,14 @@ int AddStyleSeparator(const SyntaxDefinition& syntax, int ch, int chPrev, int st
     return SpaceOption_None;
 }
 
+bool StartsWithUnicodeLineSeparator(std::string_view text) {
+    return text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9");
+}
+
 std::string_view JavaScriptLineTerminator(std::string_view text) {
     if (text.starts_with("\r\n")) return text.substr(0, 2);
     if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
-    if (text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9")) return text.substr(0, 3);
+    if (StartsWithUnicodeLineSeparator(text)) return text.substr(0, 3);
     return {};
 }
 
@@ -786,6 +790,16 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
     for (size_t offset = first; offset < limit; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
+            // The lexer ends // only at CR or LF. After a JS Unicode line
+            // separator it can mark executable code as comment text, even
+            // missing the start of a multiline string. Keep that suffix verbatim.
+            if (syntax.lexer == SCLEX_JAVASCRIPT && (style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC) &&
+                StartsWithUnicodeLineSeparator(text.substr(offset))) {
+                if (!pendingBreak.empty()) emitBreak();
+                copied.Copy(offset, output.size(), textLength - offset);
+                output += text.substr(offset);
+                return output;
+            }
             // Removing a line terminator (even in a block comment) can change
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
