@@ -307,6 +307,12 @@ public:
                 NativeKeys::Shortcut(frame, '=', true, true);
                 Require(TestEditor::Text(editor) == "010", "Ctrl+Alt+OEM plus increases selected decimal with width");
                 if (language == 1033) {
+                    Reset(editor, "x12éy", 1, 4);
+                    Require(editor->ModifyNumber(true) && TestEditor::Text(editor) == "x0013y",
+                            "number padding and replacement both include the full UTF-8 suffix");
+                    editor->Send(Scintilla::Message::Undo);
+                    Require(TestEditor::Text(editor) == "x12éy" && !editor->Send(Scintilla::Message::CanUndo),
+                            "Undo restores the full number and suffix");
                     OriginalFixtures(editor);
                     SelectionAndHistory(editor);
                     NativeShortcuts(frame);

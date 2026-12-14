@@ -47,8 +47,15 @@ public:
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
-    // Pass selected text when parsing ASCII syntax across native byte marks.
-    NativeByteRanges SelectedNativeRanges(std::string_view syntaxText = {});
+    // Collect all selected input but replace only the main range. Keep the
+    // live selection unchanged until the command has produced a result.
+    struct ConversionSelection {
+        NativeTextCopy text;
+        Sci::Position start = 0;
+        Sci::Position end = 0;
+    };
+    enum class ConversionInput { Text, Binary, PreserveNative, ScanAscii };
+    ConversionSelection ReadConversionSelection(ConversionInput input, std::optional<unsigned> page = {});
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
@@ -168,6 +175,8 @@ private:
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append, bool wholeCharacters = false) const;
+    void CopyConversionMarks(NativeTextCopy& text, ConversionInput input, intptr_t start, intptr_t end,
+                             intptr_t offset);
     void ReserveSelectionReplacement(bool dropAdditional = false);
     void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };

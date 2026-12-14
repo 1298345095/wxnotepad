@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/platform/native_encoding.h"
 #include <cstdint>
 #include <string>
@@ -121,7 +122,9 @@ bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path
     using Scintilla::Message;
     const bool encode = command == Base64Conversion::Encode || command == Base64Conversion::UrlSafeEncode ||
                         command == Base64Conversion::HtmlEmbeddedImage;
-    const auto input = SelectedBytes(nativeCodePage, encode ? SelectionFormat::Binary : SelectionFormat::Text);
+    const auto [source, start, end] = core_->ReadConversionSelection(
+        encode ? Core::ConversionInput::Binary : Core::ConversionInput::Text, nativeCodePage);
+    const auto& input = source.bytes;
     if (input.empty()) return true;
     if (Send(Message::SelectionIsRectangle)) return false;
     std::string output;
@@ -138,8 +141,6 @@ bool EditorControl::ConvertBase64(Base64Conversion command, const wxString& path
         else if (nativeCodePage)
             output = NativeDefaultEncodingBuffer(output, raw, nativeCodePage);
     }
-    const auto start = Send(Message::GetSelectionStart);
-    const auto end = Send(Message::GetSelectionEnd);
     ReplaceRangeAndSelect(start, end, output, std::move(raw));
     return true;
 }
