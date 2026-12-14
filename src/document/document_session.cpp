@@ -27,6 +27,7 @@
 namespace {
 // Original MAX_NON_UTF8_SIZE bounds EditConvertText's native conversion.
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
+constexpr int UnreachableSavePoint = -1;
 
 // Keep allocation handling before publication or document replacement.
 // User callbacks and changes to the live session stay outside this boundary.
@@ -688,10 +689,7 @@ bool DocumentSession::ConvertToLargeFileMode() {
     // User-approved #313 defect correction: original conversion loses unsaved
     // edits on New/Close by marking them clean. Keep an unreachable savepoint
     // after resetting history; current/source encoding identities stay intact.
-    if (textModified) {
-        constexpr int UnreachableSavePoint = -1;
-        editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
-    }
+    if (textModified) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
     history->Restore(editor_);
     ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     // The wx ClearAll adapter resets width tracking. Original conversion keeps
@@ -727,6 +725,7 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
     if (choice == CurrentEncoding()) return false;
     const bool crossesAnsi = changesAnsi();
     const auto length = editor_.Send(GetLength);
+    const bool cleared = !length && !path_.empty() && editor_.Send(GetModify);
     // Pinned EditConvertText preserves history when source and destination
     // use the same buffer code page. Explicit formats always edit in UTF-8.
     const auto source = currentEncoding_.systemDefault ? currentEncoding_.encoding : FileEncoding::Utf8;
@@ -765,14 +764,16 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         editor_.Send(MarkerDeleteAll, static_cast<uintptr_t>(-1));
         editor_.Send(EmptyUndoBuffer);
         editor_.Send(SetUndoCollection, 1);
+        // EmptyUndoBuffer resets the save point too. An erased file still
+        // needs saving even if the user switches back to its original format.
+        if (cleared) editor_.Send(SetUndoSavePoint, static_cast<uintptr_t>(UnreachableSavePoint));
         if (!length && path_.empty()) editor_.Send(SetSavePoint);
         history->Restore(editor_);
         if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     }
-    // Notepad4 89b8b36 Notepad4.cpp IDM_ENCODING_SELECT: an empty
-    // Untitled document adopts the format; a named one compares BOM presence.
-    // The original core continues to own text, selection and Undo/Redo.
-    if (editor_.Send(GetLength) == 0 && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
+    // Only a saved empty file can adopt a different format with the same
+    // BOM presence. Undoing a deletion still needs the saved encoding.
+    if (!length && !cleared && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
     SetCurrentEncoding(choice);

@@ -45,7 +45,9 @@ file-watching decisions independently of the original core's text save point.
 Non-ANSI changes retain text, selection, language, EOL bytes and Undo/Redo;
 returning to the original format clears encoding-only modification. Empty
 Untitled documents adopt a choice without becoming modified. Named empty files
-compare BOM presence; empty-by-editing documents still retain text modification.
+compare BOM presence. Clearing a named document keeps the saved encoding as
+the reference for Undo. A native code page conversion that resets Undo still
+leaves the deletion pending until the file is saved.
 Save, first Save, Save As and Save with Original Time write the selected codec
 and BOM and commit the original identity only on success. Save Copy writes the
 selected format while retaining the current identity and pending modification.

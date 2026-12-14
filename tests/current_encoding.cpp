@@ -470,6 +470,12 @@ void FormatOnlyDecisions(EditorFrame* frame) {
                 "cancelled Open and Close retain the format-only modification");
     }
     FileWatchingOptions options{FileWatchingMode::AutoReload};
+    frame->Editor()->Send(Scintilla::Message::SelectAll);
+    frame->Editor()->Send(Scintilla::Message::Clear);
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le));
+    frame->Editor()->Send(Scintilla::Message::Undo);
+    Require(frame->DocumentIsModified() && !frame->Editor()->Send(Scintilla::Message::GetModify),
+            "Undo restores the original text while the changed encoding still needs saving");
     options.checkInterval = 20;
     options.autoReloadDelay = 20;
     frame->SetFileWatchingOptions(options);
@@ -483,7 +489,8 @@ void FormatOnlyDecisions(EditorFrame* frame) {
     }
     driver.Stop();
     frame->SetFileWatchingOptions({FileWatchingMode::None});
-    Require(driver.shown == 1 && TestEditor::Text(frame) == "kept live" && frame->DocumentHasBom() &&
+    Require(driver.shown == 1 && TestEditor::Text(frame) == "kept live" &&
+                frame->DocumentEncoding() == FileEncoding::Utf16Le && !frame->DocumentHasBom() &&
                 frame->DocumentIsModified() && !frame->Editor()->Send(Scintilla::Message::GetModify),
             "automatic watcher prompts and retains pending format when external reload is declined");
     frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le, true));
