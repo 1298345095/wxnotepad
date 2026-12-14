@@ -64,9 +64,13 @@ void EditorFrame::ApplyStartupSearch(const StartupSearch& request, bool jumped) 
     if (request.query.empty() || editor_->Send(Message::GetLength) == 0) return;
     auto options = search_.Request().options;
     options.regularExpression = request.regularExpression;
-    if (request.regularExpression)
+    if (request.regularExpression) {
+        // Like checking Regular expression in Find, -mr passes the
+        // pattern directly to the selected engine.
+        options.wildcardSearch = false;
+        options.transformBackslashes = false;
         options.boostRegex = search_.Request().preferBoostRegex;
-    else {
+    } else {
         options.dotAll = false;
         if (request.transformBackslashes) options.transformBackslashes = true;
     }

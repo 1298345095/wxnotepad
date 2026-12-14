@@ -106,9 +106,11 @@ search starts from that destination. A hit becomes the visible selection. Empty
 queries and empty documents do nothing; no match and an invalid startup regular
 expression use ordinary not-found feedback. Search updates the current query for
 Find/Find Next without adding a startup entry to Recent Find, changing file bytes,
-or creating an edit undo step. `mr` enables regular expressions; the non-regex
-forms disable regex and dot-all matching. `mb` enables backslash transformation,
-while plain `m` retains the existing backslash-transformation setting. Other
+or creating an edit undo step. `mr` enables regular expressions and clears
+wildcard search and backslash transformation, just like the Find dialog.
+The non-regex forms disable regex and dot-all matching and retain wildcard
+search. `mb` enables backslash transformation, while plain `m` retains the
+existing backslash-transformation setting. Other
 settings such as case sensitivity retain their existing values.
 
 A quick scheme switch clears an earlier `s` operand. A later `s` resolves its
