@@ -647,6 +647,31 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const EncodingChoice western(FileEncoding::Windows1252, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), western}).status == OpenStatus::Opened,
             "open a single-byte ANSI session");
+    for (const bool matchCase : {false, true}) {
+        for (const bool first : {true, false}) {
+            // Only the first C3 A9 is two independent Windows-1252 bytes.
+            EditorCoreObservation::SetNativeText(editor, "é é", {{0, 2}});
+            editor.Send(EmptyUndoBuffer);
+            search.Configure(
+                {first ? R"(\xC3)" : R"(\xA9)", "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+            const int pos = first ? 0 : 1;
+            for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+                editor.Send(GotoPos, direction == SearchDirection::Forward ? 0 : editor.Send(GetLength));
+                const auto found = search.Find(direction);
+                Require(found.status == FindStatus::Found && found.start == pos && found.end == pos + 1,
+                        "search both ways for each independent single-byte character");
+                TestEditor::RequireSelection(&editor, pos, pos + 1, "select only the requested Windows-1252 byte");
+            }
+            Require(search.FindAll().count == 1 && search.ReplaceAll().count == 1 &&
+                        Text(editor) == (first ? "X\xa9 é" : "\xc3X é"),
+                    "single-byte replacement leaves the adjacent byte and unmarked Unicode intact");
+            saved(first ? "X\xa9 \xe9" : "\xc3X \xe9");
+            editor.Send(Undo);
+            Require(Text(editor) == "é é" && *editor.RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                        !editor.Send(CanUndo),
+                    "Undo restores the two marked single-byte characters");
+        }
+    }
     Load(editor, "X");
     search.Configure({"X", R"(\xE9\x5Cn)", {.transformBackslashes = true, .wildcardSearch = true}, false});
     Require(search.ReplaceAll().changed && *editor.RawNativeBytes() == NativeByteRanges{{0, 1}},

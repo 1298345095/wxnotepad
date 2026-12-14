@@ -409,9 +409,9 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
     const auto candidates = boundaries.CandidateFlags(flags);
     for (;;) {
         intptr_t start;
-        if (const auto pair = boundaries.FindPair(from, to)) {
-            start = pair->cpMin;
-            if (start >= 0) editor.Send(SetTargetRange, start, pair->cpMax);
+        if (const auto match = boundaries.FindNative(from, to)) {
+            start = match->cpMin;
+            if (start >= 0) editor.Send(SetTargetRange, start, match->cpMax);
         } else {
             editor.Send(SetTargetStart, from);
             editor.Send(SetTargetEnd, to);
