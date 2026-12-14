@@ -256,6 +256,40 @@ void EncodeNativeCharacters(EditorFrame* frame, const std::filesystem::path& pat
             "Redo and Save write only the expected ASCII escapes");
 }
 #endif
+void EncodePartialNativeCharacters(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("partial-native-hex.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open native GBK document for partial character conversion");
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    EditorCoreObservation::SetNativeText(*editor, before, raw);
+    const auto encoded = ::CharacterToHex(editor->RangeUtf8(1, 3));
+    const auto expected = "a" + encoded + "b";
+    for (const int edge : {1, 3}) {
+        for (const bool split : {false, true}) {
+            EditorCoreObservation::SetNativeText(*editor, before, raw);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            editor->Send(SetSel, 2, edge);
+            if (split) editor->Send(AddSelection, 2, edge == 1 ? 3 : 1);
+            editor->Send(CustomCaseMapping, CustomCaseCommand::CharacterToHex);
+            Require(TestEditor::Text(editor) == expected && editor->RawNativeBytes()->empty() &&
+                        editor->Send(GetSelections) == 1 && editor->SelectionUtf8() == encoded,
+                    "Character to Hex encodes both bytes of the native character exactly once");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                    "one Undo restores the native pair after encoding a partial selection");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected && editor->RawNativeBytes()->empty(),
+                    "Redo encodes the same complete pair");
+        }
+    }
+}
 void SavedBytes(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("character-hex");
@@ -328,6 +362,7 @@ public:
                 SelectionAndHistory(frame);
                 NativeCommands(frame);
                 SavedBytes(frame);
+                EncodePartialNativeCharacters(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
