@@ -2141,8 +2141,11 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
             const auto pos = modification.position;
             const auto line = pdoc->SciLineFromPosition(pos);
             if (NativeByteRuns::Intersects(*RawNativeBytes(), pdoc->LineStart(line), pos)) {
-                // A temporary pair spanning the gap will split again on insertion.
-                const auto column = NativeColumn(Message::GetColumn, pos, line) + IsNativeTrailByte(pos);
+                // Removing the selection can temporarily join the bytes on
+                // either side. Each byte of the incomplete prefix occupies
+                // one column again once the spaces separate them.
+                const auto prefix = pos - window_.NativeCharacterBoundary(pos, -1);
+                const auto column = NativeColumn(Message::GetColumn, pos, line) + prefix;
                 const auto count = pdoc->tabInChars - column % pdoc->tabInChars;
                 if (count != modification.length) pdoc->ChangeInsertion(std::string(count, ' ').data(), count);
             }

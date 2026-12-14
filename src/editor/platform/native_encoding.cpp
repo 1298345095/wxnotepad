@@ -186,10 +186,14 @@ size_t NativeUtf16Units(std::string_view bytes, unsigned page) {
         if (units > 0) return static_cast<size_t>(units);
     }
 #endif
-    if (!dbcs) return bytes.size();
+    if (!dbcs && page != Gb18030CodePage) return bytes.size();
     size_t units = 0;
     while (!bytes.empty()) {
-        bytes.remove_prefix(StartsWithDbcsPair(bytes, page) ? 2 : 1);
+        const int width = std::max(1, NativeLegacyCharacterWidth(bytes, page));
+        // Only four-byte GB18030 sequences can map to a surrogate pair.
+        if (width == 4 && NativeDefaultEncodingCharacter(bytes, page) >= Scintilla::Internal::SUPPLEMENTAL_PLANE_FIRST)
+            ++units;
+        bytes.remove_prefix(width);
         ++units;
     }
     return units;

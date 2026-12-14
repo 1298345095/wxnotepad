@@ -607,6 +607,20 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
                     editor->Send(GetSelectionNCaret, 1) == (reverse ? 5 : 12),
                 "rectangular BackTab stops after each pair in either direction");
     }
+    editor->Send(SetSavePoint);
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gb18030, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open a GB18030 document for tab stops");
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    const std::string four = "\x94\x39\xfc\x36";
+    for (intptr_t split = 1; split <= 3; ++split) {
+        const auto before = four.substr(0, split) + "!" + four.substr(split);
+        reset(before, {{0, split}, {split + 1, 5}}, split, split + 1);
+        editor->Send(Tab);
+        History(editor, four.substr(0, split) + std::string(4 - split, ' ') + four.substr(split), before);
+    }
 }
 class IndentationApp final : public wxApp {
 public:
