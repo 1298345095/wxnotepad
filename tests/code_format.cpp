@@ -514,7 +514,8 @@ public:
                 }
                 for (const auto& [property, left, right] :
                      {std::tuple{"border", "1px", "solid"}, std::tuple{"margin", "10px", "-2px"},
-                      std::tuple{"font-family", "Open", "Sans"}, std::tuple{"padding", "0", "12px"}}) {
+                      std::tuple{"font-family", "Open", "Sans"}, std::tuple{"padding", "0", "12px"},
+                      std::tuple{"font-family", "Open-", "Sans"}, std::tuple{"font-family", "Open", "\\Sans"}}) {
                     const auto input = std::string("a { ") + property + ": " + left + "   " + right + "; }";
                     CheckCssSpacing(frame, input, [=](const std::string& text) {
                         return text.contains(std::string(left) + " " + right) ||
@@ -625,6 +626,8 @@ public:
                          std::pair{"a { margin:10px/**/-2px; }", "margin:10px -2px"},
                          std::pair{"a { padding:0/**/12px; }", "padding:0 12px"},
                          std::pair{"a { margin:0/**/.5em; }", "margin:0 .5em"},
+                         std::pair{"a { font-family:Open-/**/Sans; }", "Open- Sans"},
+                         std::pair{"a { font-family:Open/**/\\Sans; }", "Open \\Sans"},
                          std::pair{"@media screen and/**/(width:40em) { a { color:red; } }", "and ("},
                          std::pair{"@supports not/**/(display:grid) { a { color:red; } }", "not ("},
                          std::pair{"@container card/**/(width:40em) { a { color:red; } }", "card ("},
