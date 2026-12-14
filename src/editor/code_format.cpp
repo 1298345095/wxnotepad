@@ -753,7 +753,9 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     };
     int chPrev = first ? text[first - 1] : 0;
     int stylePrev = static_cast<uint8_t>(styledText[first]);
-    int tokenStyle = SCE_JS_DEFAULT;
+    // Retained comment fragments still separate selectors and values.
+    // Let KeepCssSpace see the comment on either side of the editable span.
+    int tokenStyle = first ? edges.beforeStyle : SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
         if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
         const auto previous = index ? chPrev : edges.before;
@@ -813,7 +815,10 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         stylePrev = style;
     }
     if (limit < textLength) {
-        if (!pendingBreak.empty()) emitBreak();
+        if (!pendingBreak.empty())
+            emitBreak();
+        else if (needsCssSpace(text[limit], edges.afterStyle))
+            styledText[index++] = ' ';
         copied.Copy(limit, index, textLength - limit);
         index += text.copy(styledText + index, textLength - limit, limit);
     } else if (edges.after >= 0 && !pendingBreak.empty()) {
