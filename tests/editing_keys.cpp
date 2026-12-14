@@ -186,6 +186,48 @@ void ApplicationAccelerators(EditorFrame* frame) {
 }
 void PasteAtColumnCarets(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            Reset(editor, "中\n中", 0);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 7);
+            editor->Send(Copy);
+        }
+        editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+        for (const bool literal : {true, false}) {
+            editor->Send(SetUseTabs, literal);
+            const auto before = literal ? "   \n\t!" : "   \n    !";
+            Reset(editor, before, 3);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+            if (direct)
+                editor->Send(ReplaceRectangular, 7, reinterpret_cast<intptr_t>("中\n中"));
+            else
+                editor->Send(Paste);
+            const auto check = [&] {
+                const int start = literal ? 1 : 4;
+                Require(Text(editor) == (literal ? "\t中\n\t中!" : "    中\n    中!"),
+                        "rectangle paste starts at the requested virtual column");
+                Require(editor->Send(GetCurrentPos) == start && editor->Send(GetAnchor) == start &&
+                            !editor->Send(GetSelectionNCaretVirtualSpace, 0),
+                        "the top left caret follows the realized padding and stays outside UTF-8");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == 1,
+                    "Undo restores the virtual start of the pasted column");
+            editor->Send(Redo);
+            check();
+        }
+        editor->Send(SetVirtualSpaceOptions, options);
+    }
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
     for (const bool reverse : {false, true}) {
         for (const bool direct : {false, true}) {
             if (!direct) {
