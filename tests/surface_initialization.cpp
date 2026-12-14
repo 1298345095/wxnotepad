@@ -846,6 +846,58 @@ void CheckVirtualDrop(EditorFrame* frame) {
     }
 }
 
+void CheckIndentedDrop(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    constexpr intptr_t indent = 3;
+    constexpr intptr_t tabWidth = 4;
+    constexpr intptr_t bufferLength = 2047;
+    const auto bytes =
+        CompletionAllocationFault::ByteVectorAllocationSize(std::string(bufferLength, ' ').capacity() + 1);
+    for (const bool tabs : {false, true}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "   \nabc", 4, 6);
+        editor.Send(SetTabWidth, tabWidth);
+        editor.Send(SetUseTabs, tabs);
+        editor.Send(SetStatus, Ok);
+        const auto virtualSpace = bufferLength * (tabs ? tabWidth : 1) - indent;
+        bool rejected;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            rejected = !EditorCoreObservation::MoveSelection(editor, indent, virtualSpace) && failure.Injected();
+        }
+        Require(rejected && editor.Send(GetStatus) == BadAlloc && TestEditor::Text(&editor) == "   \nabc" &&
+                    !editor.Send(CanUndo) && !editor.Send(GetModify) && editor.Send(GetAnchor) == 4 &&
+                    editor.Send(GetCurrentPos) == 6,
+                "failed indentation allocation must retain dragged text");
+        editor.Send(SetStatus, Ok);
+        Require(EditorCoreObservation::MoveSelection(editor, indent, 3), "retry the indented drop");
+        const auto check = [&] {
+            const auto anchor = tabs ? 3 : 6;
+            Require(TestEditor::Text(&editor) == (tabs ? "\t  ab\nc" : "      ab\nc") &&
+                        editor.Send(GetAnchor) == anchor && editor.Send(GetCurrentPos) == anchor + 2,
+                    "a virtual move rewrites indentation with the configured tab stops");
+        };
+        check();
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "   \nabc" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "one Undo restores indentation and dragged text");
+        editor.Send(Redo);
+        check();
+    }
+    EditorControl editor(frame);
+    editor.Send(SetTabWidth, tabWidth);
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    TestEditor::ResetStream(&editor, "xx  \nlast", 0, 2);
+    Require(EditorCoreObservation::MoveSelection(editor, 4, 3) && TestEditor::Text(&editor) == "\t xx\nlast" &&
+                editor.Send(GetAnchor) == 2 && editor.Send(GetCurrentPos) == 4,
+            "moving the last nonblank text leaves indentation to normalize");
+    TestEditor::ResetStream(&editor, "Axx\n  \nlast", 1, 4);
+    Require(EditorCoreObservation::MoveSelection(editor, 6, 3) && TestEditor::Text(&editor) == "A     xx\n\nlast" &&
+                editor.Send(GetAnchor) == 6 && editor.Send(GetCurrentPos) == 9,
+            "joining a nonblank prefix retains existing spaces at the destination");
+}
+
 void CheckLineCutAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -1037,6 +1089,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckPasteAllocation(frame);
     CheckMoveAllocation(frame);
     CheckVirtualDrop(frame);
+    CheckIndentedDrop(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);

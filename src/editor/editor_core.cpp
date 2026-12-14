@@ -2442,18 +2442,36 @@ bool EditorControl::Core::DragSourceUnchanged() const {
 }
 
 namespace {
-// Match Editor::RealizeVirtualSpace before deleting the source. The core
-// still handles rows where SetLineIndentation must rewrite existing whitespace.
-std::string DropPadding(const core::Document& doc, TextDropPosition target) {
-    const auto line = doc.SciLineFromPosition(target.offset);
-    const bool empty = target.offset == doc.LineStart(line);
-    if (!empty && target.offset == doc.GetLineIndentPosition(line)) return {};
-    std::string padding;
-    if (empty && doc.useTabs) {
-        padding.assign(target.virtualSpace / doc.tabInChars, '\t');
-        target.virtualSpace %= doc.tabInChars;
+struct DropPadding {
+    std::string bytes;
+    Sci::Position previousIndent = 0;
+};
+
+// Match Editor::RealizeVirtualSpace and Document::SetLineIndentation before
+// deleting the source. A move within the same row can change its indentation.
+DropPadding PrepareDropPadding(const core::Document& doc, TextDropPosition target, Sci::Position sourceStart,
+                               Sci::Position sourceEnd) {
+    auto start = doc.LineStartPosition(target.offset);
+    const bool joinsSource = sourceEnd >= start && sourceEnd < target.offset;
+    if (joinsSource) start = doc.LineStartPosition(sourceStart);
+    DropPadding padding;
+    Sci::Position indent = 0;
+    for (auto pos = start; pos < target.offset; ++pos) {
+        if (joinsSource && pos == sourceStart) pos = sourceEnd;
+        const auto ch = doc.CharAt(pos);
+        if (ch != ' ' && ch != '\t') {
+            // A nonblank line receives only the additional spaces.
+            return {std::string(target.virtualSpace, ' ')};
+        }
+        indent = ch == '\t' ? (indent / doc.tabInChars + 1) * doc.tabInChars : indent + 1;
+        ++padding.previousIndent;
     }
-    padding.append(target.virtualSpace, ' ');
+    indent += target.virtualSpace;
+    if (doc.useTabs) {
+        padding.bytes.assign(indent / doc.tabInChars, '\t');
+        indent %= doc.tabInChars;
+    }
+    padding.bytes.append(indent, ' ');
     return padding;
 }
 } // namespace
@@ -2463,23 +2481,34 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
     bool accepted = false;
     return RunNativeOperation([&] {
                if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
-               std::string padding;
+               DropPadding padding;
                wxON_BLOCK_EXIT_SET(movePadding_, movePadding_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
                if (move && inDragDrop == DragDrop::dragging) {
                    if (target.virtualSpace > 0 && !PositionInSelection(target.offset))
-                       padding = DropPadding(*pdoc, target);
-                   movePadding_ = &padding;
+                       padding =
+                           PrepareDropPadding(*pdoc, target, SelectionStart().Position(), SelectionEnd().Position());
+                   movePadding_ = &padding.bytes;
                }
                // DropAt selects the inserted bytes. Keep both endpoints outside
                // newly joined CRLF and native pairs before recording Redo.
                const core::UndoGroup group(pdoc);
-               DropAt(core::SelectionPosition(target.offset, padding.empty() ? target.virtualSpace : 0), text, move,
-                      false);
+               DropAt(core::SelectionPosition(target.offset, padding.bytes.empty() ? target.virtualSpace : 0), text,
+                      move, false);
                if (window_.DocumentRevision() != target.revision) {
-                   if (!padding.empty()) {
+                   if (!padding.bytes.empty()) {
+                       // Only discard the old indentation after the drop succeeds,
+                       // and only if it is still the same whitespace-only prefix.
+                       if (padding.previousIndent) {
+                           const auto inserted = sel.RangeMain().anchor.Position();
+                           const auto line = pdoc->SciLineFromPosition(inserted);
+                           const auto start = pdoc->LineStart(line);
+                           if (inserted - start == padding.previousIndent &&
+                               pdoc->GetLineIndentPosition(line) >= inserted)
+                               pdoc->DeleteChars(start, padding.previousIndent);
+                       }
                        auto anchor = sel.RangeMain().anchor;
-                       anchor.Add(static_cast<Sci::Position>(padding.size()));
+                       anchor.Add(static_cast<Sci::Position>(padding.bytes.size()));
                        SetSelection(sel.RangeMain().caret, anchor);
                    }
                    RepairJoinedCharacters(window_);
