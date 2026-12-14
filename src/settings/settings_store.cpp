@@ -1,6 +1,7 @@
 #include "settings/settings_store.h"
 #include "editor/date_time.h"
 #include "document/document_file.h"
+#include "document/encoding/wx_conversion.h"
 #include "settings/document_options_io.h"
 #include "settings/indentation_io.h"
 #include "settings/ini_update.h"
@@ -11,7 +12,6 @@
 #include <utility>
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
-#include <wx/ffile.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/log.h>
@@ -84,12 +84,14 @@ wxString ConfigurationPath() {
         const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
         if (wxFileExists(source)) wxCopyFile(source, path, false);
     }
-    if (!wxFileExists(path) || wxFileName(path).GetSize() < 2) {
-        const bool newConfiguration = !wxFileExists(path);
-        wxFFile output(path, "wb");
-        if (output.IsOpened()) {
-            const auto initial = newConfiguration ? "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n" : "[Notepad4]\r\n";
-            output.Write(wxString(wxUniChar(0xFEFF)) + initial, wxMBConvUTF16LE());
+    // Keep FindIniFile's short-file rule, but publish the complete header
+    // without truncating a hard link or overwriting a concurrent edit.
+    if (const auto version = DocumentFiles::ReadVersion(path); version && version->size < sizeof(char16_t)) {
+        const auto initial =
+            version->exists ? L"\uFEFF[Notepad4]\r\n" : L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n";
+        if (const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), initial)) {
+            using enum DocumentFiles::SaveDisposition;
+            DocumentFiles::SaveTransaction().Commit(path, *bytes, version->exists ? Replace : CreateNew, version);
         }
     }
     return path;
