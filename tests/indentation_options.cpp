@@ -161,6 +161,51 @@ void MixedEndingIndent(EditorControl* editor) {
     History(editor, "A\r\n\nB", "A\r  \nB");
     Require(editor->Send(GetSelections) == 3, "rectangle unindent retains the intermediate blank row");
 }
+void RectangleTab(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(8, 2);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetTabIndents, 1);
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {Tab, BackTab}) {
+            Reset(editor, "   A\n\tB\n   C", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 11 : 3);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 11);
+            if (command == Tab) {
+                editor->Send(SetReadOnly, 1);
+                editor->Send(Tab);
+                editor->Send(SetReadOnly, 0);
+                Require(editor->Send(SelectionIsRectangle) &&
+                            editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 11) && !editor->Send(CanUndo),
+                        "read-only Tab keeps the original rectangle");
+            }
+            editor->Send(command);
+            const auto check = [&] {
+                const auto middle = editor->Send(GetLineIndentPosition, 1);
+                const auto expected = command == Tab ? "    A\n          B\n    C" : " A\n      B\n C";
+                Require(NativeSearch::Text(editor) == expected, "each row uses its own indentation step");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionNCaret, 1) == middle,
+                        "the middle column caret follows its own indent across a wide tab");
+            };
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "   A\n\tB\n   C" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 11),
+                    "Undo restores the rectangle and original tab");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    Reset(editor, "a1\nb2\nc3", 0, 0);
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 8);
+    editor->Send(Tab);
+    History(editor, "a       \nb       \nc       ", "a1\nb2\nc3");
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 17,
+            "aligned replacement keeps thin column carets after Redo");
+}
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     TestFiles::WriteBytes(path, "seed");
@@ -419,6 +464,7 @@ public:
                 CurrentLineIndent(editor);
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
+                RectangleTab(editor);
                 NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

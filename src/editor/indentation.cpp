@@ -148,7 +148,7 @@ int EditorControl::Core::ApplyIndent(Message message) {
         }
     }
     if (widened) FixSelectionBoundaries(window_);
-    if (message == Message::BackTab && NativeBackTab()) return 0;
+    if (message == Message::BackTab) return TabAtCarets(message);
     return ScintillaBase::KeyCommand(message);
 }
 

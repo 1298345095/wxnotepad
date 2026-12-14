@@ -110,7 +110,7 @@ private:
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     bool MoveNativeCharacter(Scintilla::Message message);
-    bool NativeBackTab();
+    int TabAtCarets(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
     void AlignNativeStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);

@@ -208,10 +208,10 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     return true;
 }
 
-bool EditorControl::Core::NativeBackTab() {
-    if (!window_.nativeBufferCodePage_ || *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 ||
-        RawNativeBytes()->empty())
-        return false;
+int EditorControl::Core::TabAtCarets(Message message) {
+    const bool back = message == Message::BackTab;
+    const bool nativeStops = back && window_.nativeBufferCodePage_ &&
+                             *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !RawNativeBytes()->empty();
     // Editor::Indent dedents blocks and leading whitespace but only moves
     // inline carets. Keep their target columns as earlier rows may shrink.
     struct Stop {
@@ -220,7 +220,7 @@ bool EditorControl::Core::NativeBackTab() {
         intptr_t column;
     };
     std::vector<Stop> stops;
-    for (size_t i = 0; i < sel.Count(); ++i) {
+    for (size_t i = 0; nativeStops && i < sel.Count(); ++i) {
         const auto& range = sel.Range(i);
         const auto pos = range.caret.Position();
         const auto line = pdoc->SciLineFromPosition(pos);
@@ -231,23 +231,29 @@ bool EditorControl::Core::NativeBackTab() {
         const auto column = NativeColumn(Message::GetColumn, pos, line);
         if (column > 0) stops.push_back({i, line, (column - 1) / pdoc->tabInChars * pdoc->tabInChars});
     }
-    if (stops.empty()) return false;
+    if (stops.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
+    if (!back && pdoc->IsReadOnly()) {
+        pdoc->CheckReadOnly();
+        return 0;
+    }
     const CommandUndoGroup group(*this);
     InvalidateWholeSelection();
     {
-        // Keep the individual rows until the native stops are known.
+        // A wide tab can leave the middle row at a different column.
+        // Keep each actual caret until we know if one column still fits.
         auto& mode = sel.selType;
         wxON_BLOCK_EXIT_SET(mode, mode);
         if (sel.IsRectangular()) mode = core::Selection::SelTypes::stream;
-        ScintillaBase::KeyCommand(Message::BackTab);
+        ScintillaBase::KeyCommand(message);
         for (const auto& stop : stops)
             sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, stop.column));
     }
     if (sel.IsRectangular()) SyncColumnCarets();
     InvalidateWholeSelection();
-    if (caretSticky != Scintilla::CaretSticky::On) SetLastXChosen();
+    if (caretSticky == Scintilla::CaretSticky::Off || (back && caretSticky == Scintilla::CaretSticky::WhiteSpace))
+        SetLastXChosen();
     EnsureCaretVisible();
-    return true;
+    return 0;
 }
 
 // Editor::LinesSplit at Notepad4 89b8b36, with break positions adjusted
