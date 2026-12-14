@@ -182,16 +182,23 @@ void RtfEscaping(EditorControl& editor) {
     // Second bytes of 表, 府 and 扶 are respectively a backslash,
     // opening brace and closing brace in Shift-JIS.
     constexpr unsigned shiftJis = 932;
-    for (const auto& [input, expected] : {
-             std::pair{"A表B", "A表B"},
-             std::pair{"A府扶B", "A府扶B"},
-             std::pair{"A日\tB", "A日  B"},
-             std::pair{"A表\tB", "A表  B"},
+    constexpr unsigned gb18030 = 54936;
+    struct Sample {
+        unsigned page;
+        const char* input;
+        const char* expected;
+    };
+    for (const auto& [page, input, expected] : {
+             Sample{shiftJis, "A表B", "A表B"},
+             Sample{shiftJis, "A府扶B", "A府扶B"},
+             Sample{shiftJis, "A日\tB", "A日  B"},
+             Sample{shiftJis, "A表\tB", "A表  B"},
+             Sample{gb18030, "A乗\tB😀\tC", "A乗  B😀  C"},
          }) {
         TestEditor::ResetStream(&editor, input);
         editor.Send(SelectAll);
-        const auto rtf = RichText(editor, shiftJis);
-        Require(rtf.contains(R"(\ansicpg932)"), "RTF names the document code page");
+        const auto rtf = RichText(editor, page);
+        Require(rtf.contains("\\ansicpg" + std::to_string(page)), "RTF names the document code page");
         wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
                         wxTE_MULTILINE | wxTE_RICH2);
         PasteRtf(rich);

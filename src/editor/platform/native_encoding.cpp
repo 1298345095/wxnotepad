@@ -113,6 +113,16 @@ bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
            Scintilla::Internal::DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[1]));
 }
 
+int NativeLegacyCharacterWidth(std::string_view bytes, unsigned page) {
+    if (bytes.empty()) return 0;
+    if (page == gb18030) {
+        if (Gb18030DigitPair(bytes)) return Gb18030DigitPair(bytes.substr(2)) ? 4 : 0;
+        page = Scintilla::Internal::cp936;
+    }
+    if (!IsDbcsLeadByte(static_cast<unsigned char>(bytes.front()), page)) return 1;
+    return StartsWithDbcsPair(bytes, page) ? 2 : 0;
+}
+
 std::string NativeDefaultEncodingBytes(std::string_view text) {
     return NativeBytesFromRanges(text, 0, {});
 }
@@ -192,9 +202,7 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]]
     if (first <= 0x7f) return first;
 #ifdef __WXMSW__
     if (page != CP_UTF8) {
-        // GB18030 extends the pinned DBCS width rule with four-byte characters.
-        int width = StartsNativeBytePair(bytes, page) ? 2 : 1;
-        if (page == gb18030 && Gb18030DigitPair(bytes)) width = Gb18030DigitPair(bytes.substr(2)) ? 4 : 1;
+        const int width = std::max(1, NativeLegacyCharacterWidth(bytes, page));
         wchar_t wide[2]{};
         MultiByteToWideChar(page, 0, bytes.data(), width, wide, 2);
         if (wide[0] >= 0xd800 && wide[0] <= 0xdbff && wide[1] >= 0xdc00 && wide[1] <= 0xdfff)

@@ -355,13 +355,18 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
         } else if (character == '\0') {
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
-        } else if (!unicode && IsDbcsLeadByte(static_cast<unsigned char>(character), codePage)) {
-            if (StartsWithDbcsPair(text.substr(offset), codePage)) {
-                AppendAnsiPair(output, text.substr(offset));
-                ++offset;
-            } else {
+        } else if (!unicode && static_cast<unsigned char>(character) >= 0x80) {
+            const auto bytes = text.substr(offset);
+            const auto width = NativeLegacyCharacterWidth(bytes, codePage);
+            if (!width) {
                 // Otherwise a dangling lead can consume the next RTF control.
                 AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+            } else {
+                if (width == 2)
+                    AppendAnsiPair(output, bytes);
+                else
+                    output += bytes.substr(0, width);
+                offset += width - 1;
             }
         } else if (unicode && static_cast<unsigned char>(character) >= 0x80) {
             // Decode only the selected bytes. A partial or malformed scalar
