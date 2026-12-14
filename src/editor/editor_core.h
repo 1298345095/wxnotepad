@@ -105,7 +105,7 @@ private:
     void ConvertLineEndings(uintptr_t mode);
     void SyncColumnCarets();
     bool TransposeAcrossMixedEndings();
-    bool PrepareLineReverse();
+    void ReverseSelectedLines();
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);

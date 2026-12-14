@@ -239,6 +239,40 @@ void WholeLineSelection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    struct Reversal {
+        const char* before;
+        intptr_t last;
+        const char* after;
+    };
+    for (const bool backwards : {false, true}) {
+        for (const auto& [before, last, after] :
+             {Reversal{"p\nA\nB\n\nq", 3, "p\n\nB\nA\nq"}, Reversal{"p\nA\nB\n", 3, "p\n\nB\nA"},
+              Reversal{"p\rA\nB\n", 3, "p\r\r\nB\nA"}, Reversal{"p\nA\nB\nC\nq", 3, "p\nC\nB\nA\nq"},
+              Reversal{"p\nA\nB\nC\n", 4, "p\n\nC\nB\nA"}, Reversal{"p\n\nB\nC\n", 4, "p\n\nC\nB\n"}}) {
+            TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+            const auto bottom = editor->Send(PositionFromLine, last);
+            editor->Send(SetSel, backwards ? bottom : 2, backwards ? 2 : bottom);
+            editor->Send(SetSelectionMode, lines);
+            const auto anchor = editor->Send(GetAnchor);
+            const auto caret = editor->Send(GetCurrentPos);
+            editor->Send(LineReverse);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after, "reverse includes the explicitly selected last row");
+                const auto end = editor->Send(GetLineEndPosition, last);
+                Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == (backwards ? end : 2) &&
+                            editor->Send(GetCurrentPos) == (backwards ? 2 : end),
+                        "reversing whole lines keeps the direction and excludes the following row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == anchor &&
+                        editor->Send(GetCurrentPos) == caret,
+                    "one Undo restores the whole-line selection before reversal");
+            editor->Send(Redo);
+            check();
+        }
+    }
     for (const bool upwards : {true, false}) {
         for (const bool blank : {false, true}) {
             const auto before = blank ? "A\nBB\n\nD\nE" : "A\nBB\nCC\nD\nE";
