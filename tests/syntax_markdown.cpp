@@ -286,6 +286,23 @@ void OriginalOracle(EditorFrame* frame) {
 void LinkTargets(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    const auto checkDelimiters = [&] {
+        const auto check = [&](const std::string& link, const std::string& name) {
+            const auto text = link + "\n\n<a id='" + name + "'>";
+            const auto caret = static_cast<intptr_t>(link.find("two"));
+            TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+            editor->Send(Colourise, 0, -1);
+            Require(frame->OpenSelection(), "open the Markdown fragment under the caret");
+            TestEditor::RequireSelection(editor, static_cast<intptr_t>(text.find("id=")),
+                                         static_cast<intptr_t>(text.size() - 1),
+                                         "parentheses inside angle brackets or titles do not delimit the link");
+        };
+        check("[jump](<#part);two>)", "part);two");
+        check("[jump](<#part(;two>)", "part(;two");
+        check("[jump](#part;two \"chapter (\")", "part;two");
+        check("[jump](#part;two 'chapter (')", "part;two");
+        check("[jump](#part;two (chapter (1)))", "part;two");
+    };
     const std::string source = "[jump](#target)\n\n<a id='target'>\n";
     const auto start = static_cast<intptr_t>(source.find("id="));
     for (const auto& dialect : dialects) {
@@ -298,8 +315,10 @@ void LinkTargets(EditorFrame* frame) {
         for (const auto style : {SCE_MARKDOWN_PAREN_LINK, SCE_MARKDOWN_ANGLE_LINK, SCE_MARKDOWN_PLAIN_LINK})
             Require(editor->Send(StyleGetHotSpot, style), "Markdown destinations inherit the global link hotspot");
         Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_LINK_TEXT), "the displayed label is not a destination");
+        checkDelimiters();
         Choose(frame, "Plain Text");
         Require(!editor->Send(StyleGetHotSpot, SCE_MARKDOWN_PAREN_LINK), "leaving Markdown clears link hotspots");
+        checkDelimiters();
     }
 }
 class MarkdownApp final : public wxApp {
