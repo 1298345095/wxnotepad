@@ -107,6 +107,7 @@ private:
     bool DeletionMayJoinLines(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     bool MoveNativeCharacter(Scintilla::Message message);
+    bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
     bool IsNativeWordRange(intptr_t start, intptr_t end);

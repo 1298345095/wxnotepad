@@ -61,6 +61,30 @@ void Status(EditorFrame* frame, const wxString& expected) {
     Require(actual == expected, "status must describe the active logical caret");
 }
 void PressRight(EditorControl* editor, bool shift = false);
+void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
+    using enum Scintilla::Message;
+    bool passed = true;
+    for (const bool right : {true, false}) {
+        const auto from = right ? start : end;
+        const auto to = right ? end : start;
+        editor->Send(SetSel, from, from);
+        editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
+        if (!editor->Send(SelectionIsRectangle) || editor->Send(GetRectangularSelectionAnchor) != from ||
+            editor->Send(GetRectangularSelectionCaret) != to || editor->Send(GetSelectionNAnchor, 0) != from ||
+            editor->Send(GetSelectionNCaret, 0) != to) {
+            std::println(stderr, "Native rectangle {}..{} got corners {}..{} and range {}..{}", from, to,
+                         editor->Send(GetRectangularSelectionAnchor), editor->Send(GetRectangularSelectionCaret),
+                         editor->Send(GetSelectionNAnchor, 0), editor->Send(GetSelectionNCaret, 0));
+            passed = false;
+        }
+        editor->Send(right ? CharLeftRectExtend : CharRightRectExtend);
+        Require(editor->Send(GetSelectionEmpty) && editor->Send(GetRectangularSelectionCaret) == from &&
+                    editor->Send(GetSelectionNCaret, 0) == from,
+                "reversing a native rectangle step returns to its initial byte boundary");
+    }
+    editor->Send(SetSel, start, start);
+    Require(passed, "rectangle extension selects one complete native character");
+}
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -114,6 +138,7 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetSel, 5, 5);
     editor->Send(CharLeftExtend);
     TestEditor::RequireSelection(editor, 5, 3, "Shift+Left selects the entire GBK character in reverse");
+    NativeRectangleSteps(editor, 3, 5);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("\xe4\xb8\xadZ\r\n中", {{0, 6}});
     Require(editor->Send(PositionAfter, 0) == 2 && editor->Send(PositionBefore, 4) == 2 &&
@@ -127,6 +152,9 @@ void NativeColumns(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, 2, 2, "Right steps to the boundary between adjacent native pairs");
     editor->Send(CharLeft);
     TestEditor::RequireSelection(editor, 0, 0, "Left returns to the first pair");
+    NativeRectangleSteps(editor, 0, 2);
+    NativeRectangleSteps(editor, 2, 4);
+    editor->Send(SetSel, 0, 0);
     const auto multiple = editor->Send(GetMultipleSelection);
     editor->Send(SetMultipleSelection, 1);
     editor->Send(AddSelection, 6, 6);
@@ -194,6 +222,8 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetSel, 2, 2);
     editor->Send(CharLeft);
     TestEditor::RequireSelection(editor, 1, 1, "Left advances one marked CP1252 byte");
+    NativeRectangleSteps(editor, 0, 1);
+    NativeRectangleSteps(editor, 1, 2);
     Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
     editor->Send(SetSel, 0, 2);
     Status(frame, "Ln 1, Col 3 | Sel 2");
