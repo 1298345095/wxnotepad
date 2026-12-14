@@ -186,7 +186,10 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
             !RangeContainsProtected(next, caret.Position()))
             caret = core::SelectionPosition(next);
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
-        if (extend) sel.TrimOtherSelections(index, range);
+        if (extend) {
+            AlignNativeRange(range);
+            sel.TrimOtherSelections(index, range);
+        }
     }
     sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
