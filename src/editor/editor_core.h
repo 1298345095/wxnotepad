@@ -160,8 +160,8 @@ private:
         intptr_t first;
         intptr_t last;
     } pairChain_{};
-    enum class LineBreakInsertion { None, NewLine, DuplicateLine };
-    LineBreakInsertion lineBreakInsertion_ = LineBreakInsertion::None;
+    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
+    KeyInsertion keyInsertion_ = KeyInsertion::None;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
