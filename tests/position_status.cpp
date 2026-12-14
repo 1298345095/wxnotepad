@@ -202,22 +202,20 @@ void NativeInsertionCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string before = "a\x81]b";
     const NativeByteRanges raw{{1, 3}};
-    for (const auto command : {ReplaceSel, ReplaceRectangular, Paste}) {
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const auto insert = [&](const auto& edit, std::string_view after, int pos) {
         editor->Send(TargetWholeDocument);
         editor->ReplaceTargetWithNativeBytes(before, raw);
         editor->Send(EmptyUndoBuffer);
         editor->Send(SetSavePoint);
         editor->Send(SetSel, 2, 2);
-        if (command == Paste) {
-            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
-            editor->Send(Paste);
-        } else {
-            editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
-        }
+        edit();
         const auto check = [&] {
-            Require(TestEditor::Text(editor) == "a\x81]Xb" && *editor->RawNativeBytes() == raw,
+            Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == raw,
                     "a stream insertion point inside GBK moves past the pair before editing");
-            const auto pos = command == ReplaceRectangular ? 3 : 4;
             TestEditor::RequireSelection(editor, pos, pos, "insertion leaves a complete character boundary");
         };
         check();
@@ -226,7 +224,24 @@ void NativeInsertionCarets(EditorControl* editor) {
                 "one Undo restores both bytes of the original GBK character");
         editor->Send(Redo);
         check();
-    }
+    };
+    constexpr auto withX = "a\x81]Xb";
+    insert([&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X")); }, withX, 4);
+    insert([&] { editor->Send(ReplaceRectangular, 1, reinterpret_cast<intptr_t>("X")); }, withX, 3);
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    insert([&] { editor->Send(Paste); }, withX, 4);
+    insert([&] { editor->Send(Tab); }, "a\x81]\tb", 4);
+    insert([&] { editor->Send(NewLine); }, "a\x81]\nb", 4);
+    insert(
+        [&] {
+            wxKeyEvent character(wxEVT_CHAR);
+            character.m_keyCode = character.m_uniChar = 'X';
+            character.SetEventObject(editor);
+            editor->GetEventHandler()->ProcessEvent(character);
+        },
+        withX, 4);
+    editor->Send(SetEOLMode, eol);
+    editor->Send(SetUseTabs, tabs);
 }
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;

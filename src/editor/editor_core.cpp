@@ -946,6 +946,9 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 }
 
 void EditorControl::Core::Character(std::string_view text) {
+    // Overtype deliberately replaces the pair containing the caret.
+    if (!inOverstrike && !pdoc->IsReadOnly() && !nativeBytes_.Snapshot()->empty() && sel.Empty())
+        AlignNativeStreamRanges(false);
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
@@ -1181,6 +1184,8 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    if ((message == Tab || message == NewLine) && !ac.Active() && !pdoc->IsReadOnly() && sel.Empty())
+        AlignNativeStreamRanges(false);
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
