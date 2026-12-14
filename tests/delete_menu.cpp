@@ -396,8 +396,9 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
         intptr_t second;
         bool left;
         const char* after;
+        intptr_t remainingSpace = 0;
     };
-    for (const auto& [before, first, second, left, after] :
+    for (const auto& [before, first, second, left, after, unusedSpace] :
          {Fixture{"keep word\n  text", 9, 12, true, "keep \ntext"},
           Fixture{"keep word\r\ntext", 9, 11, true, "keep text"}, Fixture{"one two\n\ntext", 0, 8, false, "two\ntext"},
           Fixture{"keep words", 7, 10, true, "keep "}, Fixture{"words keep", 0, 2, false, "keep"}}) {
@@ -419,6 +420,28 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
             Require(TestEditor::Text(editor) == after, "Redo restores only the requested word deletions");
         }
     }
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto& [before, caret, other, left, after, remainingSpace] :
+         {Fixture{"keep word\n  text", 9, 12, true, "keep \ntext"},
+          Fixture{"one two\n\ntext", 8, 0, false, "two\ntext"}, Fixture{"aa\nBBB\n\ncc", 2, 7, false, "aa  BBB\ncc"},
+          Fixture{"keep word\n\ncc", 10, 9, true, "keep \n\ncc", 1}}) {
+        TestEditor::ResetStream(editor, before, caret, caret);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        editor->Send(AddSelection, other, other);
+        NativeSearch::Command(frame, commands[left ? 2 : 3]);
+        Require(TestEditor::Text(editor) == after, "a virtual caret cannot borrow the other row's deletion command");
+        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == remainingSpace,
+                "Backspace on an empty row retreats by one virtual space");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "Undo restores virtual columns before word deletion");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo keeps text outside both deletion ranges");
+    }
+    editor->Send(SetVirtualSpaceOptions, spaces);
 }
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
