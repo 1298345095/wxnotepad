@@ -70,6 +70,24 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     return true;
 }
 
+bool EditorControl::Core::PrepareLineReverse() {
+    // Editor::LineReverse swaps the contents, leaving separators at their
+    // original rows. An empty incoming row must not join a CR to an LF.
+    const auto& range = sel.RangeMain();
+    if (range.Empty()) return true;
+    const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+    const auto last = pdoc->SciLineFromPosition(range.End().Position() - 1);
+    for (auto destination = last; destination > 0 && destination >= first; --destination) {
+        const auto start = pdoc->LineStart(destination);
+        if (pdoc->CharAt(start - 1) != '\r') continue;
+        const auto end = pdoc->LineEnd(destination);
+        if (pdoc->CharAt(end) != '\n') continue;
+        const auto source = first + (last - destination);
+        if (pdoc->LineStart(source) == pdoc->LineEnd(source) && !pdoc->InsertString(end, "\r")) return false;
+    }
+    return true;
+}
+
 bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
     const auto end = SelectionEnd().Position();
