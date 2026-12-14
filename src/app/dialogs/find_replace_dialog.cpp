@@ -60,7 +60,6 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     wordStart_->SetValue(request.options.wordStart);
     regularExpression_ = new wxCheckBox(this, wxID_ANY, _("Regular &expression"));
     regularExpression_->SetName("Regular expression");
-    regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
     // TRANSLATORS: Select the Boost regular-expression engine; original IDC_FIND_CXXREGEX.
     boostRegex_ = new wxCheckBox(this, wxID_ANY, _("Use Boost Regex"));
     boostRegex_->SetName("Use Boost Regex");
@@ -71,10 +70,9 @@ FindReplaceDialog::FindReplaceDialog(wxWindow* parent, EditorControl& editor, Se
     dotAll_->SetValue(request.options.dotAll);
     transformBackslashes_ = new wxCheckBox(this, wxID_ANY, _("Transform &backslashes"));
     transformBackslashes_->SetName("Transform backslashes");
-    transformBackslashes_->SetValue(request.options.transformBackslashes);
     wildcardSearch_ = new wxCheckBox(this, wxID_ANY, _("&Wildcard search"));
     wildcardSearch_->SetName("Wildcard search");
-    wildcardSearch_->SetValue(request.options.wildcardSearch);
+    RestoreSearchMode();
     wildcardSearch_->SetToolTip(_("* matches zero or more characters; ? matches exactly one character."));
     replacementLabel_ = new wxStaticText(this, wxID_ANY, _("Replace &with:"));
     fields->Add(replacementLabel_, 0, wxBOTTOM, gap);
@@ -374,11 +372,9 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
         matchCase_->SetValue(request.options.matchCase);
         wholeWord_->SetValue(request.options.wholeWord);
         wordStart_->SetValue(request.options.wordStart);
-        regularExpression_->SetValue(request.options.regularExpression && !request.options.wildcardSearch);
+        RestoreSearchMode();
         boostRegex_->SetValue(request.preferBoostRegex);
         dotAll_->SetValue(request.options.dotAll);
-        transformBackslashes_->SetValue(seededTransform_.value_or(request.options.transformBackslashes));
-        wildcardSearch_->SetValue(request.options.wildcardSearch);
         wrapAround_->SetValue(request.wrapAround);
         bookmarkMatchedLines_->SetValue(request.bookmarkMatchedLines);
     }
@@ -409,6 +405,16 @@ void FindReplaceDialog::Present(bool replace, int selectionOptions, bool toggle)
     focus->SelectAll();
 }
 
+void FindReplaceDialog::RestoreSearchMode() {
+    // Old startup searches could save incompatible flags. Keep the original
+    // dialog's wildcard priority and let an active regex handle its own escapes.
+    const auto& options = search_.Request().options;
+    const bool regex = options.regularExpression && !options.wildcardSearch;
+    wildcardSearch_->SetValue(options.wildcardSearch);
+    regularExpression_->SetValue(regex);
+    transformBackslashes_->SetValue(!regex && seededTransform_.value_or(options.transformBackslashes));
+}
+
 bool FindReplaceDialog::SeedQuery(bool firstTime) {
     // Pinned Edit.cpp::CopySelectionAsFindText and Helpers.cpp::AddBackslashW.
     wxString text;
@@ -433,7 +439,7 @@ bool FindReplaceDialog::SeedQuery(bool firstTime) {
         wxTheClipboard->Close();
     }
     if (firstTime && !text.empty()) {
-        const bool regex = search_.Request().options.regularExpression;
+        const bool regex = regularExpression_->GetValue();
         const auto escaped = EscapeFindText(text, {.regexPattern = regex});
         // Seeding a draft must not reinterpret the previous F3/F4 request on Cancel.
         seededTransform_ = escaped.controls && !regex;

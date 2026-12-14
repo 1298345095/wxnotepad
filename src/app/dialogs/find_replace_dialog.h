@@ -89,6 +89,7 @@ private:
     std::optional<bool> seededTransform_;
     std::optional<uint64_t> findAllErrorRevision_;
     std::optional<uint64_t> replacementResultRevision_;
+    void RestoreSearchMode();
     bool SeedQuery(bool firstTime);
     void BindSearchKeys(std::function<void(wxKeyEvent&)> onKey);
     bool HandleSearchKey(const wxKeyEvent& event);
