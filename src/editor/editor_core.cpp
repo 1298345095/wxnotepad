@@ -2456,11 +2456,14 @@ bool EditorControl::Core::DropPreparation::PreparePadding(Core& editor, TextDrop
     const auto sourceStart = editor.SelectionStart().Position();
     const auto sourceEnd = editor.SelectionEnd().Position();
     auto start = doc.LineStartPosition(target.offset);
-    const bool joinsSource = moving && sourceEnd >= start && sourceEnd < target.offset;
+    const bool joinsSource = moving && sourceEnd >= start && sourceEnd <= target.offset;
     if (joinsSource) start = doc.LineStartPosition(sourceStart);
     Sci::Position indent = 0;
     for (auto pos = start; pos < target.offset; ++pos) {
-        if (joinsSource && pos == sourceStart) pos = sourceEnd;
+        if (joinsSource && pos == sourceStart) {
+            pos = sourceEnd;
+            if (pos == target.offset) break;
+        }
         const auto ch = doc.CharAt(pos);
         if (ch != ' ' && ch != '\t') {
             // A nonblank line receives only the additional spaces.
@@ -2505,17 +2508,20 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
                // ClearSelection skips protected ranges, but DropAt would
                // still insert the copy at a deletion-adjusted position.
                if (drop.moving && SelectionContainsProtected()) return;
-               if (target.virtualSpace > 0 && (!internal || !PositionInSelection(target.offset)) &&
-                   !drop.PreparePadding(*this, target))
-                   return;
+               const core::SelectionPosition position(target.offset, target.virtualSpace);
+               if (target.virtualSpace > 0) {
+                   const bool copyAtEdge = !move && (position == SelectionStart() || position == SelectionEnd());
+                   if ((!internal || copyAtEdge || !sel.RangeMain().Contains(position)) &&
+                       !drop.PreparePadding(*this, target))
+                       return;
+               }
                wxON_BLOCK_EXIT_SET(pendingDrop_, pendingDrop_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
                pendingDrop_ = &drop;
                // DropAt selects the inserted bytes. Keep both endpoints outside
                // newly joined CRLF and native pairs before recording Redo.
                const core::UndoGroup group(pdoc);
-               DropAt(core::SelectionPosition(target.offset, drop.padding.empty() ? target.virtualSpace : 0), text,
-                      move, false);
+               DropAt(position, text, move, false);
                if (window_.DocumentRevision() != target.revision) {
                    if (!drop.padding.empty()) {
                        drop.RemovePreviousIndent(*pdoc, sel.RangeMain().anchor.Position());
@@ -2530,13 +2536,16 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
            accepted;
 }
 
-NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
+NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value, core::SelectionPosition& position) {
     const auto first = SelectionStart().Position();
     const auto last = SelectionEnd().Position();
     const auto prepare = [&](NativeTextCopy copy) {
         if (pendingDrop_) {
             if (!pendingDrop_->padding.empty()) {
+                // DropAt needs the full column for self-drop hit testing. Only
+                // consume it once the padding is part of the inserted text.
                 copy.bytes.insert(0, pendingDrop_->padding);
+                position.SetVirtualSpace(0);
                 const auto offset = static_cast<intptr_t>(pendingDrop_->padding.size());
                 for (auto& range : copy.raw) {
                     range.start += offset;

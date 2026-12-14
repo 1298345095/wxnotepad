@@ -617,7 +617,7 @@
  
  	virtual void CopyToClipboard(const SelectionText &selectedText) const = 0;
  	std::string RangeText(Sci::Position start, Sci::Position end) const;
-+	virtual NativeTextCopy PrepareDrop(std::string_view value) = 0;
++	virtual NativeTextCopy PrepareDrop(std::string_view value, SelectionPosition &position) = 0;
 +	virtual NativeTextCopy CopyDocumentRange(Sci::Position start, Sci::Position end) const = 0;
 +	virtual Sci::Position InsertDocumentCopy(Sci::Position position, NativeTextCopy copy) = 0;
 +	virtual Sci::Position DeleteCharacterAt(Sci::Position position, bool backspace) = 0;
@@ -981,11 +981,21 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
-@@ -4744,6 +4817,7 @@
+@@ -4731,7 +4804,8 @@
+ 	if (inDragDrop == DragDrop::dragging)
+ 		dropWentOutside = false;
+ 
+-	const bool positionWasInSelection = PositionInSelection(position.Position());
++	const bool positionWasInSelection = position.VirtualSpace() && sel.Count() == 1
++		? sel.RangeMain().Contains(position) : PositionInSelection(position.Position());
+ 
+ 	const bool positionOnEdgeOfSelection =
+ 		(position == SelectionStart()) || (position == SelectionEnd());
+@@ -4744,6 +4818,7 @@
  
  		const UndoGroup ug(pdoc);
  
-+		auto convertedText = PrepareDrop(value);
++		auto convertedText = PrepareDrop(value, position);
  		SelectionPosition positionAfterDeletion = position;
  		if ((inDragDrop == DragDrop::dragging) && moving) {
  			// Remove dragged out text

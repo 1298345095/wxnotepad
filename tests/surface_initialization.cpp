@@ -951,6 +951,46 @@ void CheckVirtualCopy(EditorFrame* frame) {
             "one Undo restores the original indentation after an external drop");
 }
 
+void CheckDropBeyondSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    bool placed = true;
+    for (const bool move : {false, true}) {
+        EditorControl editor(frame);
+        editor.Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+        editor.Send(SetUseTabs, 0);
+        TestEditor::ResetStream(&editor, "Axx\nlast", 1, 3);
+        const auto expected = move ? "A   xx\nlast" : "Axx   xx\nlast";
+        const auto start = move ? 4 : 6;
+        const bool accepted = EditorCoreObservation::DropSelection(editor, 3, 3, move);
+        if (!accepted || TestEditor::Text(&editor) != expected || editor.Send(GetAnchor) != start ||
+            editor.Send(GetCurrentPos) != start + 2) {
+            std::println(stderr, "Beyond selection move={} accepted={} text=[{}]", move, accepted,
+                         TestEditor::Text(&editor));
+            placed = false;
+            continue;
+        }
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "Axx\nlast" && !editor.Send(CanUndo), "undo virtual drop at line end");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && editor.Send(GetAnchor) == start &&
+                    editor.Send(GetCurrentPos) == start + 2,
+                "redo virtual drop at line end");
+    }
+    Require(placed, "a drop beyond a selected line end is outside the source");
+    EditorControl editor(frame);
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabWidth, 4);
+    TestEditor::ResetStream(&editor, "  xx\nlast", 4, 2);
+    Require(EditorCoreObservation::DropSelection(editor, 4, 3) && TestEditor::Text(&editor) == "\t xx\nlast" &&
+                editor.Send(GetAnchor) == 2 && editor.Send(GetCurrentPos) == 4,
+            "when the source ends at the drop offset, only surviving indentation counts");
+    TestEditor::ResetStream(&editor, "Axx\nlast", 1, 3);
+    editor.Send(SetSelectionNCaretVirtualSpace, 0, 4);
+    Require(EditorCoreObservation::DropSelection(editor, 3, 3) && TestEditor::Text(&editor) == "Axx\nlast" &&
+                !editor.Send(CanUndo) && editor.Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+            "a virtual column still inside the source remains a self-drop");
+}
+
 void CheckProtectedDrop(EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -1178,6 +1218,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckIndentedDrop(frame);
     CheckVirtualCopy(frame);
     CheckProtectedDrop(frame);
+    CheckDropBeyondSelection(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);
