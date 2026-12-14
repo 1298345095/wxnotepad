@@ -3,6 +3,7 @@
 #include "editor/target_edit.h"
 #include <wx/scopeguard.h>
 #include <algorithm>
+#include <vector>
 
 using Scintilla::Message;
 
@@ -136,6 +137,28 @@ void EditorControl::Core::DuplicateSelectedLines() {
         span.end += static_cast<intptr_t>(separator.size());
     }
     InsertDocumentCopy(end, std::move(copy));
+}
+
+bool EditorControl::Core::DuplicateSharedCaretLines() {
+    if (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream) return false;
+    std::vector<Sci::Line> rows;
+    rows.reserve(sel.Count());
+    for (size_t i = 0; i < sel.Count(); ++i)
+        rows.push_back(pdoc->SciLineFromPosition(sel.Range(i).caret.Position()));
+    std::ranges::sort(rows, std::greater{});
+    const auto uniqueEnd = std::unique(rows.begin(), rows.end());
+    if (uniqueEnd == rows.end()) return false;
+
+    // Editor::Duplicate inserts once per range. Visit each original row
+    // once from the bottom, leaving every caret registered for adjustment.
+    for (auto it = rows.begin(); it != uniqueEnd; ++it) {
+        const auto end = pdoc->LineEnd(*it);
+        auto text = CopyDocumentRange(pdoc->LineStart(*it), end);
+        const auto separator = pdoc->InsertString(end, pdoc->EOLString());
+        if (!separator) break;
+        if (!text.bytes.empty() && !InsertDocumentCopy(end + separator, std::move(text))) break;
+    }
+    return true;
 }
 
 bool EditorControl::Core::MoveStreamBlock(bool upwards) {

@@ -108,6 +108,7 @@ private:
     bool TransposeAcrossMixedEndings();
     void ReverseSelectedLines();
     void DuplicateSelectedLines();
+    bool DuplicateSharedCaretLines();
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
