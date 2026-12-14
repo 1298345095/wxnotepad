@@ -169,6 +169,35 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
         Require(Text(editor) == words && *editor.RawNativeBytes() == marks && !editor.Send(CanUndo),
                 "Undo restores the native words as one action");
     }
+
+    const std::string folded = "\x81Zabc \x81zABC \x81Zabc";
+    const NativeByteRanges foldedMarks{{0, 2}, {6, 8}, {12, 14}};
+    EditorCoreObservation::SetNativeText(editor, folded, foldedMarks);
+    editor.Send(EmptyUndoBuffer);
+    search.Configure({R"(\x81zabc)", "OK", {.transformBackslashes = true}, false});
+    for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+        const auto start = direction == SearchDirection::Forward ? 0 : editor.Send(GetLength);
+        editor.Send(SetSel, start, start);
+        const auto match = search.Find(direction);
+        Require(match.status == FindStatus::Found && match.start == 6 && match.end == 11,
+                "case folding applies to letters after the GBK pair and excludes its trail");
+    }
+    Require(search.FindAll().count == 1, "Find All distinguishes GBK trails that differ by an ASCII case bit");
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "\x81Zabc OK \x81Zabc",
+            "case-insensitive replacement preserves other GBK characters");
+    editor.Send(Undo);
+    Require(Text(editor) == folded && *editor.RawNativeBytes() == foldedMarks && !editor.Send(CanUndo),
+            "Undo restores case-insensitive native replacement");
+
+    EditorCoreObservation::SetNativeText(editor, "KÉ Ké KÉ", {{3, 5}, {9, 11}});
+    search.Configure({R"(k\xc3\xa9)", "X", {.transformBackslashes = true}, false});
+    Require(search.FindAll().count == 2 && search.ReplaceAll().count == 2 && Text(editor) == "KÉ X X",
+            "fold a variable-width prefix and ordinary Unicode but compare marked UTF-8 lookalikes exactly");
+
+    EditorCoreObservation::SetNativeText(editor, "\x81zAss\x81Z \x81zAss\x81z", {{0, 3}, {5, 7}, {8, 11}, {13, 15}});
+    search.Configure({wxString::FromUTF8(R"(\x81zaß\x81z)"), "X", {.transformBackslashes = true}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "\x81zAss\x81Z X",
+            "fold standalone ASCII and expanded Unicode between two native pairs");
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {

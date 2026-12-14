@@ -247,7 +247,7 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
     using enum Scintilla::Message;
     const bool forward = from <= to;
     const auto flags = static_cast<unsigned>(std::to_underlying(options));
-    const SearchBoundaries boundaries(editor, flags);
+    const SearchBoundaries boundaries(editor, flags, pattern);
     const auto candidates = boundaries.CandidateFlags(flags);
     for (;;) {
         editor.Send(SetTargetStart, from);
