@@ -11,7 +11,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <wx/strconv.h>
+#include <wx/string.h>
 #ifdef __WXMSW__
 #include <windows.h>
 #endif
@@ -21,7 +21,6 @@ using enum Scintilla::Message;
 constexpr size_t StyleCount = static_cast<size_t>(Scintilla::StylesCommon::Max) + 1;
 constexpr unsigned DefaultStyle = static_cast<unsigned>(Scintilla::StylesCommon::Default);
 constexpr unsigned DefaultBackground = 2;
-constexpr size_t FontFaceCapacity = 32;
 constexpr auto Paragraph = R"(\pard\box\cbpat)";
 constexpr auto ParagraphEnd = "\\par\n";
 
@@ -94,30 +93,6 @@ unsigned RtfAnsiCodePage() {
 #endif
 }
 
-std::string EncodeFont(const std::string& font, unsigned codePage) {
-    const auto face = wxString::FromUTF8(font);
-#ifdef __WXMSW__
-    const auto wide = face.ToStdWstring();
-    std::array<char, FontFaceCapacity> result{};
-    if (::WideCharToMultiByte(codePage, 0, wide.c_str(), -1, result.data(), static_cast<int>(result.size()), nullptr,
-                              nullptr))
-        return result.data();
-    return {};
-#else
-    const wxCSConv converter(wxString::Format("CP%u", codePage));
-    std::string result;
-    for (const auto character : face) {
-        const wxString glyph(character);
-        const auto bytes = glyph.mb_str(converter);
-        if (bytes)
-            result.append(bytes.data(), bytes.length());
-        else
-            result += '?';
-    }
-    return result.size() < FontFaceCapacity ? result : std::string();
-#endif
-}
-
 bool IsRtfDelimiter(char ch) {
     return ch == '\\' || ch == '{' || ch == '}';
 }
@@ -136,16 +111,20 @@ void AppendAnsiPair(std::string& output, std::string_view bytes) {
     }
 }
 
-void AppendFontName(std::string& output, std::string_view name, unsigned page) {
+void AppendUnicode(std::string& output, unsigned scalar);
+
+void AppendFontName(std::string& output, std::string_view name) {
+    // Font names come from UTF-8 styles, independently of the document's
+    // ANSI page. A literal semicolon would terminate the font table entry.
     while (!name.empty()) {
-        if (StartsWithDbcsPair(name, page)) {
-            AppendAnsiPair(output, name);
-            name.remove_prefix(2);
+        const auto scalar = WindowsUtf8::ReadScalar(name);
+        if (scalar.value >= 0x80 || scalar.value == ';') {
+            AppendUnicode(output, scalar.value);
         } else {
             if (IsRtfDelimiter(name.front())) output += '\\';
             output += name.front();
-            name.remove_prefix(1);
         }
+        name.remove_prefix(scalar.consumed);
     }
 }
 
@@ -238,7 +217,7 @@ std::vector<RtfStyle> AppendTables(std::string& output, const std::vector<Style>
             else if (specifyPage)
                 output += R"(\cpg)" + std::to_string(codePage);
             output += ' ';
-            AppendFontName(output, EncodeFont(style.font, codePage), codePage);
+            AppendFontName(output, style.font);
             output += ";}";
         }
         const auto foreground = ColorIndex(colors, style.foreground, 0);
