@@ -98,6 +98,27 @@ void CheckConversion(EditorFrame* frame, const ConversionFixture& fixture, bool 
     }
 }
 
+void WrapBoundaries(EditorControl* editor, bool backwards) {
+    using enum Scintilla::Message;
+    const auto check = [&](const char* before, intptr_t end, int column, const char* after, intptr_t newEnd) {
+        TestEditor::ResetStream(editor, before, backwards ? end : 0, backwards ? 0 : end, Scintilla::EndOfLine::Lf);
+        Require(editor->WrapToColumn(column), "wrap partial selection");
+        if (TestEditor::Text(editor) != after)
+            std::println(stderr, "Partial wrap: expected <{}>, got <{}>", after, TestEditor::Text(editor));
+        Require(TestEditor::Text(editor) == after, "partial wrap keeps adjacent words separated");
+        Range(editor, backwards ? newEnd : 0, backwards ? 0 : newEnd);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo partial wrap");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo partial wrap");
+    };
+    check("aa  bb  cc", 8, 80, "aa bb cc", 6);
+    check("a  b\t中", 5, 80, "a b 中", 4);
+    check("aa bb cc", 6, 4, "aa\nbb cc", 6);
+    check("aa  bb  cc", 7, 80, "aa bb cc", 5);
+    check("aa  bb \r\ncc", 7, 80, "aa bb\r\ncc", 5);
+}
+
 void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     auto* editor = frame->Editor();
     TestEditor::ResetStream(editor, "xx\tA\n \tBtail", backwards ? 8 : 2, backwards ? 2 : 8);
@@ -147,6 +168,7 @@ void Conversions(EditorFrame* frame) {
     editor->Send(Message::SetTabWidth, 4);
     for (bool backwards : {false, true}) {
         SelectionBoundaries(frame, backwards);
+        WrapBoundaries(frame->Editor(), backwards);
     }
     std::puts("PASS: literal tab stops, partial runs, existing Tabs, mixed EOLs, UTF-16 units, exact boundaries, "
               "direction and Undo/Redo");
