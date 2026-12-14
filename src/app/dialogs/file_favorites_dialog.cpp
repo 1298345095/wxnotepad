@@ -51,23 +51,30 @@ std::optional<wxString> ChooseFileFavorite(wxWindow* parent, wxString& directory
     files->SetName("File favorites");
     AppLocalization::SetAccessibleName(*files, _("File favorites"));
     files->InsertColumn(0, _("Name"));
-    std::vector<wxString> entries;
+    struct Entry {
+        wxString path;
+        wxString label;
+    };
+    std::vector<Entry> entries;
     const auto refresh = [&dialog, &directory, &entries, files] {
         files->DeleteAllItems();
         entries.clear();
-        wxDir folder(FileFavorites::Directory(directory));
+        const auto root = FileFavorites::Directory(directory);
+        wxDir folder(root);
         if (folder.IsOpened()) {
             wxString name;
-            for (bool found = folder.GetFirst(&name); found; found = folder.GetNext(&name))
-                entries.push_back(wxFileName(FileFavorites::Directory(directory), name).GetFullPath());
+            for (bool found = folder.GetFirst(&name); found; found = folder.GetNext(&name)) {
+                const auto path = wxFileName(root, name).GetFullPath();
+                // Display names can require a filesystem lookup. Keep them stable while sorting.
+                entries.push_back({path, FileFavorites::DisplayName(path)});
+            }
         } else {
             wxMessageBox(_("Could not read the favorites directory."), _("Favorites"), wxOK | wxICON_ERROR, &dialog);
         }
-        std::sort(entries.begin(), entries.end(), [](const auto& left, const auto& right) {
-            return FileFavorites::DisplayName(left).CmpNoCase(FileFavorites::DisplayName(right)) < 0;
-        });
+        std::sort(entries.begin(), entries.end(),
+                  [](const auto& left, const auto& right) { return left.label.CmpNoCase(right.label) < 0; });
         for (const auto& entry : entries)
-            files->InsertItem(files->GetItemCount(), FileFavorites::DisplayName(entry));
+            files->InsertItem(files->GetItemCount(), entry.label);
         files->SetColumnWidth(0, wxLIST_AUTOSIZE);
         if (files->GetItemCount()) files->SetItemState(0, wxLIST_STATE_FOCUSED, wxLIST_STATE_FOCUSED);
         dialog.FindWindow(wxID_OK)->Enable(false);
@@ -90,7 +97,7 @@ std::optional<wxString> ChooseFileFavorite(wxWindow* parent, wxString& directory
     const auto accept = [&dialog, &entries, &selected, files] {
         const auto index = files->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
         if (index < 0) return;
-        selected = FileFavorites::Resolve(entries[static_cast<size_t>(index)]);
+        selected = FileFavorites::Resolve(entries[static_cast<size_t>(index)].path);
         if (!selected) {
             wxMessageBox(_("Could not resolve the favorite. The link may be damaged or unsupported."), _("Favorites"),
                          wxOK | wxICON_ERROR, &dialog);

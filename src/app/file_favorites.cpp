@@ -36,10 +36,18 @@ wxString FileFavorites::DefaultName(const wxString& target) {
     return wxFileName(target).GetFullName();
 }
 
+#ifdef __WXMSW__
+namespace {
+bool IsShortcut(const wxString& entry) {
+    return wxFileName(entry).GetExt().CmpNoCase("lnk") == 0 && !wxDirExists(entry);
+}
+} // namespace
+#endif
+
 wxString FileFavorites::DisplayName(const wxString& entry) {
     auto name = wxFileName(entry).GetFullName();
 #ifdef __WXMSW__
-    if (name.Lower().EndsWith(".lnk")) name.RemoveLast(4);
+    if (IsShortcut(entry)) name.RemoveLast(4);
 #endif
     return name;
 }
@@ -82,7 +90,7 @@ wxString FileFavorites::Add(const wxString& directory, const wxString& name, con
 
 std::optional<wxString> FileFavorites::Resolve(const wxString& entry) {
 #ifdef __WXMSW__
-    if (wxFileName(entry).GetExt().CmpNoCase("lnk") == 0) {
+    if (IsShortcut(entry)) {
         const auto target = ShellLinks::ReadTarget(entry, 0);
         if (!target) return {};
         const auto resolve = [&](const wxString& path) {

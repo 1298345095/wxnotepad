@@ -72,6 +72,11 @@ std::string PublishedTargetBytes(const std::filesystem::path& marker) {
 }
 void FavoriteTargets(const std::filesystem::path& folder) {
     const auto name = TestFiles::Filename(folder);
+    const auto subfolder = folder / "archives.LNK";
+    std::filesystem::create_directory(subfolder);
+    const auto entry = TestFiles::Filename(subfolder);
+    Require(FileFavorites::Resolve(entry) == entry, "a directory with a shortcut suffix is still a directory");
+    Require(FileFavorites::DisplayName(entry) == "archives.LNK", "a favorite directory keeps its complete name");
 #ifdef __WXMSW__
     const auto literal = folder / "favorite-%WXNOTEPAD_FAVORITE_TOKEN%.txt";
     TestFiles::WriteBytes(literal, "selected");
@@ -81,6 +86,8 @@ void FavoriteTargets(const std::filesystem::path& folder) {
     Require(FileFavorites::Add(name, "literal", document).empty(), "create a favorite for a literal filename");
     Require(wxSetEnv("WXNOTEPAD_FAVORITE_TOKEN", "expanded"), "set a matching environment variable");
     const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "literal.lnk"));
+    Require(FileFavorites::DisplayName(TestFiles::Filename(folder / "literal.lnk")) == "literal",
+            "a Windows shortcut hides its own suffix");
     Require(restored == document, "a favorite must still open the selected file after an environment change");
     Require(FileFavorites::Add(name, "second", document).empty(), "create a favorite with an active variable");
     Require(FileFavorites::Resolve(TestFiles::Filename(folder / "second.lnk")) == document,
