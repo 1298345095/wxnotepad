@@ -9,7 +9,8 @@ namespace {
 wxString ReadStyle(const IniDocument& document, const char* key, const char* fallback, const char* section) {
     // An explicitly empty original style resets every optional attribute.
     const auto value = document.FindValue(wxString::FromUTF8(key), wxString::FromUTF8(section));
-    return value ? value->Strip(wxString::both) : wxString::FromUTF8(fallback);
+    return value ? Utf16::Prefix(value->Strip(wxString::both), StyleProfileLimits::StyleCharacters)
+                 : wxString::FromUTF8(fallback);
 }
 
 void ReadCustomColours(const IniDocument& document, FontSettings& profile) {
