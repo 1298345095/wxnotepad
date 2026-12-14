@@ -150,6 +150,40 @@ void UnchangedHistory(const std::filesystem::path& directory) {
             "an immediate removal leaves an unrelated new recent file pending");
 }
 
+void DuplicateFileRemoval(const std::filesystem::path& directory) {
+    const auto path = TestFiles::Filename(directory / "duplicate-files.ini");
+    const auto missing = TestFiles::Filename(directory / "missing.txt");
+    const auto keep = TestFiles::Filename(directory / "keep.txt");
+#ifdef __WXMSW__
+    const auto duplicate = missing.Upper();
+#else
+    const auto duplicate = missing;
+#endif
+    for (const bool retry : {false, true}) {
+        {
+            wxFFile output(path, "wb");
+            const wxString text = wxString(wxUniChar(0xfeff)) +
+                                  "[Settings]\nSaveRecentFiles=65\n[Recent Files]\n01=" + missing + "\n02=" + keep +
+                                  "\n03=" + duplicate + "\n";
+            Require(output.IsOpened() && output.Write(text, wxMBConvUTF16LE()) && output.Close(),
+                    "write duplicate imported paths");
+        }
+        SettingsStore settings(path);
+        if (retry) {
+            const DenyIniAccess denied(path);
+            settings.RemoveRecentFile(2);
+        } else {
+            settings.RemoveRecentFile(0);
+            Require(SettingsStore(path).values.recentFiles == std::vector<wxString>{keep},
+                    "the immediate removal clears all copies from disk");
+        }
+        Require(settings.values.recentFiles == std::vector<wxString>{keep},
+                "the chooser drops duplicate entries for the same missing file");
+        Require(settings.Save(false) && SettingsStore(path).values.recentFiles == std::vector<wxString>{keep},
+                "an exit save cannot restore another copy of a removed file");
+    }
+}
+
 void RetryHistoryChanges(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "retry-history.ini");
     const auto first = TestFiles::Filename(directory / "first.txt");
@@ -1201,6 +1235,7 @@ public:
             NoReadAndRetry(path, file);
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
+            DuplicateFileRemoval(file.parent_path());
             PositionsAndHistories(path, file);
             FailedPositionReads(file.parent_path());
             ConcurrentFindReplaceGeometry(file.parent_path());
