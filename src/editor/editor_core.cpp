@@ -1284,7 +1284,25 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     } else {
         ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
     }
-    if (event.LeftIsDown() || event.LeftUp()) RestoreNativeRectangleRanges();
+    if (!event.LeftIsDown() && !event.LeftUp() && !event.LeftDown()) return;
+    if (sel.IsRectangular()) {
+        RestoreNativeRectangleRanges();
+    } else if (sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeWordBoundaries()) {
+        auto range = sel.RangeMain();
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        // ButtonUp hit-tests the same pixel again after ButtonDown moved
+        // the empty caret past a trail byte. Keep that click empty.
+        if (!event.ShiftDown() && originalAnchorPos == start && range.caret.Position() == start && end == start + 1 &&
+            selectionUnit == TextUnit::character && window_.IsNativeTrailByte(start))
+            range = core::SelectionRange(end);
+        else
+            AlignNativeRange(range);
+        if (range != sel.RangeMain()) {
+            SetSelection(range.caret, range.anchor);
+            SetLastXChosen();
+        }
+    }
 }
 
 void EditorControl::Core::CaptureLost() {
