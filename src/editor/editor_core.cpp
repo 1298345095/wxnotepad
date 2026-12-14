@@ -361,7 +361,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
         }
         if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
-            if (!PrepareNativeSelectionEdit()) return 0;
+            if (!PrepareStreamEdit()) return 0;
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
             RunFilteredEdit([&] {
@@ -395,7 +395,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
             !pdoc->IsReadOnly()) {
-            if (!PrepareNativeSelectionEdit(NativeEdit::Insert)) return 0;
+            if (!PrepareStreamEdit(StreamEdit::Insert)) return 0;
             // ClearSelection can skip protected ranges after deleting writable rows.
             if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
                 return 0;
@@ -473,7 +473,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-        if (message == Message::MoveCaretInsideView) AlignNativeStreamRanges(true);
+        if (message == Message::MoveCaretInsideView) AlignStreamRanges(true);
         if (pdoc != previousDocument) {
             // Attaching an existing document emits no text or line changes.
             nativeBytes_.Reset();
@@ -971,7 +971,7 @@ void EditorControl::Core::MergeNativeOverwriteCarets(std::optional<CommandUndoGr
 }
 
 void EditorControl::Core::Character(std::string_view text) {
-    if (!PrepareNativeSelectionEdit(inOverstrike ? NativeEdit::Selection : NativeEdit::Insert)) return;
+    if (!PrepareStreamEdit(inOverstrike ? StreamEdit::Selection : StreamEdit::Insert)) return;
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
@@ -1210,11 +1210,11 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
     // Duplicate copies every selected range, regardless of the typing mode.
-    if (message == SelectionDuplicate && !PrepareNativeSelectionEdit(NativeEdit::SelectionEach)) return 0;
+    if (message == SelectionDuplicate && !PrepareStreamEdit(StreamEdit::SelectionEach)) return 0;
     if (!ac.Active()) {
-        if ((message == DeleteBack || message == DeleteBackNotLine) && !PrepareNativeSelectionEdit()) return 0;
-        if (message == Tab && !PrepareNativeSelectionEdit(NativeEdit::InsertEach)) return 0;
-        if (message == NewLine && !PrepareNativeSelectionEdit(NativeEdit::Insert)) return 0;
+        if ((message == DeleteBack || message == DeleteBackNotLine) && !PrepareStreamEdit()) return 0;
+        if (message == Tab && !PrepareStreamEdit(StreamEdit::InsertEach)) return 0;
+        if ((message == NewLine || message == FormFeed) && !PrepareStreamEdit(StreamEdit::Insert)) return 0;
     }
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
@@ -1367,10 +1367,10 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                           (message >= Message::HomeWrapExtend && message <= Message::VCHomeWrapExtend) ||
                           message == Message::VCHomeDisplay || message == Message::VCHomeDisplayExtend ||
                           (message >= Message::ParaDown && message <= Message::ParaUpExtend);
-    if (vertical || (boundary && !handled)) AlignNativeStreamRanges(true);
+    if (vertical || (boundary && !handled)) AlignStreamRanges(true);
     // LineScroll calls MoveCaretInsideView(false). Preserve the requested
     // viewport even when the caret now sits at its top or bottom edge.
-    if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignNativeStreamRanges(false);
+    if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignStreamRanges(false);
     if (deleting) RepairJoinedCharacters(window_, lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy
@@ -1550,7 +1550,7 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
             selectionUnit == TextUnit::character && window_.IsNativeTrailByte(start))
             range = core::SelectionRange(end);
         else
-            AlignNativeRange(range);
+            AlignCharacterRange(range);
         if (range != sel.RangeMain()) {
             SetSelection(range.caret, range.anchor);
             SetLastXChosen();
@@ -1735,12 +1735,11 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     // Check both bytes before publishing, without moving the selection
     // while clipboard acquisition can still fail or run a callback.
-    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream &&
-        window_.UsesNativeWordBoundaries()) {
+    if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto range = sel.Range(i);
             if (!range.Length()) continue;
-            AlignNativeRange(range);
+            AlignCharacterRange(range);
             if (range != sel.Range(i) && RangeContainsProtected(range)) return CutStatus::Blocked;
         }
     }
@@ -1749,7 +1748,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     const bool written = WriteClipboardSelection(lineCopy);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
     if (!written) return CutStatus::Blocked;
-    return PrepareNativeSelectionEdit() ? CutStatus::Ready : CutStatus::Stale;
+    return PrepareStreamEdit() ? CutStatus::Ready : CutStatus::Stale;
 }
 
 void EditorControl::Core::ClipboardAllowLine(bool cut) {
@@ -1911,8 +1910,8 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
     if (text) {
-        const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? NativeEdit::InsertEach : NativeEdit::Insert;
-        if (!PrepareNativeSelectionEdit(text->lineCopy ? NativeEdit::Selection : edit)) return false;
+        const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::Insert;
+        if (!PrepareStreamEdit(text->lineCopy ? StreamEdit::Selection : edit)) return false;
     }
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
@@ -1962,7 +1961,7 @@ void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
     if (window_.UsesNativeWordBoundaries()) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
-            if (range.Empty()) AlignNativeRange(range);
+            if (range.Empty()) AlignCharacterRange(range);
         }
     }
     // History only stores the two corners of a column. Even on consecutive
@@ -2187,16 +2186,13 @@ void EditorControl::Core::ForEachSelectedRange(const auto& append, bool wholeCha
         auto start = ranges[index]->Start().Position();
         auto end = ranges[index]->End().Position();
         if (wholeCharacters && start < end) {
-            if (window_.IsNativeTrailByte(start)) --start;
-            // Adjacent ranges can divide a pair. Decode them together,
-            // without duplicating that character or inserting a separator.
-            while (window_.IsNativeTrailByte(end)) {
-                if (index + 1 == ranges.size() || ranges[index + 1]->Start().Position() != end ||
-                    !ranges[index + 1]->Length()) {
-                    ++end;
-                    break;
-                }
-                end = ranges[++index]->End().Position();
+            start = CharacterBoundary(start, -1);
+            end = CharacterBoundary(end, 1);
+            // Two or more ranges can divide one character. Decode them
+            // together without duplicating it or inserting a separator.
+            while (index + 1 < ranges.size() && ranges[index + 1]->Start().Position() < end &&
+                   ranges[index + 1]->Length()) {
+                end = std::max(end, CharacterBoundary(ranges[++index]->End().Position(), 1));
             }
         }
         append(start, end, index + 1 != ranges.size() ? separator : std::string_view{});
@@ -2214,7 +2210,8 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
 }
 
 void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool wholeCharacters) const {
-    if (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
+    const bool align = wholeCharacters && sel.selType == core::Selection::SelTypes::stream;
+    if (sel.Empty() || (!align && (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty()))) {
         CopySelectionRange(text);
         return;
     }
@@ -2224,7 +2221,7 @@ void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool who
             bytes += ClipboardRange(start, end);
             bytes += separator;
         },
-        wholeCharacters && sel.selType == core::Selection::SelTypes::stream);
+        align);
     text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
 }
 
@@ -2465,7 +2462,7 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
         return false;
     // Character to Hex replaces the native spans themselves. Complete
     // split pairs before decoding either half or opening the undo group.
-    if (encodeHex && !PrepareNativeSelectionEdit(NativeEdit::SelectionEach)) return true;
+    if (encodeHex && !PrepareStreamEdit(StreamEdit::SelectionEach)) return true;
 
     // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
     // bytes that spell a valid UTF-8 letter must survive mapping unchanged.

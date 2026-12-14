@@ -692,6 +692,41 @@ void VirtualTyping(EditorControl* editor) {
     editor->Send(StyleSetChangeable, protectedStyle, 1);
     editor->Send(SetLexer, lexer);
 }
+void PartialCharacterEdits(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "b";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (intptr_t pos = 2; pos < end; ++pos) {
+            for (const auto edge : {intptr_t{1}, pos, end}) {
+                for (const auto command : {ReplaceSel, Paste, NewLine, FormFeed, Clear, DeleteBack, Cut}) {
+                    const bool empty = edge == pos;
+                    const bool removing = command == Clear || command == DeleteBack || command == Cut;
+                    if (empty && removing) continue;
+                    Reset(editor, before.c_str(), 0);
+                    editor->Send(SetSel, pos, edge);
+                    if (command == Paste) editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+                    if (command == ReplaceSel)
+                        editor->Send(command, 0, reinterpret_cast<intptr_t>("X"));
+                    else
+                        editor->Send(command);
+                    if (command == Cut)
+                        Require(EditorClipboard::ReadPlainText(*editor) == unit, "Cut publishes the whole character");
+                    const auto inserted = command == NewLine ? "\n" : command == FormFeed ? "\f" : removing ? "" : "X";
+                    const auto after = (empty ? "a" + unit : "a") + inserted + "b";
+                    Require(Text(editor) == after, "editing from a byte offset cannot split a UTF-8 character or CRLF");
+                    editor->Send(Undo);
+                    Require(Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the full character");
+                    editor->Send(Redo);
+                    Require(Text(editor) == after, "Redo uses the same complete character boundaries");
+                }
+            }
+        }
+    }
+    editor->Send(SetEOLMode, eol);
+}
 void ProtectedReplacements(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -749,7 +784,7 @@ void ProtectedReplacements(EditorControl* editor) {
             editor->Send(command);
             Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
                         editor->Send(GetSelections) == (column ? 2 : 1) &&
-                        editor->Send(SelectionIsRectangle) == column &&
+                        bool(editor->Send(SelectionIsRectangle)) == column &&
                         editor->Send(GetSelectionNAnchor, column ? 1 : 0) == 6 &&
                         editor->Send(GetSelectionNCaret, column ? 1 : 0) == 8,
                     "Tab and Enter preserve a protected selection");
@@ -872,6 +907,7 @@ public:
                 TabEscapeAndParagraphKeys(frame);
                 ProtectedReplacements(frame->Editor());
                 VirtualTyping(frame->Editor());
+                PartialCharacterEdits(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

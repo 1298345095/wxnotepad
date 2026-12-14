@@ -187,7 +187,7 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
             caret = core::SelectionPosition(next);
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
         if (extend) {
-            AlignNativeRange(range);
+            AlignCharacterRange(range);
             sel.TrimOtherSelections(index, range);
         }
     }

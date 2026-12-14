@@ -144,10 +144,11 @@ private:
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
-    void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
-    enum class NativeEdit { Selection, SelectionEach, Insert, InsertEach };
-    bool PrepareNativeSelectionEdit(NativeEdit edit = NativeEdit::Selection);
-    void AlignNativeStreamRanges(bool ensureVisible);
+    Sci::Position CharacterBoundary(Sci::Position position, int direction) const;
+    void AlignCharacterRange(Scintilla::Internal::SelectionRange& range) const;
+    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach };
+    bool PrepareStreamEdit(StreamEdit edit = StreamEdit::Selection);
+    void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
