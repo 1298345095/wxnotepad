@@ -1024,6 +1024,25 @@ void CheckNativeDocumentInsertion(EditorFrame* frame) {
     Require(intact, "opening or converting a native document must install the complete text and original byte ranges");
 }
 
+void CheckNativeEncodingBlocks() {
+    constexpr size_t blockBytes = 1024 * 1024;
+    for (size_t split = 1; split <= 3; ++split) {
+        const std::string prefix(blockBytes - split, 'a');
+        const std::string suffix(blockBytes + 101, 'b');
+        const auto text = prefix + "😀" + suffix;
+        const auto units = prefix.size() + 2 + suffix.size();
+        const auto storage = (std::wstring(units, L' ').capacity() + 1) * sizeof(wchar_t);
+        const auto allocation = CompletionAllocationFault::ByteVectorAllocationSize(storage);
+        std::string encoded;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            encoded = NativeBytesFromRanges(text, 0, {}, 54936);
+        }
+        Require(encoded == prefix + "\x94\x39\xfc\x36" + suffix,
+                "native encoding keeps a four-byte character across bounded UTF-8 blocks");
+    }
+}
+
 void CheckRejectedStartupEncoding(EditorFrame* frame) {
     using enum Scintilla::EndOfLine;
     auto* editor = frame->Editor();
@@ -1155,6 +1174,7 @@ public:
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
+                CheckNativeEncodingBlocks();
                 CheckRejectedStartupEncoding(frame);
                 CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);

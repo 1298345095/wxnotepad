@@ -4,6 +4,7 @@
 #include "ILexer.h"
 #include "CharClassify.h"
 #include <algorithm>
+#include <climits>
 #include <optional>
 #include <utility>
 
@@ -11,6 +12,7 @@ namespace {
 #ifdef __WXMSW__
 std::optional<std::string> Convert(std::string_view input, UINT source, UINT target, DWORD flags) {
     if (input.empty()) return std::string();
+    if (input.size() > INT_MAX) return std::nullopt;
     const auto length = static_cast<int>(input.size());
     const int units = MultiByteToWideChar(source, flags, input.data(), length, nullptr, 0);
     if (!units) return std::nullopt;
@@ -94,11 +96,16 @@ std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr
                                   [[maybe_unused]] const NativeByteRanges& ranges,
                                   [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
-    if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8)
-        return NativeByteRuns::Encode(text, start, ranges, [native](auto part) {
+    if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8) {
+        // Bound both the intermediate UTF-16 allocation and the signed
+        // Windows byte counts, even for a single multi-gigabyte text run.
+        constexpr size_t blockBytes = 1024 * 1024;
+        const auto encode = [native](auto part) {
             auto converted = Convert(part, CP_UTF8, native, 0);
             return converted ? std::move(*converted) : std::string(part);
-        });
+        };
+        return NativeByteRuns::Encode(text, start, ranges, encode, blockBytes);
+    }
 #endif
     return std::string(text);
 }

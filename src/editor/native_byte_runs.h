@@ -64,7 +64,7 @@ private:
 };
 
 // Malformed bytes in unmarked text also retain their original native value.
-inline void AppendUnmarked(std::string& result, std::string_view text, const auto& encodeText) {
+inline void AppendUnmarked(std::string& result, std::string_view text, const auto& encodeText, size_t blockBytes) {
     using namespace Scintilla::Internal;
     size_t run = 0;
     for (size_t offset = 0; offset < text.size();) {
@@ -75,6 +75,11 @@ inline void AppendUnmarked(std::string& result, std::string_view text, const aut
             run = offset;
         } else {
             offset += static_cast<size_t>(status & UTF8MaskWidth);
+            // Finish the scalar before flushing a block to the encoder.
+            if (offset - run >= blockBytes) {
+                result += encodeText(text.substr(run, offset - run));
+                run = offset;
+            }
         }
     }
     if (run != text.size()) result += encodeText(text.substr(run));
@@ -82,7 +87,7 @@ inline void AppendUnmarked(std::string& result, std::string_view text, const aut
 
 // Provenance ranges are sorted, disjoint, absolute core-byte offsets.
 inline std::string Encode(std::string_view text, intptr_t start, std::span<const NativeByteRange> ranges,
-                          const auto& encodeText) {
+                          const auto& encodeText, size_t blockBytes = std::string_view::npos) {
     std::string result;
     const auto end = start + static_cast<intptr_t>(text.size());
     auto position = start;
@@ -90,11 +95,12 @@ inline std::string Encode(std::string_view text, intptr_t start, std::span<const
     for (; range != ranges.end() && range->start < end; ++range) {
         const auto first = std::max(start, range->start);
         const auto last = std::min(end, range->end);
-        if (position < first) AppendUnmarked(result, text.substr(position - start, first - position), encodeText);
+        if (position < first)
+            AppendUnmarked(result, text.substr(position - start, first - position), encodeText, blockBytes);
         result += text.substr(first - start, last - first);
         position = last;
     }
-    if (position < end) AppendUnmarked(result, text.substr(position - start), encodeText);
+    if (position < end) AppendUnmarked(result, text.substr(position - start), encodeText, blockBytes);
     return result;
 }
 } // namespace NativeByteRuns
