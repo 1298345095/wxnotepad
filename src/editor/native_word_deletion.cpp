@@ -114,7 +114,10 @@ bool EditorControl::Core::IsNativeWordRange(intptr_t start, std::optional<intptr
     const auto& dbcs = NativeWordClasses(static_cast<int>(*window_.nativeBufferCodePage_));
     // Document::IsWordAt tests the two edges independently, including punctuation.
     const auto edge = [&](intptr_t position, bool ending) {
-        auto chainStart = position;
+        // Only the immediate predecessor is needed. Its cached boundary
+        // avoids a fresh backward scan through the entire native word.
+        auto chainStart = position - 1;
+        if (position && IsNativeTrailByte(chainStart)) --chainStart;
         const auto before = position == 0 ? CharacterClass::space
                                           : ReadWordCharacter(*pdoc, *raw, dbcs, position, true, chainStart).type;
         const auto after = position == length ? CharacterClass::space
