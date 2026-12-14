@@ -3,6 +3,7 @@
 #include "syntax/syntax_scheme.h"
 #include "document/document_session.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/timer.h>
 #include <wx/wx.h>
 #include <initializer_list>
@@ -72,6 +73,20 @@ void EncodedFile(EditorFrame* frame, size_t index) {
     if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != TestFiles::Unhex(item.saved))
         throw std::runtime_error("tag closure saves exact original encoded bytes");
 }
+void CheckHtmlVoidTags(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    ApplySyntaxLanguage(*editor, SyntaxLanguage::Html);
+    const TurkishCtype locale;
+    for (const auto* prefix : {"<IMG", "<Input", "<LINK"}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(Colourise, 0, -1);
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != std::string(prefix) + '>')
+            throw std::runtime_error("HTML void tags use ASCII case rules regardless of locale");
+    }
+}
 void OriginalCase(EditorFrame* frame, size_t index) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -134,6 +149,7 @@ public:
 private:
     void Step() {
         try {
+            if (next_ == 0) CheckHtmlVoidTags(frame_);
             if (next_ < AutoCloseTagsReference::cases.size()) {
                 OriginalCase(frame_, next_++);
                 if (next_ == AutoCloseTagsReference::cases.size())

@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/native_encoding.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/wx.h>
 #include <array>
 #include <cstdio>
@@ -17,6 +18,15 @@
 namespace {
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+void CheckAsciiEncodingNames() {
+    const TurkishCtype locale;
+    Require(MatchSourceEncoding("SHIFT-JIS").encoding == FileEncoding::Windows932 &&
+                MatchSourceEncoding("ISO-2022-JP").encoding == FileEncoding::Iso2022Jp,
+            "source aliases use ASCII case rules regardless of locale");
+    Require(DetectEncoding("sample.txt", "# coding: WINDOWS-1252\nplain", std::nullopt, {}).encoding ==
+                FileEncoding::Windows1252,
+            "uppercase encoding declarations retain their ASCII meaning");
 }
 void CheckQuickReloadWithUtf8SystemAnsi() {
     constexpr NativeSourceCodePages utf8System{65001, 1252, 437};
@@ -545,6 +555,7 @@ public:
             try {
                 std::filesystem::create_directory(directory);
                 CheckAutomaticDetection(editor, directory);
+                CheckAsciiEncodingNames();
                 CheckQuickReloadWithUtf8SystemAnsi();
                 CheckNativeUtf8Signature(*editor, directory);
 #ifdef __WXMSW__
