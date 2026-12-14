@@ -179,6 +179,13 @@ bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     auto& mode = pdoc->eolMode;
     wxON_BLOCK_EXIT_SET(mode, mode);
     if (!PrepareLineMove(window_, first, last, upwards, mode)) return false;
+    // Editor::MoveSelectedLines derives the source line from its screen
+    // position. Hidden rows share that position with the next visible row.
+    if (!pcs->GetVisible(first) && !pdoc->IsReadOnly()) {
+        EnsureLineVisible(first, false);
+        // HideLines can hide a row without a fold parent.
+        if (!pcs->GetVisible(first)) ScintillaBase::WndProc(Message::ShowLines, first, first);
+    }
     ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0);
     return true;
 }

@@ -158,6 +158,50 @@ void ReverseMixedLines(EditorControl* editor) {
         }
     }
 }
+void HiddenLineMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto before = "A\nB\nC\nD\nE\nF";
+    constexpr auto base = std::to_underlying(Scintilla::FoldLevel::Base);
+    constexpr auto header = std::to_underlying(Scintilla::FoldLevel::HeaderFlag);
+    for (const bool folded : {false, true}) {
+        for (const bool direct : {false, true}) {
+            for (const bool upwards : {true, false}) {
+                TestEditor::ResetStream(editor, before, 4, 8, Scintilla::EndOfLine::Lf);
+                if (folded) {
+                    editor->Send(SetFoldLevel, 0, base | header);
+                    for (int row = 1; row <= 3; ++row)
+                        editor->Send(SetFoldLevel, row, base + 1);
+                    editor->Send(SetFoldLevel, 4, base);
+                    editor->Send(FoldLine, 0, std::to_underlying(Scintilla::FoldAction::Contract));
+                } else {
+                    editor->Send(HideLines, 1, 3);
+                }
+                Require(!editor->Send(GetLineVisible, 2), "the first selected row is hidden");
+                TestEditor::RequireSelection(editor, 4, 8, "the selected block starts inside the hidden rows");
+                if (direct)
+                    editor->Send(upwards ? MoveSelectedLinesUp : MoveSelectedLinesDown);
+                else
+                    editor->MoveLines(upwards);
+                const auto expected = upwards ? "A\nC\nD\nB\nE\nF" : "A\nB\nE\nC\nD\nF";
+                const auto start = upwards ? 2 : 6;
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == expected, "a hidden block moves exactly one logical line");
+                    Require(editor->Send(GetSelectionStart) == start && editor->Send(GetSelectionEnd) == start + 4,
+                            "only the moved rows remain selected");
+                };
+                check();
+                editor->Send(ShowLines, 0, editor->Send(GetLineCount) - 1);
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                        "one Undo restores the hidden block");
+                TestEditor::RequireSelection(editor, 4, 8, "Undo restores the original selection");
+                editor->Send(Redo);
+                check();
+                editor->Send(SetFoldExpanded, 0, 1);
+            }
+        }
+    }
+}
 void DirectLineMoves(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto before : {"a\rB\n", "a\rB\r", "a\rB\r\n"}) {
@@ -475,6 +519,7 @@ public:
                 Fixtures(frame);
                 MultipleSelections(frame);
                 DirectLineMoves(frame->Editor());
+                HiddenLineMoves(frame->Editor());
                 ReverseMixedLines(frame->Editor());
                 WholeLineSelection(frame);
                 RectangularSelection(frame);
