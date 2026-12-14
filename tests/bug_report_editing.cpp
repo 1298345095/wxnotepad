@@ -132,6 +132,20 @@ void RtfEscaping(EditorControl& editor) {
     editor.Send(StyleClearAll);
     bool correct = RichText(editor).contains(R"(Test\{Family\}\\Face;)");
     if (!correct) DiagnosticPrint::Print(stderr, "RTF font contains unescaped controls\n");
+    const auto fontTable = [&](const char* face) {
+        editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
+                    reinterpret_cast<intptr_t>(face));
+        editor.Send(StyleClearAll);
+        constexpr unsigned westernAnsi = 1252;
+        return RichText(editor, westernAnsi);
+    };
+    const auto longFace = fontTable("Noto Sans Mono CJK SC ExtraLight");
+    const auto unicodeFace = fontTable("中文 Mono");
+    Require(longFace.contains("Noto Sans Mono CJK SC ExtraLight;"), "long font families survive RTF export");
+    Require(unicodeFace.contains(R"(\u20013?\u25991? Mono;)"),
+            "font families outside the document code page survive RTF export");
+    Require(fontTable("A;😀B").contains(R"(A\u59?\u-10179?\u-8704?B;)"),
+            "a semicolon inside a font name cannot end the entry before a supplementary character");
 #ifdef __WXMSW__
     editor.Send(StyleSetFont, std::to_underlying(Scintilla::StylesCommon::Default),
                 reinterpret_cast<intptr_t>("Consolas"));
