@@ -9,6 +9,7 @@
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
 #include "native_fold_helpers.h"
+#include <SciLexer.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
 #include <wx/dialog.h>
@@ -243,6 +244,65 @@ void NativeInsertionCarets(EditorControl* editor) {
     editor->Send(SetEOLMode, eol);
     editor->Send(SetUseTabs, tabs);
 }
+void PartialNativeSelections(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const auto command : {Clear, DeleteBack, ReplaceSel, Paste, Tab, NewLine}) {
+        for (const int edge : {1, 3}) {
+            for (const bool reverse : {false, true}) {
+                editor->Send(TargetWholeDocument);
+                editor->ReplaceTargetWithNativeBytes(before, raw);
+                editor->Send(EmptyUndoBuffer);
+                editor->Send(SetSavePoint);
+                editor->Send(SetSel, reverse ? edge : 2, reverse ? 2 : edge);
+                if (command == Paste) editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+                if (command == ReplaceSel)
+                    editor->Send(command, 0, reinterpret_cast<intptr_t>("X"));
+                else
+                    editor->Send(command);
+                const auto after = command == Clear || command == DeleteBack ? "ab"
+                                   : command == Tab                          ? "a\tb"
+                                   : command == NewLine                      ? "a\nb"
+                                                                             : "aXb";
+                Require(TestEditor::Text(editor) == after && editor->RawNativeBytes()->empty(),
+                        "editing a partial selection cannot leave an isolated GBK byte");
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw &&
+                            !editor->Send(CanUndo) && editor->Send(GetSelectionStart) == 1 &&
+                            editor->Send(GetSelectionEnd) == 3,
+                        "Undo restores the GBK character with a complete selection");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == after && editor->RawNativeBytes()->empty(),
+                        "Redo replaces the same complete native character");
+            }
+        }
+    }
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetEOLMode, eol);
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 2, 3);
+    editor->Send(StartStyling, 1);
+    editor->Send(SetStyling, 1, protectedStyle);
+    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 3,
+            "an unselected protected lead byte blocks replacement and deletion without moving the selection");
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;
     // The same leading byte is isolated on the first row and paired on
@@ -386,6 +446,7 @@ void NativeColumns(EditorFrame* frame) {
     editor->Send(SetMultipleSelection, multiple);
     NativeWordParts(editor);
     NativeInsertionCarets(editor);
+    PartialNativeSelections(editor);
     NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);

@@ -117,6 +117,20 @@ void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
     if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
 }
 
+bool EditorControl::Core::PrepareNativeSelectionEdit() {
+    if (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream || !sel.RangeMain().Length() ||
+        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
+        return true;
+    // Apply the same character boundaries as Shift+click, including the
+    // unselected half of a pair in the protection check before changing it.
+    auto range = sel.RangeMain();
+    AlignNativeRange(range);
+    if (range == sel.RangeMain()) return true;
+    if (RangeContainsProtected(range)) return false;
+    SetSelection(range.caret, range.anchor);
+    return true;
+}
+
 void EditorControl::Core::AlignNativeStreamRanges(bool ensureVisible) {
     if (sel.selType != core::Selection::SelTypes::stream || !window_.UsesNativeWordBoundaries()) return;
     const auto previous = sel.RangeMain().caret;
