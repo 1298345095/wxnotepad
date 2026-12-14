@@ -22,6 +22,8 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
 void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, intptr_t offset, unsigned page);
 bool IsDbcsLeadByte(unsigned char byte, unsigned page);
 bool StartsWithDbcsPair(std::string_view bytes, unsigned page);
+// Width of a native character, or zero for a clipped or malformed lead.
+int NativeLegacyCharacterWidth(std::string_view bytes, unsigned page);
 // Count UTF-16 units without materializing a converted copy of the raw run.
 size_t NativeUtf16Units(std::string_view bytes, unsigned page);
 uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
