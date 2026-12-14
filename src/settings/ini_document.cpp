@@ -63,7 +63,7 @@ bool IniDocument::Load(const wxString& defaultText) {
 }
 
 void IniDocument::IndexValues() {
-    auto& sections = index_.emplace();
+    std::map<wxString, Fields, SectionLess> sections;
     Fields* fields = nullptr;
     for (auto line : lines_) {
         line.Trim().Trim(false);
@@ -73,6 +73,7 @@ void IniDocument::IndexValues() {
             fields->try_emplace(line.BeforeFirst('=').Trim().Trim(false), line.AfterFirst('='));
         }
     }
+    index_ = std::move(sections);
 }
 
 std::optional<wxString> IniDocument::FindValue(const wxString& key, const wxString& sectionName,
@@ -264,10 +265,18 @@ bool IniDocument::Update(const std::function<void()>& edit) {
 bool IniDocument::Update(IniDirectoryUpdate& update, const std::function<bool()>& edit) {
     if (!update) return false;
     auto previous = std::move(lines_);
-    if (update.Load(*this) && edit() && update.Commit(*this)) return true;
-    // Callers still read this snapshot after a refused read or replacement.
-    lines_ = std::move(previous);
-    index_.reset();
+    // Callers still read this snapshot after a failed load, edit or commit.
+    const auto restore = [&] {
+        lines_ = std::move(previous);
+        index_.reset();
+    };
+    try {
+        if (update.Load(*this) && edit() && update.Commit(*this)) return true;
+    } catch (...) {
+        restore();
+        throw;
+    }
+    restore();
     return false;
 }
 
