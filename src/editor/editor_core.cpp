@@ -898,7 +898,8 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
             auto pos = byte;
             while (pos >= start && pdoc->CharAt(pos) == ' ')
                 --pos;
-            if (pos < start && !RangeContainsProtected(start, position)) {
+            if (pos < start) {
+                if (RangeContainsProtected(start, position)) return position;
                 pdoc->DeleteChars(start, count);
                 return start;
             }
@@ -1225,9 +1226,6 @@ int EditorControl::Core::KeyCommand(Message message) {
         break;
     case DeleteBack:
     case DeleteBackNotLine:
-        if (additionalSelectionTyping && sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream &&
-            sel.Empty() && pdoc->backspaceUnindents && !pdoc->IsReadOnly() && !ac.Active())
-            return BackspaceAtCarets(message);
         if (additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
         break;
     default:

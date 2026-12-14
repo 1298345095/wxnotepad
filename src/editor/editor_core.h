@@ -140,7 +140,6 @@ private:
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
     int TabAtStreamRanges(Scintilla::Message message);
-    int BackspaceAtCarets(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
     void AlignNativeStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);

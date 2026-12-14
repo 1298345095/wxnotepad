@@ -473,6 +473,21 @@ void ProtectedCharacterDeletion(EditorControl* editor) {
     editor->Send(SetLexer, SCLEX_CONTAINER);
     editor->Send(StyleSetChangeable, protectedStyle, 0);
     editor->Send(TextHeight);
+    const auto policy = editor->Send(GetBackSpaceUnIndents);
+    const auto indent = editor->Send(GetIndent);
+    editor->Send(SetIndent, 4);
+    for (const int setting : {1, 2}) {
+        editor->Send(SetBackSpaceUnIndents, setting);
+        TestEditor::ResetStream(editor, "    abc", 4, 4);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 1, protectedStyle);
+        editor->Send(DeleteBack);
+        Require(TestEditor::Text(editor) == "    abc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetCurrentPos) == 4 && editor->Send(GetAnchor) == 4,
+                "Backspace cannot rewrite indentation or delete spaces containing a protected byte");
+    }
+    editor->Send(SetIndent, indent);
+    editor->Send(SetBackSpaceUnIndents, policy);
     for (const std::string_view input : {"a\r\nb", "a中b"}) {
         const auto end = static_cast<intptr_t>(input.size() - 1);
         for (const bool back : {false, true}) {

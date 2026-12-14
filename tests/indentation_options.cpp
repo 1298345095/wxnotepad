@@ -253,6 +253,19 @@ void OverlappingBackspace(EditorControl* editor) {
                     "Undo restores the original caret order before Backspace");
         }
     }
+    editor->Send(SetBackSpaceUnIndents, 2);
+    for (const bool reverse : {false, true}) {
+        const int first = reverse ? 8 : 4;
+        const int second = reverse ? 4 : 8;
+        Reset(editor, "A\n      B", first, first);
+        editor->Send(AddSelection, second, second);
+        editor->Send(DeleteBack);
+        History(editor, "A\n  B", "A\n      B");
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 4 : 2) &&
+                    editor->Send(GetSelectionNCaret, 1) == (reverse ? 2 : 4),
+                "smart Backspace uses the original tab stops and retains selection order");
+    }
     editor->Send(SetBackSpaceUnIndents, saved);
 }
 void CoincidentBackTab(EditorControl* editor) {

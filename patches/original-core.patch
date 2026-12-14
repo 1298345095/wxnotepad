@@ -821,7 +821,52 @@
  }
  
  void Editor::Undo() {
-@@ -2679,7 +2731,7 @@
+@@ -2637,6 +2689,10 @@
+ 		}
+ 		if (column <= indentation && (pdoc->backspaceUnindents & 1)) {
+ 			//const UndoGroup ugInner(pdoc);
++			if (vs.ProtectionActive() && RangeContainsProtected(pdoc->LineStart(lineCurrentPos), pdoc->GetLineIndentPosition(lineCurrentPos))) {
++				*posSelect = caretPosition;
++				return true;
++			}
+ 			*posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationChange);
+ 			return true;
+ 		}
+@@ -2648,6 +2704,10 @@
+ 			}
+ 			++pos;
+ 			if (pos == minPos) {
++				if (RangeContainsProtected(pos, caretPosition)) {
++					*posSelect = caretPosition;
++					return true;
++				}
+ 				pdoc->DeleteChars(pos, indentationChange);
+ 				*posSelect = pos;
+ 				return true;
+@@ -2665,7 +2725,21 @@
+ 		allowLineStartDeletion = false;
+ 	const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty());
+ 	if (sel.Empty()) {
+-		for (size_t r = 0; r < sel.Count(); r++) {
++		// Resolve smart tab stops from right to left without reordering the selections.
++		std::vector<std::pair<Sci::Position, size_t>> order;
++		if (sel.Count() > 1 && sel.selType == Selection::SelTypes::stream) {
++			order.reserve(sel.Count());
++			for (size_t i = 0; i < sel.Count(); ++i)
++				order.emplace_back(sel.Range(i).caret.Position(), i);
++			std::sort(order.rbegin(), order.rend());
++		}
++		for (size_t i = 0; i < sel.Count(); ++i) {
++			const size_t r = order.empty() ? i : order[i].second;
+ 			const Sci::Position caretPosition = sel.Range(r).caret.Position();
++			// An edit to the right can move this caret only if it covered it.
++			if (i && !order.empty() && caretPosition != order[i].first) {
++				sel.Range(r) = sel.Range(order[i - 1].second);
++				continue;
++			}
+ 			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
+ 				if (const Sci::Position virtualSpace = sel.Range(r).caret.VirtualSpace()) {
+@@ -2679,7 +2753,7 @@
  							// SetEmptySelection
  							sel.Range(r) = SelectionRange(posSelect);
  						} else {
