@@ -498,6 +498,26 @@ public:
                 }
                 Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
                 bool edgesCorrect = true;
+                for (const std::string escape : {R"(\u{62})", R"(\u{1D49C})"}) {
+                    const std::string prefix = "const x=1;const a";
+                    const auto input = prefix + escape + "c=2;";
+                    for (size_t split = 1; split < escape.size(); ++split) {
+                        const auto cut = prefix.size() + split;
+                        for (const auto& [first, last] : {std::pair{size_t{0}, cut}, std::pair{cut, input.size()}}) {
+                            TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
+                            NativeSearch::Command(frame, pretty);
+                            const auto actual = TestEditor::Text(frame);
+                            if (!actual.contains("a" + escape + "c") || !actual.starts_with(input.substr(0, first)) ||
+                                !actual.ends_with(input.substr(last))) {
+                                std::println(stderr, "Partial Pretty {}..{} broke identifier in <{}>", first, last,
+                                             actual);
+                                edgesCorrect = false;
+                            }
+                            if (actual != input) frame->Editor()->Send(Undo);
+                            Require(TestEditor::Text(frame) == input, "Undo restores the escaped identifier");
+                        }
+                    }
+                }
                 for (const std::string op : {"=>", "?.", "===", "!==", ">>>=", "**=", "&&=", "||=",
                                              "?"
                                              "?=",

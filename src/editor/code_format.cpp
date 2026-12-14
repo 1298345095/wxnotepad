@@ -87,6 +87,26 @@ size_t BracedIdentifierEscapeLength(std::string_view text) {
     return end + 1;
 }
 
+// A selection can leave the backslash or closing brace outside the
+// formatter's buffer. Only restyle the selected part of the escape.
+void RestoreJavaScriptEdgeEscape(EditorControl& editor, intptr_t start, intptr_t end, intptr_t cut,
+                                 std::string& packed) {
+    using enum Scintilla::Message;
+    const auto line = editor.Send(LineFromPosition, cut);
+    const auto first = editor.Send(PositionFromLine, line);
+    const auto last = editor.Send(GetLineEndPosition, line);
+    if (cut <= first || cut >= last) return;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, first, last - first));
+    const std::string_view text(bytes, static_cast<size_t>(last - first));
+    const auto slash = text.rfind('\\', cut - first - 1);
+    if (slash == text.npos) return;
+    const auto from = first + static_cast<intptr_t>(slash);
+    const auto to = from + static_cast<intptr_t>(BracedIdentifierEscapeLength(text.substr(slash)));
+    if (to <= cut || editor.Send(GetStyleIndexAt, from) < SCE_JS_IDENTIFIER) return;
+    std::fill(packed.begin() + (std::max(start, from) - start), packed.begin() + (std::min(end, to) - start),
+              SCE_JS_IDENTIFIER);
+}
+
 bool IsCssMathSign(int ch, int style) {
     return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
 }
@@ -776,6 +796,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
             result = CompressCode(packed, textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
+            if (syntax.lexer == SCLEX_JAVASCRIPT && !wholeDocument) {
+                if (start > 0) RestoreJavaScriptEdgeEscape(*this, start, end, start, packed);
+                if (hasSuffix) RestoreJavaScriptEdgeEscape(*this, start, end, end, packed);
+            }
             PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges);
             changed = output.size() != textLength;
             result = output;

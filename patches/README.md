@@ -47,7 +47,7 @@ no separate Boost package is needed.
 | `Helpers.cpp` AddBackslashW and `Edit.cpp` search history | Preserve [literal tabs, quoted regex controls and capture replacements](../docs/observations/search-backslashes.md) when recalling history. | `original_search_backslashes`, `original_search_settings` |
 | `Edit.cpp` Find/Replace dialog | Keep [unsubmitted drafts](../docs/observations/search-continuation.md) separate from F3/F4 during mode switches, selection prefill and rejected Alt+F3. | `original_search_continuation`, `original_search_history`, `original_search_backslashes` |
 | `Edit.cpp` Replace All and In Selection | Keep [consecutive line matches and same-line alternatives](../docs/observations/replace-selection-README.md) after consuming a line ending or deleting a prefix. | `replace_all_regular_expression`, `replace_in_selection` |
-| `Bridge.cpp` formatting | Retain [CSS selector and spacing fixes](../docs/observations/code-format.md), including partial selections. | `original_code_format` |
+| `Bridge.cpp` formatting | Retain [CSS selector and JavaScript token boundaries](../docs/observations/code-format.md), including selections that split operators or identifier escapes. | `original_code_format` |
 
 The wx adapter also interprets retained ANSI byte ranges in a UTF-8 document.
 When updating Scintilla, compare these paths even if the patch applies cleanly.
