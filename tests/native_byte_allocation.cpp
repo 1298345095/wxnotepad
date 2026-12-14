@@ -498,6 +498,64 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }
 
+void CheckRejectedClipboardEdits(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor.Send(GetMultiPaste);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 0);
+    editor.Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    bool retained = true;
+    for (const std::string_view operation : {"cut", "cut allow line", "paste", "swap"}) {
+        const bool replacing = operation == "paste" || operation == "swap";
+        for (const bool insertion : {false, true}) {
+            if (insertion && !replacing) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 5, 3);
+            editor.Send(AddSelection, 0, 2);
+            if (replacing) editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            // Removing the first run needs a copy of its origins as well as
+            // the spare slot. Reinsertion needs only the remaining runs and a slot.
+            const auto invoke = [&] {
+                if (operation == "swap")
+                    editor.SwapClipboard();
+                else
+                    editor.Send(operation == "paste" ? Paste : operation == "cut" ? Cut : CutAllowLine);
+            };
+            RejectAllocation(&editor, raw.size() + (insertion ? 0 : 2), invoke);
+            if (TestEditor::Text(&editor) != original || editor.Send(CanUndo) || editor.Send(GetModify) ||
+                editor.Send(GetUndoSequence) || *editor.RawNativeBytes() != raw || editor.Send(GetSelections) != 2 ||
+                editor.Send(GetMainSelection) != 1 || editor.Send(GetSelectionNAnchor, 0) != 5 ||
+                editor.Send(GetSelectionNCaret, 0) != 3 || editor.Send(GetAnchor) != 2 ||
+                editor.Send(GetCurrentPos) != 0) {
+                std::fprintf(stderr, "Rejected %s (insertion=%d) left %lld bytes, %lld selections\n", operation.data(),
+                             insertion, static_cast<long long>(editor.Send(GetLength)),
+                             static_cast<long long>(editor.Send(GetSelections)));
+                retained = false;
+                continue;
+            }
+            // Swap publishes the selection before attempting to edit the document.
+            if (operation == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            invoke();
+            Require(TestEditor::Text(&editor) == (replacing ? "X" : "") + original.substr(2) &&
+                        editor.RawNativeBytes()->size() == raw.size() - 1,
+                    "retry edits only the main selection");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify),
+                    "a single Undo restores the original clipboard edit target");
+        }
+    }
+    editor.Send(SetMultiPaste, pasteMode);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    Require(retained, "failed clipboard edits preserve both selections, bytes and history");
+}
+
 void CheckRejectedLineDeletion(EditorControl& editor) {
     std::string original = "a\rB\n\nq\n";
     const auto raw = AppendRawRuns(original);
@@ -891,6 +949,7 @@ public:
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedMultiCaretKeys(*frame->Editor());
                 CheckRejectedLineDeletion(*frame->Editor());
+                CheckRejectedClipboardEdits(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
