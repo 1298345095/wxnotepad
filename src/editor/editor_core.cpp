@@ -1128,6 +1128,20 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
+    using enum Scintilla::Message;
+    // These commands drop additional carets before attempting the first
+    // edit. Keep the original ranges if that edit is rejected.
+    const bool filter =
+        !additionalSelectionTyping && sel.Count() > 1 &&
+        (message == NewLine || message == DeleteBack || message == DeleteBackNotLine || message == DelLineLeft ||
+         message == DelLineRight || message == DelWordLeft || message == DelWordRight || message == DelWordRightEnd);
+    if (!filter && !(message == NewLine && sel.IsRectangular())) return ApplyKeyCommand(message);
+    int result = 0;
+    RunSelectionEdit([&] { result = ApplyKeyCommand(message); });
+    return result;
+}
+
+int EditorControl::Core::ApplyKeyCommand(Message message) {
     wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
     // Lines selections omit the last EOL. Even a single row is a block,
     // otherwise Editor::Indent replaces its entire text with a tab.
@@ -1136,35 +1150,27 @@ int EditorControl::Core::KeyCommand(Message message) {
         if (message == Message::BackTab) message = Message::LineDedent;
     }
     if (message == Message::NewLine) {
-        int result = 0;
-        const auto enter = [&] {
-            std::optional<CommandUndoGroup> columnEnter;
-            if (sel.IsRectangular()) {
-                if (pdoc->IsReadOnly()) {
-                    pdoc->CheckReadOnly();
-                    return;
-                }
-                // NewLine keeps only the main row. Drop the rectangle's corners
-                // too, so indentation and Redo see the new caret, not the old column.
-                columnEnter.emplace(*this);
-                const auto main = sel.RangeMain();
-                InvalidateWholeSelection();
-                sel.Clear();
-                sel.SetSelection(main);
+        std::optional<CommandUndoGroup> columnEnter;
+        if (sel.IsRectangular()) {
+            if (pdoc->IsReadOnly()) {
+                pdoc->CheckReadOnly();
+                return 0;
             }
-            // Multi-caret indentation uses the target for each insertion.
-            wxON_BLOCK_EXIT_SET(targetRange, targetRange);
-            window_.typing_.BeginNewLine();
-            StyleBeforeInput('\n');
-            keyInsertion_ = KeyInsertion::NewLine;
-            result = ScintillaBase::KeyCommand(message);
-            RememberCurrentSelectionForRedoOntoStack();
-        };
-        // Both paths can discard secondary rows before inserting the EOL.
-        if (sel.IsRectangular() || (sel.Count() > 1 && !additionalSelectionTyping))
-            RunSelectionEdit(enter);
-        else
-            enter();
+            // NewLine keeps only the main row. Drop the rectangle's corners
+            // too, so indentation and Redo see the new caret, not the old column.
+            columnEnter.emplace(*this);
+            const auto main = sel.RangeMain();
+            InvalidateWholeSelection();
+            sel.Clear();
+            sel.SetSelection(main);
+        }
+        // Multi-caret indentation uses the target for each insertion.
+        wxON_BLOCK_EXIT_SET(targetRange, targetRange);
+        window_.typing_.BeginNewLine();
+        StyleBeforeInput('\n');
+        keyInsertion_ = KeyInsertion::NewLine;
+        const auto result = ScintillaBase::KeyCommand(message);
+        RememberCurrentSelectionForRedoOntoStack();
         return result;
     }
     if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))

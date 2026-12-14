@@ -404,7 +404,7 @@ void CheckRejectedCaretDeletion(EditorControl& editor) {
     }
 }
 
-void CheckRejectedEnter(EditorControl& editor) {
+void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     std::string original = "first\nsecond\n";
     const auto raw = AppendRawRuns(original);
     EditorCoreObservation::SetNativeText(editor, original, raw);
@@ -413,14 +413,23 @@ void CheckRejectedEnter(EditorControl& editor) {
     editor.Send(SetMultipleSelection, 1);
     const auto additional = editor.Send(GetAdditionalSelectionTyping);
     editor.Send(SetAdditionalSelectionTyping, 0);
-    editor.Send(SetSel, 1, 1);
-    editor.Send(AddSelection, 8, 8);
-    RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(NewLine); });
+    bool retained = true;
+    for (const auto command : {NewLine, Tab, Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight,
+                               DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        editor.Send(SetSel, 1, 1);
+        editor.Send(AddSelection, 8, 8);
+        RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected commands preserve document bytes, native spans and history");
+        if (editor.Send(GetSelections) != 2 || editor.Send(GetSelectionNCaret, 0) != 1 ||
+            editor.Send(GetCurrentPos) != 8) {
+            std::fprintf(stderr, "Rejected message %u lost a caret\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
     editor.Send(SetAdditionalSelectionTyping, additional);
-    Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
-                !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw && editor.Send(GetSelections) == 2 &&
-                editor.Send(GetSelectionNCaret, 0) == 1 && editor.Send(GetCurrentPos) == 8,
-            "rejected Enter restores secondary carets when additional typing is disabled");
+    Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }
 
 void CheckRejectedCommands(EditorControl& editor) {
@@ -774,7 +783,7 @@ public:
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
-                CheckRejectedEnter(*frame->Editor());
+                CheckRejectedMultiCaretKeys(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());

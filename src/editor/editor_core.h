@@ -176,6 +176,7 @@ private:
     bool HandleApplicationKey(const wxKeyEvent& event);
     void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
+    int ApplyKeyCommand(Scintilla::Message message);
     int IndentCaretLines(Scintilla::Message message);
     int ApplyIndent(Scintilla::Message message);
 
