@@ -299,6 +299,22 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
         Require(Text(editor) == mixed && *editor.RawNativeBytes() == mixedMarks && !editor.Send(CanUndo),
                 "Undo restores both mixed matches");
     }
+    for (const bool adjacent : {true, false}) {
+        const std::string twoEnds = adjacent ? "\xe4\xb8\xadZ\xe4\xb8\xadZ" : "\xe4\xb8\xadZK\xe4\xb8\xadZ";
+        const NativeByteRanges marks = adjacent ? NativeByteRanges{{0, 8}} : NativeByteRanges{{0, 4}, {7, 11}};
+        EditorCoreObservation::SetNativeText(editor, twoEnds, marks);
+        editor.Send(EmptyUndoBuffer);
+        search.Configure(
+            {adjacent ? R"(\xADZ\xE4\xB8)" : R"(\xADZk\xE4\xB8)", "X", {.transformBackslashes = true}, false});
+        Require(search.FindAll().count == 1, "both ends of one match can cross apparent UTF-8 boundaries");
+        editor.Send(SetSel, twoEnds.size() - 2, 2);
+        Require(search.ReplaceInSelection().count == 1 && Text(editor) == "\xe4\xb8X\xadZ" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{0, 2}, {3, 5}},
+                "replacement keeps the outer native pairs intact");
+        editor.Send(Undo);
+        Require(Text(editor) == twoEnds && *editor.RawNativeBytes() == marks && !editor.Send(CanUndo),
+                "Undo restores both ends of the native selection");
+    }
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {

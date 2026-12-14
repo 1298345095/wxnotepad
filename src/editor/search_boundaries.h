@@ -15,19 +15,22 @@ public:
         using enum Scintilla::FindOption;
         if (flags & std::to_underlying(RegExp)) return;
         caseFlag_ = flags & std::to_underlying(MatchCase);
-        if (pattern.size() >= 2) {
-            using namespace Scintilla::Internal;
-            const auto last = pattern.size() - 2;
-            if (editor.IsNativePair(pattern.substr(0, 2)) && (UTF8Classify(pattern) & UTF8MaskInvalid)) {
-                pair_ = pattern.substr(0, 2);
-                suffix_ = pattern.substr(2);
-            } else if (last && editor.IsNativePair(pattern.substr(last)) && !UTF8IsValid(pattern.substr(last)) &&
-                       UTF8IsValid(pattern.substr(0, last))) {
-                pair_ = pattern.substr(last);
-                prefix_ = pattern.substr(0, last);
+        using namespace Scintilla::Internal;
+        middle_ = pattern;
+        if (editor.IsNativePair(middle_.substr(0, 2)) && (UTF8Classify(middle_) & UTF8MaskInvalid)) {
+            leading_ = middle_.substr(0, 2);
+            middle_.remove_prefix(2);
+        }
+        if (middle_.size() >= 2) {
+            const auto last = middle_.size() - 2;
+            const auto pair = middle_.substr(last);
+            // A Unicode scalar can end in bytes that also form a DBCS pair.
+            if (editor.IsNativePair(pair) && !UTF8IsValid(pair) && UTF8IsValid(middle_.substr(0, last))) {
+                trailing_ = pair;
+                middle_.remove_suffix(2);
             }
         }
-        if (native_ && !caseFlag_ && pair_.size() != pattern.size()) foldedLiteral_ = pattern;
+        if (native_ && !caseFlag_ && !middle_.empty()) foldedLiteral_ = pattern;
         if (native_) wordFlags_ = flags & std::to_underlying(WholeWord | WordStart);
     }
 
@@ -37,7 +40,9 @@ public:
     // skips the boundary between them even for a byte-exact search. Only
     // anchor on a native pair that cannot also be Unicode text.
     std::optional<Scintilla::CharacterRangeFull> FindPair(intptr_t from, intptr_t to) const {
-        if (pair_.empty()) return std::nullopt;
+        const bool before = leading_.empty();
+        const auto pair = before ? trailing_ : leading_;
+        if (pair.empty()) return std::nullopt;
         constexpr Scintilla::CharacterRangeFull missing{-1, -1};
         // The last marked pair can disappear during Replace All. Do not
         // resume matching its bytes inside unmarked Unicode characters.
@@ -50,17 +55,25 @@ public:
         const auto* data =
             reinterpret_cast<const char*>(editor_.Send(Scintilla::Message::GetRangePointer, first, length));
         const std::string_view bytes(data, length);
-        auto at = forward ? bytes.find(pair_) : bytes.rfind(pair_);
+        const auto limit = before ? std::min(from, to) : std::max(from, to);
+        auto at = forward ? bytes.find(pair) : bytes.rfind(pair);
         while (at != bytes.npos) {
             const auto pos = first + static_cast<intptr_t>(at);
             if (editor_.IsNativeTrailByte(pos + 1)) {
                 Scintilla::CharacterRangeFull match{pos, pos + 2};
-                if (MatchAdjacent(prefix_, match.cpMin, std::min(from, to), true) &&
-                    MatchAdjacent(suffix_, match.cpMax, std::max(from, to), false))
-                    return match;
+                auto& edge = before ? match.cpMin : match.cpMax;
+                if (MatchAdjacent(middle_, edge, limit, before)) {
+                    if (before || trailing_.empty()) return match;
+                    const auto offset = static_cast<size_t>(edge - first);
+                    if (offset < bytes.size() && bytes.substr(offset).starts_with(trailing_) &&
+                        editor_.IsNativeTrailByte(edge + 1)) {
+                        match.cpMax += 2;
+                        return match;
+                    }
+                }
             }
             if (!forward && !at) break;
-            at = forward ? bytes.find(pair_, at + 1) : bytes.rfind(pair_, at - 1);
+            at = forward ? bytes.find(pair, at + 1) : bytes.rfind(pair, at - 1);
         }
         return missing;
     }
@@ -147,9 +160,9 @@ private:
 
     EditorControl& editor_;
     bool native_;
-    std::string_view pair_;
-    std::string_view prefix_;
-    std::string_view suffix_;
+    std::string_view leading_;
+    std::string_view middle_;
+    std::string_view trailing_;
     std::string_view foldedLiteral_;
     unsigned caseFlag_ = 0;
     unsigned wordFlags_ = 0;
