@@ -139,16 +139,16 @@ void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
         // Leave virtual space and boundaries in ordinary UTF-8 text to the core.
         if (from == to || to < 0 || to > pdoc->LengthNoExcept() ||
             !NativeByteRuns::Intersects(*RawNativeBytes(), std::min(from, to), std::max(from, to)) ||
-            window_.IsNativeTrailByte(to))
+            window_.NativeCharacterBoundary(to, 1) != to)
             return;
         projected = corner;
     };
     const auto corners = sel.RectangularCopy();
     restore(sel.Range(0).anchor, corners.anchor);
     restore(sel.Range(sel.Count() - 1).caret, corners.caret);
-    if (!core::IsDBCSCodePage(static_cast<int>(*window_.nativeBufferCodePage_))) return;
-    // Projected rows can end up selecting just the lead or trail of a
-    // double-byte character. Leave zero-width column carets empty.
+    if (!window_.UsesNativeCharacterBoundaries()) return;
+    // Projected rows can select part of a multibyte character.
+    // Leave zero-width column carets empty.
     for (size_t i = 0; i < sel.Count(); ++i)
         AlignCharacterRange(sel.Range(i));
 }
@@ -157,7 +157,7 @@ Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
     // PasteRectangular projects each subsequent row independently of
     // selection ranges. Match an empty column caret inside a native pair.
     const auto pos = ScintillaBase::PositionFromLineX(line, x);
-    return IsNativeTrailByte(pos) ? pos + 1 : pos;
+    return window_.NativeCharacterBoundary(pos, 1);
 }
 
 Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd) const {

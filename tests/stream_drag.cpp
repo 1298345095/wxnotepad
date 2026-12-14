@@ -884,17 +884,11 @@ void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
     Require(retained, "self-drop preserves embedded NULs through line-ending conversion");
     editor->Send(Message::SetEOLMode, eol);
 }
-void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
+void DropInsideCharacter(wxFrame* frame, EditorControl* editor, const std::string& character) {
     using enum Scintilla::Message;
-    const TestFiles::TemporaryRoot directory;
-    const auto path = directory.Path() / "drop.txt";
-    TestFiles::WriteBytes(path, "seed");
-    DocumentSession document(*editor);
-    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
-    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
-            "open GBK drag target");
-    const NativeByteRanges raw{{8, 10}};
-    const std::string source = "ab more \x81]!";
+    const auto width = static_cast<intptr_t>(character.size());
+    const NativeByteRanges raw{{8, 8 + width}};
+    const auto source = "ab more " + character + "!";
     EditorCoreObservation::SetNativeText(*editor, source, raw);
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
@@ -902,18 +896,33 @@ void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
         editor->Send(SetSel, 0, 2);
         NativePaint::Complete(editor);
         Drag(frame, At(editor, 1), At(editor, 9), copy ? "ctrl" : "");
-        const std::string expected = copy ? "ab more \x81]ab!" : " more \x81]ab!";
-        const auto ranges = copy ? raw : NativeByteRanges{{6, 8}};
-        if (Text(editor) != expected) PrintBytes("GBK drop", Text(editor));
+        const auto expected = (copy ? "ab more " : " more ") + character + "ab!";
+        const auto ranges = copy ? raw : NativeByteRanges{{6, 6 + width}};
+        if (Text(editor) != expected) PrintBytes("native drop", Text(editor));
         Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges,
-                "drop inside a GBK pair inserts after both bytes");
+                "drop inside a native character inserts after the entire character");
         editor->Send(Undo);
         Require(Text(editor) == source && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
-                "one Undo restores the source and GBK drop target");
+                "one Undo restores the source and native drop target");
         editor->Send(Redo);
-        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges, "Redo preserves the GBK pair");
+        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges, "Redo preserves the native character");
         editor->Send(Undo);
     }
+}
+void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "drop.txt";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open GB18030 drag target");
+    DropInsideCharacter(frame, editor, "\x94\x39\xfc\x36");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open GBK drag target");
+    DropInsideCharacter(frame, editor, "\x81]");
     const std::string join = "ab\x81 more ]!";
     const NativeByteRanges marked{{2, 3}, {9, 10}};
     EditorCoreObservation::SetNativeText(*editor, join, marked);

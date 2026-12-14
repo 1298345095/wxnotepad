@@ -538,12 +538,14 @@ void MixedNativeInsertionCarets(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(SetMultipleSelection, multiple);
 }
-void NativeRectanglePaste(EditorControl* editor) {
+void NativeRectanglePaste(EditorControl* editor, const std::string& character) {
     using enum Scintilla::Message;
-    // The same leading byte is isolated on the first row and paired on
-    // the second. The projected column lands between the two GBK bytes.
-    const std::string before = "\x81!\n\x81]!";
-    const NativeByteRanges raw{{0, 1}, {3, 5}};
+    // The projected column after an isolated lead on the first row
+    // lands inside the multibyte character on the second row.
+    const auto lead = character.substr(0, 1);
+    const auto width = static_cast<intptr_t>(character.size());
+    const auto before = lead + "!\n" + character + "!";
+    const NativeByteRanges raw{{0, 1}, {3, 3 + width}};
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes(before, raw);
     editor->Send(EmptyUndoBuffer);
@@ -552,9 +554,9 @@ void NativeRectanglePaste(EditorControl* editor) {
     NativeFold::Paint(editor);
     editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
     const auto check = [&] {
-        Require(TestEditor::Text(editor) == "\x81X!\n\x81]Y!" &&
-                    *editor->RawNativeBytes() == NativeByteRanges{{0, 1}, {4, 6}},
-                "projected rectangle paste inserts after the complete GBK character");
+        Require(TestEditor::Text(editor) == lead + "X!\n" + character + "Y!" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{0, 1}, {4, 4 + width}},
+                "projected rectangle paste inserts after the complete native character");
     };
     check();
     editor->Send(Undo);
@@ -598,6 +600,38 @@ void NativeMouseBoundaries(EditorControl* editor) {
         Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
     }
 }
+void Gb18030Mouse(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string row = "x\x94\x39\xfc\x36y";
+    const auto text = row + "\n" + row + "\n" + row;
+    const NativeByteRanges raw{{1, 5}, {8, 12}, {15, 19}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    NativeFold::Paint(editor);
+    for (int pos = 2; pos < 5; ++pos) {
+        const auto x = editor->Send(PointXFromPosition, 0, pos) + 2;
+        const auto y = editor->Send(PointYFromPosition, 0, pos) + editor->Send(TextHeight, 0) / 2;
+        Require(editor->Send(PositionFromPoint, x, y) == 5 && editor->Send(PositionFromPointClose, x, y) == 5 &&
+                    editor->Send(CharPositionFromPoint, x, y) == 1 &&
+                    editor->Send(CharPositionFromPointClose, x, y) == 1,
+                "hit tests resolve all three interior GB18030 byte positions to the correct edge");
+    }
+    Mouse(editor, 2);
+    TestEditor::RequireSelection(editor, 5, 5, "click places an empty caret after the four-byte character");
+    editor->Send(SetSel, 8, 8);
+    Mouse(editor, 10, true);
+    TestEditor::RequireSelection(editor, 8, 12, "forward Shift+click selects the entire four-byte character");
+    editor->Send(SetSel, 19, 19);
+    Mouse(editor, 18, true);
+    TestEditor::RequireSelection(editor, 19, 15, "backward Shift+click selects the entire four-byte character");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == row + "\n" + row + "\nxy", "deleting the clicked character leaves no fragment");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "Undo restores the clicked text");
+}
+
 void Gb18030Columns(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string four = "\x94\x39\xfc\x36";
@@ -730,7 +764,7 @@ void NativeColumns(EditorFrame* frame) {
     PartialNativeCut(editor);
     MultiplePartialNativeSelections(editor);
     MixedNativeInsertionCarets(editor);
-    NativeRectanglePaste(editor);
+    NativeRectanglePaste(editor, "\x81]");
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
@@ -799,6 +833,8 @@ void NativeColumns(EditorFrame* frame) {
                 OpenStatus::Opened,
             "open GB18030 column fixture");
     Gb18030Columns(editor);
+    Gb18030Mouse(editor);
+    NativeRectanglePaste(editor, "\x94\x39\xfc\x36");
 }
 void PressRight(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__

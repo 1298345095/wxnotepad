@@ -290,14 +290,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return MatchNativeBrace(static_cast<intptr_t>(wParam), lParam);
         if ((message == Message::PositionFromPoint || message == Message::PositionFromPointClose ||
              message == Message::CharPositionFromPoint || message == Message::CharPositionFromPointClose) &&
-            window_.UsesNativeWordBoundaries()) {
+            window_.UsesNativeCharacterBoundaries()) {
             const auto hit = ScintillaBase::WndProc(message, wParam, lParam);
-            if (hit < 0 || !window_.IsNativeTrailByte(hit)) return hit;
+            if (hit < 0) return hit;
             // Character queries name the lead byte. Insertion queries use
             // the same boundary as a click at this pixel.
-            return message == Message::CharPositionFromPoint || message == Message::CharPositionFromPointClose
-                       ? hit - 1
-                       : hit + 1;
+            const bool character =
+                message == Message::CharPositionFromPoint || message == Message::CharPositionFromPointClose;
+            return window_.NativeCharacterBoundary(hit, character ? -1 : 1);
         }
         if ((message == Message::WordStartPosition || message == Message::WordEndPosition ||
              message == Message::IsRangeWord) &&
@@ -1562,14 +1562,14 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     if (!event.LeftIsDown() && !event.LeftUp() && !event.LeftDown()) return;
     if (sel.IsRectangular()) {
         RestoreNativeRectangleRanges();
-    } else if (sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeWordBoundaries()) {
+    } else if (sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeCharacterBoundaries()) {
         auto range = sel.RangeMain();
         const auto start = range.Start().Position();
         const auto end = range.End().Position();
         // ButtonUp hit-tests the same pixel again after ButtonDown moved
         // the empty caret past a trail byte. Keep that click empty.
-        if (!event.ShiftDown() && originalAnchorPos == start && range.caret.Position() == start && end == start + 1 &&
-            selectionUnit == TextUnit::character && window_.IsNativeTrailByte(start))
+        if (!event.ShiftDown() && originalAnchorPos == start && range.caret.Position() == start && end > start &&
+            selectionUnit == TextUnit::character && window_.NativeCharacterBoundary(start, 1) == end)
             range = core::SelectionRange(end);
         else
             AlignCharacterRange(range);
@@ -1615,7 +1615,8 @@ void EditorControl::Core::RepairFoldSelection() {
 
 core::SelectionPosition EditorControl::Core::DropPositionAt(int x, int y) {
     auto pos = SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
-    if (window_.UsesNativeWordBoundaries() && window_.IsNativeTrailByte(pos.Position())) pos.Add(1);
+    if (window_.UsesNativeCharacterBoundaries())
+        pos.Add(window_.NativeCharacterBoundary(pos.Position(), 1) - pos.Position());
     return pos;
 }
 
@@ -1995,7 +1996,7 @@ void EditorControl::Core::SyncColumnCarets() {
 void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
     // A deletion can join previously isolated native bytes on any row.
     // Correct each insertion point before deriving the two column corners.
-    if (window_.UsesNativeWordBoundaries()) {
+    if (window_.UsesNativeCharacterBoundaries()) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
             if (range.Empty()) AlignCharacterRange(range);
