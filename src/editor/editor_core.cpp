@@ -217,6 +217,25 @@ private:
     Core& editor_;
 };
 
+void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
+    AdjustedRanges adjusted;
+    // Preserve all empty carets until the command filters them.
+    const auto ranges = mode == StreamEdit::Insert && sel.Empty() ? StreamEdit::InsertEach : mode;
+    if (!CollectStreamRanges(ranges, adjusted)) return;
+    // Widening, merging and FilterSelections can all change the byte
+    // selection before the first edit. Avoid copying ordinary carets.
+    const bool filtered =
+        (mode == StreamEdit::Selection || mode == StreamEdit::Insert) && !additionalSelectionTyping && sel.Count() > 1;
+    if (adjusted.ranges.empty() && !filtered) {
+        edit();
+        return;
+    }
+    RunSelectionEdit([&] {
+        ApplyStreamRanges(adjusted);
+        edit();
+    });
+}
+
 intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_t lParam) {
     if (message == Message::SetLexer || message == Message::ClearDocumentStyle || message == Message::Colourise)
         braceStyleChanged_ = true;
@@ -361,10 +380,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
         }
         if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
-            if (!PrepareStreamEdit()) return 0;
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
-            RunFilteredEdit([&] {
+            RunStreamEdit(StreamEdit::Selection, [&] {
                 ScintillaBase::WndProc(message, wParam, lParam);
                 RepairJoinedCharacters(window_, lines);
             });
@@ -386,11 +404,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::CustomCaseMapping) {
             // Resolve byte endpoints before either the native-span mapper or
             // the core UTF-8 converter reads the selection.
-            if (!PrepareStreamEdit(StreamEdit::MapText)) return 0;
-            if (MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
-                RememberCurrentSelectionForRedoOntoStack();
-                return 0;
-            }
+            RunStreamEdit(StreamEdit::MapText, [&] {
+                if (MapAroundNativeBytes(static_cast<CaseMapping>(wParam)))
+                    RememberCurrentSelectionForRedoOntoStack();
+                else
+                    ScintillaBase::WndProc(message, wParam, lParam);
+            });
+            return 0;
         }
         if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
@@ -400,33 +420,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
             !pdoc->IsReadOnly()) {
-            if (!PrepareStreamEdit(StreamEdit::Insert)) return 0;
-            // ClearSelection can skip protected ranges after deleting writable rows.
-            if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
-                return 0;
-        }
-        if (message == Message::ReplaceRectangular && lParam && !pdoc->IsReadOnly() &&
-            (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular())) {
-            EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
-            PasteText(text, std::nullopt, PastePlacement::Selection);
-            return 0;
-        }
-        if (message == Message::ReplaceSel && lParam && !pdoc->IsReadOnly()) {
-            // The core collapses to the inserted byte end. A trailing CR
-            // or an empty replacement can put that caret before a joined LF.
-            // Whole lines and adjacent selections can remove bytes beyond the main endpoint.
-            const bool mayJoin =
-                sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
-                pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
-                (!*reinterpret_cast<const char*>(lParam) && !sel.Empty() && window_.UsesNativeWordBoundaries());
-            const core::UndoGroup group(pdoc, mayJoin);
-            wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-            if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
-                ReserveSelectionReplacement(!additionalSelectionTyping);
-            RunFilteredEdit([&] {
-                ScintillaBase::WndProc(message, wParam, lParam);
-                if (mayJoin) RepairJoinedCharacters(window_);
-            });
+            RunStreamEdit(StreamEdit::Insert, [&] { ReplaceSelection(message, wParam, lParam); });
             return 0;
         }
         switch (message) {
@@ -973,8 +967,36 @@ void EditorControl::Core::AlignDeletionCarets(std::optional<CommandUndoGroup>& g
     if (group) sel.RemoveDuplicates();
 }
 
+void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
+    // ClearSelection can skip protected ranges after deleting writable rows.
+    if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
+    if (message == Message::ReplaceRectangular) {
+        if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
+            EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
+            PasteText(text, std::nullopt, PastePlacement::Selection);
+        } else {
+            ScintillaBase::WndProc(message, wParam, lParam);
+        }
+        return;
+    }
+    // The core collapses to the inserted byte end. A trailing CR or an
+    // empty replacement can put that caret before a joined LF.
+    const bool inserting = *reinterpret_cast<const char*>(lParam) != 0;
+    const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
+                         pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
+                         (!inserting && !sel.Empty() && window_.UsesNativeWordBoundaries());
+    const core::UndoGroup group(pdoc, mayJoin);
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    if (inserting && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
+    ScintillaBase::WndProc(message, wParam, lParam);
+    if (mayJoin) RepairJoinedCharacters(window_);
+}
+
 void EditorControl::Core::Character(std::string_view text) {
-    if (!PrepareStreamEdit(inOverstrike ? StreamEdit::Selection : StreamEdit::Insert)) return;
+    RunStreamEdit(inOverstrike ? StreamEdit::Selection : StreamEdit::Insert, [&] { TypeCharacter(text); });
+}
+
+void EditorControl::Core::TypeCharacter(std::string_view text) {
     std::optional<CommandUndoGroup> overwrite;
     if (inOverstrike) AlignDeletionCarets(overwrite, false);
     if (text.size() == 1) StyleBeforeInput(text.front());
@@ -998,9 +1020,9 @@ void EditorControl::Core::Character(std::string_view text) {
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         typedEnclosure_ = &enclosed;
-        RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
+        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     } else {
-        RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
+        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     }
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
@@ -1212,18 +1234,32 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    StreamEdit mode;
+    if (message == SelectionDuplicate)
+        mode = StreamEdit::SelectionEach;
+    else if (message == UpperCase || message == LowerCase)
+        mode = StreamEdit::MapText;
+    else if (ac.Active())
+        return RunPreparedKeyCommand(message);
+    else if (message == DeleteBack || message == DeleteBackNotLine)
+        mode = StreamEdit::Selection;
+    else if (message == Tab)
+        mode = StreamEdit::InsertEach;
+    else if (message == NewLine || message == FormFeed)
+        mode = StreamEdit::Insert;
+    else
+        return RunPreparedKeyCommand(message);
+
+    int result = 0;
+    RunStreamEdit(mode, [&] { result = RunPreparedKeyCommand(message); });
+    return result;
+}
+
+int EditorControl::Core::RunPreparedKeyCommand(Message message) {
+    using enum Scintilla::Message;
     std::optional<CommandUndoGroup> backspace;
-    // These commands process every selected range, regardless of the typing mode.
-    if (message == SelectionDuplicate && !PrepareStreamEdit(StreamEdit::SelectionEach)) return 0;
-    if ((message == UpperCase || message == LowerCase) && !PrepareStreamEdit(StreamEdit::MapText)) return 0;
-    if (!ac.Active()) {
-        if (message == DeleteBack || message == DeleteBackNotLine) {
-            if (!PrepareStreamEdit()) return 0;
-            if (sel.Empty()) AlignDeletionCarets(backspace, true);
-        }
-        if (message == Tab && !PrepareStreamEdit(StreamEdit::InsertEach)) return 0;
-        if ((message == NewLine || message == FormFeed) && !PrepareStreamEdit(StreamEdit::Insert)) return 0;
-    }
+    if ((message == DeleteBack || message == DeleteBackNotLine) && !ac.Active() && sel.Empty())
+        AlignDeletionCarets(backspace, true);
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
@@ -1758,21 +1794,6 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     return written ? CutStatus::Ready : CutStatus::Blocked;
 }
 
-void EditorControl::Core::RunCutEdit(const auto& edit) {
-    // Clipboard publication has finished. Preserve the byte selection
-    // before widening or merging ranges in case the first edit fails.
-    AdjustedRanges adjusted;
-    if (!CollectStreamRanges(StreamEdit::Selection, adjusted)) return;
-    if (adjusted.ranges.empty()) {
-        RunFilteredEdit(edit);
-        return;
-    }
-    RunSelectionEdit([&] {
-        ApplyStreamRanges(adjusted);
-        edit();
-    });
-}
-
 void EditorControl::Core::ClipboardAllowLine(bool cut) {
     // Editor::CopyLineRange appends the document EOL even to a final line
     // without a terminator. LineCopy instead copies the actual separators.
@@ -1836,7 +1857,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
-    RunCutEdit([&] {
+    RunStreamEdit(StreamEdit::Selection, [&] {
         ClearSelection();
         RepairJoinedCharacters(window_, lines);
     });
@@ -1854,7 +1875,7 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
-    RunCutEdit([&] { ApplySwap(text, replacementLength); });
+    RunStreamEdit(StreamEdit::Selection, [&] { ApplySwap(text, replacementLength); });
 }
 
 void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
