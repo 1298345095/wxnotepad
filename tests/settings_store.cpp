@@ -526,6 +526,23 @@ void CheckDirectoryVariables(const wxString& path) {
     const SettingsStore settings(path);
     const auto child =
         RecentFiles::ExpandPath(TestFiles::Filename(root / "$WXNOTEPAD_INNER"), RecentFiles::PathKind::Directory);
+#ifndef __WXMSW__
+    wxString oldConfig;
+    const bool hadConfig = wxGetEnv("XDG_CONFIG_HOME", &oldConfig);
+    TestFiles::WriteBytes(root / "user-dirs.dirs", "XDG_DOCUMENTS_DIR=\"" + directory.utf8_string() + "\"\n");
+    Require(wxSetEnv("XDG_CONFIG_HOME", TestFiles::Filename(root)), "select an isolated Documents directory");
+    const auto document = RecentFiles::ExpandPath("%CSIDL:MYDOCUMENTS%/$WXNOTEPAD_INNER/report.txt");
+    const auto favorites =
+        RecentFiles::ExpandPath("%CSIDL:MYDOCUMENTS%/sub-$WXNOTEPAD_INNER", RecentFiles::PathKind::Directory);
+    if (hadConfig)
+        wxSetEnv("XDG_CONFIG_HOME", oldConfig);
+    else
+        wxUnsetEnv("XDG_CONFIG_HOME");
+    Require(document == TestFiles::Filename(literal / "$WXNOTEPAD_INNER" / "report.txt"),
+            "a portable recent file keeps the native Documents path and the literal suffix");
+    Require(favorites == TestFiles::Filename(literal / "sub-expanded"),
+            "expand the configured suffix without expanding variables inside the native Documents path");
+#endif
     wxUnsetEnv("WXNOTEPAD_OUTER");
     wxUnsetEnv("WXNOTEPAD_INNER");
     Require(settings.values.openWithDirectory == directory &&

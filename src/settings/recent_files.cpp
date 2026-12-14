@@ -104,19 +104,22 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
 #endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
     const int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
-    if (path.StartsWith(documentsToken)) {
+    const bool inDocuments = path.StartsWith(documentsToken);
+    if (inDocuments) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
-        path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
     if (kind == PathKind::Directory) {
         path = ExpandDirectoryEnvironment(path);
-    } else if (path.StartsWith("%") || path.StartsWith("$")) {
+    } else if (!inDocuments && (path.StartsWith("%") || path.StartsWith("$"))) {
         // Portable file history substitutes only a leading directory. The
         // remaining path is literal even if the remembered file is missing.
         const auto separator = path.find_first_of(wxFileName::GetPathSeparators());
         if (separator != wxString::npos) path = wxExpandEnvVars(path.Left(separator)) + path.Mid(separator);
     }
+    // The system Documents path is already literal, even if it contains
+    // environment variable syntax. Only expand the configured suffix.
+    if (inDocuments) path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     wxFileName filename(path);
 #ifdef __WXMSW__
     filename.Normalize(flags | wxPATH_NORM_DOTS, ApplicationDirectory());
