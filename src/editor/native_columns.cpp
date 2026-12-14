@@ -178,15 +178,26 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert);
+    const bool mainOnly = FiltersStreamRanges(edit);
+    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && sel.Empty());
     auto& ranges = adjusted.ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
-        if (!range.Length() && !(inserting && range.Empty())) continue;
-        // Text mappings preserve the original selection of an individual
-        // CR or LF, including a secondary range containing only the LF.
-        AlignCharacterRange(range, edit != StreamEdit::MapText);
+        if (deleting && range.Empty()) {
+            // Resolve carets on the same character before the first edit
+            // exposes its neighbor. Backspace uses the far edge, overtype the near one.
+            const auto pos = range.caret.Position();
+            const auto fixed = CharacterBoundary(pos, edit == StreamEdit::Backspace ? 1 : -1);
+            if (fixed == pos) continue;
+            if (window_.IsNativeTrailByte(pos) && RangeContainsProtected(pos - 1, pos + 1)) continue;
+            range = core::SelectionRange(fixed);
+            adjusted.alignedDeletionCarets = true;
+        } else {
+            if (!range.Length() && !(inserting && range.Empty())) continue;
+            // Mappings preserve a selection of an individual CR or LF.
+            AlignCharacterRange(range, edit != StreamEdit::MapText);
+        }
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
         if (RangeContainsProtected(range)) return false;
@@ -199,7 +210,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     }
     if (ranges.size() > 1) {
         adjusted.main = mainOnly ? sel.Main() : MergeExpandedRanges(ranges, sel.Main());
-        adjusted.removeDuplicates = inserting && !mainOnly;
+        adjusted.removeDuplicates = (inserting && !mainOnly) || adjusted.alignedDeletionCarets;
     }
     return true;
 }

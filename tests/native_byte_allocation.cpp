@@ -605,6 +605,57 @@ void CheckRejectedSplitEdits(EditorControl& editor) {
     Require(retained, "a rejected stream edit preserves split byte selections");
 }
 
+void CheckRejectedSplitCarets(EditorControl& editor) {
+    std::string original = "中x ";
+    const auto raw = AppendRawRuns(original);
+    const auto overtype = editor.Send(GetOvertype);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 1);
+    bool retained = true;
+    for (const auto command : {DeleteBack, DeleteBackNotLine, Null}) {
+        const bool overwrite = command == Null;
+        editor.Send(SetOvertype, overwrite);
+        for (const int count : {1, 2}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, 1, 1);
+            if (count == 2) editor.Send(AddSelection, 2, 2);
+            const auto invoke = [&] {
+                if (overwrite)
+                    TypeCharacter(editor, 'X');
+                else
+                    editor.Send(command);
+            };
+            RejectAllocation(&editor, raw.size() + 1, invoke);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                    "a rejected caret edit preserves the original bytes and history");
+            if (editor.Send(GetSelections) != count || editor.Send(GetMainSelection) != count - 1 ||
+                !editor.Send(GetSelectionEmpty) || editor.Send(GetSelectionNCaret, 0) != 1 ||
+                editor.Send(GetCurrentPos) != count) {
+                std::fprintf(stderr, "Rejected message %u changed %d split carets\n", static_cast<unsigned>(command),
+                             count);
+                retained = false;
+            }
+            invoke();
+            Require(TestEditor::Text(&editor) == (overwrite ? "X" : "") + original.substr(3),
+                    "retry edits the shared character once");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        editor.Send(GetSelections) == count && editor.Send(GetCurrentPos) == count &&
+                        editor.Send(GetSelectionNCaret, 0) == 1,
+                    "Undo after retry restores the character and every original caret");
+        }
+    }
+    editor.Send(SetOvertype, overtype);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
+    Require(retained, "a rejected caret edit restores every original byte offset");
+}
+
 void CheckRejectedSplitClipboardEdits(EditorControl& editor) {
     std::string original = "中 ";
     const auto raw = AppendRawRuns(original);
@@ -1099,6 +1150,7 @@ public:
                 CheckRejectedClipboardEdits(*frame->Editor());
                 CheckRejectedSplitClipboardEdits(*frame->Editor());
                 CheckRejectedSplitEdits(*frame->Editor());
+                CheckRejectedSplitCarets(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());

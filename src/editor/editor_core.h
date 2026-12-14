@@ -7,7 +7,6 @@
 #include <span>
 #include <utility>
 #include <vector>
-class CommandUndoGroup;
 namespace EditorClipboard {
 struct ReadResult;
 }
@@ -143,7 +142,6 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
-    void AlignDeletionCarets(std::optional<CommandUndoGroup>& group, bool backspace);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
@@ -154,11 +152,16 @@ private:
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
     void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
-    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText };
+    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText, Backspace, Overtype };
+    bool FiltersStreamRanges(StreamEdit edit) const noexcept {
+        return !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert ||
+                                              edit == StreamEdit::Backspace || edit == StreamEdit::Overtype);
+    }
     struct AdjustedRanges {
         std::vector<Scintilla::Internal::SelectionRange> ranges;
         size_t main = 0;
         bool removeDuplicates = false;
+        bool alignedDeletionCarets = false;
     };
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
