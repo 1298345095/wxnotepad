@@ -2858,8 +2858,12 @@ void EditorControl::Core::StartDrag() {
     source.SetData(data);
     const auto result = source.DoDragDrop(wxDrag_DefaultMove);
 #endif
-    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged())
-        RunStreamEdit(StreamEdit::Selection, [&] { ClearSelection(); });
+    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged()) {
+        // A completed outgoing move deletes the same range as Cut. Record
+        // the original byte selection and the caret after any new join.
+        const CommandUndoGroup group(*this);
+        ClearCutSelection();
+    }
     inDragDrop = DragDrop::none;
     ClearDropFeedback();
     drag.Clear();
