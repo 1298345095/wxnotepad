@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
 #include <CaseConvert.h>
+#include <ScintillaStructures.h>
 #include <utility>
 
 // The UTF-8 matcher cannot classify words in marked double-byte text.
@@ -13,10 +14,20 @@ public:
         : editor_(editor), native_(editor.UsesNativeWordBoundaries()) {
         using enum Scintilla::FindOption;
         if (flags & std::to_underlying(RegExp)) return;
-        if (editor.IsNativePair(pattern) && !Scintilla::Internal::UTF8IsValid(pattern))
-            pair_ = pattern;
-        else if (native_ && !(flags & std::to_underlying(MatchCase)))
-            foldedLiteral_ = pattern;
+        caseFlag_ = flags & std::to_underlying(MatchCase);
+        if (pattern.size() >= 2) {
+            using namespace Scintilla::Internal;
+            const auto last = pattern.size() - 2;
+            if (editor.IsNativePair(pattern.substr(0, 2)) && (UTF8Classify(pattern) & UTF8MaskInvalid)) {
+                pair_ = pattern.substr(0, 2);
+                suffix_ = pattern.substr(2);
+            } else if (last && editor.IsNativePair(pattern.substr(last)) && !UTF8IsValid(pattern.substr(last)) &&
+                       UTF8IsValid(pattern.substr(0, last))) {
+                pair_ = pattern.substr(last);
+                prefix_ = pattern.substr(0, last);
+            }
+        }
+        if (native_ && !caseFlag_ && pair_.size() != pattern.size()) foldedLiteral_ = pattern;
         if (native_) wordFlags_ = flags & std::to_underlying(WholeWord | WordStart);
     }
 
@@ -24,28 +35,34 @@ public:
 
     // Two adjacent native pairs can look like one UTF-8 scalar. The core
     // skips the boundary between them even for a byte-exact search. Only
-    // bypass it for a single native pair that cannot also be Unicode text.
-    std::optional<intptr_t> FindPair(intptr_t from, intptr_t to) const {
+    // anchor on a native pair that cannot also be Unicode text.
+    std::optional<Scintilla::CharacterRangeFull> FindPair(intptr_t from, intptr_t to) const {
         if (pair_.empty()) return std::nullopt;
+        constexpr Scintilla::CharacterRangeFull missing{-1, -1};
         // The last marked pair can disappear during Replace All. Do not
         // resume matching its bytes inside unmarked Unicode characters.
         const auto raw = editor_.RawNativeBytes();
-        if (raw->empty()) return -1;
+        if (raw->empty()) return missing;
         const bool forward = from <= to;
         const auto first = std::max(std::min(from, to), raw->front().start);
         const auto length = std::min(std::max(from, to), raw->back().end) - first;
-        if (length < 2) return -1;
+        if (length < 2) return missing;
         const auto* data =
             reinterpret_cast<const char*>(editor_.Send(Scintilla::Message::GetRangePointer, first, length));
         const std::string_view bytes(data, length);
         auto at = forward ? bytes.find(pair_) : bytes.rfind(pair_);
         while (at != bytes.npos) {
             const auto pos = first + static_cast<intptr_t>(at);
-            if (editor_.IsNativeTrailByte(pos + 1)) return pos;
+            if (editor_.IsNativeTrailByte(pos + 1)) {
+                Scintilla::CharacterRangeFull match{pos, pos + 2};
+                if (MatchAdjacent(prefix_, match.cpMin, std::min(from, to), true) &&
+                    MatchAdjacent(suffix_, match.cpMax, std::max(from, to), false))
+                    return match;
+            }
             if (!forward && !at) break;
             at = forward ? bytes.find(pair_, at + 1) : bytes.rfind(pair_, at - 1);
         }
-        return -1;
+        return missing;
     }
 
     bool Accepts(intptr_t start, intptr_t end) const {
@@ -61,6 +78,26 @@ public:
     }
 
 private:
+    // Ask the same literal matcher for the text immediately beside the
+    // pair. Each folded byte can account for at most one UTF-8 scalar.
+    bool MatchAdjacent(std::string_view text, intptr_t& edge, intptr_t limit, bool before) const {
+        if (text.empty()) return true;
+        constexpr intptr_t maxExpansion =
+            Scintilla::Internal::UTF8MaxBytes * Scintilla::Internal::maxExpansionCaseConversion;
+        const auto available = before ? edge - limit : limit - edge;
+        if (!available) return false;
+        const auto length = static_cast<intptr_t>(text.size());
+        const auto factor = caseFlag_ ? 1 : maxExpansion;
+        const auto extent = length > available / factor ? available : length * factor;
+        const auto stop = before ? edge - extent : edge + extent;
+        Scintilla::TextToFindFull find{{edge, stop}, text.data(), static_cast<intptr_t>(text.size()), {0, 0}};
+        if (editor_.Send(Scintilla::Message::FindTextFull, caseFlag_, reinterpret_cast<intptr_t>(&find)) < 0)
+            return false;
+        if ((before ? find.chrgText.cpMax : find.chrgText.cpMin) != edge) return false;
+        edge = before ? find.chrgText.cpMin : find.chrgText.cpMax;
+        return before ? edge >= limit : edge <= limit;
+    }
+
     // The core already compared the folded strings. Align the original byte
     // offsets even when a Unicode prefix changes length (e.g. Kelvin sign to k).
     static size_t ConsumeFoldedCharacter(std::string_view& text) {
@@ -111,6 +148,9 @@ private:
     EditorControl& editor_;
     bool native_;
     std::string_view pair_;
+    std::string_view prefix_;
+    std::string_view suffix_;
     std::string_view foldedLiteral_;
+    unsigned caseFlag_ = 0;
     unsigned wordFlags_ = 0;
 };

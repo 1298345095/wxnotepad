@@ -314,8 +314,8 @@ void OccurrenceMarking::Continue() {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
         intptr_t found;
         if (const auto pair = boundaries.FindPair(position, limit)) {
-            found = *pair;
-            find.chrgText.cpMax = found + 2;
+            find.chrgText = *pair;
+            found = pair->cpMin;
         } else {
             found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
         }

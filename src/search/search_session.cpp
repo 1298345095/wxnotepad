@@ -252,8 +252,8 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
     for (;;) {
         intptr_t start;
         if (const auto pair = boundaries.FindPair(from, to)) {
-            start = *pair;
-            if (start >= 0) editor.Send(SetTargetRange, start, start + 2);
+            start = pair->cpMin;
+            if (start >= 0) editor.Send(SetTargetRange, start, pair->cpMax);
         } else {
             editor.Send(SetTargetStart, from);
             editor.Send(SetTargetEnd, to);
