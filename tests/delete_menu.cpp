@@ -443,6 +443,29 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
     }
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
+void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    constexpr auto before = "keep this word\n  other";
+    for (const bool left : {false, true}) {
+        for (const bool backwards : {false, true}) {
+            TestEditor::ResetStream(editor, before);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+            editor->Send(Undo);
+            editor->Send(SetSel, backwards ? 9 : 5, backwards ? 5 : 9);
+            editor->Send(AddSelection, 17, 17);
+            NativeSearch::Command(frame, commands[left ? 2 : 3]);
+            Require(TestEditor::Text(editor) == before && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetSelectionEmpty) && editor->Send(GetCurrentPos) == 17 &&
+                        !editor->Send(CanUndo) && editor->Send(CanRedo),
+                    "word commands collapse a secondary selection without deleting adjacent words or consuming Redo");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == std::string(before) + "!", "pending Redo remains usable");
+        }
+    }
+}
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -1041,6 +1064,7 @@ private:
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
             WordDeletionAtCarets(frame, commands);
+            MixedWordSelections(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
