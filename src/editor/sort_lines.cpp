@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
@@ -220,10 +221,16 @@ void EditorControl::SortLines(unsigned options) {
     if (IsExclusiveLineStart(*this, Send(Message::GetSelectionEnd), lastLine)) --lastLine;
     if (lastLine - firstLine + 1 < 2) return;
 
-    const TargetEditGroup group(*this);
-    if (rectangular && !PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
+    // Sorting replaces complete rows and their separators. Check them
+    // before padding a rectangle, which can already change shorter rows.
     const auto targetStart = Send(Message::PositionFromLine, firstLine);
-    const auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    auto targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    if (core_->RangeContainsProtected(targetStart, targetEnd)) return;
+    const TargetEditGroup group(*this);
+    if (rectangular) {
+        if (!PadWithSpaces(!(options & SortOption::Shuffle), true)) return;
+        targetEnd = Send(Message::PositionFromLine, lastLine + 1);
+    }
     const auto column = rectangular ? std::min(columns.caret, columns.anchor) : columns.caret;
     const auto raw = RawNativeBytes();
     std::vector<SortLine> lines;
