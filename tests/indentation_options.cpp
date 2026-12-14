@@ -135,6 +135,23 @@ void WholeLineIndent(EditorControl* editor) {
     editor->IndentLines(false);
     Require(NativeSearch::Text(editor) == "abc\nxyz" && editor->Send(GetSelectionEnd) == 3,
             "unindent targets the same whole line");
+    for (const bool tabIndents : {true, false}) {
+        editor->Send(SetTabIndents, tabIndents);
+        Reset(editor, "abc\nxyz", 1, 1);
+        editor->Send(SetSelectionMode, lines);
+        editor->Send(Tab);
+        History(editor, "  abc\nxyz", "abc\nxyz");
+        Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetSelectionEnd) == 5,
+                "Tab indents a whole line without replacing its contents");
+        editor->Send(BackTab);
+        Require(NativeSearch::Text(editor) == "abc\nxyz" && editor->Send(GetSelectionMode) == lines &&
+                    editor->Send(GetSelectionEnd) == 3,
+                "BackTab dedents the same whole line");
+        Reset(editor, "abc\nxyz", 0, 3);
+        editor->Send(Tab);
+        History(editor, tabIndents ? "  \nxyz" : "    \nxyz", "abc\nxyz");
+    }
+    editor->Send(SetTabIndents, 1);
     for (const bool reverse : {false, true}) {
         Reset(editor, "a\n\n  xyz", reverse ? 2 : 0, reverse ? 0 : 2);
         editor->Send(SetSelectionMode, lines);
