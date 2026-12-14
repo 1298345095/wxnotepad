@@ -91,6 +91,27 @@ void FavoriteTargets(const std::filesystem::path& folder) {
     wxUnsetEnv("WXNOTEPAD_FAVORITE_TOKEN");
 #else
     const auto document = TestFiles::Filename(folder / "parent.txt");
+    const auto file = folder / R"(native\name.txt)";
+    TestFiles::WriteBytes(file, "literal backslash");
+    const auto favorites = folder / "native-favorites";
+    std::filesystem::create_directory(favorites);
+    const auto directory = TestFiles::Filename(favorites);
+    const auto label = FileFavorites::DefaultName(TestFiles::Filename(file));
+    const auto added = FileFavorites::Add(directory, label, TestFiles::Filename(file));
+    const auto missing = favorites / "deleted.txt";
+    const auto loop = FileFavorites::Add(directory, "deleted.txt", TestFiles::Filename(missing));
+    Require(added.empty() &&
+                FileFavorites::Resolve(TestFiles::Filename(favorites / file.filename())) == TestFiles::Filename(file),
+            "a legal POSIX filename works as its default favorite name");
+    Require(!loop.empty() && !std::filesystem::is_symlink(missing), "a favorite cannot point at itself");
+    const auto alias = folder / "favorites-alias";
+    std::filesystem::create_directory_symlink(favorites, alias);
+    Require(!FileFavorites::Add(TestFiles::Filename(alias), "deleted.txt", TestFiles::Filename(missing)).empty() &&
+                !std::filesystem::is_symlink(missing),
+            "a directory alias cannot conceal a favorite pointing at itself");
+    Require(FileFavorites::Add(directory, "other", TestFiles::Filename(missing)).empty() &&
+                FileFavorites::Resolve(TestFiles::Filename(favorites / "other")) == TestFiles::Filename(missing),
+            "a different favorite can still point at a missing file");
     Require(FileFavorites::Add(name, "label.lnk", document).empty(), "add a POSIX favorite with a shortcut suffix");
     const auto restored = FileFavorites::Resolve(TestFiles::Filename(folder / "label.lnk"));
     TestFiles::WriteBytes(folder / "imported.lnk", "Windows shortcut data");
