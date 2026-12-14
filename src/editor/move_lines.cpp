@@ -27,8 +27,9 @@ bool PrepareLineMove(EditorControl& editor, intptr_t first, intptr_t last, bool 
         // At EOF the core drops the left block's last separator and
         // generates one after the right block in the current mode.
         using enum Scintilla::EndOfLine;
-        if (!upwards && ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
-                         (mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n')))
+        // Either direction can rotate an empty final row after a lone CR.
+        if ((mode == Lf && right == end && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') ||
+            (!upwards && mode == Cr && first < last && editor.Send(GetCharAt, left) == '\n'))
             mode = CrLf;
         return true;
     } else if (joins(end, left)) {
