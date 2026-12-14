@@ -78,6 +78,9 @@ void PathEncoding(EditorFrame* frame) {
     check(R"(https:/\foo bar/a b)", "https://foo bar/a%20b");
     check(R"(SNEWS://n.example\group name\article?a b)", "snews://n.example/group%20name/article?a b");
     check(R"(snews:a\b/c?d e#f g)", "snews:a%2Fb%2Fc?d e#f g");
+    check(R"(SEARCH://a b\c d/e#x?y)", "search://a b/c%20d/e?y#x");
+    check(R"(search-ms:a\b/c?x y#z)", "search-ms:a%2Fb%2Fc?x y#z");
+    check(R"(KnownFolder://a b\c d/e#x?y)", "knownfolder:%2F%2Fa%20b%5Cc%20d%2Fe%23x%3Fy");
     check(R"(mk:\a b\c)", "mk:/a%20b%5Cc");
     check("mk://help topic", "mk://help%20topic");
     check("mk:abc/def?x y#1", "mk:abc/def?x y#1");
@@ -316,6 +319,9 @@ void EncodeNativeBytes(EditorFrame* frame) {
     check("file:////é/a b#é?q=\xff", {{9, 11}, {16, 18}, {21, 22}}, "file://é/a%20b%23%C3%A9?q=\xff",
           {{7, 9}, {27, 28}});
     check("mailto:x?é", {{9, 11}}, "mailto:x%3F%C3%A9", {});
+    check(R"(search://é\p q)", {{9, 11}}, "search://é/p%20q", {{9, 11}});
+    check(R"(search-ms://é\p q)", {{12, 14}}, "search-ms://é/p%20q", {{12, 14}});
+    check("knownfolder:x?é", {{14, 16}}, "knownfolder:x%3F%C3%A9", {});
     check("mk:@é/a b", {{4, 6}}, "mk:@é/a%20b", {{4, 6}});
     check("a?\xffé", {{3, 5}}, "a?\x{ef}\x{bf}\x{bd}é", {{5, 7}});
 }
