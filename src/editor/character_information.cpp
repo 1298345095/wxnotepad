@@ -1,6 +1,8 @@
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 #include "editor/character_information.h"
+#include "editor/character_boundary.h"
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/target_edit.h"
 #include <string>
@@ -69,7 +71,9 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
     using enum Scintilla::Message;
     // Notepad4 89b8b36 EditShowHex: the binary selection getter preserves NUL,
     // and multiple selections retain the original inter-selection EOL bytes.
-    const auto bytes = editor.SelectedBytes(nativeCodePage, SelectionFormat::Binary);
+    const auto selection =
+        editor.core_->ReadConversionSelection(EditorControl::Core::ConversionInput::Binary, nativeCodePage);
+    const auto& bytes = selection.text.bytes;
     if (bytes.empty()) return true;
     if (editor.Send(SelectionIsRectangle)) return false;
     std::string output("[");
@@ -79,7 +83,7 @@ bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) 
         output += ' ';
     }
     output.back() = ']';
-    const auto end = editor.Send(GetSelectionEnd);
+    const auto end = selection.end;
     const auto revision = editor.DocumentRevision();
     editor.Send(InsertText, end, reinterpret_cast<intptr_t>(output.c_str()));
     // Read-only Show Hex retains the original clamped selection movement.
@@ -92,7 +96,11 @@ std::string CharacterInformation(EditorControl& editor, std::optional<unsigned> 
     using enum Scintilla::Message;
     // Adapted from Notepad4 89b8b36 EditShowCharacterInfo. GetCharacterAndWidth
     // supplies the scalar at the *selection start*, including zero at EOF.
-    const auto position = editor.Send(GetSelectionStart);
+    const auto start = editor.Send(GetSelectionStart);
+    // CR and LF have separate character information even inside a CRLF.
+    const auto position = editor.Send(GetCharAt, start) == '\n'
+                              ? start
+                              : SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
     const auto character =
         nativeCodePage
             ? NativeDefaultEncodingCharacter(editor.NativeBytesAfter(position, nativeCodePage), *nativeCodePage)
