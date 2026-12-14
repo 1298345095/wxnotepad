@@ -1108,6 +1108,26 @@ void OutgoingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) 
     editor->Send(SetReadOnly, 0);
     std::puts("PASS: original read-only source retention");
 
+    constexpr auto split = "a\r中xyz😀\nb";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(split));
+    editor->Send(SetSel, 10, 3);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    peer->Assign({});
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 6), wxPoint(850, 40));
+    Require(peer->value == wxString::FromUTF8("中xyz😀") && Text(editor) == "a\r\nb",
+            "an external move transfers and deletes the same complete characters");
+    Require(editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 3,
+            "the outgoing move leaves the source caret after the joined CRLF");
+    editor->Send(Undo);
+    Require(Text(editor) == split && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 10 &&
+                editor->Send(GetCurrentPos) == 3,
+            "Undo restores the exact partial drag selection");
+    editor->Send(Redo);
+    Require(Text(editor) == "a\r\nb" && editor->Send(GetCurrentPos) == 3,
+            "Redo restores the corrected outgoing move caret");
+
     // Both OLE and GTK can dispatch other edits before a successful Move
     // returns. The current selection may no longer be the offered text.
     bool retained = true;
