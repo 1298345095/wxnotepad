@@ -1,9 +1,9 @@
 // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditAutoCloseXMLTag.
 #include "editor/editor_control.h"
+#include "editor/ascii_character.h"
 #include <SciLexer.h>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <string_view>
 
 namespace {
@@ -17,7 +17,7 @@ bool IsVoidTag(std::string tag) {
     constexpr std::string_view VoidTags = " area base basefont br col command embed frame hr img input isindex keygen "
                                           "link meta p param source track wbr ";
     for (auto& ch : tag)
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        ch = static_cast<char>(Ascii::Lower(ch));
     return VoidTags.find(" " + tag + " ") != std::string_view::npos;
 }
 bool IsPreprocessorLine(EditorControl& editor, intptr_t position) {
