@@ -6,6 +6,7 @@
 #include "settings/settings_store.h"
 #include "sort_reference_fixtures.h"
 #include "file_helpers.h"
+#include <SciLexer.h>
 #include <algorithm>
 #include <vector>
 #include <cstring>
@@ -272,6 +273,29 @@ void Fixtures(EditorControl* editor) {
 void SelectionAndHistory(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    for (const bool rectangle : {false, true}) {
+        TestEditor::ResetStream(editor, "zoo\nx\nabc", 8, 1, Scintilla::EndOfLine::Lf);
+        if (rectangle) {
+            editor->Send(SetRectangularSelectionAnchor, 8);
+            editor->Send(SetRectangularSelectionCaret, 1);
+        }
+        editor->Send(StartStyling, 8);
+        editor->Send(SetStyling, 1, locked);
+        editor->SortLines();
+        Require(TestEditor::Text(editor) == "zoo\nx\nabc" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    bool(editor->Send(SelectionIsRectangle)) == rectangle,
+                "protected row suffix blocks both sorting and preliminary column padding");
+        Require(editor->Send(rectangle ? GetRectangularSelectionAnchor : GetAnchor) == 8 &&
+                    editor->Send(rectangle ? GetRectangularSelectionCaret : GetCurrentPos) == 1,
+                "protected sort keeps both selection corners");
+    }
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
     TestEditor::ResetStream(editor, "b\n\nq", 2, 0, Scintilla::EndOfLine::Lf);
     editor->SortLines();
     Require(!editor->Send(CanUndo), "stream selection excludes the empty line at its endpoint");

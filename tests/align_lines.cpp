@@ -3,6 +3,7 @@
 #include <print>
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
+#include <SciLexer.h>
 #include <wx/radiobut.h>
 #include <wx/eventfilter.h>
 #include <wx/ffile.h>
@@ -357,6 +358,22 @@ void OriginalEdges(EditorControl* editor) {
 void HistoryAndProtection(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum AlignmentMode;
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    for (const auto mode : {Left, Right, Center, Justify, JustifyParagraph}) {
+        TestEditor::ResetStream(editor, "  a   b\nlast  word", 10, 2);
+        editor->Send(StartStyling, 13);
+        editor->Send(SetStyling, 1, locked);
+        editor->AlignLines(mode);
+        Require(TestEditor::Text(editor) == "  a   b\nlast  word" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "a protected space beyond the endpoint blocks alignment before the first row changes");
+        TestEditor::RequireSelection(editor, 10, 2, "rejected alignment preserves the reversed selection");
+    }
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
     TestEditor::RequireThinRectangleUnchanged(
         editor,
         [&] {
