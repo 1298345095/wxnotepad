@@ -2233,35 +2233,78 @@ void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool who
     text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
 }
 
-NativeByteRanges EditorControl::Core::SelectedNativeRanges(std::string_view syntaxText) {
-    NativeByteRanges result;
+void EditorControl::Core::CopyConversionMarks(NativeTextCopy& text, ConversionInput input, intptr_t start, intptr_t end,
+                                              intptr_t offset) {
     const auto raw = nativeBytes_.Snapshot();
-    if (raw->empty()) return result;
-    // Match GetSelText's sorted selections and intervening copy separators.
-    intptr_t offset = 0;
-    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
-        if (!syntaxText.empty() && window_.nativeBufferCodePage_ && start < end) {
-            // Classify only marked bytes. A selection can start on a trail
-            // whose lead is outside the copied text.
-            auto range = std::ranges::upper_bound(*raw, start, {}, &NativeByteRange::end);
-            for (; range != raw->end() && range->start < end; ++range) {
-                auto first = std::max(start, range->start);
-                const auto last = std::min(end, range->end);
-                if (first == start && window_.IsNativeTrailByte(first)) {
-                    result.push_back({offset, offset + 1});
-                    ++first;
-                }
-                if (first == last) continue;
-                const auto destination = offset + (first - start);
-                AppendNativeCharacters(result, syntaxText.substr(destination, last - first), destination,
-                                       *window_.nativeBufferCodePage_);
-            }
-        } else {
-            NativeByteRuns::CopyRanges(result, *raw, start, end, offset);
+    if (input != ConversionInput::ScanAscii || !window_.nativeBufferCodePage_) {
+        NativeByteRuns::CopyRanges(text.raw, *raw, start, end, offset);
+        return;
+    }
+    // A deleted lead can leave marked ASCII in a number or percent escape.
+    // Preserve only native characters and any trail at a read-only range start.
+    auto range = std::ranges::upper_bound(*raw, start, {}, &NativeByteRange::end);
+    for (; range != raw->end() && range->start < end; ++range) {
+        auto first = std::max(start, range->start);
+        const auto last = std::min(end, range->end);
+        if (first == start && window_.IsNativeTrailByte(first)) {
+            text.raw.push_back({offset, offset + 1});
+            ++first;
         }
-        offset += end - start + static_cast<intptr_t>(separator.size());
-    });
-    return result;
+        if (first == last) continue;
+        const auto destination = offset + (first - start);
+        AppendNativeCharacters(text.raw, std::string_view(text.bytes).substr(destination, last - first), destination,
+                               *window_.nativeBufferCodePage_);
+    }
+}
+
+EditorControl::Core::ConversionSelection EditorControl::Core::ReadConversionSelection(ConversionInput input,
+                                                                                      std::optional<unsigned> page) {
+    ConversionSelection selection;
+    if (sel.Empty()) return selection;
+    if (!RunNativeOperation([&] {
+            AdjustedRanges adjusted;
+            if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return;
+            const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
+            selection.start = main.Start().Position();
+            selection.end = main.End().Position();
+            // An empty main range still receives text from other selections.
+            if (selection.start == selection.end && sel.selType == core::Selection::SelTypes::stream &&
+                !pdoc->IsReadOnly())
+                selection.start = selection.end = CharacterBoundary(selection.start, 1, false);
+
+            auto& bytes = selection.text.bytes;
+            const bool binary = input == ConversionInput::Binary;
+            const auto raw = nativeBytes_.Snapshot();
+            const bool trackNative =
+                !raw->empty() && (input == ConversionInput::ScanAscii || input == ConversionInput::PreserveNative);
+            if (adjusted.ranges.empty()) {
+                bytes = SelectedBytes(page, binary ? SelectionFormat::Binary : SelectionFormat::Text);
+                if (!trackNative || bytes.empty()) return;
+                intptr_t offset = 0;
+                ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
+                    if (start < end) CopyConversionMarks(selection.text, input, start, end, offset);
+                    offset += end - start + static_cast<intptr_t>(separator.size());
+                });
+                return;
+            }
+            // Match CopySelectionRange order and separators after merging split characters.
+            std::sort(adjusted.ranges.begin(), adjusted.ranges.end());
+            for (const auto& range : adjusted.ranges) {
+                if (&range != &adjusted.ranges.front()) bytes += SelectionSeparator();
+                const auto start = range.Start().Position();
+                const auto end = range.End().Position();
+                if (start == end) continue;
+                const auto offset = static_cast<intptr_t>(bytes.size());
+                if (page)
+                    bytes += NativeBytesFromRanges(RangeText(start, end), start, *raw, page);
+                else
+                    bytes += RangeText(start, end);
+                if (trackNative) CopyConversionMarks(selection.text, input, start, end, offset);
+            }
+            if (!binary) std::replace(bytes.begin(), bytes.end(), '\0', ' ');
+        }))
+        return {};
+    return selection;
 }
 
 std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<unsigned> codePage) {

@@ -507,6 +507,17 @@ public:
                 Require(frame->NewDocument(), "start unnamed original-path sample");
                 frame->SelectEncoding(EncodingChoice(FileEncoding::Utf8));
                 Require(frame->DocumentEncoding() == FileEncoding::Utf8, "use the original UTF-8 edit buffer");
+                auto* editor = frame->Editor();
+                TestEditor::ResetStream(editor, "xéy", 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Encode) && TestEditor::Text(editor) == "xw6k=y",
+                        "Base64 encodes both UTF-8 bytes of a partially selected letter");
+                editor->Send(Message::Undo);
+                Require(TestEditor::Text(editor) == "xéy" && !editor->Send(Message::CanUndo),
+                        "Undo restores the complete Base64 input");
+                editor->Send(Message::SetSel, 2, 3);
+                Require(editor->ConvertBase64(Base64Conversion::Decode) && editor->Send(Message::CanRedo),
+                        "invalid Base64 input keeps pending Redo");
+                TestEditor::RequireSelection(editor, 2, 3, "empty decoding keeps the exact input selection");
                 Progress("498 captured command samples");
                 CapturedCommands(frame);
                 Progress("command availability and selection states");
