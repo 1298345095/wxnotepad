@@ -1679,8 +1679,10 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
-    ClearSelection();
-    RepairJoinedCharacters(window_, lines);
+    RunFilteredEdit([&] {
+        ClearSelection();
+        RepairJoinedCharacters(window_, lines);
+    });
 }
 
 void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
@@ -1695,7 +1697,7 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
-    ApplySwap(text, replacementLength);
+    RunFilteredEdit([&] { ApplySwap(text, replacementLength); });
 }
 
 void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
@@ -1705,7 +1707,7 @@ void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacemen
     const auto caret = window_.Send(Message::GetCurrentPos);
     const auto anchor = window_.Send(Message::GetAnchor);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-    if (!text.empty()) ReserveSelectionReplacement();
+    if (!text.empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
     const core::UndoGroup group(pdoc);
     if (!readOnly) ClearSelection();
     SetLastXChosen();
@@ -1765,7 +1767,7 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Original ScintillaWin::Paste repairs selections even when document writes
     // are rejected. Native Paste availability and its actual outcome differ.
     if (!pdoc->IsReadOnly() && ClipboardSelectionProtected(multiPasteMode)) return false;
-    const auto target = CaptureEditTarget();
+    auto target = CaptureEditTarget();
     auto text = EditorClipboard::Read(window_, [this] { return sel.Empty(); });
     // A forced caret Swap clears non-text formats, but a failed read
     // of an advertised text offer must leave it available for retry.
@@ -1775,7 +1777,15 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
-    if (text && !RunNativeOperation([&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); })) return false;
+    if (text) {
+        const auto paste = [&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); };
+        // Reuse the validated selection from before the clipboard read.
+        if (!additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each && sel.Count() > 1) {
+            if (!RunSelectionEdit(std::move(target.selection), paste)) return false;
+        } else if (!RunNativeOperation(paste)) {
+            return false;
+        }
+    }
     if (selectFrom) {
         const auto anchor = SnapToCharacterBoundary(window_, *selectFrom, BoundaryDirection::Backward);
         const auto caret =
@@ -1869,7 +1879,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             }
         }
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement();
+        if (shape == PasteShape::stream && !text.text.empty())
+            ReserveSelectionReplacement(!additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each);
         const core::UndoGroup undo(pdoc);
         if (shape == PasteShape::line && sel.IsRectangular() && sel.Empty() && !pdoc->IsReadOnly() &&
             pdoc->IsLineStartPosition(sel.MainCaret())) {
