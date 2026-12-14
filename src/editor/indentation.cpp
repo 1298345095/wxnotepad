@@ -9,6 +9,7 @@
 #include <ScintillaTypes.h>
 #include <SciLexer.h>
 #include <algorithm>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -138,11 +139,22 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
 
 int EditorControl::Core::TabAtStreamRanges(Message message) {
     const auto blocks = IndentBlocks(sel, *pdoc, message);
-    if (blocks.size() == sel.Count()) return ApplyKeyCommand(message);
+    // Spaces must reach a tab stop after all insertions to their left.
+    // Keep the user's selection order separately for the final carets.
+    const auto start = [&](const IndentBlock& block) { return sel.Range(block.index).Start(); };
+    const bool reorder = message == Message::Tab && !pdoc->useTabs && !std::ranges::is_sorted(blocks, {}, start);
+    if (!reorder && blocks.size() == sel.Count()) return ApplyKeyCommand(message);
+    std::vector<size_t> order;
+    if (reorder) {
+        order.resize(blocks.size());
+        std::iota(order.begin(), order.end(), size_t{});
+        std::ranges::stable_sort(order, {}, [&](size_t i) { return start(blocks[i]); });
+    }
     std::vector<core::SelectionRange> ranges;
     ranges.reserve(blocks.size());
     size_t main = 0;
-    for (const auto& block : blocks) {
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        const auto& block = blocks[reorder ? order[i] : i];
         if (block.main) main = ranges.size();
         if (block.multiline) {
             // Keep the exclusive end at column zero so the core treats the
@@ -160,6 +172,12 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
         sel.SetRanges(ranges);
         sel.SetMain(main);
         result = ApplyKeyCommand(message);
+        if (reorder && sel.Count() == order.size()) {
+            for (size_t i = 0; i < order.size(); ++i)
+                ranges[order[i]] = sel.Range(i);
+            sel.SetRanges(ranges);
+            sel.SetMain(order[main]);
+        }
     });
     return result;
 }
