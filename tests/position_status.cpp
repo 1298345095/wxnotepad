@@ -337,6 +337,58 @@ void PartialNativeCut(EditorControl* editor) {
         }
     }
 }
+void MultiplePartialNativeSelections(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto paste = editor->Send(GetMultiPaste);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    const std::string before = "a\x81]b\x81[c";
+    const NativeByteRanges raw{{1, 3}, {4, 6}};
+    const auto reset = [&] {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, 6, 5);
+        editor->Send(AddSelection, 2, 1);
+        editor->Send(SetMainSelection, 0);
+    };
+    for (const auto command : {Clear, DeleteBack, Cut, Paste}) {
+        reset();
+        if (command == Paste) editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+        editor->Send(command);
+        const auto after = command == Paste ? "aXbXc" : "abc";
+        Require(TestEditor::Text(editor) == after && editor->RawNativeBytes()->empty(),
+                "multi-selection editing consumes both complete native characters");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                    editor->Send(GetSelectionNAnchor, 0) == 6 && editor->Send(GetSelectionNCaret, 0) == 4 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 1 && editor->Send(GetSelectionNCaret, 1) == 3,
+                "Undo preserves range order, direction and primary selection on complete characters");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "Redo repeats the aligned multi-selection edit");
+    }
+    reset();
+    editor->Send(AddSelection, 2, 3);
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    editor->Send(Paste);
+    Require(TestEditor::Text(editor) == "aXbXc" && editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 2,
+            "two halves of one native pair receive only one replacement and retain the main caret");
+    reset();
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    editor->Send(SetSel, 0, 2);
+    editor->Send(AddSelection, 3, 2);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "ab\x81[c" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}},
+            "expanding the main range must not delete text from a filtered secondary selection");
+    editor->Send(SetMultiPaste, paste);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;
     // The same leading byte is isolated on the first row and paired on
@@ -482,6 +534,7 @@ void NativeColumns(EditorFrame* frame) {
     NativeInsertionCarets(editor);
     PartialNativeSelections(editor);
     PartialNativeCut(editor);
+    MultiplePartialNativeSelections(editor);
     NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);

@@ -145,7 +145,7 @@ private:
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
-    bool PrepareNativeSelectionEdit();
+    bool PrepareNativeSelectionEdit(bool retainMultiple = false);
     void AlignNativeStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);

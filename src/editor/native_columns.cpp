@@ -2,7 +2,9 @@
 #include "editor/command_undo_group.h"
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
+#include <algorithm>
 #include <limits>
+#include <vector>
 #include <wx/scopeguard.h>
 
 namespace core = Scintilla::Internal;
@@ -117,17 +119,70 @@ void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
     if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
 }
 
-bool EditorControl::Core::PrepareNativeSelectionEdit() {
-    if (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream || !sel.RangeMain().Length() ||
-        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
+namespace {
+// Adjacent selections can share a character after expansion. Keep the
+// primary range's direction and the original order of unrelated ranges.
+size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main) {
+    std::vector<size_t> order;
+    for (size_t i = 0; i < ranges.size(); ++i)
+        if (ranges[i].Length()) order.push_back(i);
+    std::ranges::stable_sort(order, {}, [&](size_t i) { return ranges[i].Start(); });
+    size_t previous = order.front();
+    for (size_t i = 1; i < order.size(); ++i) {
+        const auto next = order[i];
+        if (ranges[previous].End() <= ranges[next].Start()) {
+            previous = next;
+            continue;
+        }
+        const auto start = ranges[previous].Start();
+        const auto end = std::max(ranges[previous].End(), ranges[next].End());
+        const auto keep = next == main ? next : previous;
+        ranges[keep].StartSet(start);
+        ranges[keep].EndSet(end);
+        ranges[keep == next ? previous : next] = core::SelectionRange(Sci::invalidPosition);
+        previous = keep;
+    }
+    const auto discarded = [](const auto& range) { return !range.caret.IsValid(); };
+    main -= std::count_if(ranges.begin(), ranges.begin() + main, discarded);
+    std::erase_if(ranges, discarded);
+    return main;
+}
+} // namespace
+
+bool EditorControl::Core::PrepareNativeSelectionEdit(bool retainMultiple) {
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
         return true;
-    // Apply the same character boundaries as Shift+click, including the
-    // unselected half of a pair in the protection check before changing it.
-    auto range = sel.RangeMain();
-    AlignNativeRange(range);
-    if (range == sel.RangeMain()) return true;
-    if (RangeContainsProtected(range)) return false;
-    SetSelection(range.caret, range.anchor);
+    // The editor filters secondary ranges before most edits. Never merge
+    // their text into the main range when they will be discarded.
+    const bool mainOnly = !additionalSelectionTyping && !retainMultiple;
+    std::vector<core::SelectionRange> ranges;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        if (mainOnly && i != sel.Main()) continue;
+        auto range = sel.Range(i);
+        if (!range.Length()) continue;
+        AlignNativeRange(range);
+        if (range == sel.Range(i)) continue;
+        // Check the newly included byte before changing any selection.
+        if (RangeContainsProtected(range)) return false;
+        if (sel.Count() == 1) {
+            SetSelection(range.caret, range.anchor);
+            return true;
+        }
+        if (ranges.empty()) {
+            ranges.reserve(sel.Count());
+            for (size_t j = 0; j < sel.Count(); ++j)
+                ranges.push_back(sel.Range(j));
+        }
+        ranges[i] = range;
+    }
+    if (ranges.empty()) return true;
+    const auto main = mainOnly ? sel.Main() : MergeExpandedRanges(ranges, sel.Main());
+    const auto previous = sel.RangeMain().caret;
+    InvalidateWholeSelection();
+    sel.SetRanges(ranges);
+    sel.SetMain(main);
+    MovedCaret(sel.RangeMain().caret, previous, false, caretPolicies);
+    InvalidateWholeSelection();
     return true;
 }
 
