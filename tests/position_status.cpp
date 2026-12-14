@@ -198,6 +198,31 @@ void NativeWordParts(EditorControl* editor) {
     editor->Send(WordPartLeft);
     TestEditor::RequireSelection(editor, 2, 2, "backward word part consumes the entire pair");
 }
+void NativeRectanglePaste(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // The same leading byte is isolated on the first row and paired on
+    // the second. The projected column lands between the two GBK bytes.
+    const std::string before = "\x81!\n\x81]!";
+    const NativeByteRanges raw{{0, 1}, {3, 5}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(before, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 1, 1);
+    NativeFold::Paint(editor);
+    editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+    const auto check = [&] {
+        Require(TestEditor::Text(editor) == "\x81X!\n\x81]Y!" &&
+                    *editor->RawNativeBytes() == NativeByteRanges{{0, 1}, {4, 6}},
+                "projected rectangle paste inserts after the complete GBK character");
+    };
+    check();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+            "Undo restores native bytes before a rectangle paste");
+    editor->Send(Redo);
+    check();
+}
 void NativeMouseBoundaries(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string text = "x\x81]y\nx\x81]y\nx\x81]y";
@@ -315,6 +340,7 @@ void NativeColumns(EditorFrame* frame) {
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
     NativeWordParts(editor);
+    NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
