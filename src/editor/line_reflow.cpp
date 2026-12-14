@@ -15,12 +15,15 @@ bool IsHorizontalSpace(char ch) {
     return ch == ' ' || ch == '\t';
 }
 
+bool IsWordEnd(char ch) {
+    return ch == '\0' || ch == ' ' || (ch >= '\t' && ch <= '\r');
+}
+
 intptr_t NextWordLength(const auto& edit, size_t index) {
     const auto text = edit.Bytes();
     intptr_t length = 0;
     while (index < text.size()) {
-        const char ch = text[index];
-        if (ch == '\0' || ch == ' ' || (ch >= '\t' && ch <= '\r')) break;
+        if (IsWordEnd(text[index])) break;
         length += edit.ConsumeColumns(index);
     }
     return length;
@@ -109,6 +112,10 @@ bool EditorControl::WrapToColumn(int column) {
                 boundary = " ";
                 ++lineLength;
             }
+        } else if (index == text.size() && lineLength > 0 &&
+                   !IsWordEnd(static_cast<char>(Send(Message::GetCharAt, Send(Message::GetSelectionEnd))))) {
+            // Keep a separator without wrapping the unselected word.
+            boundary = " ";
         }
         edit.Replace(first, index, boundary);
     }
