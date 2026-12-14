@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdio>
 #include <limits>
+#include <new>
 #include <print>
 #include <stdexcept>
 #ifdef __WXMSW__
@@ -141,6 +142,24 @@ void CheckDamagedSettings() {
     Require(withNull.size() == 3 && !document.Update([&] { document.WriteString("Invalid", withNull, {}); }) &&
                 TestFiles::Bytes(file) == before && !document.FindValue("Invalid", "Settings"),
             "a new embedded NUL cannot create unreadable settings or change the loaded snapshot");
+    document.IndexValues();
+    WriteSettings(path, "[Unrelated]\nKeep=external\n");
+    bool interrupted = false;
+    try {
+        document.Update([&] {
+            document.WriteInt("Local", 1, 0);
+            document.IndexValues();
+            throw std::bad_alloc();
+        });
+    } catch (const std::bad_alloc&) {
+        interrupted = true;
+    }
+    Require(interrupted && document.ReadString("Keep", {}, "Unrelated") == "original" &&
+                !document.FindValue("Local", "Settings") && !ReadSettings(path).Contains("Local="),
+            "an interrupted edit restores the previous INI snapshot and drops the unfinished index");
+    Require(document.Update([&] { document.WriteInt("Local", 2, 0); }) &&
+                document.ReadString("Keep", {}, "Unrelated") == "external" && document.ReadInt("Local", 0) == 2,
+            "retry after an interrupted edit merges the latest file");
     for (const auto* bytes : {"", "\x{ff}\x{fe}", "\x{ef}\x{bb}\x{bf}"}) {
         TestFiles::WriteBytes(file, bytes);
         Require(SettingsStore(path).SuppressMessage("Test"), "empty and BOM-only files remain writable");
