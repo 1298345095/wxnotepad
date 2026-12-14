@@ -167,10 +167,18 @@ std::string LogicalKey(std::wstring_view text) {
 OriginalLogicalKey::OriginalLogicalKey(std::wstring_view text)
 #ifdef _WIN32
     : text_(text)
-#else
-    : key_(LogicalKey(text))
 #endif
 {
+#ifndef _WIN32
+    // Match the Windows field boundaries. The collation weights for NUL
+    // alone cannot distinguish an empty field from the start of a longer one.
+    for (;;) {
+        const auto end = text.find(L'\0');
+        fields_.push_back(LogicalKey(text.substr(0, end)));
+        if (end == text.npos) break;
+        text.remove_prefix(end + 1);
+    }
+#endif
 }
 
 int OriginalLogicalKey::Compare(const OriginalLogicalKey& other) const {
@@ -189,7 +197,8 @@ int OriginalLogicalKey::Compare(const OriginalLogicalKey& other) const {
         right.remove_prefix(endRight + 1);
     }
 #else
-    return key_.compare(other.key_);
+    const auto order = fields_ <=> other.fields_;
+    return (order > 0) - (order < 0);
 #endif
 }
 

@@ -396,6 +396,11 @@ void SelectionAndHistory(EditorFrame* frame) {
     };
     using namespace std::string_literals;
     const bool numeric = binarySort(SortOption::LogicalNumber, "a\0x10\na\0x2"s, "a\0x2\na\0x10"s);
+    const bool fields =
+        binarySort(SortOption::LogicalNumber, "ab\na\0z\na\0b\na\0\0z\na"s, "a\na\0\0z\na\0b\na\0z\nab"s);
+    const bool descending = binarySort(SortOption::LogicalNumber | SortOption::Descending, "x\0z\nx\0y9\nx\0y10\nxy"s,
+                                       "xy\nx\0z\nx\0y10\nx\0y9"s);
+    Require(fields && descending, "logical sorting compares each NUL-delimited field before the next field");
     const bool extension = binarySort(SortOption::FileType, "a\0a.z\nb\0b.a"s, "b\0b.a\na\0a.z"s);
     const bool repeated = binarySort(SortOption::LogicalNumber | SortOption::MergeDuplicate,
                                      "a\0\0x10\na\0\0x2\na\0\0x10"s, "a\0\0x2\na\0\0x10"s);

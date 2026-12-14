@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Text contains UTF-16 code units on both platforms.
 // Windows keeps the original StrCmpLogicalW call. Linux uses captured NLS
@@ -14,7 +15,7 @@ private:
 #ifdef _WIN32
     std::wstring text_;
 #else
-    std::string key_;
+    std::vector<std::string> fields_;
 #endif
 };
 
