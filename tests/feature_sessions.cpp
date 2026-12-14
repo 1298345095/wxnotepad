@@ -509,9 +509,10 @@ public:
                         "original Replace All stops at document end after a consuming replacement");
                 Load(*editor, "a\nb\n");
                 search.Configure({"^", "", {false, false, true}, false});
-                Require(
-                    search.ReplaceAll().count == 2 && Text(*editor) == "a\nb\n" && !editor->Send(Message::CanUndo),
-                    "original pattern-leading caret skips the final empty line when replacement ends at line start");
+                const auto lineStarts = search.ReplaceAll();
+                Require(lineStarts.status == ReplaceAllStatus::Completed && lineStarts.count == 3 &&
+                            !lineStarts.changed && Text(*editor) == "a\nb\n" && !editor->Send(Message::CanUndo),
+                        "an empty replacement counts each line start including the final empty line without editing");
                 Load(*editor, "中文");
                 request.query = "(";
                 search.Configure(request);
