@@ -2635,6 +2635,10 @@ bool EditorControl::Core::TransliterateSelections(int command) {
             mapped.push_back(std::move(*result));
         }
     }
+    // Keep the exact ranges from before expansion or merging, but only
+    // open the group once all service calls have succeeded.
+    std::optional<CommandUndoGroup> undo;
+    if (!adjusted.ranges.empty()) undo.emplace(*this);
     ApplyStreamRanges(adjusted);
     if (!native.empty()) return MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
     preparedElsMappings_ = mapped;

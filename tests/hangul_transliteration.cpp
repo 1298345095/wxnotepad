@@ -124,7 +124,7 @@ void PartialHanja(EditorControl* editor) {
             "the Korean dictionary receives a complete character for a split selection");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo), "Undo restores the whole Hanja");
-    editor->Send(SetSel, 3, 2);
+    TestEditor::RequireSelection(editor, 3, 2, "Undo restores the original partial Hanja selection");
     {
         UnavailableApi failure(GetModuleHandleW(L"combase.dll"), "CoCreateInstance", static_cast<DWORD>(E_FAIL));
         Require(!editor->ConvertHanja(), "an unavailable dictionary reports failure");

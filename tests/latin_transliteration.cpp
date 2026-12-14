@@ -144,6 +144,7 @@ void PartialTransliteration(EditorControl* editor) {
     TestEditor::RequireSelection(editor, 2, 1, "ELS selects the reversed transliteration");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "xМy" && !editor->Send(CanUndo), "Undo restores the Cyrillic letter");
+    TestEditor::RequireSelection(editor, 2, 1, "Undo restores the original partial Cyrillic selection");
     editor->Send(SetSel, 2, 3);
     {
         TestEls::ApiPatch absent("MappingGetServices");
@@ -160,6 +161,14 @@ void PartialTransliteration(EditorControl* editor) {
                 editor->Send(GetSelections) == 1,
             "two selected halves of one letter produce a single ELS mapping");
     TestEditor::RequireSelection(editor, 2, 1, "the merged result keeps the primary selection direction");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                editor->Send(GetSelectionNAnchor, 0) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                editor->Send(GetAnchor) == 3 && editor->Send(GetCurrentPos) == 2,
+            "Undo restores both halves of a merged ELS selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "xMy" && editor->Send(GetSelections) == 1,
+            "Redo restores the single transliterated result");
 }
 void NativeTransliteration(EditorFrame* frame) {
     EditorControl editor(frame);
