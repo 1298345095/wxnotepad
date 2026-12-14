@@ -99,7 +99,7 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
             break;
         }
     }
-    RepairJoinedCharacters(editor, lines);
+    RepairLineEditSelections(editor, revision, editor.Send(GetLineCount) < lines);
     if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
         // Trimming can move just the outer rows. Redo must not project
         // their new columns onto an unchanged selection in the middle.
@@ -127,6 +127,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
     if (lastLine != Send(Message::GetLineCount) - 1 && IsExclusiveLineStart(*this, selectionEnd, lastLine)) --lastLine;
 
     const auto lines = Send(Message::GetLineCount);
+    const auto revision = DocumentRevision();
     Send(Message::BeginUndoAction);
     for (auto line = firstLine; line <= lastLine;) {
         intptr_t blanks = 0;
@@ -145,7 +146,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             lastLine -= blanks;
         }
     }
-    RepairJoinedCharacters(*this, lines);
+    RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     Send(Message::EndUndoAction);
     return true;
 }

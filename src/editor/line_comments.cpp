@@ -108,6 +108,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
     // A marker-only line between CR and LF disappears when uncommented.
     // Count from the end so the next edit and final selection stay in scope.
     const auto lines = Send(Message::GetLineCount);
+    const auto revision = DocumentRevision();
     const auto linesAfter = lines - lastLine - 1;
     // Pinned EditToggleLineComments records Redo before expanding the
     // visible selection to whole lines.
@@ -121,7 +122,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
                               requireBoundary, action);
             if (Send(Message::GetStatus) != ok) return true;
         }
-        RepairJoinedCharacters(*this, lines);
+        RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
     }
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);

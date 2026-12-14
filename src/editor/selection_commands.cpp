@@ -60,6 +60,23 @@ void RepairJoinedCharacters(EditorControl& editor) {
                      [&](intptr_t anchor, intptr_t caret) { return OutsideJoinedCharacters(editor, anchor, caret); });
 }
 
+void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, bool mayJoinLines) {
+    using enum Scintilla::Message;
+    if (editor.DocumentRevision() == previousRevision) return;
+    const bool stream = editor.Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+    const bool mayJoin = mayJoinLines || editor.UsesNativeWordBoundaries();
+    if (!stream && !mayJoin) return;
+    AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
+        // A line command can leave a byte caret inside an untouched character,
+        // even if no lines joined. Keep Undo's original byte offset intact.
+        if (stream && anchor == caret) {
+            const auto position = SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward);
+            return std::pair{position, position};
+        }
+        return mayJoin ? OutsideJoinedCharacters(editor, anchor, caret) : std::pair{anchor, caret};
+    });
+}
+
 void FixSelectionBoundaries(EditorControl& editor) {
     AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
         return std::pair{SnapToCharacterBoundary(editor, anchor, BoundaryDirection::Forward),
