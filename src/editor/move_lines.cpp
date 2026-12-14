@@ -177,8 +177,8 @@ bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     auto& mode = pdoc->eolMode;
     wxON_BLOCK_EXIT_SET(mode, mode);
     if (!PrepareLineMove(window_, first, last, upwards, mode)) return false;
-    return RunNativeOperation(
-        [&] { ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0); });
+    ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0);
+    return true;
 }
 
 void EditorControl::MoveLines(bool upwards) {
@@ -197,39 +197,42 @@ void EditorControl::MoveLines(bool upwards) {
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
     const CommandUndoGroup group(*core_);
-    if (singleLine) {
-        const auto destination = caretLine + (upwards ? -1 : 1);
-        const auto start = Send(Message::PositionFromLine, caretLine);
-        if (!upwards) Send(Message::GotoLine, destination);
-        Send(Message::LineTranspose);
-        const auto target = Send(Message::PositionFromLine, destination);
-        SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
-        Send(Message::ChooseCaretX);
-    } else {
-        const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
-        // Line mode would expand the core's exclusive end to include the
-        // following line. Select the exact block once, including empty lines.
-        if (includeLastRow) {
-            Send(Message::SetSel, Send(Message::PositionFromLine, first), Send(Message::PositionFromLine, last + 1));
-        } else if (Send(Message::GetSelections) > 1) {
-            // ClearSelection would delete all ranges while copying only the main block.
-            Send(Message::SetSel, anchor, caret);
-        }
-        // An empty final line has no bytes to include in the stream range.
-        // Move the preceding part first, then swap the final two lines.
-        if (!core_->MoveStreamBlock(upwards)) return;
-        if (upwards) {
-            if (finalBlank && !Send(Message::GetReadOnly)) {
-                Send(Message::GotoLine, last);
-                Send(Message::LineTranspose);
-            }
-            --first;
+    core_->RunLineMove([&] {
+        if (singleLine) {
+            const auto destination = caretLine + (upwards ? -1 : 1);
+            const auto start = Send(Message::PositionFromLine, caretLine);
+            if (!upwards) Send(Message::GotoLine, destination);
+            Send(Message::LineTranspose);
+            const auto target = Send(Message::PositionFromLine, destination);
+            SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
+            Send(Message::ChooseCaretX);
         } else {
-            ++first;
-            last += 2;
+            const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
+            // Line mode would expand the core's exclusive end to include the
+            // following line. Select the exact block once, including empty lines.
+            if (includeLastRow) {
+                Send(Message::SetSel, Send(Message::PositionFromLine, first),
+                     Send(Message::PositionFromLine, last + 1));
+            } else if (Send(Message::GetSelections) > 1) {
+                // ClearSelection would delete all ranges while copying only the main block.
+                Send(Message::SetSel, anchor, caret);
+            }
+            // An empty final line has no bytes to include in the stream range.
+            // Move the preceding part first, then swap the final two lines.
+            if (!core_->MoveStreamBlock(upwards)) return;
+            if (upwards) {
+                if (finalBlank && !Send(Message::GetReadOnly)) {
+                    Send(Message::GotoLine, last);
+                    Send(Message::LineTranspose);
+                }
+                --first;
+            } else {
+                ++first;
+                last += 2;
+            }
+            const auto start = Send(Message::PositionFromLine, first);
+            const auto end = Send(Message::PositionFromLine, last);
+            Send(Message::SetSel, caret < anchor ? end : start, caret < anchor ? start : end);
         }
-        const auto start = Send(Message::PositionFromLine, first);
-        const auto end = Send(Message::PositionFromLine, last);
-        Send(Message::SetSel, caret < anchor ? end : start, caret < anchor ? start : end);
-    }
+    });
 }
