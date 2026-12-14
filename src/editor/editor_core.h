@@ -190,6 +190,7 @@ private:
             std::forward<Action>(edit)();
     }
     int IndentCaretLines(Scintilla::Message message);
+    bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyIndent(Scintilla::Message message);
 
     EditorControl& window_;

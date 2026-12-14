@@ -541,6 +541,34 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(SetLexer, SCLEX_CONTAINER);
     editor->Send(StyleSetChangeable, protectedStyle, 0);
     editor->Send(TextHeight);
+    const auto tabIndents = editor->Send(GetTabIndents);
+    editor->Send(SetTabIndents, 1);
+    for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
+        for (const bool block : {false, true}) {
+            constexpr auto rows = "  a\n    b";
+            Reset(editor, rows, 8);
+            if (block) editor->Send(SetSel, 0, 9);
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, 5);
+            editor->Send(SetStyling, 1, protectedStyle);
+            editor->Send(command);
+            Require(Text(editor) == rows && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(GetAnchor) == (block ? 0 : 8) && editor->Send(GetCurrentPos) == (block ? 9 : 8),
+                    "indent commands preserve the whole selection when a row has protected indentation");
+        }
+    }
+    Reset(editor, "  tag  text", 2);
+    editor->Send(SetSel, 2, 5);
+    editor->Send(StartStyling, 6);
+    editor->Send(SetStyling, 1, protectedStyle);
+    editor->Send(Tab);
+    Require(Text(editor) == "  tag  text" && !editor->Send(CanUndo),
+            "Tab cannot expose protected whitespace and then rewrite it as indentation");
+    editor->Send(SetSel, 7, 7);
+    editor->Send(Tab);
+    Require(Text(editor) != "  tag  text" && editor->Send(CanUndo),
+            "inline Tab remains available beyond protected spaces");
+    editor->Send(SetTabIndents, tabIndents);
     constexpr auto input = "aXXb\ncYYd";
     for (const auto command : {Tab, NewLine}) {
         for (const bool column : {false, true}) {
