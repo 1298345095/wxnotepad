@@ -571,6 +571,45 @@ void CheckRejectedTypedEnclosure(EditorControl& editor) {
     Require(retained, "failed typed enclosure keeps the original selection intact");
 }
 
+void CheckRejectedSplitClipboardEdits(EditorControl& editor) {
+    std::string original = "中 ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const std::string_view command : {"paste", "swap", "cut", "cut allow line"}) {
+        for (const int anchor : {1, 3}) {
+            if (anchor == 1 && command.starts_with("cut")) continue;
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(SetSel, anchor, 1);
+            editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            const auto invoke = [&] {
+                if (command == "swap")
+                    editor.SwapClipboard();
+                else
+                    editor.Send(command == "paste" ? Paste : command == "cut" ? Cut : CutAllowLine);
+            };
+            RejectAllocation(&editor, raw.size() + 1, invoke);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                        !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                    "a rejected clipboard edit leaves the original text and history intact");
+            if (editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != 1) {
+                std::fprintf(stderr, "Rejected %s changed selection %d/1\n", command.data(), anchor);
+                retained = false;
+            }
+            if (command == "swap") editor.Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+            invoke();
+            const auto prefix = anchor == 1 ? "中X" : command.starts_with("cut") ? "" : "X";
+            Require(TestEditor::Text(&editor) == prefix + original.substr(3),
+                    "retrying the clipboard edit resolves the complete character once");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                    "one Undo after retry restores the entire original buffer");
+        }
+    }
+    Require(retained, "a rejected clipboard edit restores the exact byte offsets");
+}
+
 void CheckRejectedClipboardEdits(EditorControl& editor) {
     std::string original;
     const auto raw = AppendRawRuns(original);
@@ -1024,6 +1063,7 @@ public:
                 CheckRejectedCaretKeys(*frame->Editor());
                 CheckRejectedLineDeletion(*frame->Editor());
                 CheckRejectedClipboardEdits(*frame->Editor());
+                CheckRejectedSplitClipboardEdits(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
