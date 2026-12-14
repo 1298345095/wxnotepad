@@ -623,6 +623,26 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     Require(checkFind("\xe9", "é") && gbkFind,
             "selection search decodes raw bytes and measures the selection limit in the document page");
 #endif
+    TestFiles::WriteBytes(path, "X");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a native GB18030 session");
+    for (const auto* replacement : {R"(\x94\x39\xFC\x36\x81\x5Cn)", R"(\x949\xFC6\x81\\n)"}) {
+        Load(editor, "X");
+        search.Configure({"X", replacement, {.transformBackslashes = true, .wildcardSearch = true}, false});
+        const std::string bytes = "\x94\x39\xfc\x36\x81\x5cn";
+        Require(search.ReplaceAll().changed && Text(editor) == bytes &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{0, 6}},
+                "GB18030 replacement keeps digit trails and a literal backslash trail together");
+        Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
+                "save the exact four-byte and two-byte GB18030 sequences");
+#ifdef __WXMSW__
+        editor.Send(SelectAll);
+        Require(editor.SelectionUtf8() == "😀乗n", "copy decodes GB18030 after wildcard replacement");
+#endif
+        editor.Send(Undo);
+        Require(Text(editor) == "X" && editor.RawNativeBytes()->empty(), "Undo removes the complete GB18030 ranges");
+    }
     std::filesystem::remove(path);
 }
 

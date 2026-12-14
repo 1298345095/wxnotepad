@@ -9,6 +9,17 @@
 #include <utility>
 
 namespace {
+bool StartsNativeBytePair(std::string_view bytes, unsigned page) {
+    constexpr unsigned gb18030 = 54936;
+    if (page != gb18030) return StartsWithDbcsPair(bytes, page);
+    // GB18030 uses GBK pairs and four-byte sequences made of two
+    // lead/digit pairs. Each digit may be typed outside a hex escape.
+    constexpr auto gbk = Scintilla::Internal::cp936;
+    return StartsWithDbcsPair(bytes, gbk) ||
+           (bytes.size() >= 2 && IsDbcsLeadByte(static_cast<unsigned char>(bytes[0]), gbk) && bytes[1] >= '0' &&
+            bytes[1] <= '9');
+}
+
 #ifdef __WXMSW__
 std::optional<std::string> Convert(std::string_view input, UINT source, UINT target, DWORD flags) {
     if (input.empty()) return std::string();
@@ -144,7 +155,7 @@ void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, in
             continue;
         }
         const auto start = offset + static_cast<intptr_t>(pos);
-        pos += StartsWithDbcsPair(bytes.substr(pos), page) ? 2 : 1;
+        pos += StartsNativeBytePair(bytes.substr(pos), page) ? 2 : 1;
         const auto end = offset + static_cast<intptr_t>(pos);
         if (!output.empty() && output.back().end == start)
             output.back().end = end;
@@ -230,11 +241,7 @@ std::optional<std::string> NativeBufferToUnicode(std::string_view text, [[maybe_
                 ++range;
                 continue;
             }
-            // Native characters can include ASCII trails, including the
-            // digits at positions two and four of a GB18030 sequence.
-            constexpr unsigned gb18030 = 54936;
-            if (pos > start && UTF8IsAscii(text[pos]) && !UTF8IsAscii(text[pos - 1]) &&
-                (page == gb18030 || StartsWithDbcsPair(text.substr(pos - 1, 2), page))) {
+            if (pos > start && UTF8IsAscii(text[pos]) && StartsNativeBytePair(text.substr(pos - 1, 2), page)) {
                 ++pos;
                 continue;
             }
