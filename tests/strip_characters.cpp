@@ -1,6 +1,7 @@
 #include "diagnostics/print.h"
 #include "native_key_helpers.h"
 #include "native_transform_helpers.h"
+#include "protected_style.h"
 #include "document/document_session.h"
 #include <print>
 #include <array>
@@ -134,6 +135,22 @@ public:
     }
     int count = 0;
 };
+void ProtectedCharacters(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool first : {true, false}) {
+        const auto before = first ? "中A\nBC" : "A中\nBC";
+        const auto after = first ? "中A\nC" : "A中\nB";
+        TestEditor::ResetStream(editor, before, 7, 0);
+        style.Protect(2);
+        Require(first ? editor->StripFirstCharacter() : editor->StripLastCharacter(), "strip stream selection");
+        Require(TestEditor::Text(editor) == after, "a protected UTF-8 continuation byte preserves the whole character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one undo restores the editable row");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after, "redo only strips the editable row");
+    }
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -237,6 +254,20 @@ void StripNativePairs(EditorFrame* frame, const std::filesystem::path& path) {
                 "Redo and Save retain complete native characters");
     }
     Require(passed, "strip exactly one GBK character at either end of each line");
+    {
+        TestEditor::ProtectedStyle style(&editor);
+        for (const bool first : {true, false}) {
+            EditorCoreObservation::SetNativeText(editor, "\x81\\", {{0, 2}});
+            editor.Send(SetSel, 2, 0);
+            editor.Send(EmptyUndoBuffer);
+            style.Protect(1);
+            Require(first ? editor.StripFirstCharacter() : editor.StripLastCharacter(), "strip a protected GBK pair");
+            Require(TestEditor::Text(&editor) == "\x81\\" && *editor.RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                        !editor.Send(CanUndo),
+                    "a protected trail byte keeps the entire GBK pair and its native range");
+            Range(&editor, 2, 0);
+        }
+    }
 
     // In a single-byte document the two bytes of UTF-8 é are separate characters.
     TestFiles::WriteBytes(path, "seed");
@@ -340,6 +371,7 @@ public:
                 std::puts("PASS: native Strip Last Character preserves original current-line scope");
                 Shortcuts(frame);
                 Fixtures(frame);
+                ProtectedCharacters(frame->Editor());
                 Protection(frame);
                 SavedBytes(frame);
                 result_ = 0;

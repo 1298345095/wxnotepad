@@ -1,3 +1,4 @@
+#include "editor/editor_core.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 
@@ -23,6 +24,7 @@ bool EditorControl::StripFirstCharacter() {
         const auto position = Send(Message::PositionFromLine, line);
         if (Send(Message::GetLineEndPosition, line) <= position) continue;
         const auto after = Send(Message::PositionAfter, position);
+        if (core_->RangeContainsProtected(position, after)) continue;
         if (!DeleteTextRange(*this, position, after)) break;
     }
     RepairLineEditSelections(*this, revision, Send(Message::GetLineCount) < lines);
@@ -50,6 +52,7 @@ bool EditorControl::StripLastCharacter() {
         const auto lineEnd = Send(Message::GetLineEndPosition, line);
         if (lineEnd > lineStart) {
             const auto position = Send(Message::PositionBefore, lineEnd);
+            if (core_->RangeContainsProtected(position, lineEnd)) continue;
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
