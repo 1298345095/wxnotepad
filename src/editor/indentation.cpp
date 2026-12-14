@@ -1,4 +1,5 @@
-#include "editor/editor_control.h"
+#include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -66,6 +67,57 @@ void AdjustKeywordIndent(EditorControl& editor, intptr_t line, bool& indent, std
 
 void EditorControl::IndentLines(bool forwards) {
     Send(forwards ? Message::LineIndent : Message::LineDedent);
+}
+
+int EditorControl::Core::IndentCaretLines(Message message) {
+    namespace core = Scintilla::Internal;
+    const CommandUndoGroup group(*this);
+    auto original = sel;
+    const auto revision = window_.DocumentRevision();
+    const bool rectangle = sel.IsRectangular();
+    Sci::Line anchorLine = 0;
+    Sci::Line caretLine = 0;
+    InvalidateWholeSelection();
+    if (rectangle) {
+        // A rectangle includes both endpoint rows even at column zero.
+        // Indent one block so the core cannot exclude an individual row
+        // or derive the next column from a full-line selection's end.
+        anchorLine = pdoc->SciLineFromPosition(sel.Rectangular().anchor.Position());
+        caretLine = pdoc->SciLineFromPosition(sel.Rectangular().caret.Position());
+        sel.selType = core::Selection::SelTypes::stream;
+        sel.SetSelection(core::SelectionRange(pdoc->LineEnd(std::max(anchorLine, caretLine)),
+                                              pdoc->LineStart(std::min(anchorLine, caretLine))));
+    } else {
+        // Editor::Indent excludes a line-start endpoint and processes every
+        // range separately. Include each caret line exactly once.
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            auto& range = sel.Range(i);
+            range = core::SelectionRange(pdoc->LineEnd(pdoc->SciLineFromPosition(range.caret.Position())));
+        }
+        const auto mainEnd = sel.MainCaret();
+        sel.RemoveDuplicates();
+        // Removing a duplicate main range promotes the preceding index,
+        // which may belong to an unrelated line.
+        if (sel.MainCaret() != mainEnd) {
+            for (size_t i = 0; i < sel.Count(); ++i)
+                if (sel.Range(i).caret.Position() == mainEnd) sel.SetMain(i);
+        }
+    }
+    const auto result = ScintillaBase::KeyCommand(message);
+    if (revision == window_.DocumentRevision() || rectangle) {
+        InvalidateWholeSelection();
+        if (revision == window_.DocumentRevision()) {
+            sel = std::move(original);
+        } else {
+            sel.selType = core::Selection::SelTypes::thin;
+            sel.Rectangular() = core::SelectionRange(pdoc->LineStart(caretLine), pdoc->LineStart(anchorLine));
+            SetRectangularRange();
+        }
+        InvalidateWholeSelection();
+        SetLastXChosen();
+        EnsureCaretVisible();
+    }
+    return result;
 }
 
 // Adapted from Notepad4 EditAutoC.cpp::EditAutoIndent, pinned 89b8b36.

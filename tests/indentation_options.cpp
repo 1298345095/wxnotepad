@@ -89,6 +89,41 @@ void CurrentLineIndent(EditorControl* editor) {
     editor->Send(SetReadOnly, 0);
     NativeSearch::Selection(editor, 1, 1, "read-only indent preserves the insertion point");
 }
+void RectangleLineIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    for (const bool reverse : {false, true}) {
+        for (const int column : {0, 1}) {
+            Reset(editor, "aa\nbb\ncc\nend", 0, 0);
+            const auto anchor = (reverse ? 6 : 0) + column;
+            const auto caret = (reverse ? 0 : 6) + column;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            editor->IndentLines(true);
+            const auto check = [&] {
+                Require(NativeSearch::Text(editor) == "  aa\n  bb\n  cc\nend",
+                        "explicit Indent includes each rectangle row, even at column zero");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                            editor->Send(LineFromPosition, editor->Send(GetRectangularSelectionCaret)) ==
+                                (reverse ? 0 : 2),
+                        "explicit Indent retains all rectangle rows and their direction");
+            };
+            check();
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == "aa\nbb\ncc\nend" &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret,
+                    "Undo restores the original rectangle");
+            editor->Send(Redo);
+            check();
+            editor->IndentLines(false);
+            Require(NativeSearch::Text(editor) == "aa\nbb\ncc\nend" && editor->Send(GetSelections) == 3,
+                    "Unindent acts on the same three rectangle rows after Redo");
+        }
+    }
+}
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     TestFiles::WriteBytes(path, "seed");
@@ -345,6 +380,7 @@ public:
                 Check(editor, 9, 5, false);
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
                 CurrentLineIndent(editor);
+                RectangleLineIndent(editor);
                 NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
