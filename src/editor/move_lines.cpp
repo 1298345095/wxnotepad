@@ -139,21 +139,26 @@ void EditorControl::Core::DuplicateSelectedLines() {
     InsertDocumentCopy(end, std::move(copy));
 }
 
-bool EditorControl::Core::DuplicateSharedCaretLines() {
-    if (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream) return false;
+std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
     std::vector<Sci::Line> rows;
     rows.reserve(sel.Count());
     for (size_t i = 0; i < sel.Count(); ++i)
         rows.push_back(pdoc->SciLineFromPosition(sel.Range(i).caret.Position()));
     std::ranges::sort(rows, std::greater{});
-    const auto uniqueEnd = std::unique(rows.begin(), rows.end());
-    if (uniqueEnd == rows.end()) return false;
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+    return rows;
+}
+
+bool EditorControl::Core::DuplicateSharedCaretLines() {
+    if (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream) return false;
+    const auto rows = DistinctCaretLines();
+    if (rows.size() == sel.Count()) return false;
 
     // Editor::Duplicate inserts once per range. Visit each original row
     // once from the bottom, leaving every caret registered for adjustment.
-    for (auto it = rows.begin(); it != uniqueEnd; ++it) {
-        const auto end = pdoc->LineEnd(*it);
-        auto text = CopyDocumentRange(pdoc->LineStart(*it), end);
+    for (const auto line : rows) {
+        const auto end = pdoc->LineEnd(line);
+        auto text = CopyDocumentRange(pdoc->LineStart(line), end);
         const auto separator = pdoc->InsertString(end, pdoc->EOLString());
         if (!separator) break;
         if (!text.bytes.empty() && !InsertDocumentCopy(end + separator, std::move(text))) break;

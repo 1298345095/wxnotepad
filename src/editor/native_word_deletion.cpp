@@ -195,10 +195,15 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
     return true;
 }
 
-bool EditorControl::Core::DeleteWordsAtCarets(bool left) {
-    if (!additionalSelectionTyping || !sel.Empty() || sel.selType != core::Selection::SelTypes::stream ||
-        pdoc->IsReadOnly())
+bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message) {
+    using enum Scintilla::Message;
+    const bool toLineEdge = message == DelLineLeft || message == DelLineRight;
+    const bool left = message == DelLineLeft || message == DelWordLeft;
+    if (!additionalSelectionTyping || sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly())
         return false;
+    // For line deletion, disjoint rows retain the core's original selection
+    // and Undo behavior. Only carets on the same row can overlap here.
+    if (toLineEdge ? DistinctCaretLines().size() == sel.Count() : !sel.Empty()) return false;
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
@@ -209,22 +214,22 @@ bool EditorControl::Core::DeleteWordsAtCarets(bool left) {
     if (!left) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
-            if (!range.caret.VirtualSpace()) continue;
-            if (pdoc->IsLineStartPosition(range.caret.Position()))
+            if (!range.caret.VirtualSpace() && range.Empty()) continue;
+            if (!toLineEdge && pdoc->IsLineStartPosition(range.caret.Position()))
                 range.ClearVirtualSpace();
             else
                 range = core::SelectionRange(RealizeVirtualSpace(range.caret));
         }
     }
-    // Apply the host's Ctrl+Backspace / Ctrl+Delete rules to each caret
-    // before any deletion can expose a different word to the next caret.
+    // Resolve every boundary before a deletion can expose a different
+    // word or join CR and LF, moving a later caret onto the preceding row.
     const auto raw = RawNativeBytes();
     const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
     const bool native = core::IsDBCSCodePage(page) && !raw->empty();
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto caret = sel.Range(i).caret;
-        if (left && caret.VirtualSpace()) {
-            if (pdoc->IsLineStartPosition(caret.Position())) {
+        if (left) {
+            if (!toLineEdge && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
                 caret.SetVirtualSpace(caret.VirtualSpace() - 1);
                 sel.Range(i) = core::SelectionRange(caret);
                 continue;
@@ -236,7 +241,9 @@ bool EditorControl::Core::DeleteWordsAtCarets(bool left) {
         const auto line = pdoc->SciLineFromPosition(pos);
         const auto start = pdoc->LineStart(line);
         auto boundary = pos;
-        if (left && pos == start) {
+        if (toLineEdge) {
+            boundary = left ? start : pdoc->LineEnd(line);
+        } else if (left && pos == start) {
             if (line) boundary = pdoc->LineEnd(line - 1);
         } else if (left && pos <= pdoc->GetLineIndentPosition(line)) {
             boundary = start;

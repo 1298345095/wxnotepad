@@ -6,6 +6,7 @@
 #include "editor/platform/text_drop_position.h"
 #include <span>
 #include <utility>
+#include <vector>
 namespace EditorClipboard {
 struct ReadResult;
 }
@@ -81,7 +82,7 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
-    bool DeleteWordsAtCarets(bool left);
+    bool DeleteAtCarets(Scintilla::Message message);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
@@ -108,6 +109,7 @@ private:
     bool TransposeAcrossMixedEndings();
     void ReverseSelectedLines();
     void DuplicateSelectedLines();
+    std::vector<Sci::Line> DistinctCaretLines() const;
     bool DuplicateSharedCaretLines();
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);

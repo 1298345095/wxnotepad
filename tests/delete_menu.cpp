@@ -469,6 +469,46 @@ void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands)
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    for (const auto command : {DelLineLeft, DelLineRight}) {
+        constexpr auto before = "keep\rabc\nnext";
+        const bool left = command == DelLineLeft;
+        TestEditor::ResetStream(editor, before, left ? 7 : 6, left ? 8 : 5);
+        editor->Send(SetMultipleSelection, 1);
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        editor->Send(AddSelection, left ? 6 : 7, left ? 5 : 8);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                "deleting from multiple selected ranges cannot erase the neighboring row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    !editor->Send(GetSelectionEmpty),
+                "one Undo restores both selected ranges before line deletion");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "keep\r\nnext", "Redo keeps the neighboring rows");
+        const auto edge = command == DelLineLeft ? 8 : 5;
+        for (const bool reverse : {false, true}) {
+            const auto first = reverse ? 6 : edge;
+            const auto second = reverse ? edge : 6;
+            TestEditor::ResetStream(editor, before, first, first);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, second, second);
+            editor->Send(command);
+            if (TestEditor::Text(editor) != "keep\r\nnext")
+                std::println(stderr, "overlap left={} reverse={} text={:?}", command == DelLineLeft, reverse,
+                             TestEditor::Text(editor));
+            Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 6,
+                    "overlapping line deletions cannot reach another row after CR and LF join");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == first && editor->Send(GetSelectionNCaret, 1) == second,
+                    "Undo restores both carets on the original row");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == "keep\r\nnext" && editor->Send(GetCurrentPos) == 6,
+                    "Redo leaves the caret after the joined CRLF");
+        }
+    }
     struct Case {
         const char* input;
         int anchor, caret;
