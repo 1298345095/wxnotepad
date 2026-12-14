@@ -107,6 +107,9 @@ The patch has these narrowly scoped purposes:
   earlier edits cannot shift a later tab stop. `BackspaceUnindent` checks
   the entire indentation or space run for protected styles. Check
   `indentation_options` and `original_delete_menu_1033` on upgrades.
+- `Editor::Indent` uses the host's column queries for BackTab and retains
+  virtual space beyond the line end. Check short rectangular rows, blank
+  lines and retained GBK pairs with `indentation_options` on upgrades.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
   ANSI range and returns its start for overtype. Ordinary text still uses

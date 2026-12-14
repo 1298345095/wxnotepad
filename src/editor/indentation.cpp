@@ -149,6 +149,7 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         if (tabKey && first == last) {
             const bool replace = message == Message::Tab;
             if (replace && RangeContainsProtected(range)) return true;
+            if (!replace && range.caret.VirtualSpace()) continue;
             const auto indent = pdoc->GetLineIndentPosition(first);
             const auto pos = replace ? start : range.caret.Position();
             // RealizeVirtualSpace also rebuilds a blank row's indentation.
@@ -292,7 +293,7 @@ int EditorControl::Core::ApplyIndent(Message message) {
         const auto first = pdoc->SciLineFromPosition(range.Start().Position());
         auto last = pdoc->SciLineFromPosition(range.End().Position());
         if (first == last && message == Message::BackTab) {
-            if (!pdoc->tabIndents) continue;
+            if (!pdoc->tabIndents || range.caret.VirtualSpace()) continue;
         } else if (range.End().Position() == pdoc->LineStart(last)) {
             --last;
         }

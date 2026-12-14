@@ -210,27 +210,13 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
 
 int EditorControl::Core::TabAtCarets(Message message) {
     const bool back = message == Message::BackTab;
-    const bool nativeStops = back && window_.nativeBufferCodePage_ &&
-                             *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !RawNativeBytes()->empty();
-    // Editor::Indent dedents blocks and leading whitespace but only moves
-    // inline carets. The suffix after each inline caret survives even if
-    // another caret removes indentation from the same line.
-    struct Stop {
-        size_t index;
-        Sci::Line line;
-        Sci::Position bytesAfterCaret;
+    const auto needsPadding = [&](const core::SelectionRange& range) {
+        return range.Start().VirtualSpace() &&
+               pdoc->SciLineFromPosition(range.Start().Position()) == pdoc->SciLineFromPosition(range.End().Position());
     };
-    std::vector<Stop> stops;
-    for (size_t i = 0; nativeStops && i < sel.Count(); ++i) {
-        const auto& range = sel.Range(i);
-        const auto pos = range.caret.Position();
-        const auto line = pdoc->SciLineFromPosition(pos);
-        if (pdoc->SciLineFromPosition(range.anchor.Position()) != line ||
-            !NativeByteRuns::Intersects(*RawNativeBytes(), pdoc->LineStart(line), pos) ||
-            (pdoc->tabIndents && pos <= pdoc->GetLineIndentPosition(line)))
-            continue;
-        stops.push_back({i, line, pdoc->LineEnd(line) - pos});
-    }
+    bool pad = false;
+    for (size_t i = 0; !back && !pad && i < sel.Count(); ++i)
+        pad = needsPadding(sel.Range(i));
     // Deleting a full row of text between CR and LF temporarily combines
     // the separators. SetLineIndentation would then edit the following row.
     std::vector<Sci::Line> mixedRows;
@@ -244,7 +230,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
             if (end == pdoc->LineEnd(line)) mixedRows.push_back(line);
         }
     }
-    if (stops.empty() && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
+    if (!pad && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
     if (!back && pdoc->IsReadOnly()) {
         pdoc->CheckReadOnly();
         return 0;
@@ -267,19 +253,13 @@ int EditorControl::Core::TabAtCarets(Message message) {
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return 0;
             for (size_t i = 0; i < sel.Count(); ++i) {
                 const auto start = sel.Range(i).Start();
-                if (start.VirtualSpace()) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
+                if (needsPadding(sel.Range(i))) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
             }
         }
         ScintillaBase::KeyCommand(message);
         // With indentation in place the original CR and LF can stand alone again.
         for (const auto line : mixedRows)
             pdoc->DeleteChars(pdoc->LineStart(line) - 1, 1);
-        for (const auto& stop : stops) {
-            const auto pos = pdoc->LineEnd(stop.line) - stop.bytesAfterCaret;
-            const auto column = NativeColumn(Message::GetColumn, pos, stop.line);
-            const auto target = column > 0 ? (column - 1) / pdoc->tabInChars * pdoc->tabInChars : 0;
-            sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, target));
-        }
     }
     if (sel.IsRectangular()) SyncColumnCarets();
     InvalidateWholeSelection();
