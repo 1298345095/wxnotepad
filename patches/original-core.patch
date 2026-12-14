@@ -697,6 +697,24 @@
  	static VOID CALLBACK WorkCallback([[maybe_unused]] PTP_CALLBACK_INSTANCE instance, PVOID context, [[maybe_unused]] PTP_WORK work) {
  		WrapBlockWorker *worker = static_cast<WrapBlockWorker *>(context);
  		worker->DoWork();
+@@ -2145,7 +2161,7 @@
+ 	if (virtualSpace > 0) {
+ 		const Sci::Line line = pdoc->SciLineFromPosition(position);
+ 		const Sci::Position indent = pdoc->GetLineIndentPosition(line);
+-		if (indent == position) {
++		if (indent == position && !RangeContainsProtected(pdoc->LineStart(line), indent)) {
+ 			return pdoc->SetLineIndentation(line, pdoc->GetLineIndentation(line) + virtualSpace);
+ 		}
+ 		const std::string spaceText(virtualSpace, ' ');
+@@ -2181,7 +2197,7 @@
+ 	bool handled = false;
+ 	bool wrapOccurred = false;
+ 	{
+-		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike);
++		const UndoGroup ug(pdoc, (sel.Count() > 1) || !sel.Empty() || inOverstrike || sel.RangeMain().caret.VirtualSpace());
+ 		// enclose selection on typing punctuation, empty selection will be handled in Notification::CharAdded.
+ 		char encloseCh = '\0';
+ 		if (charSource == CharacterSource::DirectInput && sv.length() == 1 && !sel.Empty() && !sel.IsRectangular()) {
 @@ -2204,17 +2220,20 @@
  			SelectionRange *currentSel = *rit;
  			if (!RangeContainsProtected(*currentSel)) {
@@ -864,7 +882,8 @@
 +				sel.Range(r) = sel.Range(order[i - 1].second);
 +				continue;
 +			}
- 			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
+-			if (!RangeContainsProtected(caretPosition - 1, caretPosition)) {
++			if (sel.Range(r).caret.VirtualSpace() || !RangeContainsProtected(caretPosition - 1, caretPosition)) {
  				if (const Sci::Position virtualSpace = sel.Range(r).caret.VirtualSpace()) {
 @@ -2679,7 +2753,7 @@
  							// SetEmptySelection
