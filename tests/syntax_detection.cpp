@@ -1,4 +1,5 @@
 #include "syntax/syntax_detection.h"
+#include "turkish_ctype.h"
 #include <wx/wx.h>
 #include <cstdio>
 #include <stdexcept>
@@ -16,6 +17,22 @@ void Check(const wxString& path, std::string_view text, std::optional<SyntaxLang
     throw std::runtime_error("syntax detection mismatch for " + path.utf8_string() + ": expected " +
                              std::to_string(expected ? static_cast<int>(*expected) : -1) + ", actual " +
                              std::to_string(actual ? static_cast<int>(actual->schemeLanguage) : -1));
+}
+
+void CheckAsciiAssociations() {
+    using enum SyntaxLanguage;
+    const TurkishCtype locale;
+    Check("MAKEFILE.local", "", Makefile);
+    Check("CMAKELISTS.TXT", "", CMake);
+    Check("RAKEFILE", "", Ruby);
+    Check("APKBUILD", "", Bash);
+    Check("sample.cpp.IN", "", Cpp);
+    Check("sample.CGI", "#!/usr/bin/env python3\n", Python);
+    SyntaxDetectionOptions options;
+    options.extensions = {{Cpp, "MIXED"}};
+    Check("sample.mixed", "", Cpp, options);
+    const auto mode = DetectLanguage("sample.unknown", "", options, "INI");
+    Require(mode && mode->schemeLanguage == Ini, "file modes use ASCII case rules");
 }
 
 void CheckDetection() {
@@ -69,6 +86,7 @@ public:
     int OnRun() override {
         try {
             CheckDetection();
+            CheckAsciiAssociations();
             std::puts("PASS: syntax detection precedence, overrides, dialects and bounded sniffing");
             return 0;
         } catch (const std::exception& error) {
