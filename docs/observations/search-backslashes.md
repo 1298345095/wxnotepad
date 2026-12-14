@@ -47,9 +47,10 @@ remains the original core's separate operation.
 Literal hex searches respect complete UTF-8 characters even with Match Case
 enabled. For example, `\xE4` can match an isolated byte but skips the first
 byte of `中` (`E4 B8 AD`). This also applies to replacement and Find All.
-In a single-byte ANSI document, a one-byte hex search without word filters
-can find either marked Windows-1252 byte in `C3 A9` independently. The same
-bytes in an ordinary Unicode `é` remain inseparable.
+In a single-byte ANSI document, a hex search without word filters can start
+or end between the marked Windows-1252 bytes in `C3 A9`. The same bytes in
+an ordinary Unicode `é` remain inseparable. Case folding still applies to
+Unicode text but cannot turn marked `C3 89` into `C3 A9`.
 
 In a legacy ANSI buffer, high bytes from `\xHH` in replacement text keep
 their exact values on disk even when adjacent escapes form valid UTF-8.

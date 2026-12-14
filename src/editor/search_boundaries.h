@@ -23,14 +23,12 @@ public:
             checkStart_ = UTF8IsTrailByte(static_cast<unsigned char>(pattern.front()));
             checkEnd_ = !UTF8IsAscii(pattern.back()) && !UTF8IsValid(pattern);
         }
-        // A high byte has no UTF-8 case mapping by itself. In a single-byte
-        // document it can be one of several marked bytes resembling a scalar.
-        if (pattern.size() == 1 && checkEnd_ && !native_ && !(flags & std::to_underlying(WholeWord | WordStart)) &&
-            !editor.RawNativeBytes()->empty()) {
-            leading_ = pattern;
+        middle_ = pattern;
+        if (!native_ && !editor.RawNativeBytes()->empty()) {
+            if (!(flags & std::to_underlying(WholeWord | WordStart))) SplitSingleByteEdges(pattern);
+            if (!caseFlag_ && !middle_.empty()) foldedLiteral_ = pattern;
             return;
         }
-        middle_ = pattern;
         if (editor.IsNativePair(middle_.substr(0, 2)) && NativeByteRuns::IsMalformedByte(UTF8Classify(middle_))) {
             leading_ = middle_.substr(0, 2);
             middle_.remove_prefix(2);
@@ -64,7 +62,7 @@ public:
         const bool forward = from <= to;
         auto first = std::min(from, to);
         auto last = std::max(from, to);
-        if (anchor.size() == 2) {
+        if (!singleByteEdges_) {
             // Only a marked DBCS pair can anchor a mixed literal.
             const auto raw = editor_.RawNativeBytes();
             if (raw->empty()) return missing;
@@ -82,16 +80,15 @@ public:
             const auto pos = first + static_cast<intptr_t>(at);
             // Include isolated, unmarked bytes too. Accepts rejects partial
             // matches inside unmarked Unicode characters.
-            if (anchor.size() == 1) return Scintilla::CharacterRangeFull{pos, pos + 1};
-            if (editor_.IsNativeTrailByte(pos + 1)) {
-                Scintilla::CharacterRangeFull match{pos, pos + 2};
+            if (singleByteEdges_ || editor_.IsNativeTrailByte(pos + 1)) {
+                Scintilla::CharacterRangeFull match{pos, pos + std::ssize(anchor)};
                 auto& edge = before ? match.cpMin : match.cpMax;
                 if (MatchAdjacent(middle_, edge, limit, before)) {
                     if (before || trailing_.empty()) return match;
                     const auto offset = static_cast<size_t>(edge - first);
                     if (offset < bytes.size() && bytes.substr(offset).starts_with(trailing_) &&
-                        editor_.IsNativeTrailByte(edge + 1)) {
-                        match.cpMax += 2;
+                        (singleByteEdges_ || editor_.IsNativeTrailByte(edge + 1))) {
+                        match.cpMax += std::ssize(trailing_);
                         return match;
                     }
                 }
@@ -105,8 +102,8 @@ public:
     bool Accepts(intptr_t start, intptr_t end) const {
         using enum Scintilla::Message;
         if ((checkStart_ && SplitsCharacter(start)) || (checkEnd_ && SplitsCharacter(end))) return false;
-        if (!native_) return true;
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
+        if (!native_) return true;
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
             return editor_.Send(IsRangeWord, start, end) != 0;
         if (editor_.IsNativeTrailByte(end)) return false;
@@ -116,6 +113,23 @@ public:
     }
 
 private:
+    // Marked single-byte characters can resemble a UTF-8 scalar together.
+    // Match incomplete edge sequences exactly, leaving complete characters
+    // in the middle to the core's case-aware matcher.
+    void SplitSingleByteEdges(std::string_view pattern) {
+        using namespace Scintilla::Internal;
+        size_t first = 0;
+        while (first < pattern.size() && NativeByteRuns::IsMalformedByte(UTF8Classify(pattern.substr(first))))
+            ++first;
+        size_t last = pattern.size();
+        while (last > first && !EndsWithScalar(pattern.substr(first, last - first)))
+            --last;
+        leading_ = pattern.substr(0, first);
+        middle_ = pattern.substr(first, last - first);
+        trailing_ = pattern.substr(last);
+        singleByteEdges_ = true;
+    }
+
     static bool EndsWithScalar(std::string_view text) {
         using namespace Scintilla::Internal;
         size_t start = text.size() - 1;
@@ -234,6 +248,7 @@ private:
 
     EditorControl& editor_;
     bool native_;
+    bool singleByteEdges_ = false;
     bool checkStart_ = false;
     bool checkEnd_ = false;
     std::string_view leading_;
