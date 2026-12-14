@@ -103,9 +103,17 @@ int ToolbarPixels(int dpi, int scale) {
             (effectiveDpi + DisplayUnits::DefaultDpi / 4 - 1) / (DisplayUnits::DefaultDpi / 2), int64_t{2}, int64_t{6});
         return static_cast<int>(resource * BasePixels / 2);
     }
-    auto pixels = effectiveDpi * BasePixels / DisplayUnits::DefaultDpi;
-    pixels += pixels & 1;
-    return static_cast<int>(pixels);
+    // Keep imported scales intact for the menu and INI. Limit each scaled
+    // RGBA bitmap to 256 KiB before either native backend allocates it.
+    constexpr int MaximumScaledPixels = 256;
+    const auto scaledPixels = [](int64_t density) {
+        const auto pixels = density * BasePixels / DisplayUnits::DefaultDpi;
+        return static_cast<int>(pixels + (pixels & 1));
+    };
+    const int requested = scaledPixels(effectiveDpi);
+    if (requested > 0 && requested <= MaximumScaledPixels) return requested;
+    const int display = scaledPixels(dpi);
+    return display > 0 && display <= MaximumScaledPixels ? display : BasePixels;
 }
 
 wxBitmapBundle DisabledArtwork(const wxBitmapBundle& normal, const wxColour& background) {
