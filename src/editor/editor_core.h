@@ -205,7 +205,8 @@ private:
     NativeByteRanges* typedEnclosure_ = nullptr;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
-    const std::string* movePadding_ = nullptr;
+    struct DropPreparation;
+    const DropPreparation* pendingDrop_ = nullptr;
     bool DragSourceUnchanged() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;

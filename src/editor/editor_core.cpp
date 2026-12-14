@@ -2441,74 +2441,75 @@ bool EditorControl::Core::DragSourceUnchanged() const {
     return dragSource_ && IsCurrent(*dragSource_);
 }
 
-namespace {
-struct DropPadding {
-    std::string bytes;
+struct EditorControl::Core::DropPreparation {
+    bool moving = false;
+    std::string padding;
     Sci::Position previousIndent = 0;
+    void PreparePadding(const core::Document& doc, TextDropPosition target, Sci::Position sourceStart,
+                        Sci::Position sourceEnd);
+    void RemovePreviousIndent(core::Document& doc, Sci::Position inserted) const;
 };
 
 // Match Editor::RealizeVirtualSpace and Document::SetLineIndentation before
 // deleting the source. A move within the same row can change its indentation.
-DropPadding PrepareDropPadding(const core::Document& doc, TextDropPosition target, Sci::Position sourceStart,
-                               Sci::Position sourceEnd) {
+void EditorControl::Core::DropPreparation::PreparePadding(const core::Document& doc, TextDropPosition target,
+                                                          Sci::Position sourceStart, Sci::Position sourceEnd) {
     auto start = doc.LineStartPosition(target.offset);
-    const bool joinsSource = sourceEnd >= start && sourceEnd < target.offset;
+    const bool joinsSource = moving && sourceEnd >= start && sourceEnd < target.offset;
     if (joinsSource) start = doc.LineStartPosition(sourceStart);
-    DropPadding padding;
     Sci::Position indent = 0;
     for (auto pos = start; pos < target.offset; ++pos) {
         if (joinsSource && pos == sourceStart) pos = sourceEnd;
         const auto ch = doc.CharAt(pos);
         if (ch != ' ' && ch != '\t') {
             // A nonblank line receives only the additional spaces.
-            return {std::string(target.virtualSpace, ' ')};
+            padding.assign(target.virtualSpace, ' ');
+            return;
         }
         indent = ch == '\t' ? (indent / doc.tabInChars + 1) * doc.tabInChars : indent + 1;
-        ++padding.previousIndent;
     }
+    previousIndent = target.offset - start - (joinsSource ? sourceEnd - sourceStart : 0);
     indent += target.virtualSpace;
     if (doc.useTabs) {
-        padding.bytes.assign(indent / doc.tabInChars, '\t');
+        padding.assign(indent / doc.tabInChars, '\t');
         indent %= doc.tabInChars;
     }
-    padding.bytes.append(indent, ' ');
-    return padding;
+    padding.append(indent, ' ');
 }
-} // namespace
+
+void EditorControl::Core::DropPreparation::RemovePreviousIndent(core::Document& doc, Sci::Position inserted) const {
+    if (!previousIndent) return;
+    // Only discard the old indentation after the drop succeeds, and only
+    // if it is still a whitespace-only prefix of the expected length.
+    const auto line = doc.SciLineFromPosition(inserted);
+    const auto start = doc.LineStart(line);
+    if (inserted - start == previousIndent && doc.GetLineIndentPosition(line) >= inserted)
+        doc.DeleteChars(start, previousIndent);
+}
 
 bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view text, bool move) {
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
     bool accepted = false;
     return RunNativeOperation([&] {
-               if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
-               DropPadding padding;
-               wxON_BLOCK_EXIT_SET(movePadding_, movePadding_);
+               const bool internal = inDragDrop == DragDrop::dragging;
+               if (internal && !DragSourceUnchanged()) return;
+               DropPreparation drop;
+               drop.moving = move && internal;
+               if (target.virtualSpace > 0 && (!internal || !PositionInSelection(target.offset)))
+                   drop.PreparePadding(*pdoc, target, SelectionStart().Position(), SelectionEnd().Position());
+               wxON_BLOCK_EXIT_SET(pendingDrop_, pendingDrop_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-               if (move && inDragDrop == DragDrop::dragging) {
-                   if (target.virtualSpace > 0 && !PositionInSelection(target.offset))
-                       padding =
-                           PrepareDropPadding(*pdoc, target, SelectionStart().Position(), SelectionEnd().Position());
-                   movePadding_ = &padding.bytes;
-               }
+               pendingDrop_ = &drop;
                // DropAt selects the inserted bytes. Keep both endpoints outside
                // newly joined CRLF and native pairs before recording Redo.
                const core::UndoGroup group(pdoc);
-               DropAt(core::SelectionPosition(target.offset, padding.bytes.empty() ? target.virtualSpace : 0), text,
+               DropAt(core::SelectionPosition(target.offset, drop.padding.empty() ? target.virtualSpace : 0), text,
                       move, false);
                if (window_.DocumentRevision() != target.revision) {
-                   if (!padding.bytes.empty()) {
-                       // Only discard the old indentation after the drop succeeds,
-                       // and only if it is still the same whitespace-only prefix.
-                       if (padding.previousIndent) {
-                           const auto inserted = sel.RangeMain().anchor.Position();
-                           const auto line = pdoc->SciLineFromPosition(inserted);
-                           const auto start = pdoc->LineStart(line);
-                           if (inserted - start == padding.previousIndent &&
-                               pdoc->GetLineIndentPosition(line) >= inserted)
-                               pdoc->DeleteChars(start, padding.previousIndent);
-                       }
+                   if (!drop.padding.empty()) {
+                       drop.RemovePreviousIndent(*pdoc, sel.RangeMain().anchor.Position());
                        auto anchor = sel.RangeMain().anchor;
-                       anchor.Add(static_cast<Sci::Position>(padding.bytes.size()));
+                       anchor.Add(static_cast<Sci::Position>(drop.padding.size()));
                        SetSelection(sel.RangeMain().caret, anchor);
                    }
                    RepairJoinedCharacters(window_);
@@ -2519,28 +2520,28 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
 }
 
 NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
-    if (inDragDrop != DragDrop::dragging || !dragSource_)
-        return {core::Document::TransformLineEnds(value, pdoc->eolMode), {}};
-
-    // Only a single stream can start a drag. Its plain-text offer replaces
-    // NULs with spaces and may repair UTF-8. Read the verified source before
-    // DropAt deletes it, converting line endings without stopping at NUL.
     const auto first = SelectionStart().Position();
     const auto last = SelectionEnd().Position();
     const auto prepare = [&](NativeTextCopy copy) {
-        if (movePadding_) {
-            if (!movePadding_->empty()) {
-                copy.bytes.insert(0, *movePadding_);
-                const auto offset = static_cast<intptr_t>(movePadding_->size());
+        if (pendingDrop_) {
+            if (!pendingDrop_->padding.empty()) {
+                copy.bytes.insert(0, pendingDrop_->padding);
+                const auto offset = static_cast<intptr_t>(pendingDrop_->padding.size());
                 for (auto& range : copy.raw) {
                     range.start += offset;
                     range.end += offset;
                 }
             }
-            nativeBytes_.ReserveReplacement(first, last, pdoc->IsCollectingUndo(), &copy);
+            if (pendingDrop_->moving) nativeBytes_.ReserveReplacement(first, last, pdoc->IsCollectingUndo(), &copy);
         }
         return copy;
     };
+    if (inDragDrop != DragDrop::dragging || !dragSource_)
+        return prepare({core::Document::TransformLineEnds(value, pdoc->eolMode), {}});
+
+    // Only a single stream can start a drag. Its plain-text offer replaces
+    // NULs with spaces and may repair UTF-8. Read the verified source before
+    // DropAt deletes it, converting line endings without stopping at NUL.
     auto source = CopyDocumentRange(first, last);
     value = source.bytes;
     if (value.find_first_of("\r\n") == std::string_view::npos) return prepare(std::move(source));
