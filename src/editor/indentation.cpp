@@ -70,54 +70,95 @@ void EditorControl::IndentLines(bool forwards) {
     Send(forwards ? Message::LineIndent : Message::LineDedent);
 }
 
+namespace {
+namespace core = Scintilla::Internal;
+struct IndentBlock {
+    Sci::Line first;
+    Sci::Line last;
+    size_t index;
+    bool reverse;
+    bool main;
+};
+
+std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc) {
+    std::vector<IndentBlock> blocks;
+    const bool rectangle = selection.IsRectangular();
+    const auto count = rectangle ? 1 : selection.Count();
+    blocks.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto range = rectangle ? selection.RectangularCopy() : selection.Range(i);
+        const auto first = doc.SciLineFromPosition(range.Start().Position());
+        auto last = doc.SciLineFromPosition(range.End().Position());
+        // Only a stream selection crossing a line break excludes its final
+        // column-zero endpoint. A selected prefix includes its own line.
+        if (!rectangle && first < last && range.End().Position() == doc.LineStart(last)) --last;
+        blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main()});
+    }
+    if (blocks.size() == 1) return blocks;
+
+    // Disjoint byte ranges can still cover the same logical row. Merge
+    // overlapping line spans, retaining selection order and the main direction.
+    std::ranges::stable_sort(blocks, {}, &IndentBlock::first);
+    size_t current = 0;
+    for (size_t i = 1; i < blocks.size(); ++i) {
+        auto& block = blocks[current];
+        const auto next = blocks[i];
+        if (next.first > block.last) {
+            blocks[++current] = next;
+            continue;
+        }
+        block.last = std::max(block.last, next.last);
+        if (next.main || (!block.main && next.index < block.index)) block.reverse = next.reverse;
+        block.index = std::min(block.index, next.index);
+        block.main |= next.main;
+    }
+    blocks.resize(current + 1);
+    std::ranges::sort(blocks, {}, &IndentBlock::index);
+    return blocks;
+}
+} // namespace
+
 int EditorControl::Core::IndentCaretLines(Message message) {
-    namespace core = Scintilla::Internal;
+    const auto blocks = IndentBlocks(sel, *pdoc);
     const CommandUndoGroup group(*this);
     auto original = sel;
     const auto revision = window_.DocumentRevision();
-    const bool rectangle = sel.IsRectangular();
-    Sci::Line anchorLine = 0;
-    Sci::Line caretLine = 0;
     InvalidateWholeSelection();
-    if (rectangle) {
-        // A rectangle includes both endpoint rows even at column zero.
-        // Indent one block so the core cannot exclude an individual row
-        // or derive the next column from a full-line selection's end.
-        anchorLine = pdoc->SciLineFromPosition(sel.Rectangular().anchor.Position());
-        caretLine = pdoc->SciLineFromPosition(sel.Rectangular().caret.Position());
-        sel.selType = core::Selection::SelTypes::stream;
-        sel.SetSelection(core::SelectionRange(pdoc->LineEnd(std::max(anchorLine, caretLine)),
-                                              pdoc->LineStart(std::min(anchorLine, caretLine))));
-    } else {
-        // Editor::Indent excludes a line-start endpoint and processes every
-        // range separately. Include each caret line exactly once.
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            auto& range = sel.Range(i);
-            range = core::SelectionRange(pdoc->LineEnd(pdoc->SciLineFromPosition(range.caret.Position())));
-        }
-        const auto mainEnd = sel.MainCaret();
-        sel.RemoveDuplicates();
-        // Removing a duplicate main range promotes the preceding index,
-        // which may belong to an unrelated line.
-        if (sel.MainCaret() != mainEnd) {
-            for (size_t i = 0; i < sel.Count(); ++i)
-                if (sel.Range(i).caret.Position() == mainEnd) sel.SetMain(i);
-        }
+    sel.selType = core::Selection::SelTypes::stream;
+    size_t main = 0;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        const auto& block = blocks[i];
+        const auto end = pdoc->LineEnd(block.last);
+        // Editor::Indent skips a single row if either endpoint is at its start.
+        const core::SelectionRange range(end, block.first == block.last ? end : pdoc->LineStart(block.first));
+        if (i == 0)
+            sel.SetSelection(range);
+        else
+            sel.AddSelectionWithoutTrim(range);
+        if (block.main) main = i;
     }
+    sel.SetMain(main);
     const auto result = ApplyIndent(message);
-    if (revision == window_.DocumentRevision() || rectangle) {
-        InvalidateWholeSelection();
-        if (revision == window_.DocumentRevision()) {
-            sel = std::move(original);
-        } else {
-            sel.selType = core::Selection::SelTypes::thin;
-            sel.Rectangular() = core::SelectionRange(pdoc->LineStart(caretLine), pdoc->LineStart(anchorLine));
-            SetRectangularRange();
+    InvalidateWholeSelection();
+    if (revision == window_.DocumentRevision()) {
+        sel = std::move(original);
+    } else if (original.IsRectangular()) {
+        const auto& block = blocks.front();
+        sel.selType = core::Selection::SelTypes::thin;
+        sel.Rectangular() = core::SelectionRange(pdoc->LineStart(block.last), pdoc->LineStart(block.first));
+        if (block.reverse) sel.Rectangular().Swap();
+        SetRectangularRange();
+    } else {
+        for (size_t i = 0; i < blocks.size(); ++i) {
+            const auto& block = blocks[i];
+            auto& range = sel.Range(i);
+            range = core::SelectionRange(pdoc->LineStart(block.last + 1), pdoc->LineStart(block.first));
+            if (block.reverse) range.Swap();
         }
-        InvalidateWholeSelection();
-        SetLastXChosen();
-        EnsureCaretVisible();
     }
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    EnsureCaretVisible();
     return result;
 }
 
