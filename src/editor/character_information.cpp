@@ -5,6 +5,7 @@
 #include "editor/editor_core.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/target_edit.h"
+#include <algorithm>
 #include <string>
 #include <format>
 #include <iterator>
@@ -12,10 +13,17 @@
 #include <wx/log.h>
 #ifdef __WXMSW__
 #include <windows.h>
-#elif __has_include(<unicode/uvernum.h>)
+#else
+#include "document/encoding/chinese_codec.h"
+#include "document/encoding/gbk_codec.h"
+#include "document/encoding/japanese_korean_codec.h"
+#include "document/encoding/single_byte_codec.h"
+#include "editor/platform/utf8_scalar.h"
+#if __has_include(<unicode/uvernum.h>)
 // Optional build-host system ICU version; the application never links or bundles
 // ICU. Without the system header or runtime service, omit the optional fields.
 #include <unicode/uvernum.h>
+#endif
 #endif
 
 namespace {
@@ -65,6 +73,42 @@ private:
     IntProperty property_ = nullptr;
     PropertyName propertyName_ = nullptr;
 };
+
+uint32_t NativeCharacter(std::string_view bytes, unsigned page) {
+#ifndef __WXMSW__
+    // Read exactly one retained character. Two single-byte letters can
+    // otherwise look like a valid UTF-8 scalar together.
+    const auto encodings = ReloadEncodings();
+    const auto entry = std::ranges::find(encodings, page, &FileEncodingInfo::codePage);
+    const auto width = NativeLegacyCharacterWidth(bytes, page);
+    // Other multibyte and stateful encodings need more than this native
+    // buffer's single-character width information.
+    if (width && entry != encodings.end() &&
+        (entry->family == CodecFamily::SingleByte || page == Gb18030CodePage ||
+         Scintilla::Internal::IsDBCSCodePage(static_cast<int>(page)))) {
+        const auto first = bytes.substr(0, width);
+        std::optional<std::string> decoded;
+        switch (entry->family) {
+        case CodecFamily::SingleByte:
+            decoded = DecodeSingleByte(first, entry->encoding);
+            break;
+        case CodecFamily::Gbk:
+            decoded = DecodeGbk(first);
+            break;
+        case CodecFamily::Chinese:
+            decoded = DecodeChinese(first, entry->encoding);
+            break;
+        case CodecFamily::JapaneseKorean:
+            decoded = DecodeJapaneseKorean(first, entry->encoding);
+            break;
+        default:
+            break;
+        }
+        if (decoded && !decoded->empty()) return WindowsUtf8::ReadScalar(*decoded).value;
+    }
+#endif
+    return NativeDefaultEncodingCharacter(bytes, page);
+}
 } // namespace
 
 bool ShowHexCode(EditorControl& editor, std::optional<unsigned> nativeCodePage) {
@@ -106,10 +150,9 @@ std::string CharacterInformation(EditorControl& editor, std::optional<unsigned> 
     if (nativeCodePage && !NativeByteRuns::Intersects(*editor.RawNativeBytes(), position, position + 1))
         nativeCodePage.reset();
 #endif
-    const auto character =
-        nativeCodePage
-            ? NativeDefaultEncodingCharacter(editor.NativeBytesAfter(position, nativeCodePage), *nativeCodePage)
-            : static_cast<uint32_t>(editor.Send(GetCharacterAndWidth, position));
+    const auto character = nativeCodePage
+                               ? NativeCharacter(editor.NativeBytesAfter(position, nativeCodePage), *nativeCodePage)
+                               : static_cast<uint32_t>(editor.Send(GetCharacterAndWidth, position));
     std::string output = character < 0x10000 ? std::format("Unicode: U+{:04X}\nUTF-16:", character)
                                              : std::format("Unicode: U+{:06X}\nUTF-16:", character);
     if (character >= 0x10000) {

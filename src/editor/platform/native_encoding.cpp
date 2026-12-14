@@ -213,20 +213,14 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page) {
         return static_cast<uint32_t>(wide[0]);
     }
 #else
-    if (page == Gb18030CodePage || page == Scintilla::Internal::cp936) {
-        const auto width = NativeLegacyCharacterWidth(bytes, page);
-        if (!width) return 0xdc80 + first;
-        if (page == Gb18030CodePage) {
-            unsigned value = 0;
-            for (const unsigned char byte : bytes.substr(0, width))
-                value = (value << 8) | byte;
-            if (const auto compatible = Gb18030::CompatibilityDecode(value)) return *compatible;
-        }
-        static thread_local const wxCSConv gb18030("GB18030");
-        static thread_local const wxCSConv gbk("CP936");
-        const auto& converter = page == Gb18030CodePage ? gb18030 : gbk;
+    if (page == Gb18030CodePage && NativeLegacyCharacterWidth(bytes, page) == 4) {
+        unsigned value = 0;
+        for (const unsigned char byte : bytes.substr(0, 4))
+            value = (value << 8) | byte;
+        if (const auto compatible = Gb18030::CompatibilityDecode(value)) return *compatible;
+        static thread_local const wxCSConv converter("GB18030");
         wchar_t scalar{};
-        if (converter.ToWChar(&scalar, 1, bytes.data(), width) == 1) return static_cast<uint32_t>(scalar);
+        if (converter.ToWChar(&scalar, 1, bytes.data(), 4) == 1) return static_cast<uint32_t>(scalar);
         return 0xdc80 + first;
     }
 #endif
