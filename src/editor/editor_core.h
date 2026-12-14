@@ -162,6 +162,7 @@ private:
     };
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
+    void RunStreamEdit(StreamEdit mode, const auto& edit);
     bool PrepareStreamEdit(StreamEdit edit = StreamEdit::Selection);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
@@ -206,14 +207,9 @@ private:
     void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
     int ApplyKeyCommand(Scintilla::Message message);
-    template <typename Action> void RunFilteredEdit(Action&& edit) {
-        // Editor::FilterSelections drops every secondary range before
-        // ClearSelection or InsertCharacter attempts its first edit.
-        if (!additionalSelectionTyping && sel.Count() > 1)
-            RunSelectionEdit(std::forward<Action>(edit));
-        else
-            std::forward<Action>(edit)();
-    }
+    int RunPreparedKeyCommand(Scintilla::Message message);
+    void TypeCharacter(std::string_view text);
+    void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
     int ApplyIndent(Scintilla::Message message);
@@ -249,7 +245,6 @@ private:
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
-    void RunCutEdit(const auto& edit);
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;

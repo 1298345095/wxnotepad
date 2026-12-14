@@ -4,6 +4,7 @@
 #include "native_transform_helpers.h"
 #include "search/search_session.h"
 #include "file_helpers.h"
+#include "editor/platform/custom_case.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/latex_input.h"
 #include "editor/character_information.h"
@@ -571,6 +572,39 @@ void CheckRejectedTypedEnclosure(EditorControl& editor) {
     Require(retained, "failed typed enclosure keeps the original selection intact");
 }
 
+void CheckRejectedSplitEdits(EditorControl& editor) {
+    std::string original = "中aB ";
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    const auto tabs = editor.Send(GetTabIndents);
+    editor.Send(SetTabIndents, 0);
+    for (const auto command : {Clear, ReplaceSel, ReplaceRectangular, DeleteBack, DeleteBackNotLine, NewLine, Tab,
+                               FormFeed, SelectionDuplicate, UpperCase, LowerCase, CustomCaseMapping, Null}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetSel, 5, 1);
+        const auto invoke = [&] {
+            if (command == Null)
+                TypeCharacter(editor, 'X');
+            else if (command == ReplaceSel || command == ReplaceRectangular)
+                editor.Send(command, 1, reinterpret_cast<intptr_t>("X"));
+            else
+                editor.Send(command, command == CustomCaseMapping ? CustomCaseCommand::Invert : 0);
+        };
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify) && !editor.Send(GetUndoSequence),
+                "a rejected stream edit preserves the original bytes and history");
+        if (editor.Send(GetAnchor) != 5 || editor.Send(GetCurrentPos) != 1) {
+            std::fprintf(stderr, "Rejected message %u changed split selection\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
+    editor.Send(SetTabIndents, tabs);
+    Require(retained, "a rejected stream edit preserves split byte selections");
+}
+
 void CheckRejectedSplitClipboardEdits(EditorControl& editor) {
     std::string original = "中 ";
     const auto raw = AppendRawRuns(original);
@@ -1064,6 +1098,7 @@ public:
                 CheckRejectedLineDeletion(*frame->Editor());
                 CheckRejectedClipboardEdits(*frame->Editor());
                 CheckRejectedSplitClipboardEdits(*frame->Editor());
+                CheckRejectedSplitEdits(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
