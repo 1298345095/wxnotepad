@@ -63,15 +63,18 @@ private:
     intptr_t base_;
 };
 
+// Scintilla also flags Unicode noncharacters, but reports their full width.
+inline bool IsMalformedByte(int status) {
+    return status == (Scintilla::Internal::UTF8MaskInvalid | 1);
+}
+
 // Malformed bytes in unmarked text also retain their original native value.
 inline void AppendUnmarked(std::string& result, std::string_view text, const auto& encodeText, size_t blockBytes) {
     using namespace Scintilla::Internal;
     size_t run = 0;
     for (size_t offset = 0; offset < text.size();) {
         const auto status = UTF8Classify(text.substr(offset));
-        // Scintilla also flags Unicode noncharacters, but reports their
-        // full width. Only isolated malformed bytes bypass the encoder.
-        if (status == (UTF8MaskInvalid | 1)) {
+        if (IsMalformedByte(status)) {
             if (run != offset) result += encodeText(text.substr(run, offset - run));
             result += text[offset++];
             run = offset;

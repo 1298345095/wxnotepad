@@ -386,6 +386,25 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     Require(search.ReplaceAll().count == 1 && Text(editor) == "X 中" && !search.FindAll().count,
             "removing the last native pair must not expose a partial Unicode match");
 
+    for (const bool matchCase : {true, false}) {
+        for (const auto* scalar : {"\uFDD0", "\uFFFE", "\U0001FFFF"}) {
+            const std::string input = std::string(scalar) + " \x81@ " + scalar;
+            const auto start = static_cast<intptr_t>(std::string_view(scalar).size() + 1);
+            EditorCoreObservation::SetNativeText(editor, input, {{start, start + 2}});
+            search.Configure({wxString::FromUTF8(scalar), "X", {.matchCase = matchCase}, false});
+            Require(search.FindAll().count == 2 && search.ReplaceAll().count == 2 && Text(editor) == "X \x81@ X",
+                    "Unicode noncharacters remain searchable beside marked GBK text");
+            const auto prefix = std::string("a") + scalar;
+            EditorCoreObservation::SetNativeText(editor, prefix + "\xe4\xb8\xadZ", {{start, start + 4}});
+            search.Configure({wxString::FromUTF8(prefix + R"(\xE4\xB8)"),
+                              "X",
+                              {.matchCase = matchCase, .transformBackslashes = true},
+                              false});
+            Require(search.FindAll().count == 1 && search.ReplaceAll().count == 1 && Text(editor) == "X\xadZ",
+                    "a Unicode noncharacter prefix ends at the first of two marked GBK pairs");
+        }
+    }
+
     const std::string mixed = "K\xe4\xb8\xadZABC k中Zabc K\xe4\xb8\xadZABC";
     const NativeByteRanges mixedMarks{{3, 7}, {23, 27}};
     for (const bool prefix : {true, false}) {
