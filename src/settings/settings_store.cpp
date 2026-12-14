@@ -106,7 +106,8 @@ void ReadSchemeExtensions(const IniDocument& document, OriginalSettings& values)
         if (!HasOwnSyntaxSettingsSection(scheme.language)) continue;
         if (const auto extension = document.FindValue(SyntaxSettingsSection(scheme.language), "File Extensions");
             extension && !extension->empty())
-            values.schemeExtensions[scheme.language] = *extension;
+            values.schemeExtensions[scheme.language] =
+                Utf16::Prefix(*extension, StyleProfileLimits::ExtensionCharacters);
     }
 }
 } // namespace

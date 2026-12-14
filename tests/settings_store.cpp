@@ -560,21 +560,32 @@ void CheckStyleBounds() {
     const wxString fits('b', 125);
     const wxString extensions('c', 254);
     WriteSettings(source, "[Global Styles]\nDefault Code Style=" + style + emoji + "x\nDefault Text Style=" + fits +
-                              emoji + "x\n[Python Script]\nDefault=" + style + emoji +
-                              "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
+                              emoji + "x\nMargin and Line Number=" + style + emoji + "\n[Python Script]\nDefault=" +
+                              style + emoji + "\n[File Extensions]\nPython Script=" + extensions + emoji + "\n");
     SettingsStore settings(path);
     Require(settings.ImportStyles(source), "import styles near the original UTF-16 limits");
-    const auto check = [&](const SettingsStore& store) {
+    const auto checkStyles = [&](const SettingsStore& store) {
         const auto& fonts = store.values.fonts;
-        Require(fonts.codeStyle == style + replacement && fonts.textStyle == fits + emoji &&
+        Require(fonts.GlobalStyle("Margin and Line Number") == style + replacement &&
                     fonts.Scheme(SyntaxLanguage::Python).defaultStyle == style + replacement &&
                     store.values.schemeExtensions.at(SyntaxLanguage::Python) == extensions + replacement,
                 "style and extension limits count UTF-16 units and replace only split pairs");
     };
     Require(settings.Save(false) && settings.ExportStyles(target), "persist and export valid bounded styles");
-    check(settings);
-    check(SettingsStore(path));
-    check(SettingsStore(target));
+    for (const SettingsStore& store : {settings, SettingsStore(path), SettingsStore(target)}) {
+        checkStyles(store);
+        Require(store.values.fonts.codeStyle == style + replacement && store.values.fonts.textStyle == fits + emoji,
+                "manual import bounds the default styles before saving and exporting");
+    }
+    SettingsStore startup(source);
+    checkStyles(startup);
+    Require(startup.values.fonts.codeStyle == style + emoji + "x" &&
+                startup.values.fonts.textStyle == fits + emoji + "x",
+            "startup retains complete default font strings for the font chooser");
+    startup.values.showToolbar = !startup.values.showToolbar;
+    Require(startup.Save(false) && ReadSettings(source).Contains("Default Code Style=" + style + emoji + "x") &&
+                ReadSettings(source).Contains("Python Script=" + extensions + emoji),
+            "changing an unrelated option retains the complete original style and extension fields");
 }
 
 void CheckStyleFileIsolation(const wxString& path) {
