@@ -1,5 +1,6 @@
 #pragma once
 
+#include "search/search_history_edits.h"
 #include <cstdint>
 #include <ScintillaTypes.h>
 #include <wx/string.h>
@@ -85,6 +86,8 @@ public:
     void RestoreHistory(std::vector<wxString> find, std::vector<wxString> replace, bool lastReplaceEmpty);
     void Remember(bool replacement, bool seeded = false);
     void ClearHistory(bool replacement);
+    SearchHistoryEdits HistoryEdits() const { return historyEdits_; }
+    void MarkHistorySaved() { historyEdits_ = {}; }
     const std::vector<wxString>& RecentFind() const { return recentFind_; }
     const std::vector<wxString>& RecentReplace() const { return recentReplace_; }
     bool LastReplaceEmpty() const { return lastReplaceEmpty_; }
@@ -106,6 +109,7 @@ private:
     std::optional<NativeTextCopy> ReplacementBytes() const;
     std::vector<wxString> recentFind_;
     std::vector<wxString> recentReplace_;
+    SearchHistoryEdits historyEdits_;
     bool lastReplaceEmpty_ = false;
     bool hasFindText_ = false;
     bool replacementInitialized_ = false;

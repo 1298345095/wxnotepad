@@ -671,7 +671,9 @@ bool EditorFrame::SaveSettings(bool explicitSave) {
     CaptureSearchSettings(search_, settings_->values);
     settings_->values.lineSelection = std::to_underlying(editor_->GetLineSelectionMode());
     settings_->values.markOccurrences = editor_->Occurrences().Options();
-    return settings_->Save(explicitSave);
+    const bool saved = settings_->Save(explicitSave, search_.HistoryEdits());
+    if (saved && !explicitSave && settings_->values.saveFindReplace) search_.MarkHistorySaved();
+    return saved;
 }
 
 void EditorFrame::ShowLineEndingOptions() {
