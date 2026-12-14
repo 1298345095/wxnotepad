@@ -398,7 +398,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             const core::UndoGroup group(pdoc, mayJoin);
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
             if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
-                ReserveSelectionReplacement();
+                ReserveSelectionReplacement(!additionalSelectionTyping);
             RunFilteredEdit([&] {
                 ScintillaBase::WndProc(message, wParam, lParam);
                 if (mayJoin) RepairJoinedCharacters(window_);
@@ -922,10 +922,11 @@ void EditorControl::Core::Character(std::string_view text) {
             InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if (ReplacingNativeSelection()) {
+    } else if ((inOverstrike || !sel.RangeMain().Empty()) && !nativeBytes_.Snapshot()->empty()) {
+        wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        ReserveSelectionReplacement();
-        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+        keyInsertion_ = KeyInsertion::Character;
+        RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
     } else {
         RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
     }
@@ -1137,11 +1138,10 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
-    // Enter and single-line Tab delete the selection before inserting.
-    // Reserve the insertion's native ranges while the text is intact.
-    if ((message == NewLine || message == Tab) && !ac.Active() && ReplacingNativeSelection() &&
-        (message == NewLine ||
-         pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret()))) {
+    // Single-line Tab replaces the selection, multi-line Tab indents a block.
+    if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream &&
+        !sel.Empty() && !nativeBytes_.Snapshot()->empty() &&
+        pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret())) {
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         ReserveSelectionReplacement();
         return ApplyKeyCommand(message);
@@ -1181,6 +1181,9 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             sel.Clear();
             sel.SetSelection(main);
         }
+        // Enter deletes the remaining selection before inserting its EOL.
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        if (!ac.Active() && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
         // Multi-caret indentation uses the target for each insertion.
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
@@ -1670,15 +1673,11 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     RepairJoinedCharacters(window_, lines);
 }
 
-bool EditorControl::Core::ReplacingNativeSelection() const {
-    return sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream && !sel.Empty() &&
-           !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
-}
-
-void EditorControl::Core::ReserveSelectionReplacement() {
-    if (pdoc->IsReadOnly() || sel.Count() != 1 || sel.IsRectangular() || sel.Empty()) return;
+void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
+    if (pdoc->IsReadOnly() || (sel.Count() != 1 && !dropAdditional) || sel.IsRectangular() || sel.RangeMain().Empty())
+        return;
     // Mirror ClearSelection's single deletion before inserting the replacement.
-    const auto range = ClipboardLineRange().value_or(sel.RangeMain());
+    const auto range = ClipboardLineRange(dropAdditional).value_or(sel.RangeMain());
     nativeBytes_.ReserveReplacement(range.Start().Position(), range.End().Position(), pdoc->IsCollectingUndo());
 }
 
@@ -1941,6 +1940,11 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
                  (keyInsertion_ == KeyInsertion::NewLine || pdoc->IsLineStartPosition(pos))))
                 pdoc->ChangeInsertion("\r\n", 2);
         }
+        // Overtype can delete a whole native pair even when the caret is
+        // inside it. Use the actual deletion after selection filtering.
+        if (keyInsertion_ == KeyInsertion::Character && has(BeforeDelete))
+            nativeBytes_.ReserveReplacement(modification.position, modification.position + modification.length,
+                                            pdoc->IsCollectingUndo());
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);

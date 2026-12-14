@@ -148,8 +148,7 @@ private:
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
-    bool ReplacingNativeSelection() const;
-    void ReserveSelectionReplacement();
+    void ReserveSelectionReplacement(bool dropAdditional = false);
     void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
@@ -197,7 +196,7 @@ private:
         intptr_t first;
         intptr_t last;
     } pairChain_{};
-    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
+    enum class KeyInsertion { None, Character, NewLine, DuplicateLine, TabSpaces };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
