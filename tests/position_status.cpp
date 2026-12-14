@@ -389,6 +389,54 @@ void MultiplePartialNativeSelections(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(SetMultipleSelection, multiple);
 }
+void MixedNativeInsertionCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    const auto paste = editor->Send(GetMultiPaste);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto eol = editor->Send(GetEOLMode);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const std::string before = "a\x81]bcd";
+    const NativeByteRanges raw{{1, 3}};
+    const auto insert = [&](const auto& edit, std::string_view after) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSel, 4, 5);
+        editor->Send(AddSelection, 2, 2);
+        edit();
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == raw,
+                "an empty caret next to a non-empty selection cannot split a native pair");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "Undo restores a mixed stream edit in one step");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == raw,
+                "Redo preserves the mixed selection's native pair");
+    };
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    insert([&] { editor->Send(Paste); }, "a\x81]XbXd");
+    insert([&] { editor->Send(Tab); }, "a\x81]\tb\td");
+    insert([&] { editor->Send(NewLine); }, "a\x81]\nb\nd");
+    insert(
+        [&] {
+            wxKeyEvent character(wxEVT_CHAR);
+            character.m_keyCode = character.m_uniChar = 'X';
+            character.SetEventObject(editor);
+            editor->GetEventHandler()->ProcessEvent(character);
+        },
+        "a\x81]XbXd");
+    editor->Send(SetEOLMode, eol);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetMultiPaste, paste);
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void NativeRectanglePaste(EditorControl* editor) {
     using enum Scintilla::Message;
     // The same leading byte is isolated on the first row and paired on
@@ -535,6 +583,7 @@ void NativeColumns(EditorFrame* frame) {
     PartialNativeSelections(editor);
     PartialNativeCut(editor);
     MultiplePartialNativeSelections(editor);
+    MixedNativeInsertionCarets(editor);
     NativeRectanglePaste(editor);
     NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);

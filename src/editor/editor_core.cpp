@@ -395,11 +395,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
             !pdoc->IsReadOnly()) {
-            if (!PrepareNativeSelectionEdit()) return 0;
+            if (!PrepareNativeSelectionEdit(NativeEdit::Insert)) return 0;
             // ClearSelection can skip protected ranges after deleting writable rows.
             if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
                 return 0;
-            if (sel.Empty()) AlignNativeStreamRanges(false);
         }
         if (message == Message::ReplaceRectangular && lParam && !pdoc->IsReadOnly() &&
             (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular())) {
@@ -969,10 +968,7 @@ void EditorControl::Core::MergeNativeOverwriteCarets(std::optional<CommandUndoGr
 }
 
 void EditorControl::Core::Character(std::string_view text) {
-    if (!PrepareNativeSelectionEdit()) return;
-    // Overtype deliberately replaces the pair containing the caret.
-    if (!inOverstrike && !pdoc->IsReadOnly() && !nativeBytes_.Snapshot()->empty() && sel.Empty())
-        AlignNativeStreamRanges(false);
+    if (!PrepareNativeSelectionEdit(inOverstrike ? NativeEdit::Selection : NativeEdit::Insert)) return;
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
@@ -1210,11 +1206,11 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
-    if ((message == DeleteBack || message == DeleteBackNotLine || message == Tab || message == NewLine) &&
-        !ac.Active() && !PrepareNativeSelectionEdit(message == Tab))
-        return 0;
-    if ((message == Tab || message == NewLine) && !ac.Active() && !pdoc->IsReadOnly() && sel.Empty())
-        AlignNativeStreamRanges(false);
+    if (!ac.Active()) {
+        if ((message == DeleteBack || message == DeleteBackNotLine) && !PrepareNativeSelectionEdit()) return 0;
+        if (message == Tab && !PrepareNativeSelectionEdit(NativeEdit::InsertEach)) return 0;
+        if (message == NewLine && !PrepareNativeSelectionEdit(NativeEdit::Insert)) return 0;
+    }
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
@@ -1890,7 +1886,10 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
-    if (text && !PrepareNativeSelectionEdit(multiPasteMode == Scintilla::MultiPaste::Each)) return false;
+    if (text) {
+        const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? NativeEdit::InsertEach : NativeEdit::Insert;
+        if (!PrepareNativeSelectionEdit(text->lineCopy ? NativeEdit::Selection : edit)) return false;
+    }
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
@@ -1979,9 +1978,6 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
                        : text.lineCopy  ? PasteShape::line
                                         : PasteShape::stream;
     const bool append = placement != PastePlacement::Selection;
-    // Align the initial insertion points before ClearSelection. The core
-    // projects subsequent rectangle rows through PositionFromLineX.
-    if (!append && shape != PasteShape::line && !pdoc->IsReadOnly() && sel.Empty()) AlignNativeStreamRanges(false);
     const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
                               sel.IsRectangular() && !pdoc->IsReadOnly();
     const auto insert = [&] {
