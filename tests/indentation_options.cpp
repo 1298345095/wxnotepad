@@ -256,10 +256,27 @@ void MixedEndingIndent(EditorControl* editor) {
     Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
                 editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 8,
             "nonadjacent carets in the same indentation retain the primary row");
-    Reset(editor, "abcde", 1, 1);
-    editor->Send(AddSelection, 3, 3);
-    editor->Send(Tab);
-    History(editor, "a   bc  de", "abcde");
+    for (const bool replace : {false, true}) {
+        const auto original = replace ? "aXbcYde" : "abcde";
+        for (const bool reverse : {false, true}) {
+            const int left = 1;
+            const int right = replace ? 4 : 3;
+            const auto first = reverse ? right : left;
+            const auto second = reverse ? left : right;
+            Reset(editor, original, first, first + replace);
+            editor->Send(AddSelection, second + replace, second);
+            editor->Send(Tab);
+            History(editor, "a   bc  de", original);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == (reverse ? 8 : 4) &&
+                        editor->Send(GetSelectionNCaret, 1) == (reverse ? 4 : 8),
+                    "inline Tab reaches both stops and restores selection order after Redo");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNAnchor, 0) == first && editor->Send(GetSelectionNAnchor, 1) == second &&
+                        editor->Send(GetCurrentPos) == second + replace,
+                    "Undo restores the original carets or ranges in creation order");
+        }
+    }
     for (const auto command : {LineDedent, BackTab}) {
         Reset(editor, "A\r  \nB", 4, 4);
         editor->Send(command);
