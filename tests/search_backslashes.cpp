@@ -37,8 +37,34 @@ void Load(EditorControl& editor, std::string_view text) {
     editor.Send(SetSavePoint);
     editor.Send(SetSel, 0, 0);
 }
-void CheckJoinedSeparators(EditorControl& editor, SearchSession& search) {
+void CheckJoinedCharacters(EditorControl& editor, SearchSession& search) {
     using enum Message;
+    for (const bool single : {true, false}) {
+        for (const bool insert : {false, true}) {
+            const std::string input = insert ? "\xe4X\xad" : "\xe4X\xb8\xad";
+            Load(editor, input);
+            editor.Send(SetSel, 2, 1);
+            search.Configure({"X", insert ? R"(\xB8)" : "", {.transformBackslashes = true}, false});
+            const bool changed = single ? search.ReplaceOne().changed : search.ReplaceAll().changed;
+            Require(changed && Text(editor) == "中", "replacement joins UTF-8 bytes into a single character");
+            TestEditor::RequireSelection(&editor, 3, 3, "the caret follows the newly formed Unicode character");
+            editor.Send(Undo);
+            Require(Text(editor) == input && !editor.Send(CanUndo), "Undo restores the separated UTF-8 bytes");
+            TestEditor::RequireSelection(&editor, 2, 1, "Undo restores the original reversed selection");
+            editor.Send(Redo);
+            TestEditor::RequireSelection(&editor, 3, 3, "Redo cannot leave the caret inside UTF-8");
+        }
+    }
+    Load(editor, "\xf0X\x80");
+    editor.Send(SetSel, 2, 1);
+    search.Configure({"X", R"(\x9F\x98)", {.transformBackslashes = true}, false});
+    Require(search.ReplaceInSelection().changed && Text(editor) == "😀",
+            "a replacement can complete both halves of an emoji");
+    TestEditor::RequireSelection(&editor, 4, 4, "two endpoints inside one character collapse after it");
+    editor.Send(Undo);
+    TestEditor::RequireSelection(&editor, 2, 1, "Undo restores the reversed byte selection");
+    editor.Send(Redo);
+    TestEditor::RequireSelection(&editor, 4, 4, "Redo restores the collapsed selection after the emoji");
     for (const bool single : {true, false}) {
         Load(editor, "a\rX\nb");
         editor.Send(SetSel, 3, 2);
@@ -749,7 +775,7 @@ public:
                 Require(search.ReplaceAll().count == 0 && editor->Send(Message::CanRedo),
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
-                CheckJoinedSeparators(*editor, search);
+                CheckJoinedCharacters(*editor, search);
                 CheckPartialUtf8(*editor, search);
                 CheckNativeCaptures(*editor, search);
                 CheckNativeCaptureSave(*editor, search);

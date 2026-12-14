@@ -3,21 +3,19 @@
 #include "editor/fold_levels.h"
 #include "editor/character_boundary.h"
 #include "editor/target_edit.h"
+#include <algorithm>
 #include <utility>
 
 namespace {
 std::pair<intptr_t, intptr_t> OutsideJoinedCharacters(EditorControl& editor, intptr_t anchor, intptr_t caret) {
-    using enum Scintilla::Message;
-    // Edits can join CR/LF or two retained native bytes. Move an empty
-    // caret forward and shrink a selection to exclude the unselected half.
-    const bool native = editor.UsesNativeWordBoundaries();
-    const auto boundary = [&](intptr_t position, intptr_t other) {
-        if ((native && editor.IsNativeTrailByte(position)) ||
-            (position > 0 && editor.Send(GetCharAt, position - 1) == '\r' && editor.Send(GetCharAt, position) == '\n'))
-            return position <= other ? position + 1 : position - 1;
-        return position;
-    };
-    return {boundary(anchor, caret), boundary(caret, anchor)};
+    // An edit can join CR/LF, a native pair or fragments of a UTF-8
+    // character. Exclude any joined character crossing a selection edge.
+    const auto first = SnapToCharacterBoundary(editor, std::min(anchor, caret), BoundaryDirection::Forward);
+    if (anchor == caret) return {first, first};
+    const auto last = SnapToCharacterBoundary(editor, std::max(anchor, caret), BoundaryDirection::Backward);
+    // Both endpoints can fall inside the same newly completed character.
+    if (last <= first) return {first, first};
+    return anchor < caret ? std::pair{first, last} : std::pair{last, first};
 }
 } // namespace
 
