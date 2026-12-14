@@ -727,7 +727,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         if (changesBytes) after = editor_.Send(GetTargetEnd);
         SetSelectionAfterEdit(editor_, after, after);
     } else {
-        if (skip && start == end) after = editor_.Send(PositionAfter, end);
+        if (skip) after = editor_.Send(PositionAfter, start);
         editor_.Send(SetSel, after, after);
     }
     return {changesBytes, Find(SearchDirection::Forward)};
@@ -792,11 +792,10 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
-            // ReplaceTarget bypasses style protection. Skip the entire match
-            // without counting it or reusing the previous edit's anchor rules.
+            // ReplaceTarget bypasses style protection. A skipped match may
+            // overlap an editable one, even when the first ends at EOF.
             if (ProtectedMatch(editor_, match.start, match.end)) {
-                if (match.end == cursor.limit) break;
-                cursor.position = match.start == match.end ? editor_.Send(PositionAfter, match.end) : match.end;
+                cursor.position = editor_.Send(PositionAfter, match.start);
                 pattern = *query;
                 suppressLineStart = false;
                 continue;
