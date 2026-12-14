@@ -362,6 +362,12 @@ public:
             auto last = styles.find_last_not_of('\0');
             if (last != styles.npos && nativePair(last, textBuffer[last])) ++last;
             size_t start = last == std::string_view::npos ? 0 : last + 1;
+            // Whitespace belonging to an escape cannot stand in for the
+            // descendant combinator at the end of a selection.
+            if (syntax.lexer == SCLEX_CSS && stylePrev == SCE_CSS_ESCAPECHAR) {
+                CopyGap(start, textLength - start);
+                return;
+            }
             // A semicolon or closing brace already emitted a newline. Keep
             // the original indentation without doubling that line break.
             const std::string_view tail(textBuffer + start, textLength - start);
