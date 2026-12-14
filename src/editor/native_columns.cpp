@@ -208,6 +208,29 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     return true;
 }
 
+// Removing all text between a lone CR and LF merges the two line endings.
+// Keep these rows addressable until their replacement text is in place.
+std::vector<Sci::Line> EditorControl::Core::SelectedRowsBetweenCRAndLF() const {
+    std::vector<Sci::Line> rows;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->CharAt(end) != '\n') continue;
+        const auto line = pdoc->SciLineFromPosition(start);
+        if (end == pdoc->LineEnd(line)) rows.push_back(line);
+    }
+    return rows;
+}
+
+void EditorControl::Core::RestoreRowEndings(const std::vector<Sci::Line>& rows) {
+    for (const auto line : rows) {
+        const auto start = pdoc->LineStart(line);
+        // An empty pasted row still needs two distinct line endings.
+        if (start < pdoc->LineEnd(line) && pdoc->IsCrLf(start - 2)) pdoc->DeleteChars(start - 1, 1);
+    }
+}
+
 int EditorControl::Core::TabAtCarets(Message message) {
     const bool back = message == Message::BackTab;
     const auto needsPadding = [&](const core::SelectionRange& range) {
@@ -217,19 +240,8 @@ int EditorControl::Core::TabAtCarets(Message message) {
     bool pad = false;
     for (size_t i = 0; !back && !pad && i < sel.Count(); ++i)
         pad = needsPadding(sel.Range(i));
-    // Deleting a full row of text between CR and LF temporarily combines
-    // the separators. SetLineIndentation would then edit the following row.
     std::vector<Sci::Line> mixedRows;
-    if (!back && pdoc->tabIndents) {
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            const auto& range = sel.Range(i);
-            const auto start = range.Start().Position();
-            const auto end = range.End().Position();
-            if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->CharAt(end) != '\n') continue;
-            const auto line = pdoc->SciLineFromPosition(start);
-            if (end == pdoc->LineEnd(line)) mixedRows.push_back(line);
-        }
-    }
+    if (!back && pdoc->tabIndents) mixedRows = SelectedRowsBetweenCRAndLF();
     if (!pad && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
     if (!back && pdoc->IsReadOnly()) {
         pdoc->CheckReadOnly();
@@ -257,9 +269,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
             }
         }
         ScintillaBase::KeyCommand(message);
-        // With indentation in place the original CR and LF can stand alone again.
-        for (const auto line : mixedRows)
-            pdoc->DeleteChars(pdoc->LineStart(line) - 1, 1);
+        RestoreRowEndings(mixedRows);
     }
     if (sel.IsRectangular()) SyncColumnCarets();
     InvalidateWholeSelection();

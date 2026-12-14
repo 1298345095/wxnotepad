@@ -390,11 +390,18 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                                             pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
+        // ClearSelection can skip protected ranges after deleting writable rows.
+        if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
+            vs.ProtectionActive() && !pdoc->IsReadOnly() &&
+            ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
+            return 0;
+        if (message == Message::ReplaceRectangular && lParam && sel.IsRectangular() && !sel.Empty() &&
+            !pdoc->IsReadOnly()) {
+            EditorClipboard::ReadResult text{std::string(reinterpret_cast<const char*>(lParam), wParam), true};
+            PasteText(text, std::nullopt, PastePlacement::Selection);
+            return 0;
+        }
         if (message == Message::ReplaceSel && lParam && !pdoc->IsReadOnly()) {
-            // ClearSelection skips protected ranges, but ReplaceSel would
-            // still insert at the main caret after deleting writable rows.
-            if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
-                return 0;
             // The core collapses to the inserted byte end. A trailing CR
             // or an empty replacement can put that caret before a joined LF.
             // Whole lines and adjacent selections can remove bytes beyond the main endpoint.
@@ -1937,12 +1944,19 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool pasteEachRow = !append && shape == PasteShape::stream && multiPasteMode == Scintilla::MultiPaste::Each &&
                               sel.IsRectangular() && !pdoc->IsReadOnly();
     const auto insert = [&] {
+        std::vector<Sci::Line> mixedRows;
+        if (shape == PasteShape::rectangular && sel.IsRectangular() && !sel.Empty() && !pdoc->IsReadOnly()) {
+            mixedRows = SelectedRowsBetweenCRAndLF();
+            for (const auto line : mixedRows)
+                if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
+        }
         // InsertPaste already replaces each range. Clearing the entire
         // rectangle first can merge CR and LF and lose an insertion site.
         if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
         InsertPasteShape(text.text, shape);
+        RestoreRowEndings(mixedRows);
     };
     if (!append) {
         // Line paste inserts above the caret line. Keep the first and

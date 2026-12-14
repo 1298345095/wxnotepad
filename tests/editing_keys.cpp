@@ -187,6 +187,35 @@ void ApplicationAccelerators(EditorFrame* frame) {
 void PasteAtColumnCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const bool reverse : {false, true}) {
+        for (const bool direct : {false, true}) {
+            if (!direct) {
+                Reset(editor, "X\nY\nZ", 0);
+                editor->Send(SetRectangularSelectionAnchor, 0);
+                editor->Send(SetRectangularSelectionCaret, 5);
+                editor->Send(Copy);
+            }
+            Reset(editor, "a\rb\nc\nTAIL", 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+            if (direct)
+                editor->Send(ReplaceRectangular, 5, reinterpret_cast<intptr_t>("X\nY\nZ"));
+            else
+                editor->Send(Paste);
+            Require(Text(editor) == "X\rY\nZ\nTAIL", "rectangle paste must not move the last row into the next line");
+            editor->Send(Undo);
+            Require(Text(editor) == "a\rb\nc\nTAIL" && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "Undo restores all rectangle rows and the original line endings");
+            editor->Send(Redo);
+            Require(Text(editor) == "X\rY\nZ\nTAIL", "Redo preserves each rectangle row");
+        }
+        Reset(editor, "a\rb\nc\nTAIL", 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 0);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 5);
+        editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("X\n\nZ"));
+        Require(Text(editor) == "X\r\n\nZ\nTAIL", "a blank replacement keeps the middle row distinct");
+        editor->Send(Undo);
+        Require(Text(editor) == "a\rb\nc\nTAIL" && !editor->Send(CanUndo),
+                "the additional line separator belongs to the same undo action");
         for (const bool multiline : {false, true}) {
             Reset(editor, "abc\ndef\nghi", 0);
             editor->Send(CopyText, multiline ? 3 : 2, reinterpret_cast<intptr_t>(multiline ? "X\nY" : "XY"));
@@ -670,6 +699,11 @@ void ProtectedReplacements(EditorControl* editor) {
             editor->Send(StartStyling, 6);
             editor->Send(SetStyling, 1, protectedStyle);
             Require(editor->Send(GetStyleIndexAt, 6) == protectedStyle, "protect the main selection");
+            if (column) {
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+                Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                        "protected rectangle replacement cannot delete only the writable row");
+            }
             editor->Send(command);
             Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
                         editor->Send(GetSelections) == (column ? 2 : 1) &&
