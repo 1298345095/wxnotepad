@@ -131,15 +131,16 @@ void AppendNativeCharacters(NativeByteRanges& output, std::string_view bytes, in
 }
 
 size_t NativeUtf16Units(std::string_view bytes, unsigned page) {
+    // MultiByteToWideChar can consume punctuation after an invalid lead
+    // byte. Count only pairs the editor treats as one native character.
+    const bool dbcs = Scintilla::Internal::IsDBCSCodePage(page);
 #ifdef __WXMSW__
-    if (!bytes.empty() && bytes.size() <= INT_MAX) {
+    if (!dbcs && !bytes.empty() && bytes.size() <= INT_MAX) {
         const int units = MultiByteToWideChar(page, 0, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
         if (units > 0) return static_cast<size_t>(units);
     }
 #endif
-    // A retained DBCS pair represents one BMP character. Isolated bytes
-    // still consume one column when no platform conversion is available.
-    if (!Scintilla::Internal::IsDBCSCodePage(page)) return bytes.size();
+    if (!dbcs) return bytes.size();
     size_t units = 0;
     while (!bytes.empty()) {
         bytes.remove_prefix(StartsWithDbcsPair(bytes, page) ? 2 : 1);
