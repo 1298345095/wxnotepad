@@ -89,6 +89,37 @@ void CurrentLineIndent(EditorControl* editor) {
     editor->Send(SetReadOnly, 0);
     NativeSearch::Selection(editor, 1, 1, "read-only indent preserves the insertion point");
 }
+void SelectedLineIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    for (const bool reverse : {false, true}) {
+        for (const bool forwards : {true, false}) {
+            const auto before = forwards ? "abc\nxyz" : "  abc\nxyz";
+            const auto after = forwards ? "  abc\nxyz" : "abc\nxyz";
+            const auto end = forwards ? 2 : 4;
+            Reset(editor, before, reverse ? end : 0, reverse ? 0 : end);
+            editor->IndentLines(forwards);
+            History(editor, after, before);
+            const auto next = forwards ? 6 : 4;
+            Require(editor->Send(GetAnchor) == (reverse ? next : 0) &&
+                        editor->Send(GetCurrentPos) == (reverse ? 0 : next),
+                    "a single selected prefix indents its row and keeps its direction");
+            editor->Send(Undo);
+            Require(editor->Send(GetAnchor) == (reverse ? end : 0) &&
+                        editor->Send(GetCurrentPos) == (reverse ? 0 : end),
+                    "Undo restores the selected prefix");
+        }
+    }
+    Reset(editor, "abcd\nxyz", 1, 2);
+    editor->Send(AddSelection, 4, 3);
+    editor->Send(AddSelection, 5, 5);
+    editor->IndentLines(true);
+    History(editor, "  abcd\n  xyz", "abcd\nxyz");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 2) == 5,
+            "Undo restores two disjoint selections and a line-start caret");
+}
 void RectangleLineIndent(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
@@ -486,6 +517,7 @@ public:
                 Check(editor, 9, 5, false);
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
                 CurrentLineIndent(editor);
+                SelectedLineIndent(editor);
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
                 RectangleTab(editor);
