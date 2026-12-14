@@ -76,6 +76,30 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     reset("\x81Z!", {{0, 2}}, 2, 2);
     editor->Send(Tab);
     History(editor, "\x81Z\t!", "\x81Z!");
+    reset("abc\x81Zx", {{3, 5}}, 6, 6);
+    editor->Send(BackTab);
+    NativeSearch::Selection(editor, 5, 5, "BackTab must not stop inside a GBK pair");
+    editor->Send(BackTab);
+    NativeSearch::Selection(editor, 0, 0, "BackTab from exactly column four returns to the line start");
+    Require(!editor->Send(CanUndo), "inline BackTab only moves the caret");
+    reset("  a\n\x81Zabcd!", {{4, 6}}, 2, 2);
+    editor->Send(AddSelection, 10, 8);
+    editor->Send(BackTab);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty) &&
+                editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 7,
+            "BackTab moves to the native stop after another caret dedents its line");
+    History(editor, "a\n\x81Zabcd!", "  a\n\x81Zabcd!");
+    Require(editor->Send(GetSelectionNCaret, 1) == 7, "Redo restores the native BackTab stop");
+    for (const bool reverse : {false, true}) {
+        reset("abc\x81Zx\nabc\x81Zx", {{3, 5}, {10, 12}}, 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 13 : 6);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 6 : 13);
+        editor->Send(BackTab);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, 0) == (reverse ? 12 : 5) &&
+                    editor->Send(GetSelectionNCaret, 1) == (reverse ? 5 : 12),
+                "rectangular BackTab stops after each pair in either direction");
+    }
 }
 class IndentationApp final : public wxApp {
 public:

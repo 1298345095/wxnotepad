@@ -1,7 +1,9 @@
 #include "editor/editor_core.h"
+#include "editor/command_undo_group.h"
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
 #include <limits>
+#include <wx/scopeguard.h>
 
 namespace core = Scintilla::Internal;
 using Scintilla::ColumnType;
@@ -203,6 +205,48 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
+    return true;
+}
+
+bool EditorControl::Core::NativeBackTab() {
+    if (!window_.nativeBufferCodePage_ || *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 ||
+        RawNativeBytes()->empty())
+        return false;
+    // Editor::Indent dedents blocks and leading whitespace but only moves
+    // inline carets. Keep their target columns as earlier rows may shrink.
+    struct Stop {
+        size_t index;
+        Sci::Line line;
+        intptr_t column;
+    };
+    std::vector<Stop> stops;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        const auto pos = range.caret.Position();
+        const auto line = pdoc->SciLineFromPosition(pos);
+        if (pdoc->SciLineFromPosition(range.anchor.Position()) != line ||
+            !NativeByteRuns::Intersects(*RawNativeBytes(), pdoc->LineStart(line), pos) ||
+            (pdoc->tabIndents && pos <= pdoc->GetLineIndentPosition(line)))
+            continue;
+        const auto column = NativeColumn(Message::GetColumn, pos, line);
+        if (column > 0) stops.push_back({i, line, (column - 1) / pdoc->tabInChars * pdoc->tabInChars});
+    }
+    if (stops.empty()) return false;
+    const CommandUndoGroup group(*this);
+    InvalidateWholeSelection();
+    {
+        // Keep the individual rows until the native stops are known.
+        auto& mode = sel.selType;
+        wxON_BLOCK_EXIT_SET(mode, mode);
+        if (sel.IsRectangular()) mode = core::Selection::SelTypes::stream;
+        ScintillaBase::KeyCommand(Message::BackTab);
+        for (const auto& stop : stops)
+            sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, stop.column));
+    }
+    if (sel.IsRectangular()) SyncColumnCarets();
+    InvalidateWholeSelection();
+    if (caretSticky != Scintilla::CaretSticky::On) SetLastXChosen();
+    EnsureCaretVisible();
     return true;
 }
 
