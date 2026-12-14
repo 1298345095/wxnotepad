@@ -77,6 +77,19 @@ void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
         editor->Send(SetSel, from, from);
         editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
         Require(exactRectangle(), "rectangle extension selects one complete native character");
+        const auto zoom = editor->Send(GetZoom);
+        editor->Send(ZoomIn);
+        Require(editor->Send(GetZoom) != zoom, "zoom changes for the native rectangle");
+        if (!exactRectangle())
+            std::println(stderr, "Zoom {}..{} got corners {}..{} and range {}..{}", from, to,
+                         editor->Send(GetRectangularSelectionAnchor), editor->Send(GetRectangularSelectionCaret),
+                         editor->Send(GetSelectionNAnchor, 0), editor->Send(GetSelectionNCaret, 0));
+        Require(exactRectangle(), "zooming preserves the native rectangle before repaint");
+        NativeFold::Paint(editor);
+        Require(exactRectangle(), "zooming preserves the native rectangle byte range after repaint");
+        editor->Send(SetZoom, zoom);
+        NativeFold::Paint(editor);
+        Require(exactRectangle(), "resetting zoom preserves the selected native character");
         editor->Send(right ? CharLeftRectExtend : CharRightRectExtend);
         Require(editor->Send(GetSelectionEmpty) && editor->Send(GetRectangularSelectionCaret) == from &&
                     editor->Send(GetSelectionNCaret, 0) == from,

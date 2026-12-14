@@ -57,6 +57,7 @@ public:
     void RequestScrollWidthUpdate() noexcept { scrollWidthDirty_ = true; }
     void Resize();
     void UpdateWrapLayout();
+    void RestoreNativeRectangleCorners(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
     void Character(std::string_view text);
@@ -108,7 +109,6 @@ private:
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     bool MoveNativeCharacter(Scintilla::Message message);
     bool ExtendNativeRectangle(bool right);
-    void RestoreNativeRectangleCorners();
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
     bool IsNativeWordRange(intptr_t start, intptr_t end);
