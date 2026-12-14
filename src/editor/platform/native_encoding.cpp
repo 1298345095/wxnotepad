@@ -29,6 +29,7 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
 // GB18030 is the widest supported legacy encoding.
 constexpr size_t maxLegacyCharacterBytes = 4;
 constexpr size_t nativeDecodeBlockBytes = 4096;
+constexpr size_t nativeEncodeBlockBytes = 1024 * 1024;
 
 std::optional<std::string> DecodeRoundTrip(std::string_view bytes, UINT page) {
     auto text = Convert(bytes, page, CP_UTF8, MB_ERR_INVALID_CHARS);
@@ -109,12 +110,11 @@ std::string NativeBytesFromRanges(std::string_view text, [[maybe_unused]] intptr
     if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8) {
         // Bound both the intermediate UTF-16 allocation and the signed
         // Windows byte counts, even for a single multi-gigabyte text run.
-        constexpr size_t blockBytes = 1024 * 1024;
         const auto encode = [native](auto part) {
             auto converted = Convert(part, CP_UTF8, native, 0);
             return converted ? std::move(*converted) : std::string(part);
         };
-        return NativeByteRuns::Encode(text, start, ranges, encode, blockBytes);
+        return NativeByteRuns::Encode(text, start, ranges, encode, nativeEncodeBlockBytes);
     }
 #endif
     return std::string(text);
@@ -276,9 +276,24 @@ wxString NativeDefaultEncodingText(const wxString& text, unsigned codePage, size
 std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text, [[maybe_unused]] unsigned page) {
 #ifdef __WXMSW__
     // EditConvertText uses explicit byte lengths and substitutes malformed sequences.
-    const auto bytes = Convert(text, CP_UTF8, page, 0);
-    if (!bytes) return std::nullopt;
-    return Convert(*bytes, page, CP_UTF8, 0);
+    using namespace Scintilla::Internal;
+    std::string result;
+    if (text.size() > nativeEncodeBlockBytes) result.reserve(text.size());
+    while (!text.empty()) {
+        // Keep continuation bytes with their lead, limiting lookahead even
+        // when binary edits have inserted a long run of stray trail bytes.
+        auto length = std::min(text.size(), nativeEncodeBlockBytes);
+        const auto limit = std::min(text.size(), nativeEncodeBlockBytes + UTF8MaxBytes - 1);
+        while (length < limit && UTF8IsTrailByte(static_cast<unsigned char>(text[length])))
+            ++length;
+        const auto bytes = Convert(text.substr(0, length), CP_UTF8, page, 0);
+        if (!bytes) return std::nullopt;
+        auto decoded = Convert(*bytes, page, CP_UTF8, 0);
+        if (!decoded || (result.empty() && length == text.size())) return decoded;
+        result += *decoded;
+        text.remove_prefix(length);
+    }
+    return result;
 #else
     return std::string(text);
 #endif
