@@ -119,11 +119,11 @@ void CssEscapedCharacters(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::Css);
     bool correct = true;
-    for (const auto* selector : {R"(.a\ b)", R"(.a\+b)", R"(.a\>b)", R"(.a\,b)", R"(.a\;b)", R"(.a\!b)", R"(.a\~b)",
-                                 R"(.a\  b)", R"(.a\\ b)", R"(.a\+ b)"}) {
+    for (const auto* selector :
+         {R"(.a\ b)", R"(.a\+b)", R"(.a\>b)", R"(.a\,b)", R"(.a\;b)", R"(.a\!b)", R"(.a\~b)", R"(.a\  b)", R"(.a\\ b)",
+          R"(.a\+ b)", R"(.\31  .child)", R"(.\31  b)", R"(.\000031  b)", R"(.a\20  #id)", R"(.\31 2)", R"(.\31 .b)"}) {
         const std::string input = std::string(selector) + " { color : red; }";
-        const auto cut = input.find('\\') + 1;
-        for (const auto start : {size_t{0}, cut, cut + 1}) {
+        for (size_t start = 0; start < std::string_view(selector).size(); ++start) {
             for (const bool pretty : {false, true}) {
                 TestEditor::ResetStream(editor, input.c_str(), start ? input.size() : 0, start);
                 NativeSearch::Command(frame, Command(frame, pretty));

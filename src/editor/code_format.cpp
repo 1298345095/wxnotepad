@@ -162,27 +162,40 @@ void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packe
                        FormattingEdges& edges) {
     using enum Scintilla::Message;
     const std::string_view text(packed.data() + length + 1, length);
-    const auto escapable = [](int ch, int style) {
-        return style == SCE_CSS_OPERATOR || style == SCE_CSS_OPERATOR2 ||
-               (style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t'));
+    // A selection may cut through the escape or start after its terminator.
+    // Recover the escape state just before the byte to the left of the cut.
+    constexpr intptr_t maxHexDigits = 6;
+    const auto left = start > 0 ? start - 1 : 0;
+    auto pos = left;
+    while (pos > 0 && left - pos < maxHexDigits &&
+           HexDigits.contains(static_cast<char>(editor.Send(GetCharAt, pos - 1))))
+        --pos;
+    auto digits = left - pos;
+    const auto firstDigit = pos;
+    while (pos > 0 && editor.Send(GetCharAt, pos - 1) == '\\' &&
+           editor.Send(GetStyleIndexAt, pos - 1) == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(pos - 1))
+        --pos;
+    bool escaped = (firstDigit - pos) % 2 != 0;
+    const auto restore = [&](int ch, int style, intptr_t position) {
+        if (escaped) {
+            if (digits < maxHexDigits && HexDigits.contains(static_cast<char>(ch))) {
+                ++digits;
+                return style;
+            }
+            // The first space terminates a hex escape. A second space
+            // separates selectors and must remain a distinct character.
+            if ((style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t')) ||
+                (!digits && (style == SCE_CSS_OPERATOR || style == SCE_CSS_OPERATOR2)))
+                style = SCE_CSS_ESCAPECHAR;
+        }
+        escaped = ch == '\\' && style == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(position);
+        digits = 0;
+        return style;
     };
-    // A cut can fall before the escaped byte or just after it. Count
-    // preceding backslashes so that a doubled backslash ends the escape.
-    if (start > 1 && escapable(edges.before, edges.beforeStyle)) {
-        auto pos = start - 1;
-        while (pos > 0 && editor.Send(GetCharAt, pos - 1) == '\\' &&
-               editor.Send(GetStyleIndexAt, pos - 1) == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(pos - 1))
-            --pos;
-        if ((start - 1 - pos) % 2) edges.beforeStyle = SCE_CSS_ESCAPECHAR;
-    }
-    bool escaped =
-        edges.before == '\\' && edges.beforeStyle == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(start - 1);
+    if (start > 0) edges.beforeStyle = restore(edges.before, edges.beforeStyle, left);
     if (!escaped && !text.contains('\\')) return;
-    for (size_t i = 0; i < length; ++i) {
-        if (escaped && escapable(text[i], packed[i])) packed[i] = SCE_CSS_ESCAPECHAR;
-        escaped = text[i] == '\\' && packed[i] == SCE_CSS_OPERATOR &&
-                  !editor.IsNativeTrailByte(start + static_cast<intptr_t>(i));
-    }
+    for (size_t i = 0; i < length; ++i)
+        packed[i] = static_cast<char>(restore(text[i], packed[i], start + static_cast<intptr_t>(i)));
 }
 
 // A nested selector can continue across lines. Look only as far as the
