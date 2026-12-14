@@ -750,12 +750,16 @@
  						}
  					}
  					ClearSelectionRange(*currentSel);
-@@ -2221,19 +2240,19 @@
+@@ -2221,19 +2240,23 @@
  				} else if (inOverstrike) {
  					if (positionInsert < pdoc->LengthNoExcept()) {
  						if (!pdoc->IsPositionInLineEnd(positionInsert)) {
 -							pdoc->DelChar(positionInsert);
 +							positionInsert = DeleteCharacterAt(positionInsert, false);
++							if (positionInsert == Sci::invalidPosition) {
++								handled = true;
++								continue;
++							}
  							currentSel->ClearVirtualSpace();
  						}
  					}

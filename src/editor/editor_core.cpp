@@ -927,7 +927,8 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
         // adjacent characters. Overtype must insert at the actual deletion start.
         const auto start = byte - window_.IsNativeTrailByte(byte);
         const auto end = start + (window_.IsNativeTrailByte(start + 1) ? 2 : 1);
-        if (!RangeContainsProtected(start, end)) pdoc->DeleteChars(start, end - start);
+        if (RangeContainsProtected(start, end)) return Sci::invalidPosition;
+        pdoc->DeleteChars(start, end - start);
         return start;
     }
     // Clear and DelCharBack check only the byte next to the caret. Cover
@@ -937,7 +938,7 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
             const auto start = pdoc->IsCrLf(position - 2) ? position - 2 : pdoc->NextPosition(position, -1);
             if (RangeContainsProtected(start, position)) return position;
         } else if (RangeContainsProtected(position, position + pdoc->LenChar(position))) {
-            return position;
+            return Sci::invalidPosition;
         }
     }
     if (backspace)
