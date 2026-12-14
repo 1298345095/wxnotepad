@@ -1721,7 +1721,8 @@ bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode
 
 EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     pdoc->CheckReadOnly();
-    if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
+    // Publish exactly the character range that ClearSelection will remove.
+    if (pdoc->IsReadOnly() || !PrepareNativeSelectionEdit() || ClipboardSelectionProtected()) return CutStatus::Blocked;
     // Original Cut skips Copy on an empty stream but still filters carets.
     if (sel.Empty() && !lineCopy) return CutStatus::Ready;
     const auto target = CaptureEditTarget();
