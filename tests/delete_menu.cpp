@@ -756,6 +756,35 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(Redo);
         checkJoined();
     }
+    const auto savedBackspace = editor->Send(GetBackSpaceUnIndents);
+    const auto savedIndent = editor->Send(GetIndent);
+    constexpr int smartBackspace = 2;
+    editor->Send(SetBackSpaceUnIndents, smartBackspace);
+    editor->Send(SetIndent, 4);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        for (const bool native : {true, false}) {
+            const std::string source = native ? "abc\x81    \x81" : "A\r    \nB";
+            const auto expected = native ? "abc\x81\x81" : "A\r\nB";
+            const auto caret = native ? 8 : 6;
+            const auto after = native ? 5 : 3;
+            const NativeByteRanges marks = native ? NativeByteRanges{{3, 4}, {8, 9}} : NativeByteRanges{};
+            editor->Send(ClearSelections);
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(source, marks);
+            editor->Send(SetSel, caret, caret);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == expected, "smart Backspace clears all four separating spaces");
+            TestEditor::RequireSelection(editor, after, after, "smart Backspace skips the joined pair");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == marks && !editor->Send(CanUndo),
+                    "one Undo restores the separating spaces");
+            editor->Send(Redo);
+            TestEditor::RequireSelection(editor, after, after, "Redo restores the smart Backspace caret");
+        }
+    }
+    editor->Send(SetIndent, savedIndent);
+    editor->Send(SetBackSpaceUnIndents, savedBackspace);
     const std::string outer = "0123456789";
     const std::string projected = outer + "\n\x81]!\n" + outer;
     const auto middle = static_cast<intptr_t>(outer.size() + 1);

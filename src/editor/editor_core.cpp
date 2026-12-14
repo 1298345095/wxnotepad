@@ -1074,6 +1074,21 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     case DeleteBackNotLine:
         // Preserve the core's coalescing of ordinary single-character edits.
         if (sel.Count() > 1 || !sel.Empty()) return true;
+        // BackspaceUnindent can remove up to an indent step of spaces or
+        // tabs. Check the byte before that run as well as the last character.
+        if (message != Clear && pdoc->backspaceUnindents && caret > 1) {
+            const bool lf = pdoc->CharAt(caret) == '\n';
+            const auto raw = RawNativeBytes();
+            if (lf || (window_.UsesNativeWordBoundaries() && NativeByteRuns::Intersects(*raw, caret, caret + 1))) {
+                const auto limit = std::max<Sci::Position>(0, caret - pdoc->IndentSize());
+                auto start = caret;
+                while (start > limit && (pdoc->CharAt(start - 1) == ' ' || pdoc->CharAt(start - 1) == '\t'))
+                    --start;
+                if (start > 0 && start < caret &&
+                    (lf ? pdoc->CharAt(start - 1) == '\r' : NativeByteRuns::Intersects(*raw, start - 1, start)))
+                    return true;
+            }
+        }
         if (window_.UsesNativeWordBoundaries()) {
             const auto raw = RawNativeBytes();
             const auto start = message == Clear ? caret : window_.Send(PositionBefore, caret);
