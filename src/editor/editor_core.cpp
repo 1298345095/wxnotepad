@@ -348,10 +348,13 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                     pdoc->CheckReadOnly();
                     return 0;
                 }
-                const CommandUndoGroup group(*this);
-                ScintillaBase::WndProc(Message::SetSel, end, start);
-                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-                RepairJoinedCharacters(window_);
+                intptr_t result = 0;
+                RunSelectionEdit([&] {
+                    const CommandUndoGroup group(*this);
+                    ScintillaBase::WndProc(Message::SetSel, end, start);
+                    result = ScintillaBase::WndProc(message, wParam, lParam);
+                    RepairJoinedCharacters(window_);
+                });
                 return result;
             }
         }
