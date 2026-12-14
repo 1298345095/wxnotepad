@@ -21,4 +21,15 @@ with tempfile.TemporaryDirectory(prefix="wxnotepad-unreadable-settings-") as nam
     result = subprocess.run([str(executable)], env=environment, timeout=20, check=False)
     assert config.read_bytes() == original, "unreadable configuration was destructively replaced"
     assert result.returncode == 0, result.returncode
-print("PASS: independent disk bytes survive all refused writes")
+    config.unlink()
+    subprocess.run([str(executable)], env=environment, timeout=20, check=True)
+    assert config.read_bytes() == "[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n".encode("utf-16")
+    sibling = folder / "other.txt"
+    for content in (b"", b";"):
+        config.unlink()
+        sibling.write_bytes(content)
+        os.link(sibling, config)
+        subprocess.run([str(executable)], env=environment, timeout=20, check=True)
+        assert config.read_bytes() == "[Notepad4]\r\n".encode("utf-16"), "short INI was not initialized"
+        assert sibling.read_bytes() == content, "starting with a short INI changed another hard link"
+print("PASS: refused writes and short INI initialization preserve independent files")
