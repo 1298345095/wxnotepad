@@ -326,6 +326,9 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
         if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
+        if ((message == Message::DelLineLeft || message == Message::DelLineRight) && sel.Count() > 1 &&
+            DeleteAtCarets(message))
+            return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine ||
              message == Message::DelLineLeft || message == Message::DelLineRight) &&
             DeleteColumn(message))

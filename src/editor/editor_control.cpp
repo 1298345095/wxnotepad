@@ -442,7 +442,8 @@ void EditorControl::DeleteWord(bool left) {
     } else {
         if (Send(GetSelections) > 1) {
             bool handled = false;
-            if (!core_->RunNativeOperation([&] { handled = core_->DeleteWordsAtCarets(left); }) || handled) return;
+            const auto command = left ? DelWordLeft : DelWordRight;
+            if (!core_->RunNativeOperation([&] { handled = core_->DeleteAtCarets(command); }) || handled) return;
         }
         const auto line = Send(LineFromPosition, caret);
         const auto start = Send(PositionFromLine, line);
