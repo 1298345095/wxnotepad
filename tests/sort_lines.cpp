@@ -636,6 +636,46 @@ void SavedBytes(EditorFrame* frame) {
     std::filesystem::remove_all(directory);
     std::puts("PASS: independently reopened UTF-8/GBK/UTF-16 bytes, BOM/EOL and Undo/Redo");
 }
+void NativeColumnSort(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "column.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a GBK file for column sorting");
+    auto* editor = frame->Editor();
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool rectangle : {false, true}) {
+        const std::string before = rectangle ? "\x81@10\n\x81Z2" : "\x81@z\n\x81Za";
+        const std::string after = rectangle ? "\x81Z2\n\x81@10" : "\x81Za\n\x81@z";
+        const intptr_t second = rectangle ? 5 : 4;
+        const NativeByteRanges raw{{0, 2}, {second, second + 2}};
+        const NativeByteRanges sorted{{0, 2}, {4, 6}};
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(before, raw);
+        editor->Send(EmptyUndoBuffer);
+        if (rectangle) {
+            editor->Send(SetRectangularSelectionAnchor, 8);
+            editor->Send(SetRectangularSelectionCaret, 2);
+            editor->SortLines(SortOption::Column | SortOption::LogicalNumber | SortOption::IgnoreCase);
+        } else {
+            editor->Send(SetSel, 0, 6);
+            editor->SortLines(SortOption::Column);
+        }
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == sorted,
+                "column comparison starts after the GBK pair, skipping its trail byte");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "Undo restores the complete GBK prefixes");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == after && *editor->RawNativeBytes() == sorted,
+                "Redo moves GBK prefixes with their sorted rows");
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == after,
+                "saving sorted columns retains the original GBK bytes");
+    }
+    Require(frame->NewDocument(), "release the GBK sort fixture");
+}
 class SortApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -669,6 +709,7 @@ public:
                 Rectangles(frame);
                 EmptyColumnCorners(frame->Editor());
                 SavedBytes(frame);
+                NativeColumnSort(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
