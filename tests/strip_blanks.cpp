@@ -3,6 +3,7 @@
 #include <array>
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -194,6 +195,31 @@ void NativeKey(EditorFrame* frame, bool shift = false, bool control = false) {
 #endif
     wxYield();
 }
+void ProtectedBlanks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    for (const bool leading : {false, true}) {
+        const auto before = leading ? " \tA\n  B" : "A \t\nB  ";
+        const auto after = leading ? " \tA\nB" : "A \t\nB";
+        for (const bool selected : {false, true}) {
+            Set(editor, before, selected ? 7 : 0);
+            style.Protect(1);
+            if (leading)
+                editor->StripLeadingBlanks();
+            else
+                editor->StripTrailingBlanks();
+            Require(TestEditor::Text(editor) == after, "strip skips a protected match and continues on the next row");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "undo restores editable blanks");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "redo preserves protected blanks");
+        }
+    }
+    Set(editor, "A \t\nB  ", 0, 1);
+    style.Protect(2);
+    editor->StripTrailingBlanks(true);
+    Require(TestEditor::Text(editor) == "A \t\nB", "save cleanup skips protected blanks outside the selection");
+}
 void NativeAndProtection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -365,6 +391,7 @@ public:
                 }
                 Selections(frame);
                 ColumnCarets(frame);
+                ProtectedBlanks(frame->Editor());
                 NativeAndProtection(frame);
                 SearchState(frame);
                 SavedBytes(frame);
