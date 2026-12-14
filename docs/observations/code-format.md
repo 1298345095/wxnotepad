@@ -58,6 +58,13 @@ even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
 
+Pretty keeps CSS range comparisons and attribute matches intact, including
+when a selection ends between the two characters of `>=` or `~=`. The JavaScript
+cases split operators such as `=>`, `?.` and `>>>=` at every internal byte boundary.
+When either selection edge falls inside an identifier escape such as
+`\u{1D49C}`, Pretty uses the surrounding line to distinguish the braces from
+a statement block. Only selected bytes are replaced.
+
 The companion file fixture captures 46 original UTF-8/BOM, UTF-16LE/BE BOM,
 GBK, Big5, Windows-1252, save/reopen and explicit equal-length no-op cases.
 `original_code_format` replays both fixtures through native application menus;
