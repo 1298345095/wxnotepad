@@ -249,6 +249,7 @@ private:
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool ClipboardSelectionProtected(Scintilla::MultiPaste mode = Scintilla::MultiPaste::Once) const noexcept;
     CutStatus PrepareCut(bool lineCopy);
+    void RunCutEdit(const auto& edit);
     void ClearCutSelection(bool expandedRows = false);
     void ClipboardAllowLine(bool cut);
     void Copy(bool) const override;

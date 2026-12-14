@@ -1755,8 +1755,22 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     // Releasing the previous offer can synchronously change the editor.
     const bool written = WriteClipboardSelection(lineCopy);
     if (!IsCurrent(target) || pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Stale;
-    if (!written) return CutStatus::Blocked;
-    return PrepareStreamEdit() ? CutStatus::Ready : CutStatus::Stale;
+    return written ? CutStatus::Ready : CutStatus::Blocked;
+}
+
+void EditorControl::Core::RunCutEdit(const auto& edit) {
+    // Clipboard publication has finished. Preserve the byte selection
+    // before widening or merging ranges in case the first edit fails.
+    AdjustedRanges adjusted;
+    if (!CollectStreamRanges(StreamEdit::Selection, adjusted)) return;
+    if (adjusted.ranges.empty()) {
+        RunFilteredEdit(edit);
+        return;
+    }
+    RunSelectionEdit([&] {
+        ApplyStreamRanges(adjusted);
+        edit();
+    });
 }
 
 void EditorControl::Core::ClipboardAllowLine(bool cut) {
@@ -1822,7 +1836,7 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
-    RunFilteredEdit([&] {
+    RunCutEdit([&] {
         ClearSelection();
         RepairJoinedCharacters(window_, lines);
     });
@@ -1840,7 +1854,7 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
-    RunFilteredEdit([&] { ApplySwap(text, replacementLength); });
+    RunCutEdit([&] { ApplySwap(text, replacementLength); });
 }
 
 void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
@@ -1933,12 +1947,9 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     const core::UndoGroup group(pdoc, selectFrom && text);
     if (text) {
         const auto paste = [&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); };
-        // Reuse the validated selection from before the clipboard read.
-        if (!additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each && sel.Count() > 1) {
-            if (!RunSelectionEdit(std::move(target.selection), paste)) return false;
-        } else if (!RunNativeOperation(paste)) {
-            return false;
-        }
+        // Even a single caret can move during PrepareStreamEdit. Reuse
+        // the validated pre-read selection to recover a rejected paste.
+        if (!RunSelectionEdit(std::move(target.selection), paste)) return false;
     }
     if (simpleSwap) {
         SetSelectionAfterEdit(window_, start, start + (pdoc->LengthNoExcept() - before));
