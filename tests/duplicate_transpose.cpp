@@ -183,6 +183,22 @@ void RectangleDuplication(EditorFrame* frame) {
                     editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 15),
                 "line duplication extends original rectangle over inserted lines");
         History(editor, "ABC\nDEF", "ABC\nABC\nDEF\nDEF");
+        TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("ABC\n\x81@F", {{4, 6}});
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Rectangle(editor, reverse ? 7 : 1, reverse ? 1 : 7);
+        Menu(frame, "Duplicate Line");
+        const auto check = [&] {
+            Require(*editor->RawNativeBytes() == NativeByteRanges{{8, 10}, {12, 14}} &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 15 : 1) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 15),
+                    "duplicated rectangle retains both native prefixes and the original corner direction");
+        };
+        check();
+        History(editor, "ABC\n\x81@F", "ABC\nABC\n\x81@F\n\x81@F");
+        check();
     }
     TestEditor::ResetStream(editor, "ABC\nDEF", 0, 0);
     Rectangle(editor, 1, 7);

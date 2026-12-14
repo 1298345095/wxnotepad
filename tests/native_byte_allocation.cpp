@@ -337,6 +337,33 @@ NativeByteRanges AppendRawRuns(std::string& original) {
     return raw;
 }
 
+void CheckRejectedLineCopies(EditorControl& editor) {
+    std::string original = "head\n";
+    const auto raw = AppendRawRuns(original);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const auto command : {LineDuplicate, SelectionDuplicate}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto start = raw.front().start;
+        editor.Send(SetSel, start, start);
+        RejectAllocation(&editor, 2 * raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "a rejected native line copy must not leave a standalone separator");
+        editor.Send(command);
+        const auto after = original + "\n" + original.substr(start);
+        Require(TestEditor::Text(&editor) == after && editor.RawNativeBytes()->size() == 2 * raw.size(),
+                "retry inserts both the separator and all copied native spans");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo after retry restores only the original line");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == after && editor.RawNativeBytes()->size() == 2 * raw.size(),
+                "Redo restores the complete native line copy");
+    }
+}
+
 void CheckRejectedCommands(EditorControl& editor) {
     std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
     original += ",word\n{\n";
@@ -678,6 +705,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
+                CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedStartupEncoding(frame);
                 CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);

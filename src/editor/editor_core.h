@@ -127,7 +127,8 @@ private:
     void ReverseSelectedLines();
     void DuplicateSelectedLines();
     std::vector<Sci::Line> DistinctCaretLines() const;
-    bool DuplicateSharedCaretLines();
+    bool DuplicateCaretLines();
+    bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);

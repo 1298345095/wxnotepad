@@ -126,17 +126,23 @@ void EditorControl::Core::DuplicateSelectedLines() {
     const auto start = range.Start().Position();
     const auto end = range.End().Position();
     const auto next = LineSelectionRange(range.caret, range.anchor, true).End().Position();
-    auto separator = next == end ? std::string(pdoc->EOLString()) : RangeText(end, next);
+    const auto separator = next == end ? std::string(pdoc->EOLString()) : RangeText(end, next);
+    InsertLineCopy(start, end, separator);
+}
+
+bool EditorControl::Core::InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator) {
+    // Reserve native byte origins for the entire insertion before writing
+    // the separator. A rejected copy must not leave an extra blank line.
     auto copy = CopyDocumentRange(start, end);
     if ((separator == "\n" && end > 0 && pdoc->CharAt(end - 1) == '\r') ||
-        (separator == "\r" && copy.bytes.starts_with('\n')))
+        (separator == "\r" && (copy.bytes.empty() ? pdoc->CharAt(end) == '\n' : copy.bytes.starts_with('\n'))))
         separator = "\r\n";
     copy.bytes.insert(0, separator);
     for (auto& span : copy.raw) {
         span.start += static_cast<intptr_t>(separator.size());
         span.end += static_cast<intptr_t>(separator.size());
     }
-    InsertDocumentCopy(end, std::move(copy));
+    return InsertDocumentCopy(end, std::move(copy)) != 0;
 }
 
 std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
@@ -149,20 +155,16 @@ std::vector<Sci::Line> EditorControl::Core::DistinctCaretLines() const {
     return rows;
 }
 
-bool EditorControl::Core::DuplicateSharedCaretLines() {
-    if (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream) return false;
+bool EditorControl::Core::DuplicateCaretLines() {
+    const bool native = !RawNativeBytes()->empty();
+    if (!native && (sel.Count() < 2 || sel.selType != Scintilla::Internal::Selection::SelTypes::stream)) return false;
     const auto rows = DistinctCaretLines();
-    if (rows.size() == sel.Count()) return false;
+    if (!native && rows.size() == sel.Count()) return false;
 
     // Editor::Duplicate inserts once per range. Visit each original row
     // once from the bottom, leaving every caret registered for adjustment.
-    for (const auto line : rows) {
-        const auto end = pdoc->LineEnd(line);
-        auto text = CopyDocumentRange(pdoc->LineStart(line), end);
-        const auto separator = pdoc->InsertString(end, pdoc->EOLString());
-        if (!separator) break;
-        if (!text.bytes.empty() && !InsertDocumentCopy(end + separator, std::move(text))) break;
-    }
+    for (const auto line : rows)
+        if (!InsertLineCopy(pdoc->LineStart(line), pdoc->LineEnd(line), pdoc->EOLString())) break;
     return true;
 }
 
