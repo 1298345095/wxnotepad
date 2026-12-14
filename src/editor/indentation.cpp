@@ -127,21 +127,26 @@ int EditorControl::Core::IndentCaretLines(Message message) {
     auto original = sel;
     const auto revision = window_.DocumentRevision();
     InvalidateWholeSelection();
-    sel.selType = core::Selection::SelTypes::stream;
-    size_t main = 0;
-    for (size_t i = 0; i < blocks.size(); ++i) {
-        const auto& block = blocks[i];
-        const auto end = pdoc->LineEnd(block.last);
-        // Editor::Indent skips a single row if either endpoint is at its start.
-        const core::SelectionRange range(end, block.first == block.last ? end : pdoc->LineStart(block.first));
-        if (i == 0)
-            sel.SetSelection(range);
-        else
-            sel.AddSelectionWithoutTrim(range);
-        if (block.main) main = i;
-    }
-    sel.SetMain(main);
-    const auto result = ApplyIndent(message);
+    // A failed allocation while building or editing the temporary line
+    // ranges must still reach the selection restoration below.
+    int result = 0;
+    RunNativeOperation([&] {
+        sel.selType = core::Selection::SelTypes::stream;
+        size_t main = 0;
+        for (size_t i = 0; i < blocks.size(); ++i) {
+            const auto& block = blocks[i];
+            const auto end = pdoc->LineEnd(block.last);
+            // Editor::Indent skips a single row if either endpoint is at its start.
+            const core::SelectionRange range(end, block.first == block.last ? end : pdoc->LineStart(block.first));
+            if (i == 0)
+                sel.SetSelection(range);
+            else
+                sel.AddSelectionWithoutTrim(range);
+            if (block.main) main = i;
+        }
+        sel.SetMain(main);
+        result = ApplyIndent(message);
+    });
     InvalidateWholeSelection();
     if (revision == window_.DocumentRevision()) {
         sel = std::move(original);

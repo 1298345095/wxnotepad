@@ -482,6 +482,11 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("remove blank lines", first, last, [&] { editor.RemoveBlankLines(false); });
     check("merge blank lines", first, last + 1, [&] { editor.RemoveBlankLines(true); });
     check("padding", first + 1, last, [&] { editor.PadWithSpaces(); });
+    check("indent", first + 1, last, [&] { editor.Send(LineIndent); });
+    check("dedent", last, first + 1, [&] { editor.Send(LineDedent); });
+    check("indent rectangle", first, first + 11, [&] { editor.Send(LineIndent); }, true);
+    check("dedent rectangle", first + 11, first, [&] { editor.Send(LineDedent); }, true);
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
     check("duplicate line", 1, 0, [&] { editor.Send(LineDuplicate); });
     check("duplicate selection", 1, 0, [&] { editor.Send(SelectionDuplicate); });
     check("transpose", 10, 9, [&] { editor.Send(LineTranspose); });
