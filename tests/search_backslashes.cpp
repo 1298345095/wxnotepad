@@ -713,11 +713,29 @@ void CheckHistoryEscapes(EditorControl& editor) {
              std::pair{"(?x)a\tb", "ab"},
              std::pair{"\\Qa\bb\\E", "a\bb"},
              std::pair{"(?x:a\fb)", "ab"},
+             std::pair{"\\Qa\nb\\E", "a\nb"},
+             std::pair{"\\Qa\r\nb", "a\r\nb"},
+             std::pair{"\\Qa\\\nb\\E", "a\\\nb"},
+             std::pair{"\\Q雪\t\n\\E+", "雪\t\n\n"},
+             std::pair{"(?x:a\nb)c\nd", "abc\nd"},
+             std::pair{"(?x)a # skip\nb", "ab"},
+             std::pair{"(?x)a # skip\r\nb", "ab"},
+             std::pair{"(?x)a\\\nb", "a\nb"},
+             std::pair{"(?x)a(?-x:\r\n)b", "a\r\nb"},
+             std::pair{"(?x)a[\\t\n]b", "a\nb"},
          }) {
         Load(editor, expected);
-        search.Configure({pattern, "X", regex, false});
-        Require(search.FindAll().count == 1, "the submitted regex matches before history recall");
+        search.Configure({wxString::FromUTF8(pattern), "X", regex, false});
+        if (search.FindAll().count != 1) {
+            std::println(stderr, "Submitted pattern did not match [{}]", pattern);
+            sameMatch = false;
+            continue;
+        }
         search.Remember(false);
+        Require(search.RecentFind().front().find_first_of("\r\n") == wxString::npos,
+                "a saved pattern occupies a single INI line");
+        if (std::string_view(pattern).contains("# skip"))
+            Require(search.RecentFind().front().Contains("# skip"), "a recalled pattern retains its comment");
         search.Configure({search.RecentFind().front(), "X", regex, false});
         if (search.ReplaceAll().count != 1 || Text(editor) != "X") {
             std::println(stderr, "Regex history changed the match for [{}]", search.Request().query.utf8_str().data());

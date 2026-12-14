@@ -25,6 +25,10 @@ word boundary and vertical whitespace expressions. Explicitly typed `\b`
 and `\v` keep their regex meanings. History stores single-line Boost queries
 containing `\Q` or `(?` verbatim. A tab inside `\Q...\E` must stay a tab,
 and extended mode can ignore a literal tab where `\t` would require one.
+For multiline Boost patterns, history closes and reopens quoted spans around
+escaped line breaks. In extended mode, ignored line breaks become spaces and
+line comments end at a form feed, which Boost accepts as a separator. This
+keeps each entry on one INI line without changing what the expression matches.
 
 | Input | Prepared bytes |
 | --- | --- |

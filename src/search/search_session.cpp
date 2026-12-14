@@ -151,13 +151,13 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
     return std::string_view::npos;
 }
 
-struct LineAnchorModes {
+struct BoostPatternModes {
     bool multiline = true;
     bool extended = false;
 };
 
 // Zero stops the scan at unsupported groups.
-size_t LineAnchorGroupPrefix(std::string_view group, LineAnchorModes& active) {
+size_t BoostGroupPrefix(std::string_view group, BoostPatternModes& active) {
     if (group.starts_with("(?:") || group.starts_with("(?=") || group.starts_with("(?!") || group.starts_with("(?>") ||
         group.starts_with("(?|"))
         return 3;
@@ -231,6 +231,78 @@ LineStart LineStartAt(EditorControl& editor, intptr_t position, bool boostAnchor
     return EndsWithBoostSeparator({bytes, static_cast<size_t>(length)}) ? LineStart::BoostOnly : LineStart::None;
 }
 
+// Visit classes, escapes, comments and group prefixes as complete tokens.
+// Mode changes apply to subsequent tokens within the same group.
+bool VisitBoostPattern(std::string_view query, auto visit) {
+    BoostPatternModes active;
+    const bool trackModes = query.contains("(?") && query.find_first_of("xm") != std::string_view::npos;
+    std::vector<BoostPatternModes> outerModes;
+    for (size_t i = 0; i < query.size(); ++i) {
+        const auto start = i;
+        const auto outer = active;
+        const char ch = query[i];
+        const auto rest = query.substr(i);
+        if (active.extended && ch == '#') {
+            i += FirstRegexLineEnd(rest) - 1;
+        } else if (ch == '[') {
+            i = CharacterClassEnd(query, i);
+            if (i == query.npos) return false;
+        } else if (ch == '\\') {
+            i = RegexEscapeEnd(query, i);
+            if (i >= query.size()) {
+                if (!rest.starts_with(R"(\Q)")) return false;
+                i = query.size() - 1;
+            }
+        } else if (ch == '(') {
+            if (rest.starts_with("(?")) {
+                const auto prefix = BoostGroupPrefix(rest, active);
+                if (!prefix) return false;
+                i += prefix - 1;
+            }
+            // A condition closes before its branches. Calls, comments and
+            // unscoped modifiers instead end at their closing parenthesis.
+            if (trackModes && (query[i] != ')' || rest.starts_with("(?("))) outerModes.push_back(outer);
+        } else if (ch == ')' && !outerModes.empty()) {
+            active = outerModes.back();
+            outerModes.pop_back();
+        }
+        visit(start, query.substr(start, i - start + 1), outer);
+    }
+    return true;
+}
+
+wxString SingleLineBoostPattern(const wxString& text) {
+    std::string result;
+    const auto append = [&](size_t, std::string_view token, BoostPatternModes modes) {
+        if (token.find_first_of("\r\n") == token.npos) {
+            result.append(token);
+            return;
+        }
+        // Boost also ends a free-spacing comment at form feed. Preserve
+        // the comment without letting it consume the rest of the pattern.
+        const bool comment = modes.extended && token.front() == '#';
+        const bool quoted = token.starts_with(R"(\Q)");
+        const bool ignored = (modes.extended && token.size() == 1) || token.starts_with("(?#");
+        bool escaped = false;
+        for (const char ch : token) {
+            if (ch != '\r' && ch != '\n') {
+                result += ch;
+            } else if (comment || ignored) {
+                result += comment ? '\f' : ' ';
+            } else {
+                // In a \Q span the two characters \n would be literal.
+                if (quoted) result += R"(\E)";
+                if (!escaped || quoted) result += '\\';
+                result += ch == '\r' ? 'r' : 'n';
+                if (quoted) result += R"(\Q)";
+            }
+            escaped = ch == '\\' && !escaped;
+        }
+    };
+    if (VisitBoostPattern(text.utf8_string(), append)) return wxString::FromUTF8(result);
+    return EscapeFindText(text, {.preserveEscapes = true, .regexPattern = true}).text;
+}
+
 struct LineAnchorPatterns {
     std::string joined;
     std::string suppressed;
@@ -242,18 +314,10 @@ struct LineAnchorPatterns {
 LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
     LineAnchorPatterns patterns;
     size_t copied = 0;
-    LineAnchorModes active;
-    const bool trackModes = query.contains("(?") && query.find_first_of("xm") != std::string_view::npos;
-    std::vector<LineAnchorModes> outerModes;
-    for (size_t i = 0; i < query.size(); ++i) {
-        const char ch = query[i];
-        if (active.extended && ch == '#') {
-            i += FirstRegexLineEnd(query.substr(i)) - 1;
-            continue;
-        }
+    VisitBoostPattern(query, [&](size_t i, std::string_view token, BoostPatternModes modes) {
         // Even a non-leading anchor can match the target start when the
         // preceding expression matches zero characters (e.g. a?^).
-        if (active.multiline && ch == '^') {
+        if (modes.multiline && token == "^") {
             const auto prefix = query.substr(copied, i - copied);
             patterns.joined.append(prefix).append(R"((?:^|\G))");
             // match_not_bol cannot override a separator seen through
@@ -261,29 +325,7 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
             patterns.suppressed.append(prefix).append(R"((?!\G)^)");
             copied = i + 1;
         }
-        // Skip quoted text and classes so a literal |^ stays literal.
-        const auto rest = query.substr(i);
-        if (ch == '[') {
-            i = CharacterClassEnd(query, i);
-            if (i == std::string_view::npos) break;
-        } else if (ch == '\\') {
-            i = RegexEscapeEnd(query, i);
-            if (i == query.npos) break;
-        } else if (ch == '(') {
-            const auto outer = active;
-            if (rest.starts_with("(?")) {
-                const auto prefix = LineAnchorGroupPrefix(rest, active);
-                if (!prefix) break;
-                i += prefix - 1;
-            }
-            // A condition closes before its branches. Calls, comments and
-            // unscoped modifiers instead end at their closing parenthesis.
-            if (trackModes && (query[i] != ')' || rest.starts_with("(?("))) outerModes.push_back(outer);
-        } else if (ch == ')' && !outerModes.empty()) {
-            active = outerModes.back();
-            outerModes.pop_back();
-        }
-    }
+    });
     if (copied) {
         patterns.joined.append(query.substr(copied));
         patterns.suppressed.append(query.substr(copied));
@@ -550,7 +592,13 @@ void SearchSession::Remember(bool replacement, bool seeded) {
             options.regexPattern && request_.options.boostRegex && (text.Contains("\\Q") || text.Contains("(?"));
         const bool verbatim = (!options.preserveEscapes || boostSyntax) &&
                               text.find_first_of("\r\n") == wxString::npos && text.find(wxUniChar(0)) == wxString::npos;
-        auto entry = verbatim ? text : EscapeFindText(text, options).text;
+        wxString entry;
+        if (verbatim)
+            entry = text;
+        else if (boostSyntax && text.find(wxUniChar(0)) == wxString::npos)
+            entry = SingleLineBoostPattern(text);
+        else
+            entry = EscapeFindText(text, options).text;
         std::erase(history, entry);
         history.insert(history.begin(), std::move(entry));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
