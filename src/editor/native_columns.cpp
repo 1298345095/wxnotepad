@@ -2,7 +2,9 @@
 #include "editor/command_undo_group.h"
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
+#include "editor/platform/native_encoding.h"
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -43,6 +45,13 @@ Sci::Position DisplayBoundary(const core::Document& doc, Message message, Sci::P
     }
 }
 
+intptr_t Gb18030Width(const core::Document& doc, intptr_t position, intptr_t end) {
+    char bytes[4];
+    const auto count = std::min<intptr_t>(end - position, sizeof(bytes));
+    doc.GetCharRange(bytes, position, count);
+    return std::max(1, NativeLegacyCharacterWidth({bytes, static_cast<size_t>(count)}, Gb18030CodePage));
+}
+
 Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
                      intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
     auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
@@ -56,8 +65,10 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
             ++range;
         auto next = pos + 1;
         if (range != raw.end() && range->start <= pos) {
-            if (dbcs && next < range->end && core::DBCSIsLeadByte(page, ch) &&
-                core::DBCSIsTrailByte(page, doc.UCharAt(next)))
+            if (page == Gb18030CodePage)
+                next = pos + Gb18030Width(doc, pos, range->end);
+            else if (dbcs && next < range->end && core::DBCSIsLeadByte(page, ch) &&
+                     core::DBCSIsTrailByte(page, doc.UCharAt(next)))
                 ++next;
         } else if (ch >= 0x80) {
             next = doc.NextPosition(pos, 1);
@@ -71,6 +82,50 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
     return result;
 }
 } // namespace
+
+bool EditorControl::UsesNativeCharacterBoundaries() const {
+    return nativeBufferCodePage_ == Gb18030CodePage ? !RawNativeBytes()->empty() : UsesNativeWordBoundaries();
+}
+
+intptr_t EditorControl::NativeCharacterBoundary(intptr_t position, int direction) {
+    if (nativeBufferCodePage_ == Gb18030CodePage) return core_->Gb18030Boundary(position, direction);
+    return IsNativeTrailByte(position) ? position + direction : position;
+}
+
+intptr_t EditorControl::Core::Gb18030Boundary(intptr_t position, int direction) {
+    const auto raw = RawNativeBytes();
+    const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
+    if (range == raw->end() || position <= range->start) return position;
+    // A GBK pair can precede any number of four-byte characters. Remember
+    // how far to back up at each block so reverse scans stay linear too.
+    constexpr intptr_t BlockBytes = 64;
+    const auto revision = window_.DocumentRevision();
+    auto& index = gb18030Index_;
+    if (index.revision != revision || index.range != *range) {
+        index.revision = revision;
+        index.range = *range;
+        index.overlaps.clear();
+    }
+    const auto block = std::min((position - range->start) / BlockBytes, std::ssize(index.overlaps));
+    auto start = range->start + block * BlockBytes;
+    if (block) start -= index.overlaps[block - 1];
+    auto next = range->start + (std::ssize(index.overlaps) + 1) * BlockBytes;
+    while (start < position) {
+        const auto end = start + Gb18030Width(*pdoc, start, range->end);
+        if (end >= next) {
+            try {
+                index.overlaps.push_back(static_cast<unsigned char>(end == next ? 0 : next - start));
+                next += BlockBytes;
+            } catch (const std::bad_alloc&) {
+                // The index is optional. Finish this lookup without extending it.
+                next = std::numeric_limits<intptr_t>::max();
+            }
+        }
+        if (end > position) return direction < 0 ? start : end;
+        start = end;
+    }
+    return position;
+}
 
 void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
     if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
@@ -112,7 +167,7 @@ Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int
     // Adjacent literal bytes can resemble UTF-8. Only the native code
     // page determines boundaries inside a marked span.
     if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
-        return window_.IsNativeTrailByte(position) ? position + direction : position;
+        return window_.NativeCharacterBoundary(position, direction);
     return pdoc->MovePositionOutsideChar(position, direction, checkLineEnd);
 }
 
@@ -455,7 +510,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         if (next <= 0 || next >= length || pdoc->CharAt(next) == '\n' ||
             !NativeByteRuns::Intersects(*raw, next, next + 1))
             return original();
-        return window_.IsNativeTrailByte(next) ? next + step : next;
+        return window_.NativeCharacterBoundary(next, step);
     }
     if (message == Message::CountCharacters || message == Message::CountCharactersAndColumns) {
         auto* count = message == Message::CountCharactersAndColumns
@@ -464,7 +519,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         auto start = count ? count->chrg.cpMin : static_cast<intptr_t>(wParam);
         const auto end = count ? count->chrg.cpMax : lParam;
         if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
-        if (window_.IsNativeTrailByte(start)) --start;
+        start = window_.NativeCharacterBoundary(start, -1);
         const Measurements initial{start, count ? count->chrgText.cpMin : 0, count ? count->chrgText.cpMax : 0};
         const auto result = Measure(*pdoc, *raw, page, initial, end, tabs);
         if (!count) return result.characters;
@@ -491,7 +546,7 @@ intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, in
         if (target >= end - start) return end;
         const auto byte = start + target;
         if (!NativeByteRuns::Intersects(*raw, byte, byte + 1)) return original();
-        return byte - window_.IsNativeTrailByte(byte);
+        return window_.NativeCharacterBoundary(byte, -1);
     }
     if (!NativeByteRuns::Intersects(*raw, start, end)) return original();
     const auto explicitWidth = static_cast<unsigned>(type) >> InitialLocation::TabWidthShift;

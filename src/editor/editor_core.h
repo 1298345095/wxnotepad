@@ -44,6 +44,7 @@ public:
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     bool IsNativeTrailByte(intptr_t position);
+    intptr_t Gb18030Boundary(intptr_t position, int direction);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
@@ -233,6 +234,11 @@ private:
         intptr_t first;
         intptr_t last;
     } pairChain_{};
+    struct Gb18030Index {
+        uint64_t revision;
+        NativeByteRange range;
+        std::vector<unsigned char> overlaps;
+    } gb18030Index_{};
     enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
     NativeByteRanges* typedEnclosure_ = nullptr;

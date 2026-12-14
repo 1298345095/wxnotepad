@@ -597,6 +597,49 @@ void NativeMouseBoundaries(EditorControl* editor) {
         Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
     }
 }
+void Gb18030Columns(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string four = "\x94\x39\xfc\x36";
+    const std::string pair = "\x81@";
+    const auto load = [&](const std::string& text) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(text, {{0, static_cast<intptr_t>(text.size())}});
+        editor->Send(EmptyUndoBuffer);
+    };
+    load(four + pair);
+    Require(editor->Send(PositionAfter, 0) == 4 && editor->Send(PositionBefore, 4) == 0 &&
+                editor->Send(FindColumn, 0, 1) == 4 && editor->Send(GetColumn, 6) == 2 &&
+                editor->Send(CountCharacters, 0, 6) == 2,
+            "GB18030 four-byte and two-byte characters each occupy one column");
+    editor->Send(GotoPos, 0);
+    editor->Send(CharRightExtend);
+    TestEditor::RequireSelection(editor, 0, 4, "Right selects the full four-byte character");
+    editor->Send(GotoPos, 4);
+    editor->Send(CharLeft);
+    TestEditor::RequireSelection(editor, 0, 0, "Left skips both lead/digit pairs");
+    for (const auto command : {Clear, DeleteBack}) {
+        for (int offset = 0; offset < 4; ++offset) {
+            editor->Send(GotoPos, command == Clear ? offset : 4 - offset);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == pair && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}},
+                    "Delete and Backspace remove exactly one complete GB18030 character");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == four + pair && *editor->RawNativeBytes() == NativeByteRanges{{0, 6}},
+                    "Undo restores both GB18030 characters");
+        }
+    }
+    std::string run;
+    for (int i = 0; i < 40; ++i)
+        run += four;
+    for (const bool prefix : {true, false}) {
+        load(prefix ? pair + run : run + pair);
+        const auto first = prefix ? 2 : 0;
+        for (auto pos = first + static_cast<intptr_t>(run.size()); pos > first; pos -= 4)
+            Require(editor->Send(PositionBefore, pos) == pos - 4,
+                    "reverse traversal respects changed boundaries in a same-length native run");
+    }
+}
+
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -749,6 +792,12 @@ void NativeColumns(EditorFrame* frame) {
     Require(check("1", "2", 1) && check("", "2", 1), "marked CP1252 bytes remain separate even when valid UTF-8");
     editor->Send(SetSel, 0, 2);
     Status(frame, "Ln 1, Col 3 | Sel 2");
+    editor->Send(SetSavePoint);
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gb18030, {}, false, 0, 0).status ==
+                OpenStatus::Opened,
+            "open GB18030 column fixture");
+    Gb18030Columns(editor);
 }
 void PressRight(EditorControl* editor, bool shift) {
 #ifdef __WXMSW__

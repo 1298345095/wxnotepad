@@ -11,6 +11,8 @@
 #include <windows.h>
 #endif
 
+inline constexpr unsigned Gb18030CodePage = 54936;
+
 // The migrated core stores UTF-8, retaining undecodable native bytes as raw
 // invalid UTF-8 bytes. These two boundaries preserve the original ANSI buffer.
 std::string NativeDefaultEncodingBytes(std::string_view text);

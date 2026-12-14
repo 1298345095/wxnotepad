@@ -12,7 +12,8 @@
 class SearchBoundaries {
 public:
     SearchBoundaries(EditorControl& editor, unsigned flags, std::string_view pattern)
-        : editor_(editor), native_(editor.UsesNativeWordBoundaries()) {
+        : editor_(editor), native_(editor.UsesNativeWordBoundaries()),
+          checkNativeEdges_(!native_ && editor.UsesNativeCharacterBoundaries()) {
         using enum Scintilla::FindOption;
         if (flags & std::to_underlying(RegExp)) return;
         caseFlag_ = flags & std::to_underlying(MatchCase);
@@ -103,7 +104,9 @@ public:
         using enum Scintilla::Message;
         if ((checkStart_ && SplitsCharacter(start)) || (checkEnd_ && SplitsCharacter(end))) return false;
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
-        if (!native_) return true;
+        if (!native_)
+            return !checkNativeEdges_ || (editor_.NativeCharacterBoundary(start, -1) == start &&
+                                          editor_.NativeCharacterBoundary(end, 1) == end);
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
             return editor_.Send(IsRangeWord, start, end) != 0;
         if (editor_.IsNativeTrailByte(end)) return false;
@@ -147,7 +150,7 @@ private:
         const auto length = editor_.Send(GetLength);
         if (position <= 0 || position >= length) return false;
         if (NativeByteRuns::Intersects(*editor_.RawNativeBytes(), position, position + 1))
-            return editor_.IsNativeTrailByte(position);
+            return editor_.NativeCharacterBoundary(position, -1) != position;
         constexpr intptr_t context = UTF8MaxBytes - 1;
         const auto first = std::max<intptr_t>(0, position - context);
         const auto last = position + std::min(context, length - position);
@@ -236,7 +239,8 @@ private:
             const auto limit = std::min(end, range->end);
             for (auto pos = std::max(start, range->start); pos < limit; ++pos) {
                 const auto byte = bytes[pos - start];
-                if (static_cast<unsigned char>(byte) < 0x80 && !editor_.IsNativeTrailByte(pos)) continue;
+                if (static_cast<unsigned char>(byte) < 0x80 && editor_.NativeCharacterBoundary(pos, -1) == pos)
+                    continue;
                 const std::string_view prefix(bytes + (offset - start), pos - offset);
                 if (!SkipFoldedPrefix(pattern, prefix) || pattern.empty() || pattern.front() != byte) return false;
                 pattern.remove_prefix(1);
@@ -248,6 +252,7 @@ private:
 
     EditorControl& editor_;
     bool native_;
+    bool checkNativeEdges_;
     bool singleByteEdges_ = false;
     bool checkStart_ = false;
     bool checkEnd_ = false;

@@ -556,7 +556,7 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     Require(result.count == 2 && result.changed, "swapping equal-looking captures moves native bytes");
     const auto saved = [&](const std::string& expected) {
         Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
-                "saved GBK bytes distinguish Unicode e-acute from captured native C3 A9");
+                "saving preserves captured native bytes and encodes Unicode in the document page");
     };
     const std::string swapped = "\xa8\xa6\xc3\xa9 \xa8\xa6\xc3\xa9";
     saved(swapped);
@@ -716,6 +716,39 @@ void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
     const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
             "open a native GB18030 session");
+    const std::string gbText = "\x94\x39\xfc\x36\x81@ 96@";
+    EditorCoreObservation::SetNativeText(editor, gbText, {{0, 6}});
+    editor.Send(EmptyUndoBuffer);
+    for (const auto options :
+         {SearchOptions{}, SearchOptions{.regularExpression = true}, SearchOptions{.wildcardSearch = true}}) {
+        for (const auto* part : {"9", "6", "@"}) {
+            search.Configure({part, "X", options, false});
+            auto expected = gbText;
+            expected[expected.rfind(part)] = 'X';
+            Require(search.FindAll().count == 1 && search.ReplaceAll().count == 1 && Text(editor) == expected,
+                    "search and replace skip ASCII-looking bytes inside GB18030 characters");
+            editor.Send(Undo);
+            Require(Text(editor) == gbText && *editor.RawNativeBytes() == NativeByteRanges{{0, 6}},
+                    "Undo restores GB18030 characters and standalone ASCII");
+        }
+    }
+    search.Configure({"(?=9)", "X", {.regularExpression = true}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == gbText.substr(0, 7) + "X96@",
+            "zero-width matches cannot insert text inside a four-byte GB18030 character");
+    editor.Send(Undo);
+    for (const auto& [query, start, end] :
+         std::array{std::tuple{R"(\x94\x39\xFC\x36)", 0, 4}, std::tuple{R"(\x81\x40)", 4, 6}}) {
+        search.Configure({query, "X", {.transformBackslashes = true}, false});
+        editor.Send(GotoPos, gbText.size());
+        const auto found = search.Find(SearchDirection::Backward);
+        Require(found.status == FindStatus::Found && found.start == start && found.end == end,
+                "backward hex search finds complete GB18030 characters");
+        Require(search.ReplaceAll().count == 1 && Text(editor) == gbText.substr(0, start) + "X" + gbText.substr(end),
+                "hex replacement consumes exactly one GB18030 character");
+        saved(Text(editor));
+        editor.Send(Undo);
+        saved(gbText);
+    }
     for (const auto* replacement : {R"(\x94\x39\xFC\x36\x81\x5Cn)", R"(\x949\xFC6\x81\\n)"}) {
         Load(editor, "X");
         search.Configure({"X", replacement, {.transformBackslashes = true, .wildcardSearch = true}, false});
