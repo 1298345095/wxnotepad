@@ -289,6 +289,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
+        if (message == Message::LinesSplit && window_.UsesNativeWordBoundaries()) {
+            SplitNativeLines(static_cast<int>(wParam));
+            return 0;
+        }
         if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {
             const bool upwards = message == Message::MoveSelectedLinesUp;
             // The core copies one block but clears every range. Let MoveLines
