@@ -347,6 +347,34 @@ void DocumentEncodingChanges(EditorControl& editor) {
 }
 #endif
 
+void EncodingAfterDeletion(EditorControl& editor) {
+    using enum Scintilla::Message;
+    Files files;
+    std::ofstream(NativePath(files.base), std::ios::binary) << "saved";
+    DocumentSession document(editor);
+    const EncodingChoice utf8(FileEncoding::Utf8);
+    Require(document.Load(DocumentLoad::Open{files.base, utf8}).status == OpenStatus::Opened,
+            "load a nonempty saved UTF-8 document");
+    editor.Send(SelectAll);
+    editor.Send(Clear);
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Utf16Le)) && editor.Send(CanUndo),
+            "changing the format of a cleared document keeps the deletion undoable");
+    editor.Send(Undo);
+    Require(Text(editor) == "saved" && !editor.Send(GetModify) && document.IsModified(),
+            "undoing deletion restores the saved text but leaves the new encoding pending");
+    Require(document.SelectEncoding(utf8) && !document.IsModified(),
+            "the saved UTF-8 identity remains the clean format after Undo");
+    editor.Send(Redo);
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Gbk, false, true)) && !editor.Send(CanUndo) &&
+                Text(editor).empty() && editor.Send(GetModify) && document.IsModified(),
+            "resetting history for native conversion keeps a pending deletion modified");
+    Require(document.SelectEncoding(utf8) && document.IsModified() && editor.Send(GetModify),
+            "returning to the saved encoding cannot acknowledge the deletion");
+    Require(document.Save().status == SaveStatus::Saved && !document.IsModified() &&
+                std::filesystem::file_size(NativePath(files.base)) == 0,
+            "saving the deletion establishes a clean empty file");
+}
+
 void EncodingSelection(EditorControl& editor) {
     const auto native = NativeEncodingChoice();
     if (!native) {
@@ -574,6 +602,7 @@ public:
                         "New resets document identity/language while retaining search preferences");
                 std::puts("PASS: independent DocumentSession language transitions and saved bytes");
                 SearchPreparationFailures(*editor);
+                EncodingAfterDeletion(*editor);
                 EncodingSelection(*editor);
                 CheckDocumentLoadIntents(*editor);
                 CheckDocumentFileTransactions();
