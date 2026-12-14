@@ -81,7 +81,7 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 } // namespace
 
 bool EditorControl::UsesNativeCharacterBoundaries() const {
-    return nativeBufferCodePage_ == Gb18030CodePage ? !RawNativeBytes()->empty() : UsesNativeWordBoundaries();
+    return (nativeBufferCodePage_ == Gb18030CodePage || UsesDbcsCodePage()) && !RawNativeBytes()->empty();
 }
 
 intptr_t EditorControl::NativeCharacterBoundary(intptr_t position, int direction) {

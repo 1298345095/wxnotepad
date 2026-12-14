@@ -301,7 +301,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if ((message == Message::WordStartPosition || message == Message::WordEndPosition ||
              message == Message::IsRangeWord) &&
-            window_.UsesNativeWordBoundaries()) {
+            window_.UsesNativeCharacterBoundaries()) {
             if (message == Message::IsRangeWord) return IsNativeWordRange(static_cast<intptr_t>(wParam), lParam);
             return NativeWordPosition(static_cast<intptr_t>(wParam), message == Message::WordStartPosition,
                                       lParam != 0);
@@ -967,7 +967,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     const bool inserting = *reinterpret_cast<const char*>(lParam) != 0;
     const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
                          pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
-                         (!inserting && !sel.Empty() && window_.UsesNativeWordBoundaries());
+                         (!inserting && !sel.Empty() && window_.UsesNativeCharacterBoundaries());
     const core::UndoGroup group(pdoc, mayJoin);
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
     if (inserting && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
@@ -1018,8 +1018,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     // Match DeleteCharacterAt and DeleteNativeWordOrLine. A caret inside
     // a native pair deletes both bytes, which may expose a CR/LF join.
     const auto deletionEdge = [&](Sci::Position caret, bool left) {
-        if (window_.IsNativeTrailByte(caret)) caret += left ? 1 : -1;
-        return caret;
+        return window_.NativeCharacterBoundary(caret, left ? 1 : -1);
     };
     const auto fragment = [&](Sci::Position caret) {
         caret = deletionEdge(caret, message == Message::DelLineLeft);
@@ -1158,10 +1157,10 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     // Deleting from a native trail consumes the whole pair. Check for a
     // possible join at the same edge used by DeleteCharacterAt and DeleteNativeWordOrLine.
     if (message == Clear || message == DelWordRight || message == DelWordRightEnd || message == DelLineRight) {
-        if (window_.IsNativeTrailByte(caret)) --caret;
+        caret = window_.NativeCharacterBoundary(caret, -1);
     } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft ||
                message == DelLineLeft) {
-        if (window_.IsNativeTrailByte(caret)) ++caret;
+        caret = window_.NativeCharacterBoundary(caret, 1);
     }
     switch (message) {
     case LineDelete: {
@@ -1171,11 +1170,12 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     }
     case DelLineLeft:
     case DelWordLeft:
-        return sel.Count() > 1 || pdoc->CharAt(caret) == '\n' || window_.UsesNativeWordBoundaries();
+        return sel.Count() > 1 || pdoc->CharAt(caret) == '\n' || window_.UsesNativeCharacterBoundaries();
     case DelLineRight:
     case DelWordRight:
     case DelWordRightEnd:
-        return sel.Count() > 1 || (caret > 0 && pdoc->CharAt(caret - 1) == '\r') || window_.UsesNativeWordBoundaries();
+        return sel.Count() > 1 || (caret > 0 && pdoc->CharAt(caret - 1) == '\r') ||
+               window_.UsesNativeCharacterBoundaries();
     case Clear:
     case DeleteBack:
     case DeleteBackNotLine:
@@ -1186,7 +1186,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
         if (message != Clear && pdoc->backspaceUnindents && caret > 1) {
             const bool lf = pdoc->CharAt(caret) == '\n';
             const auto raw = RawNativeBytes();
-            if (lf || (window_.UsesNativeWordBoundaries() && NativeByteRuns::Intersects(*raw, caret, caret + 1))) {
+            if (lf || (window_.UsesNativeCharacterBoundaries() && NativeByteRuns::Intersects(*raw, caret, caret + 1))) {
                 const auto limit = std::max<Sci::Position>(0, caret - pdoc->IndentSize());
                 auto start = caret;
                 while (start > limit && (pdoc->CharAt(start - 1) == ' ' || pdoc->CharAt(start - 1) == '\t'))
@@ -1196,7 +1196,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
                     return true;
             }
         }
-        if (window_.UsesNativeWordBoundaries()) {
+        if (window_.UsesNativeCharacterBoundaries()) {
             const auto raw = RawNativeBytes();
             const auto start = message == Clear ? caret : window_.Send(PositionBefore, caret);
             const auto end = message == Clear ? window_.Send(PositionAfter, caret) : caret;
@@ -1362,7 +1362,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     int result = 0;
     if ((message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-        (pdoc->backspaceUnindents & smartBackspace) && BackspaceAtCarets() && window_.UsesNativeWordBoundaries()) {
+        (pdoc->backspaceUnindents & smartBackspace) && BackspaceAtCarets() && window_.UsesNativeCharacterBoundaries()) {
         // Leave leading indentation, protected text, virtual space and
         // selection iteration to the core. Only defer the smart space run.
         wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);

@@ -77,7 +77,7 @@ void RepairLineEditSelections(EditorControl& editor, uint64_t previousRevision, 
     using enum Scintilla::Message;
     if (editor.DocumentRevision() == previousRevision) return;
     const bool stream = editor.Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
-    const bool mayJoin = mayJoinLines || editor.UsesNativeWordBoundaries();
+    const bool mayJoin = mayJoinLines || editor.UsesNativeCharacterBoundaries();
     if (!stream && !mayJoin) return;
     AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
         // A line command can leave a byte caret inside an untouched character,
@@ -110,7 +110,7 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
     const bool joinsAtStart =
         start > 0 && ((Send(GetCharAt, start - 1) == '\r' &&
                        (replacement.empty() ? Send(GetCharAt, end) == '\n' : replacement.front() == '\n')) ||
-                      (UsesNativeWordBoundaries() && (replacement.empty() || !ranges.empty()) &&
+                      (UsesNativeCharacterBoundaries() && (replacement.empty() || !ranges.empty()) &&
                        NativeByteRuns::Intersects(*RawNativeBytes(), start - 1, start)));
     const TargetEditGroup group(*this, joinsAtStart);
     Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
