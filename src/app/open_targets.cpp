@@ -15,6 +15,7 @@
 #include <wx/menu.h>
 #include <wx/translation.h>
 #include <string>
+#include <string_view>
 #include <utility>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -26,41 +27,61 @@
 
 namespace {
 using Scintilla::Message;
+bool MarkdownLinkTail(std::string_view tail) {
+    // A title must be separated from the destination by spaces or tabs.
+    if (tail.starts_with(')')) return true;
+    const auto title = tail.find_first_not_of(" \t");
+    if (title == std::string_view::npos || title == 0) return false;
+    const auto quote = tail[title];
+    if (quote == ')') return true;
+    if (quote != '"' && quote != '\'' && quote != '(') return false;
+    const auto closing = quote == '(' ? ')' : quote;
+    size_t depth = 1;
+    for (auto i = title + 1; i < tail.size(); ++i) {
+        if (tail[i] == '\\') {
+            ++i;
+        } else if (quote == '(' && tail[i] == '(') {
+            ++depth;
+        } else if (tail[i] == closing && --depth == 0) {
+            const auto end = tail.find_first_not_of(" \t", i + 1);
+            return end != std::string_view::npos && tail[end] == ')';
+        }
+    }
+    return false;
+}
 std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intptr_t caret, intptr_t start,
                                                      intptr_t end) {
     // Resolve the enclosing link before ordinary comma and semicolon boundaries.
     Scintilla::TextToFindFull link{{caret, start}, "](", 0, {0, 0}};
     if (caret <= start || editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&link)) < 0) return {};
     const auto opening = link.chrgText.cpMax;
-    const auto close = editor.Send(Message::BraceMatch, opening - 1, opening);
-    if (close < caret || close > end) return {};
-    const auto skipSpace = [&](intptr_t position) {
-        while (position < close) {
-            const auto ch = editor.Send(Message::GetCharAt, position);
-            if (ch != ' ' && ch != '\t') break;
-            ++position;
+    if (opening >= end) return {};
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(Message::GetRangePointer, opening, end - opening));
+    if (!bytes) return {};
+    const std::string_view line(bytes, static_cast<size_t>(end - opening));
+    auto first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos) return {};
+    auto last = first;
+    const bool bracketed = line[first] == '<';
+    if (bracketed) {
+        // Spaces and parentheses are literal inside angle brackets.
+        ++first;
+        last = line.find('>', first);
+        if (last == std::string_view::npos) return {};
+    } else {
+        // Only parentheses inside a bare destination participate in balancing.
+        size_t depth = 0;
+        for (; last < line.size(); ++last) {
+            const auto ch = line[last];
+            if (ch == ' ' || ch == '\t' || (ch == ')' && !depth)) break;
+            if (ch == '(') ++depth;
+            if (ch == ')') --depth;
         }
-        return position;
-    };
-    const auto destination = skipSpace(opening);
-    if (caret < destination || destination == close) return {};
-    if (editor.Send(Message::GetCharAt, destination) == '<') {
-        // Angle brackets allow spaces and punctuation inside a single filename.
-        Scintilla::TextToFindFull bracket{{destination + 1, close}, ">", 0, {0, 0}};
-        const auto right = editor.Send(Message::FindTextFull, 0, reinterpret_cast<intptr_t>(&bracket));
-        if (right < caret || caret == destination) return {};
-        return editor.RangeUtf8(destination + 1, right);
+        if (depth) return {};
     }
-    // A space or tab separates the optional title from an unquoted destination.
-    Scintilla::TextToFindFull space{{destination, close}, "[ \t]", 0, {0, 0}};
-    constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
-    const auto separator = editor.Send(Message::FindTextFull, flags, reinterpret_cast<intptr_t>(&space));
-    if (separator < 0) return editor.RangeUtf8(destination, close);
-    if (caret > separator) return {};
-    const auto title = skipSpace(separator);
-    const auto ch = editor.Send(Message::GetCharAt, title);
-    if (title != close && ch != '"' && ch != '\'' && ch != '(') return {};
-    return editor.RangeUtf8(destination, separator);
+    const auto offset = static_cast<size_t>(caret - opening);
+    if (offset < first || offset > last || !MarkdownLinkTail(line.substr(last + (bracketed ? 1 : 0)))) return {};
+    return editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
 }
 std::string MarkdownTarget(EditorControl& editor, intptr_t caret, intptr_t start, intptr_t end, intptr_t lineEnd) {
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
