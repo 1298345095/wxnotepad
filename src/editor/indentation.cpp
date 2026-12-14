@@ -137,6 +137,40 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
 }
 } // namespace
 
+bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept {
+    const bool tabKey =
+        (message == Message::Tab || message == Message::BackTab) && sel.selType != core::Selection::SelTypes::lines;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        const auto first = pdoc->SciLineFromPosition(start);
+        auto last = pdoc->SciLineFromPosition(end);
+        if (tabKey && first == last) {
+            const bool replace = message == Message::Tab;
+            if (replace && RangeContainsProtected(range)) return true;
+            const auto indent = pdoc->GetLineIndentPosition(first);
+            const auto pos = replace ? start : range.caret.Position();
+            // RealizeVirtualSpace also rebuilds a blank row's indentation.
+            if (pos > indent || (!pdoc->tabIndents && !(replace && range.Start().VirtualSpace() && pos == indent)))
+                continue;
+            // Removing the selection can expose more leading whitespace.
+            auto limit = indent;
+            if (replace && end > indent) {
+                limit = end;
+                while (pdoc->CharAt(limit) == ' ' || pdoc->CharAt(limit) == '\t')
+                    ++limit;
+            }
+            if (RangeContainsProtected(pdoc->LineStart(first), limit)) return true;
+            continue;
+        }
+        if (sel.selType == core::Selection::SelTypes::stream && first < last && end == pdoc->LineStart(last)) --last;
+        for (auto line = first; line <= last; ++line)
+            if (RangeContainsProtected(pdoc->LineStart(line), pdoc->GetLineIndentPosition(line))) return true;
+    }
+    return false;
+}
+
 int EditorControl::Core::TabAtStreamRanges(Message message) {
     const auto blocks = IndentBlocks(sel, *pdoc, message);
     // Tab stops depend on earlier insertions and leading dedents.

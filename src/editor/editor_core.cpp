@@ -1168,7 +1168,9 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
-    if ((message == Tab || message == NewLine) && vs.ProtectionActive() && !ac.Active() && !pdoc->IsReadOnly()) {
+    if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
+         message == NewLine) &&
+        vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
         if (message == NewLine) {
             // Enter inserts an EOL even if ClearSelection skips a protected
             // range. Check before dropping any secondary rows or corners.
@@ -1177,17 +1179,8 @@ int EditorControl::Core::KeyCommand(Message message) {
             } else if (ClipboardSelectionProtected()) {
                 return 0;
             }
-        } else if (sel.selType != core::Selection::SelTypes::lines) {
-            // Indent replaces each single-line selection directly. Check all
-            // rows before the first deletion, including rectangular ranges.
-            for (size_t i = 0; i < sel.Count(); ++i) {
-                const auto& range = sel.Range(i);
-                if (!range.Empty() &&
-                    pdoc->SciLineFromPosition(range.Start().Position()) ==
-                        pdoc->SciLineFromPosition(range.End().Position()) &&
-                    RangeContainsProtected(range))
-                    return 0;
-            }
+        } else if (IndentTouchesProtected(message)) {
+            return 0;
         }
     }
     if ((message == Tab || message == BackTab) && sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream &&
