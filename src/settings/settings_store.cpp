@@ -16,6 +16,7 @@
 #include <wx/log.h>
 #include <wx/stdpaths.h>
 #include <wx/utils.h>
+#include <limits>
 #include <string>
 #include <algorithm>
 #ifdef __WXMSW__
@@ -522,9 +523,11 @@ std::optional<WindowPosition> SettingsStore::LoadWindowPosition(wxSize screen, b
     if (width <= 0 || height <= 0) return std::nullopt;
     wxPoint origin;
     if (coordinates) {
-        if (!document_.FindValue("WindowPosX", section) || !document_.FindValue("WindowPosY", section))
-            return std::nullopt;
-        origin = {document_.ReadInt("WindowPosX", 0, section), document_.ReadInt("WindowPosY", 0, section)};
+        // Notepad4 falls back to default placement if either axis is CW_USEDEFAULT.
+        constexpr int UseDefault = std::numeric_limits<int>::min();
+        origin = {document_.ReadInt("WindowPosX", UseDefault, section),
+                  document_.ReadInt("WindowPosY", UseDefault, section)};
+        if (origin.x == UseDefault || origin.y == UseDefault) return std::nullopt;
     }
     return WindowPosition{wxRect(origin, wxSize(width, height)), document_.ReadBool("WindowMaximized", false, section),
                           coordinates, screen};
