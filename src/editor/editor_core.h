@@ -148,6 +148,7 @@ private:
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
     void ForEachSelectedRange(const auto& append) const;
+    bool ReplacingNativeSelection() const;
     void ReserveSelectionReplacement();
     void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
