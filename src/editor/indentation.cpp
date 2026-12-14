@@ -65,14 +65,6 @@ void AdjustKeywordIndent(EditorControl& editor, intptr_t line, bool& indent, std
 } // namespace
 
 void EditorControl::IndentLines(bool forwards) {
-    if (!Send(Message::GetReadOnly) && Send(Message::GetSelectionEmpty) && Send(Message::GetSelections) == 1 &&
-        Send(Message::GetSelectionMode) ==
-            static_cast<intptr_t>(std::to_underlying(Scintilla::SelectionMode::Stream))) {
-        // The core excludes an endpoint at a line start. Move an empty
-        // selection to its line end so the explicit line command includes it.
-        const auto line = Send(Message::LineFromPosition, Send(Message::GetCurrentPos));
-        Send(Message::GotoPos, Send(Message::GetLineEndPosition, line));
-    }
     Send(forwards ? Message::LineIndent : Message::LineDedent);
 }
 
