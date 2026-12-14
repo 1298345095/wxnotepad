@@ -50,6 +50,11 @@ Find, Find All and replacement skip matches whose start or end lies inside
 a retained double-byte character, including zero-width insertions. In GBK,
 searching for `@` skips the second byte of `\x81\x40`. The complete pair
 can still be matched with backslash transformation enabled.
+If the literal query is one native pair that is invalid as UTF-8, the
+adapter searches for the pair at retained character boundaries. In GBK,
+the adjacent pairs `E4 B8` and `AD 5A` remain independently searchable even
+though their first three bytes also spell `中` in UTF-8. Replacing the last
+pair leaves genuine Unicode text intact.
 
 `tests/search_backslashes.cpp` uses the actual editor and native controls. It
 checks multiline query positions, every control form, raw hex/NUL, Unicode and

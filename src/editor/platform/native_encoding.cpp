@@ -74,12 +74,13 @@ size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result,
     return offset;
 }
 #endif
+} // namespace
+
 bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
     using namespace Scintilla::Internal;
     return bytes.size() >= 2 && IsDBCSCodePage(page) && DBCSIsLeadByte(page, static_cast<unsigned char>(bytes[0])) &&
            DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[1]));
 }
-} // namespace
 
 std::string NativeDefaultEncodingBytes(std::string_view text) {
     return NativeBytesFromRanges(text, 0, {});

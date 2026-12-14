@@ -10,17 +10,43 @@
 class SearchBoundaries {
 public:
     SearchBoundaries(EditorControl& editor, unsigned flags, std::string_view pattern)
-        : editor_(editor), native_(editor.UsesNativeWordBoundaries()),
-          foldedLiteral_(
-              native_ && !(flags & std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::MatchCase))
-                  ? pattern
-                  : std::string_view{}),
-          wordFlags_(native_ && !(flags & std::to_underlying(Scintilla::FindOption::RegExp))
-                         ? flags &
-                               std::to_underlying(Scintilla::FindOption::WholeWord | Scintilla::FindOption::WordStart)
-                         : 0) {}
+        : editor_(editor), native_(editor.UsesNativeWordBoundaries()) {
+        using enum Scintilla::FindOption;
+        if (flags & std::to_underlying(RegExp)) return;
+        if (editor.IsNativePair(pattern) && !Scintilla::Internal::UTF8IsValid(pattern))
+            pair_ = pattern;
+        else if (native_ && !(flags & std::to_underlying(MatchCase)))
+            foldedLiteral_ = pattern;
+        if (native_) wordFlags_ = flags & std::to_underlying(WholeWord | WordStart);
+    }
 
     unsigned CandidateFlags(unsigned flags) const { return flags & ~wordFlags_; }
+
+    // Two adjacent native pairs can look like one UTF-8 scalar. The core
+    // skips the boundary between them even for a byte-exact search. Only
+    // bypass it for a single native pair that cannot also be Unicode text.
+    std::optional<intptr_t> FindPair(intptr_t from, intptr_t to) const {
+        if (pair_.empty()) return std::nullopt;
+        // The last marked pair can disappear during Replace All. Do not
+        // resume matching its bytes inside unmarked Unicode characters.
+        const auto raw = editor_.RawNativeBytes();
+        if (raw->empty()) return -1;
+        const bool forward = from <= to;
+        const auto first = std::max(std::min(from, to), raw->front().start);
+        const auto length = std::min(std::max(from, to), raw->back().end) - first;
+        if (length < 2) return -1;
+        const auto* data =
+            reinterpret_cast<const char*>(editor_.Send(Scintilla::Message::GetRangePointer, first, length));
+        const std::string_view bytes(data, length);
+        auto at = forward ? bytes.find(pair_) : bytes.rfind(pair_);
+        while (at != bytes.npos) {
+            const auto pos = first + static_cast<intptr_t>(at);
+            if (editor_.IsNativeTrailByte(pos + 1)) return pos;
+            if (!forward && !at) break;
+            at = forward ? bytes.find(pair_, at + 1) : bytes.rfind(pair_, at - 1);
+        }
+        return -1;
+    }
 
     bool Accepts(intptr_t start, intptr_t end) const {
         using enum Scintilla::Message;
@@ -84,6 +110,7 @@ private:
 
     EditorControl& editor_;
     bool native_;
+    std::string_view pair_;
     std::string_view foldedLiteral_;
-    unsigned wordFlags_;
+    unsigned wordFlags_ = 0;
 };

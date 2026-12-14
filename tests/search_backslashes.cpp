@@ -235,6 +235,41 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     editor.Send(Redo);
     Require(!editor.IsNativeTrailByte(byteCount - 1) && editor.IsNativeTrailByte(2),
             "Redo invalidates both forward and backward boundary checks");
+
+    // The first three marked bytes also spell U+4E2D in UTF-8.
+    const std::string joined = "\xe4\xb8\xadZ 中 \xe4\xb8\xadZ";
+    const NativeByteRanges joinedMarks{{0, 4}, {9, 13}};
+    for (const bool matchCase : {false, true}) {
+        for (const bool firstPair : {true, false}) {
+            EditorCoreObservation::SetNativeText(editor, joined, joinedMarks);
+            editor.Send(EmptyUndoBuffer);
+            search.Configure({firstPair ? R"(\xE4\xB8)" : R"(\xADZ)",
+                              "X",
+                              {.matchCase = matchCase, .transformBackslashes = true},
+                              false});
+            for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+                const bool forward = direction == SearchDirection::Forward;
+                const auto start = forward ? 0 : editor.Send(GetLength);
+                editor.Send(SetSel, start, start);
+                const auto result = search.Find(direction);
+                const auto expected = (forward ? 0 : 9) + (firstPair ? 0 : 2);
+                Require(result.status == FindStatus::Found && result.start == expected && result.end == expected + 2,
+                        "find either complete GBK pair even when UTF-8 crosses their boundary");
+                TestEditor::RequireSelection(&editor, expected, expected + 2, "select just the requested native pair");
+            }
+            Require(search.FindAll().count == 2, "Find All skips the unmarked Unicode character");
+            const std::string replaced = firstPair ? "X\xadZ 中 X\xadZ" : "\xe4\xb8X 中 \xe4\xb8X";
+            Require(search.ReplaceAll().count == 2 && Text(editor) == replaced,
+                    "replace each native pair without splitting genuine UTF-8");
+            editor.Send(Undo);
+            Require(Text(editor) == joined && *editor.RawNativeBytes() == joinedMarks && !editor.Send(CanUndo),
+                    "Undo restores both adjacent native pairs");
+        }
+    }
+    EditorCoreObservation::SetNativeText(editor, "\xe4\xb8 中", {{0, 2}});
+    search.Configure({R"(\xE4\xB8)", "X", {.matchCase = true, .transformBackslashes = true}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "X 中" && !search.FindAll().count,
+            "removing the last native pair must not expose a partial Unicode match");
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {

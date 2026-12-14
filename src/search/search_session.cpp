@@ -250,11 +250,17 @@ bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from
     const SearchBoundaries boundaries(editor, flags, pattern);
     const auto candidates = boundaries.CandidateFlags(flags);
     for (;;) {
-        editor.Send(SetTargetStart, from);
-        editor.Send(SetTargetEnd, to);
-        if (candidates != flags) editor.Send(SetSearchFlags, candidates);
-        const auto start = editor.Send(SearchInTarget, pattern.size(), reinterpret_cast<intptr_t>(pattern.data()));
-        if (candidates != flags) editor.Send(SetSearchFlags, flags);
+        intptr_t start;
+        if (const auto pair = boundaries.FindPair(from, to)) {
+            start = *pair;
+            if (start >= 0) editor.Send(SetTargetRange, start, start + 2);
+        } else {
+            editor.Send(SetTargetStart, from);
+            editor.Send(SetTargetEnd, to);
+            if (candidates != flags) editor.Send(SetSearchFlags, candidates);
+            start = editor.Send(SearchInTarget, pattern.size(), reinterpret_cast<intptr_t>(pattern.data()));
+            if (candidates != flags) editor.Send(SetSearchFlags, flags);
+        }
         if (start < 0) return false;
         const auto end = editor.Send(GetTargetEnd);
         if (boundaries.Accepts(start, end)) return true;
