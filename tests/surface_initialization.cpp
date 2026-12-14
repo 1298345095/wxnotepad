@@ -5,6 +5,7 @@
 #include "completion_allocation_fault.h"
 #include "file_helpers.h"
 #include "syntax/syntax_scheme.h"
+#include <SciLexer.h>
 #include "native_key_helpers.h"
 #include "native_paint_helpers.h"
 #include "native_renderer_helpers.h"
@@ -950,6 +951,39 @@ void CheckVirtualCopy(EditorFrame* frame) {
             "one Undo restores the original indentation after an external drop");
 }
 
+void CheckProtectedDrop(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    bool preserved = true;
+    for (const std::string_view operation : {"move", "indent", "external"}) {
+        EditorControl editor(frame);
+        editor.Send(SetLexer, SCLEX_CONTAINER);
+        editor.Send(StyleSetChangeable, protectedStyle, 0);
+        editor.Send(TextHeight);
+        editor.Send(SetUseTabs, 1);
+        editor.Send(SetTabWidth, 4);
+        TestEditor::ResetStream(&editor, "   \nabc", 4, 6);
+        const auto position = operation == "move" ? 5 : 1;
+        editor.Send(StartStyling, position);
+        editor.Send(SetStyling, 1, protectedStyle);
+        Require(editor.Send(GetStyleIndexAt, position) == protectedStyle, "apply protection to the drop fixture");
+        const bool accepted = operation == "external"
+                                  ? EditorCoreObservation::ExternalDrop(editor, 3, 3, "X")
+                                  : EditorCoreObservation::DropSelection(editor, 3, operation == "move" ? 0 : 3);
+        if (accepted || TestEditor::Text(&editor) != "   \nabc" || editor.Send(GetModify) || editor.Send(CanUndo) ||
+            editor.Send(GetAnchor) != 4 || editor.Send(GetCurrentPos) != 6) {
+            std::println(stderr, "Protected {} accepted={} text=[{}]", operation, accepted, TestEditor::Text(&editor));
+            preserved = false;
+        }
+        if (operation == "move" && !accepted) {
+            Require(EditorCoreObservation::DropSelection(editor, 3, 0, false) &&
+                        TestEditor::Text(&editor) == "   ab\nabc",
+                    "a protected source can still be copied to a writable location");
+        }
+    }
+    Require(preserved, "dragging cannot duplicate protected source text or replace protected indentation");
+}
+
 void CheckLineCutAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -1143,6 +1177,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckVirtualDrop(frame);
     CheckIndentedDrop(frame);
     CheckVirtualCopy(frame);
+    CheckProtectedDrop(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);

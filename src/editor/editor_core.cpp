@@ -2445,15 +2445,16 @@ struct EditorControl::Core::DropPreparation {
     bool moving = false;
     std::string padding;
     Sci::Position previousIndent = 0;
-    void PreparePadding(const core::Document& doc, TextDropPosition target, Sci::Position sourceStart,
-                        Sci::Position sourceEnd);
+    bool PreparePadding(Core& editor, TextDropPosition target);
     void RemovePreviousIndent(core::Document& doc, Sci::Position inserted) const;
 };
 
 // Match Editor::RealizeVirtualSpace and Document::SetLineIndentation before
 // deleting the source. A move within the same row can change its indentation.
-void EditorControl::Core::DropPreparation::PreparePadding(const core::Document& doc, TextDropPosition target,
-                                                          Sci::Position sourceStart, Sci::Position sourceEnd) {
+bool EditorControl::Core::DropPreparation::PreparePadding(Core& editor, TextDropPosition target) {
+    const auto& doc = *editor.pdoc;
+    const auto sourceStart = editor.SelectionStart().Position();
+    const auto sourceEnd = editor.SelectionEnd().Position();
     auto start = doc.LineStartPosition(target.offset);
     const bool joinsSource = moving && sourceEnd >= start && sourceEnd < target.offset;
     if (joinsSource) start = doc.LineStartPosition(sourceStart);
@@ -2464,10 +2465,13 @@ void EditorControl::Core::DropPreparation::PreparePadding(const core::Document& 
         if (ch != ' ' && ch != '\t') {
             // A nonblank line receives only the additional spaces.
             padding.assign(target.virtualSpace, ' ');
-            return;
+            return true;
         }
         indent = ch == '\t' ? (indent / doc.tabInChars + 1) * doc.tabInChars : indent + 1;
     }
+    // Rebuilding indentation deletes the original whitespace. Check the
+    // whole prefix, including any part that will join across the source.
+    if (editor.RangeContainsProtected(start, target.offset)) return false;
     previousIndent = target.offset - start - (joinsSource ? sourceEnd - sourceStart : 0);
     indent += target.virtualSpace;
     if (doc.useTabs) {
@@ -2475,6 +2479,7 @@ void EditorControl::Core::DropPreparation::PreparePadding(const core::Document& 
         indent %= doc.tabInChars;
     }
     padding.append(indent, ' ');
+    return true;
 }
 
 void EditorControl::Core::DropPreparation::RemovePreviousIndent(core::Document& doc, Sci::Position inserted) const {
@@ -2488,15 +2493,21 @@ void EditorControl::Core::DropPreparation::RemovePreviousIndent(core::Document& 
 }
 
 bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view text, bool move) {
+    const bool internal = inDragDrop == DragDrop::dragging;
+    // A rejected self-drop must not be finalized as an outgoing move.
+    if (internal) dropWentOutside = false;
     if (window_.DocumentRevision() != target.revision || pdoc->IsReadOnly()) return false;
     bool accepted = false;
     return RunNativeOperation([&] {
-               const bool internal = inDragDrop == DragDrop::dragging;
                if (internal && !DragSourceUnchanged()) return;
                DropPreparation drop;
                drop.moving = move && internal;
-               if (target.virtualSpace > 0 && (!internal || !PositionInSelection(target.offset)))
-                   drop.PreparePadding(*pdoc, target, SelectionStart().Position(), SelectionEnd().Position());
+               // ClearSelection skips protected ranges, but DropAt would
+               // still insert the copy at a deletion-adjusted position.
+               if (drop.moving && SelectionContainsProtected()) return;
+               if (target.virtualSpace > 0 && (!internal || !PositionInSelection(target.offset)) &&
+                   !drop.PreparePadding(*this, target))
+                   return;
                wxON_BLOCK_EXIT_SET(pendingDrop_, pendingDrop_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
                pendingDrop_ = &drop;
