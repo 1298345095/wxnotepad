@@ -407,7 +407,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             // These setters redraw without notifying the container in the pinned core.
             const auto before = SelectionRevision();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            RestoreNativeRectangleCorners();
+            RestoreNativeRectangleRanges();
             if (before != SelectionRevision()) ContainerNeedsUpdate(Scintilla::Update::Selection);
             return result;
         }
@@ -1111,6 +1111,9 @@ int EditorControl::Core::KeyCommand(Message message) {
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
+    // An unmarked outer row can still project a column through native bytes.
+    if (!handled && message >= Message::LineDownRectExtend && message <= Message::PageDownRectExtend)
+        RestoreNativeRectangleRanges();
     if (deleting) RepairJoinedLineEndings(window_, lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy
@@ -1277,6 +1280,7 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
     } else {
         ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
     }
+    if (event.LeftIsDown() || event.LeftUp()) RestoreNativeRectangleRanges();
 }
 
 void EditorControl::Core::CaptureLost() {
@@ -1772,7 +1776,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     ScintillaBase::NotifyModified(document, modification, userData);
     // RestoreSelection has just reconstructed the ranges from the saved corners.
     if (document == pdoc && has(Undo | Redo) && has(LastStepInUndoRedo) && !pdoc->TentativeActive())
-        RestoreNativeRectangleCorners();
+        RestoreNativeRectangleRanges();
 }
 
 std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {
