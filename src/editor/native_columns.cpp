@@ -97,7 +97,7 @@ void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
     // Projected rows can end up selecting just the lead or trail of a
     // double-byte character. Leave zero-width column carets empty.
     for (size_t i = 0; i < sel.Count(); ++i)
-        AlignNativeRange(sel.Range(i));
+        AlignCharacterRange(sel.Range(i));
 }
 
 Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
@@ -107,16 +107,25 @@ Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
     return IsNativeTrailByte(pos) ? pos + 1 : pos;
 }
 
-void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
+Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction) const {
+    // Adjacent literal bytes can resemble UTF-8. Only the native code
+    // page determines boundaries inside a marked span.
+    if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
+        return window_.IsNativeTrailByte(position) ? position + direction : position;
+    return pdoc->MovePositionOutsideChar(position, direction);
+}
+
+void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range) const {
     const auto start = range.Start().Position();
     const auto end = range.End().Position();
+    const auto last = CharacterBoundary(end, 1);
     if (start == end) {
-        // An insertion at the projected byte would split the pair.
-        if (window_.IsNativeTrailByte(start)) range = core::SelectionRange(start + 1);
+        if (last != end) range = core::SelectionRange(last);
         return;
     }
-    if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
-    if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
+    const auto first = CharacterBoundary(start, -1);
+    if (first != start) range.StartSet(core::SelectionPosition(first));
+    if (last != end) range.EndSet(core::SelectionPosition(last));
 }
 
 namespace {
@@ -150,25 +159,24 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 }
 } // namespace
 
-bool EditorControl::Core::PrepareNativeSelectionEdit(NativeEdit edit) {
-    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
-        return true;
+bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
     // Delete and overtype consume the character at a caret. Insertion
     // instead needs a boundary even if another range contains text.
-    const bool inserting = edit == NativeEdit::Insert || edit == NativeEdit::InsertEach;
+    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     if (sel.Empty()) {
-        if (inserting) AlignNativeStreamRanges(false);
+        if (inserting) AlignStreamRanges(false);
         return true;
     }
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !additionalSelectionTyping && (edit == NativeEdit::Selection || edit == NativeEdit::Insert);
+    const bool mainOnly = !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert);
     std::vector<core::SelectionRange> ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
         if (!range.Length() && !(inserting && range.Empty())) continue;
-        AlignNativeRange(range);
+        AlignCharacterRange(range);
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
         if (RangeContainsProtected(range)) return false;
@@ -195,13 +203,13 @@ bool EditorControl::Core::PrepareNativeSelectionEdit(NativeEdit edit) {
     return true;
 }
 
-void EditorControl::Core::AlignNativeStreamRanges(bool ensureVisible) {
-    if (sel.selType != core::Selection::SelTypes::stream || !window_.UsesNativeWordBoundaries()) return;
+void EditorControl::Core::AlignStreamRanges(bool ensureVisible) {
+    if (sel.selType != core::Selection::SelTypes::stream) return;
     const auto previous = sel.RangeMain().caret;
     bool changed = false;
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto range = sel.Range(i);
-        AlignNativeRange(range);
+        AlignCharacterRange(range);
         if (range == sel.Range(i)) continue;
         if (!changed) InvalidateWholeSelection();
         sel.Range(i) = range;
@@ -272,7 +280,7 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
         // Plain Left/Right collapse to the selection edge in the direction
         // of travel. A byte selection may end inside a native character.
         if (!display && !extend && !range.Empty()) {
-            AlignNativeRange(range);
+            AlignCharacterRange(range);
             range = core::SelectionRange(right ? range.End() : range.Start());
             continue;
         }
@@ -292,7 +300,7 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
         }
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
         if (extend) {
-            AlignNativeRange(range);
+            AlignCharacterRange(range);
             sel.TrimOtherSelections(index, range);
         }
     }
