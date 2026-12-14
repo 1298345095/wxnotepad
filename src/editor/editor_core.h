@@ -142,6 +142,11 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
+    bool BackspaceAtCarets() const noexcept {
+        // DelCharBack filters secondary selections before deciding
+        // whether to remove selected text or the preceding character.
+        return !additionalSelectionTyping && !sel.IsRectangular() ? sel.RangeMain().Empty() : sel.Empty();
+    }
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);

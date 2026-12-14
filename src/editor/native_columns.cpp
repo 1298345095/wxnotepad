@@ -188,7 +188,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
     const bool mainOnly = FiltersStreamRanges(edit);
-    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && sel.Empty());
+    const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
     auto& ranges = adjusted.ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;

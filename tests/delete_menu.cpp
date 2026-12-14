@@ -1244,6 +1244,17 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == mixedRows && !editor->Send(CanUndo),
                 "one Undo restores padding at both carets");
+        const auto additional = editor->Send(GetAdditionalSelectionTyping);
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        editor->Send(SetSel, 0, 1);
+        editor->Send(AddSelection, 15, 15);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a    !\n\x81Z   !" && editor->Send(GetCurrentPos) == 12,
+                "a filtered secondary selection cannot change the main GBK indentation stop");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == mixedRows && !editor->Send(CanUndo),
+                "one Undo restores the filtered native padding");
+        editor->Send(SetAdditionalSelectionTyping, additional);
         for (const bool native : {true, false}) {
             const std::string source = native ? "abc\x81    \x81" : "A\r    \nB";
             const auto expected = native ? "abc\x81\x81" : "A\r\nB";
