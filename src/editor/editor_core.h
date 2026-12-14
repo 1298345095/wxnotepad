@@ -82,14 +82,14 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
-    template <typename Action> void RunLineMove(Action&& move) {
+    template <typename Action> void RunSelectionEdit(Action&& edit) {
         RunNativeOperation([&] {
-            // Both GotoLine and the core's block rotation change the selection
-            // before the first edit. Old offsets are safe only if no edit ran.
+            // Line moves and multi-caret deletion prepare selections before
+            // the first edit. Old offsets are safe only if no edit ran.
             auto original = sel;
             const auto revision = window_.DocumentRevision();
             errorStatus = Scintilla::Status::Ok;
-            RunNativeOperation(std::forward<Action>(move));
+            RunNativeOperation(std::forward<Action>(edit));
             if (errorStatus == Scintilla::Status::Ok || window_.DocumentRevision() != revision) return;
             InvalidateWholeSelection();
             sel = std::move(original);
@@ -133,6 +133,7 @@ private:
     bool DeleteColumn(Scintilla::Message message);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
+    void DeleteCaretRanges(bool left, bool toLineEdge);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
