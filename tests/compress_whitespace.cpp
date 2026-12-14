@@ -105,6 +105,11 @@ public:
 void State(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A  B\nword", 9, 5);
+    editor->Send(AddSelection, 0, 0);
+    Compress(frame);
+    Require(TestEditor::Text(editor) == "A  B\nword" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+            "an empty main range cannot expand compression to unselected lines");
     {
         RectangleFeedback feedback;
         TestEditor::RequireThinRectangleUnchanged(

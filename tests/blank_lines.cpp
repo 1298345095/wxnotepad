@@ -114,6 +114,15 @@ void Fixtures(EditorFrame* frame) {
 }
 void NoChange(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    for (const bool merge : {false, true}) {
+        constexpr auto mixed = "A\n\n\nword";
+        TestEditor::ResetStream(editor, mixed, 4, 8);
+        editor->Send(Message::AddSelection, 0, 0);
+        Menu(frame, merge);
+        Require(TestEditor::Text(editor) == mixed && !editor->Send(Message::CanUndo) &&
+                    editor->Send(Message::GetSelections) == 2,
+                "an empty main range cannot remove blank lines outside the selection");
+    }
     struct Fixture {
         const char* before;
         bool merge;

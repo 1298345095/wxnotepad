@@ -64,7 +64,11 @@ public:
 private:
     static intptr_t SelectionLineStart(EditorControl& editor) {
         using enum Scintilla::Message;
-        const auto line = editor.Send(LineFromPosition, editor.Send(GetSelectionStart));
+        // GetSelectionEmpty checks all ranges, but conversions operate on
+        // the main one. Only expand a real selection to the line start.
+        const auto start = editor.Send(GetSelectionStart);
+        if (start == editor.Send(GetSelectionEnd)) return start;
+        const auto line = editor.Send(LineFromPosition, start);
         return editor.Send(PositionFromLine, line);
     }
 
