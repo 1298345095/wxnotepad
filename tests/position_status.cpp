@@ -311,9 +311,9 @@ void PartialNativeSelections(EditorControl* editor) {
                         "editing a partial selection cannot leave an isolated GBK byte");
                 editor->Send(Undo);
                 Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw &&
-                            !editor->Send(CanUndo) && editor->Send(GetSelectionStart) == 1 &&
-                            editor->Send(GetSelectionEnd) == 3,
-                        "Undo restores the GBK character with a complete selection");
+                            !editor->Send(CanUndo) && editor->Send(GetAnchor) == (reverse ? edge : 2) &&
+                            editor->Send(GetCurrentPos) == (reverse ? 2 : edge),
+                        "Undo restores the GBK character and the original directed byte selection");
                 editor->Send(Redo);
                 Require(TestEditor::Text(editor) == after && editor->RawNativeBytes()->empty(),
                         "Redo replaces the same complete native character");
@@ -466,9 +466,9 @@ void MultiplePartialNativeSelections(EditorControl* editor) {
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
                     editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
-                    editor->Send(GetSelectionNAnchor, 0) == 6 && editor->Send(GetSelectionNCaret, 0) == 4 &&
-                    editor->Send(GetSelectionNAnchor, 1) == 1 && editor->Send(GetSelectionNCaret, 1) == 3,
-                "Undo preserves range order, direction and primary selection on complete characters");
+                    editor->Send(GetSelectionNAnchor, 0) == 6 && editor->Send(GetSelectionNCaret, 0) == 5 &&
+                    editor->Send(GetSelectionNAnchor, 1) == 1 && editor->Send(GetSelectionNCaret, 1) == 2,
+                "Undo preserves original byte ranges, order, direction and primary selection");
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == after, "Redo repeats the aligned multi-selection edit");
     }
