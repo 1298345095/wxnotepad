@@ -295,15 +295,35 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
     const auto eol = editor.Send(GetEOLMode);
     const auto tabs = editor.Send(GetUseTabs);
     const auto indent = editor.Send(GetTabIndents);
+    const auto overtype = editor.Send(GetOvertype);
+    const auto multiple = editor.Send(GetMultipleSelection);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetMultipleSelection, 1);
+    editor.Send(SetAdditionalSelectionTyping, 0);
     editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     editor.Send(SetUseTabs, 1);
     editor.Send(SetTabIndents, 0);
-    for (const std::string_view operation : {"target", "native", "selection", "typing", "enter", "tab"}) {
+    struct Replacement {
+        std::string_view operation;
+        bool filtered = false;
+    };
+    constexpr Replacement cases[]{{"target"},         {"native"},      {"selection"},      {"typing"},
+                                  {"enter"},          {"tab"},         {"overtype"},       {"typing", true},
+                                  {"overtype", true}, {"enter", true}, {"selection", true}};
+    for (const auto& [operation, filtered] : cases) {
         const bool native = operation == "native";
+        const bool overwrite = operation == "overtype";
+        editor.Send(SetOvertype, overwrite);
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
-        editor.Send(SetSel, 2, 0);
+        const auto anchor = overwrite ? 0 : 2;
+        if (filtered) {
+            editor.Send(SetSel, 5, 3);
+            editor.Send(AddSelection, 0, anchor);
+        } else {
+            editor.Send(SetSel, anchor, 0);
+        }
         editor.Send(SetTargetStart, 0);
         editor.Send(SetTargetEnd, 2);
         // Inserting after removal of the first run needs a spare slot plus
@@ -313,7 +333,7 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
                 EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
             else if (operation == "selection")
                 editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
-            else if (operation == "typing")
+            else if (overwrite || operation == "typing")
                 TypeX(editor);
             else if (operation == "enter")
                 editor.Send(NewLine);
@@ -324,9 +344,11 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         };
         RejectAllocation(&editor, raw.size() + (native ? 1 : 0), replace);
         if (TestEditor::Text(&editor) != original || editor.Send(GetModify) || editor.Send(CanUndo) ||
-            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != 2 || editor.Send(GetCurrentPos) != 0) {
-            std::fprintf(stderr, "Rejected %s insertion left %lld bytes after target removal\n", operation.data(),
-                         static_cast<long long>(editor.Send(GetLength)));
+            *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != 0 ||
+            editor.Send(GetSelections) != (filtered ? 2 : 1) ||
+            (filtered && (editor.Send(GetSelectionNAnchor, 0) != 5 || editor.Send(GetSelectionNCaret, 0) != 3))) {
+            std::fprintf(stderr, "Rejected %s%s insertion left %lld bytes after target removal\n",
+                         filtered ? "filtered " : "", operation.data(), static_cast<long long>(editor.Send(GetLength)));
             retained = false;
             continue;
         }
@@ -346,6 +368,9 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         editor.Send(Undo);
     }
     editor.Send(SetTabIndents, indent);
+    editor.Send(SetOvertype, overtype);
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    editor.Send(SetMultipleSelection, multiple);
     editor.Send(SetUseTabs, tabs);
     editor.Send(SetEOLMode, eol);
     Require(retained, "failed replacement insertion reservation keeps the original target");
