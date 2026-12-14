@@ -103,6 +103,10 @@ The patch has these narrowly scoped purposes:
 - `Selection::RemoveDuplicates` transfers the primary selection to the
   surviving caret when the two coincide. Check nonadjacent selection
   indices with `original_navigation_bindings` and `indentation_options`.
+- `Editor::DelCharBack` processes stream carets from right to left so
+  earlier edits cannot shift a later tab stop. `BackspaceUnindent` checks
+  the entire indentation or space run for protected styles. Check
+  `indentation_options` and `original_delete_menu_1033` on upgrades.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
   ANSI range and returns its start for overtype. Ordinary text still uses
