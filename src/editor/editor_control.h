@@ -204,6 +204,7 @@ public:
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
     void FlushPendingUIUpdate();
+    bool RangeContainsProtected(intptr_t start, intptr_t end) const;
     // Retain only native bytes and their DBCS trail bytes from hex escape spans.
     void PrepareHexReplacement(NativeTextCopy& replacement) const;
     // Requires a freshly revalidated match. Keep native bytes from both

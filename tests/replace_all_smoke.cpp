@@ -5,6 +5,7 @@
 #include "file_helpers.h"
 #include "native_search_helpers.h"
 #include "native_paint_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <wx/wx.h>
 #include <wx/button.h>
@@ -38,6 +39,35 @@ void Toggle(wxCheckBox* option, bool checked) {
     Require(option->GetValue() == checked, "native checkbox must retain its requested value");
 }
 using TestFiles::Filename;
+void CheckProtectedMatches(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    TestEditor::ProtectedStyle protection(&editor);
+    for (const bool regex : {false, true}) {
+        for (const bool inSelection : {false, true}) {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one one one"));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            protection.Protect(5);
+            search.Configure({regex ? "(one)" : "one", regex ? "<$1>" : "X", {.regularExpression = regex}, false});
+            Require(search.FindAll().count == 3, "protected text remains searchable");
+            editor.Send(SetSel, 4, 7);
+            const auto single = search.ReplaceOne();
+            Require(!single.changed && !single.editFailed && single.next && single.next->start == 8 &&
+                        Text(&editor) == "one one one" && !editor.Send(CanUndo),
+                    "Replace skips a match with a protected interior and finds the next match");
+            editor.Send(SetSel, 11, 0);
+            const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+            Require(all.status == ReplaceAllStatus::Completed && all.count == 2 &&
+                        Text(&editor) == (regex ? "<one> one <one>" : "X one X"),
+                    "bulk replacements edit and count only unprotected matches");
+            editor.Send(Undo);
+            Require(Text(&editor) == "one one one" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                    "one Undo restores both editable matches");
+        }
+    }
+}
 class ReplaceAllApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -51,6 +81,7 @@ public:
         CallAfter([this, frame] {
             try {
                 NativeSearch::AcceptFeedback feedback;
+                CheckProtectedMatches(frame);
                 using Scintilla::Message;
                 auto* editor = frame->Editor();
                 editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("one ONE one"));

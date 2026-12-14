@@ -694,7 +694,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     }
     bool changesBytes = false;
     auto after = end;
-    if (applyReplacement) {
+    if (applyReplacement && !editor_.RangeContainsProtected(start, end)) {
         const auto revision = editor_.DocumentRevision();
         const auto replacement = ReplacementBytes();
         if (!replacement) return {false, std::nullopt, true};
@@ -780,6 +780,15 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
+            // ReplaceTarget bypasses style protection. Skip the entire match
+            // without counting it or reusing the previous edit's anchor rules.
+            if (editor_.RangeContainsProtected(match.start, match.end)) {
+                cursor.position = match.end;
+                if (cursor.position == cursor.limit) break;
+                pattern = *query;
+                suppressLineStart = false;
+                continue;
+            }
             const auto matchLength = match.end - match.start;
             // Record the original boundary before the edit moves it. A match
             // consuming the line ending already advances to the next line.

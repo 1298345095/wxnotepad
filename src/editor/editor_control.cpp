@@ -870,6 +870,10 @@ void EditorControl::UpdateLineNumberMargin() {
     }
 }
 
+bool EditorControl::RangeContainsProtected(intptr_t start, intptr_t end) const {
+    return core_->RangeContainsProtected(start, end);
+}
+
 void EditorControl::PrepareHexReplacement(NativeTextCopy& replacement) const {
     if (replacement.raw.empty()) return;
     const auto page = static_cast<int>(nativeBufferCodePage_.value_or(Scintilla::CpUtf8));
