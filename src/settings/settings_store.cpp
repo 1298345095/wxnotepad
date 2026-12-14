@@ -45,6 +45,19 @@ int ReadFindReplaceWidth(const IniDocument& document, const wxString& section) {
     return std::max(0, document.ReadInt("FindReplaceDlgSizeX", 0, section));
 }
 
+std::optional<std::string> InitialConfiguration(const wxString& directory, bool existing) {
+    if (!existing) {
+        const wxString source = wxFileName(directory, "Notepad4.ini-default").GetFullPath();
+        if (!wxFileExists(source))
+            return EncodingConversion::FromWide(wxMBConvUTF16LE(),
+                                                L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n");
+        // Preserve the template's bytes without inheriting installation permissions.
+        auto bytes = IniDocument::ReadBytes(source);
+        if (!bytes || bytes->size() >= sizeof(char16_t)) return bytes;
+    }
+    return EncodingConversion::FromWide(wxMBConvUTF16LE(), L"\uFEFF[Notepad4]\r\n");
+}
+
 wxString ConfigurationPath() {
     wxFileName executable(wxStandardPaths::Get().GetExecutablePath());
 #ifdef __WXMSW__
@@ -80,16 +93,10 @@ wxString ConfigurationPath() {
     const wxString path = wxFileName(directory, "Notepad4.ini").GetFullPath();
     const IniDirectoryUpdate update(path);
     if (!update) return path;
-    if (!wxFileExists(path)) {
-        const wxString source = wxFileName(executable.GetPath(), "Notepad4.ini-default").GetFullPath();
-        if (wxFileExists(source)) wxCopyFile(source, path, false);
-    }
     // Keep FindIniFile's short-file rule, but publish the complete header
     // without truncating a hard link or overwriting a concurrent edit.
     if (const auto version = DocumentFiles::ReadVersion(path); version && version->size < sizeof(char16_t)) {
-        const auto initial =
-            version->exists ? L"\uFEFF[Notepad4]\r\n" : L"\uFEFF[Notepad4]\r\n[wxnotepad]\r\nColorMode=0\r\n";
-        if (const auto bytes = EncodingConversion::FromWide(wxMBConvUTF16LE(), initial)) {
+        if (const auto bytes = InitialConfiguration(executable.GetPath(), version->exists)) {
             using enum DocumentFiles::SaveDisposition;
             DocumentFiles::SaveTransaction().Commit(path, *bytes, version->exists ? Replace : CreateNew, version);
         }
