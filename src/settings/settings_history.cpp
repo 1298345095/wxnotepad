@@ -160,10 +160,19 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
             if (prior == previous.rend() || section.IsRemoved(*changed)) break;
             ++prior;
         }
-        // Keep MergeSave order when everything fits. Otherwise replay only
-        // local changes so shared old entries cannot evict a peer's new ones.
-        const auto additions = std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
-        const auto start = std::ssize(merged) + additions > capacity ? changed : local.rbegin();
+        // Replaying an unchanged file list would look up and rotate every
+        // entry. If the saved list is already the untouched tail, only the
+        // new prefix needs to move to the front.
+        const bool tailInPlace =
+            section.IsFileHistory() && std::equal(changed.base(), local.end(), merged.begin(), merged.end(), equal);
+        auto start = changed;
+        if (!tailInPlace) {
+            // Keep MergeSave order when everything fits. Otherwise replay only
+            // local changes so shared old entries cannot evict a peer's new ones.
+            const auto additions =
+                std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
+            if (std::ssize(merged) + additions <= capacity) start = local.rbegin();
+        }
         for (auto item = start; item != local.rend(); ++item) {
             if (item < changed && !stored(*item)) continue;
             if (section.IsFileHistory()) {
