@@ -90,8 +90,10 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
-    template <typename Action> void RunSelectionEdit(Action&& edit) {
-        RunNativeOperation([&] { RunSelectionEdit(sel, std::forward<Action>(edit)); });
+    template <typename Action> bool RunSelectionEdit(Action&& edit) {
+        bool completed = false;
+        RunNativeOperation([&] { completed = RunSelectionEdit(sel, std::forward<Action>(edit)); });
+        return completed;
     }
     template <typename Action> bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit) {
         const auto revision = window_.DocumentRevision();

@@ -1972,7 +1972,9 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
     if (text.status == EditorClipboard::StartupReadStatus::NoText) return StartupClipboardResult::Skipped;
     if (text.status != EditorClipboard::StartupReadStatus::Ready) return StartupClipboardResult::Failed;
     const auto placement = pasteBoard ? PastePlacement::PasteBoard : PastePlacement::AppendWithNewlines;
-    if (!RunNativeOperation([&] { PasteText(text.value, std::nullopt, placement); }))
+    // DocumentEnd moves the caret before the first separator is written.
+    // Preserve the live selection after any delayed clipboard rendering.
+    if (!RunSelectionEdit([&] { PasteText(text.value, std::nullopt, placement); }))
         return StartupClipboardResult::EditFailed;
     return StartupClipboardResult::Imported;
 }
