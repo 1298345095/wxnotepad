@@ -83,20 +83,23 @@ public:
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
     template <typename Action> void RunSelectionEdit(Action&& edit) {
-        RunNativeOperation([&] {
-            // Old offsets are safe only if no edit ran.
-            auto original = sel;
-            const auto revision = window_.DocumentRevision();
-            errorStatus = Scintilla::Status::Ok;
-            RunNativeOperation(std::forward<Action>(edit));
-            if (errorStatus == Scintilla::Status::Ok || window_.DocumentRevision() != revision) return;
+        RunNativeOperation([&] { RunSelectionEdit(sel, std::forward<Action>(edit)); });
+    }
+    template <typename Action> bool RunSelectionEdit(Scintilla::Internal::Selection original, Action&& edit) {
+        const auto revision = window_.DocumentRevision();
+        errorStatus = Scintilla::Status::Ok;
+        RunNativeOperation(std::forward<Action>(edit));
+        if (errorStatus == Scintilla::Status::Ok) return true;
+        // Old offsets are safe only if no edit ran.
+        if (window_.DocumentRevision() == revision) {
             InvalidateWholeSelection();
             sel = std::move(original);
             ContainerNeedsUpdate(Scintilla::Update::Selection);
             InvalidateWholeSelection();
             SetLastXChosen();
             EnsureCaretVisible();
-        });
+        }
+        return false;
     }
     bool DeleteAtCarets(Scintilla::Message message);
     void SwapSelection(const std::string& text, intptr_t replacementLength);

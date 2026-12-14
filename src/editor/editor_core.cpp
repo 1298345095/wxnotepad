@@ -1663,10 +1663,17 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
         const auto start = rows->Start().Position();
         const auto end = LineDeletionEnd(window_, start, rows->End().Position());
         if (end != rows->End().Position()) {
-            const CommandUndoGroup group(*this);
-            ScintillaBase::WndProc(Message::SetSel, end, start);
-            ClearSelection();
-            RepairJoinedCharacters(window_);
+            const auto clear = [&] {
+                const CommandUndoGroup group(*this);
+                ScintillaBase::WndProc(Message::SetSel, end, start);
+                ClearSelection();
+                RepairJoinedCharacters(window_);
+            };
+            // CutLines already saved the selection before expanding the rows.
+            if (expandedRows)
+                clear();
+            else
+                RunSelectionEdit(clear);
             return;
         }
     }
