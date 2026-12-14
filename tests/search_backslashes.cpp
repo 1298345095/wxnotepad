@@ -10,6 +10,7 @@
 #include <wx/textctrl.h>
 #include <array>
 #include <cstdio>
+#include <format>
 #include <print>
 #include <filesystem>
 #include <fstream>
@@ -161,6 +162,38 @@ void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
 void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, DocumentSession& document,
                                 const std::filesystem::path& path) {
     using enum Message;
+    // E4 B8 90 looks like U+4E10, but 90 starts the second GBK pair.
+    // Its trail 89 can in turn look like the lead of a pair with the suffix.
+    const std::string prefix = "\xe4\xb8\x90\x89";
+    for (const bool matchCase : {false, true}) {
+        for (const auto& [suffix, remaining] :
+             std::array{std::pair{"a", ""}, std::pair{"中", ""}, std::pair{"K", ""}, std::pair{"\xe4\xb8", "\x90\x89"},
+                        std::pair{"\xf0\x9f", "\x90\x89"}}) {
+            const std::string needle = prefix + suffix;
+            const auto end = static_cast<intptr_t>(needle.size());
+            const std::string tail = remaining;
+            const std::string original = needle + tail;
+            const NativeByteRanges ranges{{0, static_cast<intptr_t>(tail.empty() ? prefix.size() : original.size())}};
+            EditorCoreObservation::SetNativeText(editor, original, ranges);
+            editor.Send(EmptyUndoBuffer);
+            std::string query;
+            for (const unsigned char byte : needle)
+                query += std::format("\\x{:02X}", byte);
+            search.Configure(
+                {wxString::FromUTF8(query), "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+            for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+                editor.Send(GotoPos, direction == SearchDirection::Forward ? 0 : end);
+                const auto found = search.Find(direction);
+                Require(found.status == FindStatus::Found && found.start == 0 && found.end == end,
+                        "an apparent UTF-8 prefix cannot shift the final native pair or consume a Unicode suffix");
+            }
+            Require(search.FindAll().count == 1 && search.ReplaceAll().count == 1 && Text(editor) == "X" + tail,
+                    "Find All and Replace All agree on the complete mixed literal");
+            editor.Send(Undo);
+            Require(Text(editor) == original && *editor.RawNativeBytes() == ranges && !editor.Send(CanUndo),
+                    "Undo recovers both native pairs and the original suffix");
+        }
+    }
     for (const bool single : {true, false}) {
         const std::string separated = "\x81X\x81";
         const NativeByteRanges isolated{{0, 1}, {2, 3}};
