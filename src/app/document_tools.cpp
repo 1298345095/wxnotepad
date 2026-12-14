@@ -122,7 +122,9 @@ private:
         for (bool found = directory.GetFirst(&name, {}, ProgramEntries); found; found = directory.GetNext(&name)) {
 #ifndef __WXMSW__
             const wxFileName file(directory_, name);
-            if (file.GetExt() != "desktop" && access(file.GetFullPath().utf8_str(), X_OK) != 0) continue;
+            const auto path = file.GetFullPath();
+            // Directory enumeration also returns pipes and dangling symlinks.
+            if (!wxFileExists(path) || (file.GetExt() != "desktop" && access(path.utf8_str(), X_OK) != 0)) continue;
             const auto extension = file.GetExt().Lower();
             if (extension == "exe" || extension == "lnk" || extension == "bat" || extension == "cmd") continue;
 #endif
@@ -169,7 +171,8 @@ bool LaunchProgram(wxWindow* parent, const wxString& program, const wxString& do
 #else
     (void)parent;
     if (wxFileName(program).GetExt() == "desktop") {
-        GDesktopAppInfo* application = g_desktop_app_info_new_from_filename(program.utf8_str());
+        // The directory may have changed since the chooser was populated.
+        auto* application = wxFileExists(program) ? g_desktop_app_info_new_from_filename(program.utf8_str()) : nullptr;
         if (!application) {
             // TRANSLATORS: Linux IDM_FILE_OPENWITH error loading a native .desktop program entry; no parameters.
             error = _("Could not load the desktop application entry.");
