@@ -41,6 +41,7 @@ public:
     bool CanPasteText(bool clipboardHasText) const noexcept;
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
+    bool IsNativeTrailByte(intptr_t position);
     bool IsNativeWordRange(intptr_t start, std::optional<intptr_t> end);
     std::string SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format);
     std::string NativeSelectedBytes(bool binary, std::optional<unsigned> codePage);
@@ -152,6 +153,13 @@ private:
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
+    struct PairChain {
+        uint64_t revision;
+        int page;
+        intptr_t rangeStart;
+        intptr_t first;
+        intptr_t last;
+    } pairChain_{};
     enum class LineBreakInsertion { None, NewLine, DuplicateLine };
     LineBreakInsertion lineBreakInsertion_ = LineBreakInsertion::None;
     std::optional<EditTarget> dragSource_;

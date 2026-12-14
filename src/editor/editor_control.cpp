@@ -670,25 +670,34 @@ NativeByteSnapshot EditorControl::RawNativeBytes() const {
 }
 
 bool EditorControl::IsNativeTrailByte(intptr_t position) {
+    return core_->IsNativeTrailByte(position);
+}
+
+bool EditorControl::Core::IsNativeTrailByte(intptr_t position) {
     const auto raw = RawNativeBytes();
     const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
-    const auto* doc = core_->pdoc;
-    if (range == raw->end() || range->start >= position || doc->UCharAt(position - 1) < 0x80) return false;
+    if (range == raw->end() || range->start >= position || pdoc->UCharAt(position - 1) < 0x80) return false;
     // Retained byte ranges without a known page can still contain a native pair.
-    if (!nativeBufferCodePage_) return true;
-    const int page = static_cast<int>(*nativeBufferCodePage_);
+    if (!window_.nativeBufferCodePage_) return true;
+    const int page = static_cast<int>(*window_.nativeBufferCodePage_);
     if (!core::IsDBCSCodePage(page)) return false;
 
-    // After a deletion a marked delimiter may follow a complete pair.
-    // An ASCII byte cannot lead a DBCS pair. Restart just after the last
-    // one so checking successive punctuation in a long run stays linear.
-    auto i = position;
-    while (i > range->start && doc->UCharAt(i - 1) >= 0x80)
-        --i;
-    while (i < position) {
-        i += core::DBCSIsLeadByte(page, doc->UCharAt(i)) && core::DBCSIsTrailByte(page, doc->UCharAt(i + 1)) ? 2 : 1;
+    // Adjacent bytes may each be both a lead and a trail. Find the first
+    // possible pair, then alternate. Reuse that chain in either direction.
+    const auto revision = window_.DocumentRevision();
+    auto first = position;
+    while (first > range->start) {
+        if (pairChain_.revision == revision && pairChain_.page == page && pairChain_.rangeStart == range->start &&
+            first >= pairChain_.first && first <= pairChain_.last) {
+            pairChain_.last = std::max(pairChain_.last, position);
+            return (position - pairChain_.first) % 2 != 0;
+        }
+        if (!core::DBCSIsLeadByte(page, pdoc->UCharAt(first - 1)) || !core::DBCSIsTrailByte(page, pdoc->UCharAt(first)))
+            break;
+        --first;
     }
-    return i > position;
+    pairChain_ = {revision, page, range->start, first, position};
+    return (position - first) % 2 != 0;
 }
 
 std::string EditorControl::SelectedBytes(std::optional<unsigned> nativeCodePage, SelectionFormat format) {

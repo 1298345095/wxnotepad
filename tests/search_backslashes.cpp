@@ -211,6 +211,30 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     Require(search.FindAll().count == 1, "Word Start accepts only the first punctuation character in a run");
     search.Configure({" ", "", {.wordStart = true}, false});
     Require(!search.FindAll().count, "a change to whitespace is not a word start");
+
+    constexpr intptr_t byteCount = 8000;
+    const std::string pairs(byteCount, '\x81');
+    EditorCoreObservation::SetNativeText(editor, pairs, {{0, byteCount}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 0, 0);
+    search.Configure({R"(\x81\x81)", "", {.matchCase = true, .wholeWord = true, .transformBackslashes = true}, false});
+    Require(search.Find(SearchDirection::Forward).status == FindStatus::NotFound,
+            "one pair inside a continuous GBK word is not a whole word");
+    for (intptr_t pos = byteCount; pos; pos -= 2)
+        Require(editor.Send(PositionBefore, pos) == pos - 2, "walk over complete GBK pairs in reverse");
+
+    // Change the pairing without changing the length or the marked range.
+    editor.Send(SetTargetStart, 0);
+    editor.Send(SetTargetEnd, 1);
+    EditorCoreObservation::ReplaceNativeTarget(editor, "\xff", {{0, 1}});
+    Require(!editor.IsNativeTrailByte(byteCount - 1) && editor.IsNativeTrailByte(byteCount - 2),
+            "invalid first lead shifts the remaining native boundaries");
+    editor.Send(Undo);
+    Require(Text(editor) == pairs && editor.IsNativeTrailByte(byteCount - 1) && !editor.IsNativeTrailByte(2),
+            "Undo restores native pairing across the entire word");
+    editor.Send(Redo);
+    Require(!editor.IsNativeTrailByte(byteCount - 1) && editor.IsNativeTrailByte(2),
+            "Redo invalidates both forward and backward boundary checks");
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
