@@ -414,6 +414,27 @@ void EmptyColumnCorners(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
     for (const bool reverse : {false, true}) {
+        for (const auto options : {unsigned(SortOption::Column), unsigned(SortOption::RemoveUnique)}) {
+            TestEditor::ResetStream(editor, "p\nb\n\nTAIL", 0, 0, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 3);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 4);
+            const auto space =
+                reverse ? GetRectangularSelectionAnchorVirtualSpace : GetRectangularSelectionCaretVirtualSpace;
+            if (options == SortOption::RemoveUnique)
+                editor->Send(
+                    reverse ? SetRectangularSelectionAnchorVirtualSpace : SetRectangularSelectionCaretVirtualSpace, 2);
+            editor->Send(SetReadOnly, 1);
+            editor->SortLines(options);
+            editor->Send(SetReadOnly, 0);
+            Require(TestEditor::Text(editor) == "p\nb\n\nTAIL" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 4 : 3) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 3 : 4) &&
+                        editor->Send(space) == (options == SortOption::RemoveUnique ? 2 : 0),
+                    "rejected sort retains the empty LF row even in CRLF output mode");
+        }
+    }
+    for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "p\nb\na", 0, 0, Scintilla::EndOfLine::CrLf);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
         editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
