@@ -107,23 +107,23 @@ Sci::Position EditorControl::Core::PositionFromLineX(Sci::Line line, int x) {
     return IsNativeTrailByte(pos) ? pos + 1 : pos;
 }
 
-Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction) const {
+Sci::Position EditorControl::Core::CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd) const {
     // Adjacent literal bytes can resemble UTF-8. Only the native code
     // page determines boundaries inside a marked span.
     if (NativeByteRuns::Intersects(*RawNativeBytes(), position, position + 1) && !pdoc->IsCrLf(position - 1))
         return window_.IsNativeTrailByte(position) ? position + direction : position;
-    return pdoc->MovePositionOutsideChar(position, direction);
+    return pdoc->MovePositionOutsideChar(position, direction, checkLineEnd);
 }
 
-void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range) const {
+void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool checkLineEnd) const {
     const auto start = range.Start().Position();
     const auto end = range.End().Position();
-    const auto last = CharacterBoundary(end, 1);
+    const auto last = CharacterBoundary(end, 1, checkLineEnd);
     if (start == end) {
         if (last != end) range = core::SelectionRange(last);
         return;
     }
-    const auto first = CharacterBoundary(start, -1);
+    const auto first = CharacterBoundary(start, -1, checkLineEnd);
     if (first != start) range.StartSet(core::SelectionPosition(first));
     if (last != end) range.EndSet(core::SelectionPosition(last));
 }
@@ -176,7 +176,9 @@ bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
         if (!range.Length() && !(inserting && range.Empty())) continue;
-        AlignCharacterRange(range);
+        // Text mappings preserve the original selection of an individual
+        // CR or LF, including a secondary range containing only the LF.
+        AlignCharacterRange(range, edit != StreamEdit::MapText);
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
         if (RangeContainsProtected(range)) return false;

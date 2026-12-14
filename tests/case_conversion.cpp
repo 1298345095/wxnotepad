@@ -25,6 +25,26 @@ void Mapping(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "STRASSE FFI Ϊ́", "pinned Unicode mapping expands sharp s, ligature and Greek");
     TestEditor::RequireSelection(editor, 0, 18, "expansion preserves full selection");
 }
+void PartialCharacterMappings(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
+        const auto before = command == LowerCase ? "aÉb" : "aéb";
+        const auto after = command == LowerCase ? "aéb" : command == UpperCase ? "aÉb" : "a\\xE9b";
+        for (const int edge : {1, 3}) {
+            TestEditor::ResetStream(editor, before, 2, edge);
+            editor->Send(command, command == CustomCaseMapping ? CustomCaseCommand::CharacterToHex : 0);
+            Require(TestEditor::Text(editor) == after, "mapping a partial UTF-8 selection converts the entire letter");
+            const auto end = command == CustomCaseMapping ? 5 : 3;
+            TestEditor::RequireSelection(editor, edge == 1 ? end : 1, edge == 1 ? 1 : end,
+                                         "mapping preserves the direction of the full result");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                    "Undo restores the original UTF-8 letter");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo maps only the selected character");
+        }
+    }
+}
 void Menus(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const int upper = frame->GetMenuBar()->FindMenuItem("Edit", "Upper Case");
@@ -286,6 +306,7 @@ public:
             try {
                 Require(presented, "private compositor must present the owned editor before native scenarios");
                 Mapping(frame);
+                PartialCharacterMappings(frame->Editor());
                 Menus(frame);
                 Shortcuts(frame);
                 History(frame);
