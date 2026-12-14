@@ -218,6 +218,9 @@ private:
 };
 
 void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
+    // Case mapping replaces each range directly, bypassing ClearSelection.
+    // Check all original rows before changing even the first one.
+    if (mode == StreamEdit::MapText && vs.ProtectionActive() && SelectionContainsProtected()) return;
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(mode, adjusted)) return;
     // Widening, merging and FilterSelections can all change the byte
@@ -2611,6 +2614,7 @@ std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMap
 bool EditorControl::Core::TransliterateSelections(int command) {
     // ELS must finish every range before the original core opens its UndoGroup:
     // a failed later service call must retain text, save point and pending Redo.
+    if (vs.ProtectionActive() && SelectionContainsProtected()) return true;
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return true;
     const bool preserveNative = !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();

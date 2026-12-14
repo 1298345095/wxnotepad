@@ -9,6 +9,7 @@
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
 #include "transliteration_test_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <array>
 #include <cstring>
@@ -169,6 +170,20 @@ void PartialTransliteration(EditorControl* editor) {
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "xMy" && editor->Send(GetSelections) == 1,
             "Redo restores the single transliterated result");
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    TestEditor::ResetStream(editor, "xМy", 3, 1);
+    editor->Send(StartStyling, 2);
+    editor->Send(SetStyling, 1, locked);
+    Require(editor->Send(CustomCaseMapping, CustomCaseCommand::CyrillicLatin) && TestEditor::Text(editor) == "xМy" &&
+                !editor->Send(CanUndo),
+            "protected Cyrillic text skips ELS without reporting a service failure");
+    TestEditor::RequireSelection(editor, 3, 1, "protected ELS input keeps the original selection");
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
 }
 void NativeTransliteration(EditorFrame* frame) {
     EditorControl editor(frame);
