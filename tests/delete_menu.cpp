@@ -827,6 +827,22 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         TestEditor::RequireSelection(editor, from, reverse ? target : target + 2,
                                      "page extension includes both bytes of the GBK character");
     }
+    const auto pair = page + middle;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(padding + projected + padding, {{pair, pair + 2}});
+    for (const bool up : {false, true}) {
+        const auto from = page + (up ? bottom : 0) + column;
+        const auto top = up ? 1 : page + 1;
+        for (const auto command : {up ? LineScrollUp : LineScrollDown, MoveCaretInsideView}) {
+            editor->Send(SetSel, from, from);
+            editor->Send(ChooseCaretX);
+            editor->Send(SetFirstVisibleLine, command == MoveCaretInsideView ? top : up ? 2 : page);
+            editor->Send(command);
+            TestEditor::RequireSelection(editor, pair + 2, pair + 2, "scrolling keeps the caret outside a GBK pair");
+            if (command != MoveCaretInsideView)
+                Require(editor->Send(GetFirstVisibleLine) == top, "caret repair preserves one-line scrolling");
+        }
+    }
     editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "close native word fixture");
 }

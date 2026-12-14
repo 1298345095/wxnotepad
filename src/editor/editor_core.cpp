@@ -431,6 +431,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         const auto* previousDocument = pdoc;
         const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+        if (message == Message::MoveCaretInsideView) AlignNativeStreamRanges(true);
         if (pdoc != previousDocument) {
             // Attaching an existing document emits no text or line changes.
             nativeBytes_.Reset();
@@ -1133,23 +1134,10 @@ int EditorControl::Core::KeyCommand(Message message) {
     const bool vertical = (message >= Message::LineDown && message <= Message::LineUpExtend) ||
                           (message >= Message::PageUp && message <= Message::PageDownExtend) ||
                           (message >= Message::StutteredPageUp && message <= Message::StutteredPageDownExtend);
-    if (vertical && sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeWordBoundaries()) {
-        const auto previous = sel.RangeMain().caret;
-        bool changed = false;
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            auto range = sel.Range(i);
-            AlignNativeRange(range);
-            if (range == sel.Range(i)) continue;
-            if (!changed) InvalidateWholeSelection();
-            sel.Range(i) = range;
-            changed = true;
-        }
-        if (changed) {
-            sel.RemoveDuplicates();
-            MovedCaret(sel.RangeMain().caret, previous, true, caretPolicies);
-            InvalidateWholeSelection();
-        }
-    }
+    if (vertical) AlignNativeStreamRanges(true);
+    // LineScroll calls MoveCaretInsideView(false). Preserve the requested
+    // viewport even when the caret now sits at its top or bottom edge.
+    if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignNativeStreamRanges(false);
     if (deleting) RepairJoinedLineEndings(window_, lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy
