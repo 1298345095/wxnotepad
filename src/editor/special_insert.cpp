@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
-#include "editor/character_boundary.h"
+#include "editor/editor_core.h"
+#include <algorithm>
 #include <utility>
 #include "syntax/syntax_catalog.h"
 #include "ScintillaTypes.h"
@@ -46,6 +47,27 @@ void EditorControl::InsertEncodingIdentifier(std::string_view name, const Syntax
     Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));
 }
 
+bool EditorControl::Core::HeaderFollowedByLF() {
+    // ReplaceSel at the document start clears a whole selected line through
+    // its EOL, or all contiguous ranges retained by ClearSelection.
+    const bool mainOnly = !additionalSelectionTyping && !sel.IsRectangular();
+    if (const auto lines = ClipboardLineRange(mainOnly)) return pdoc->CharAt(lines->End().Position()) == '\n';
+    const bool stream = sel.selType == Scintilla::Internal::Selection::SelTypes::stream;
+    if (sel.Count() == 1 || mainOnly) {
+        const auto end = sel.RangeMain().End().Position();
+        return pdoc->CharAt(stream ? CharacterBoundary(end, 1) : end) == '\n';
+    }
+    Sci::Position end = 0;
+    for (const auto* selected : sel.SortedRanges()) {
+        if (!selected->Length()) continue;
+        auto range = *selected;
+        if (stream) AlignCharacterRange(range);
+        if (range.Start().Position() > end) break;
+        end = std::max(end, range.End().Position());
+    }
+    return pdoc->CharAt(end) == '\n';
+}
+
 void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
     using Scintilla::Message;
     std::string text = syntax.scriptInterpreter && syntax.scriptInterpreter[0] == '/' ? "#!" : "#!/usr/bin/env ";
@@ -55,14 +77,9 @@ void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
             const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
             // Keep the generated header on its own line even if a leading
             // LF survives the replacement of a backward selection.
-            auto end = Send(Message::GetSelectionEnd);
-            if (mode == Scintilla::EndOfLine::Cr &&
-                Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream))
-                end = SnapToCharacterBoundary(*this, end, BoundaryDirection::Forward);
-            const bool followedByLF = Send(Message::GetCharAt, end) == '\n';
-            text += mode == Scintilla::EndOfLine::Cr && !followedByLF ? "\r"
-                    : mode == Scintilla::EndOfLine::Lf                ? "\n"
-                                                                      : "\r\n";
+            text += mode == Scintilla::EndOfLine::Cr && !core_->HeaderFollowedByLF() ? "\r"
+                    : mode == Scintilla::EndOfLine::Lf                               ? "\n"
+                                                                                     : "\r\n";
         }
     }
     Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(text.c_str()));

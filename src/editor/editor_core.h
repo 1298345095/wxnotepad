@@ -56,6 +56,7 @@ public:
     };
     enum class ConversionInput { Text, Binary, PreserveNative, ScanAscii };
     ConversionSelection ReadConversionSelection(ConversionInput input, std::optional<unsigned> page = {});
+    bool HeaderFollowedByLF();
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
