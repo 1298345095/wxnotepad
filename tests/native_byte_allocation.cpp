@@ -1047,6 +1047,17 @@ void CheckNativeEncodingBlocks() {
             decoded = NativeDefaultEncodingBuffer(encoded, raw, 54936);
         }
         Require(decoded == text && raw.empty(), "native decoding needs no full-document UTF-16 buffer");
+        std::optional<std::string> roundTrip;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            roundTrip = NativeDefaultEncodingRoundTrip(text, 54936);
+        }
+        Require(roundTrip == text, "switching to ANSI needs no full-document UTF-16 buffer");
+        const std::string truncated = "\xf0\x9f\x98";
+        const auto substitution = NativeDefaultEncodingRoundTrip(truncated, 1252);
+        Require(substitution && NativeDefaultEncodingRoundTrip(prefix + truncated + suffix, 1252) ==
+                                    prefix + *substitution + suffix,
+                "a truncated UTF-8 sequence gets the same ANSI substitution across a block boundary");
     }
 }
 
