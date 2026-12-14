@@ -2,10 +2,13 @@
 #include "settings/ini_update.h"
 #include "settings/ini_text.h"
 #include "document/encoding/wx_conversion.h"
+#include "editor/ascii_character.h"
 #include <wx/convauto.h>
 #include <wx/ffile.h>
 #include <wx/filefn.h>
+#include <wx/wxcrt.h>
 #include <algorithm>
+#include <compare>
 #include <cstdlib>
 #include <limits>
 #include <ranges>
@@ -15,6 +18,17 @@
 #include <utility>
 
 namespace {
+// Indexed reads, linear scans and writes must agree on section names. Keep
+// ASCII settings independent of LC_CTYPE and wx case rules for other letters.
+std::strong_ordering CompareIniNames(const wxString& left, const wxString& right) {
+    const auto fold = [](wxUniChar ch) {
+        const auto value = ch.GetValue();
+        return value < 128 ? static_cast<unsigned>(Ascii::Lower(value)) : wxTolower(ch).GetValue();
+    };
+    return std::lexicographical_compare_three_way(left.begin(), left.end(), right.begin(), right.end(),
+                                                  [fold](wxUniChar a, wxUniChar b) { return fold(a) <=> fold(b); });
+}
+
 std::optional<std::wstring> DecodeIni(std::string_view bytes) {
     // wxConvAuto expects more input for a BOM alone, including an ambiguous UTF-16LE prefix.
     if (bytes.empty() || bytes == "\x{ff}\x{fe}") return std::wstring{};
@@ -62,6 +76,10 @@ bool IniDocument::Load(const wxString& defaultText) {
     return true;
 }
 
+bool IniDocument::SectionLess::operator()(const wxString& left, const wxString& right) const {
+    return CompareIniNames(left, right) < 0;
+}
+
 void IniDocument::IndexValues() {
     std::map<wxString, Fields, SectionLess> sections;
     Fields* fields = nullptr;
@@ -90,10 +108,10 @@ std::optional<wxString> IniDocument::FindValue(const wxString& key, const wxStri
     for (auto line : lines_) {
         line.Trim().Trim(false);
         if (line.StartsWith("[")) {
-            section = line.CmpNoCase("[" + sectionName + "]") == 0;
+            section = CompareIniNames(line, "[" + sectionName + "]") == 0;
         } else if (section && line.Contains('=')) {
             const auto name = line.BeforeFirst('=').Trim().Trim(false);
-            if (keyCase == KeyCase::Exact ? name == key : name.CmpNoCase(key) == 0) return line.AfterFirst('=');
+            if (keyCase == KeyCase::Exact ? name == key : CompareIniNames(name, key) == 0) return line.AfterFirst('=');
         }
     }
     return std::nullopt;
@@ -133,7 +151,7 @@ std::vector<wxString> IniDocument::ReadHistory(const wxString& sectionName, size
         wxString line = raw;
         line.Trim().Trim(false);
         if (line.StartsWith("[")) {
-            section = line.CmpNoCase("[" + sectionName + "]") == 0;
+            section = CompareIniNames(line, "[" + sectionName + "]") == 0;
         } else if (section && !line.StartsWith(";") && !line.StartsWith("#") && line.Contains('=')) {
             wxString value = raw.AfterFirst('=');
             wxString trimmed = value;
@@ -156,7 +174,7 @@ void IniDocument::ReplaceHistorySection(const wxString& sectionName, const std::
     // Compact once even when a large history precedes unrelated sections.
     std::erase_if(lines_, [&](const wxString& original) {
         const auto line = original.Strip(wxString::both);
-        if (line.StartsWith("[")) section = line.CmpNoCase(header) == 0;
+        if (line.StartsWith("[")) section = CompareIniNames(line, header) == 0;
         return section;
     });
     if (history.empty()) return;
@@ -181,7 +199,7 @@ void IniDocument::WriteString(const wxString& key, const wxString& value, const 
         wxString line = lines_[index];
         line.Trim().Trim(false);
         if (line.StartsWith("[")) {
-            settings = line.CmpNoCase("[" + sectionName + "]") == 0;
+            settings = CompareIniNames(line, "[" + sectionName + "]") == 0;
             if (settings && !foundSection) {
                 insertion = index + 1;
                 foundSection = true;

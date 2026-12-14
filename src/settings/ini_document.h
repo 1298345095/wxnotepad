@@ -51,7 +51,7 @@ public:
 private:
     friend class IniDirectoryUpdate;
     struct SectionLess {
-        bool operator()(const wxString& left, const wxString& right) const { return left.CmpNoCase(right) < 0; }
+        bool operator()(const wxString& left, const wxString& right) const;
     };
     using Fields = std::map<wxString, wxString>;
     std::optional<std::map<wxString, Fields, SectionLess>> index_;
