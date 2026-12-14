@@ -1,6 +1,7 @@
 // Adapted from Notepad4 89b8b36 Bridge.cpp: AddStyleSeparator, CodePretty and
 // EditFormatCode. Original BSD 3-Clause notice: licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/character_boundary.h"
 #include "editor/default_word_character.h"
 #include "editor/native_byte_runs.h"
@@ -865,6 +866,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         const auto styleEnd =
             syntax.lexer == SCLEX_CSS && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
         Send(Colourise, 0, styleEnd);
+        if (wholeDocument && core_->RangeContainsProtected(start, end)) return;
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));

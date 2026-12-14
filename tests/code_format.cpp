@@ -127,6 +127,26 @@ void Availability(EditorFrame* frame) {
                 "only original CodePretty-capable schemes enable the commands");
     }
 }
+void ProtectedFormatting(EditorFrame* frame) {
+    Choose(frame, SyntaxLanguage::JavaScript);
+    auto* editor = frame->Editor();
+    const std::string input = "a/* keep */+b;";
+    for (const bool whole : {true, false}) {
+        TestEditor::ResetStream(editor, input.c_str(), whole ? 0 : input.size(), 0);
+        editor->Send(Colourise, 0, input.size());
+        const auto comment = editor->Send(GetStyleIndexAt, 4);
+        Require(comment != editor->Send(GetStyleIndexAt, 0), "the comment has its own style");
+        editor->Send(StyleSetChangeable, comment, 0);
+        editor->Send(TextHeight);
+        NativeSearch::Command(frame, Command(frame, false));
+        Require(TestEditor::Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "compression preserves protected comments in a selection or the whole document");
+        editor->Send(StyleSetChangeable, comment, 1);
+        editor->Send(TextHeight);
+        NativeSearch::Command(frame, Command(frame, false));
+        Require(TestEditor::Text(editor) == "a+b;", "the same comment can be compressed after unlocking");
+    }
+}
 void PartialCharacters(EditorFrame* frame) {
     Choose(frame, SyntaxLanguage::JavaScript);
     auto* editor = frame->Editor();
@@ -358,6 +378,7 @@ public:
             try {
                 Require(presented, "private compositor presents the owned application");
                 PartialCharacters(frame);
+                ProtectedFormatting(frame);
                 PartialComments(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);

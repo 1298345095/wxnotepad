@@ -771,6 +771,27 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(SetLexer, SCLEX_CONTAINER);
     editor->Send(StyleSetChangeable, protectedStyle, 0);
     editor->Send(TextHeight);
+    bool retained = true;
+    const auto conversion = [&](const char* name, const std::string& value, const auto& invoke) {
+        Reset(editor, value.c_str(), 0);
+        editor->Send(SetSel, value.size(), 0);
+        editor->Send(SetSavePoint);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 1, protectedStyle);
+        Require(editor->Send(GetStyleIndexAt, 1) == protectedStyle, "protect one input byte");
+        invoke();
+        if (Text(editor) != value || editor->Send(CanUndo) || editor->Send(GetModify) ||
+            editor->Send(GetAnchor) != static_cast<intptr_t>(value.size()) || editor->Send(GetCurrentPos)) {
+            std::println(stderr, "{} replaced protected input", name);
+            retained = false;
+        }
+    };
+    conversion("Base64", "abc", [&] { editor->ConvertBase64(Base64Conversion::Encode); });
+    conversion("URL", "a b", [&] { editor->ConvertUrl(UrlConversion::Encode); });
+    conversion("radix", "123", [&] { editor->ConvertNumberRadix(16); });
+    conversion("increment", "19", [&] { editor->ModifyNumber(true); });
+    conversion("tabs", "a\tb", [&] { editor->TabsToSpaces(); });
+    Require(retained, "range replacements preserve protected input and reversed selections");
     const auto tabIndents = editor->Send(GetTabIndents);
     editor->Send(SetTabIndents, 1);
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {

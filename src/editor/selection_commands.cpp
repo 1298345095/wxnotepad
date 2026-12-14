@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/editor_core.h"
 #include "editor/fold_levels.h"
 #include "editor/character_boundary.h"
 #include "editor/target_edit.h"
@@ -102,6 +103,9 @@ void FixSelectionBoundaries(EditorControl& editor) {
 void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::string_view replacement,
                                           NativeByteRanges ranges) {
     using enum Scintilla::Message;
+    // ReplaceTarget bypasses selection protection. Check the actual
+    // span, which may extend to the line start or a character boundary.
+    if (core_->RangeContainsProtected(start, end)) return;
     const bool backwards = Send(GetAnchor) > Send(GetCurrentPos);
     // ReplaceTarget normally records Redo at start. If that byte would be
     // inside a new character, record the corrected selection with the replacement.

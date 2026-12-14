@@ -40,6 +40,7 @@ public:
     uint64_t SelectionByteCount() const noexcept;
     intptr_t SelectionCharacterCount();
     bool CanPasteText(bool clipboardHasText) const noexcept;
+    using Scintilla::Internal::Editor::RangeContainsProtected;
     void SetInitialNativeBytes(NativeByteSnapshot ranges) { nativeBytes_.Reset(std::move(ranges)); }
     NativeByteSnapshot RawNativeBytes() const { return nativeBytes_.Snapshot(); }
     bool IsNativeTrailByte(intptr_t position);
