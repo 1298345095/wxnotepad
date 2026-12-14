@@ -186,6 +186,28 @@ size_t RegexEscapeEnd(std::string_view query, size_t start) {
     return start + 1;
 }
 
+// Boost regex_traits_defaults.hpp::is_separator also recognizes form
+// feed, NEL, line separator and paragraph separator in a Scintilla line.
+size_t FirstRegexLineEnd(std::string_view text) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        const auto rest = text.substr(i);
+        switch (text[i]) {
+        case '\r':
+            return i + (rest.starts_with("\r\n") ? 2 : 1);
+        case '\n':
+        case '\f':
+            return i + 1;
+        case '\xc2':
+            if (rest.starts_with("\u0085")) return i + 2;
+            break;
+        case '\xe2':
+            if (rest.starts_with("\u2028") || rest.starts_with("\u2029")) return i + 3;
+            break;
+        }
+    }
+    return text.size();
+}
+
 // A replacement may join the next original line to the current one.
 // Boost's \G also accepts the target start. Keep ^ for later lines and
 // preserve capture numbers with a noncapturing group.
@@ -198,8 +220,7 @@ std::string JoinedLinePattern(std::string_view query) {
     for (size_t i = 0; i < query.size(); ++i) {
         const char ch = query[i];
         if (active.extended && ch == '#') {
-            i = query.find_first_of("\r\n", i + 1);
-            if (i == std::string_view::npos) break;
+            i += FirstRegexLineEnd(query.substr(i)) - 1;
             continue;
         }
         // Even a non-leading anchor can match the target start when the
@@ -235,14 +256,26 @@ std::string JoinedLinePattern(std::string_view query) {
     return pattern;
 }
 
-bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine) {
+bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine,
+                        bool boostAnchors) {
     using enum Scintilla::Message;
     if (cursor.position == cursor.limit) return false;
     if (advanceByLine) {
-        if (const auto line = editor.Send(LineFromPosition, cursor.position);
-            editor.Send(PositionFromLine, line) == cursor.position)
-            cursor.position = editor.Send(PositionFromLine, line + 1);
-        return cursor.position != cursor.limit;
+        const auto line = editor.Send(LineFromPosition, cursor.position);
+        if (editor.Send(PositionFromLine, line) == cursor.position) {
+            auto next = editor.Send(PositionFromLine, line + 1);
+            if (boostAnchors && next > cursor.position) {
+                const auto length = next - cursor.position;
+                const auto* bytes =
+                    reinterpret_cast<const char*>(editor.Send(GetRangePointer, cursor.position, length));
+                next = cursor.position + FirstRegexLineEnd({bytes, static_cast<size_t>(length)});
+            }
+            cursor.position = next;
+            return cursor.position != cursor.limit;
+        }
+        // An inserted Boost separator can create a new ^ at this exact
+        // target without creating a Scintilla line. Always make progress.
+        if (!boostAnchors) return true;
     }
     if (match.start == match.end) {
         cursor.position = editor.Send(PositionAfter, cursor.position);
@@ -735,7 +768,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =
                 regexStartOfLine && !consumedLineEnd && (matchLength ? !boostAnchors : !mayHaveAlternatives);
-            if (!AdvanceReplacement(editor_, cursor, match, advanceByLine)) break;
+            if (!AdvanceReplacement(editor_, cursor, match, advanceByLine, boostAnchors)) break;
         }
         changed = undo.Started();
         if (inSelection && count && repair == SelectionRepair::PreserveDirection)

@@ -101,6 +101,13 @@ public:
                 };
                 example("a", "a*", "_", "_", "1 replacement");
                 std::puts("PASS: original replacement stops when consuming match reaches EOF");
+                example("xy", "^", "\f", "\fxy", "1 replacement");
+                example("xy", "^", "\u2028", "\u2028xy", "1 replacement");
+                example("x\fy\nz", "^", "\\n", "\nx\f\ny\n\nz", "3 replacements");
+                example("x\u2028y\nz", "^", "\\n", "\nx\u2028\ny\n\nz", "3 replacements");
+                example("x\u0085y\u2029z", "^", "\\n", "\nx\u0085\ny\u2029\nz", "3 replacements");
+                example("x\ny\nx\nend", "(?x) ^x\\n # skip (? |^ \f | ^y\\n", "Y", "YYYend", "3 replacements");
+                std::puts("PASS: empty line anchors progress across Boost separators");
                 example("a", "a|$", "_", "_", "1 replacement");
                 example("ab", "a|(?=b)", "_", "__b", "2 replacements");
                 example("中文ab", "a*", "_", "_中_文__b_", "5 replacements");
