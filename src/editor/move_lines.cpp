@@ -199,7 +199,7 @@ void EditorControl::MoveLines(bool upwards) {
     if (upwards ? first == 0 : last + 1 >= Send(Message::GetLineCount)) return;
 
     const CommandUndoGroup group(*core_);
-    core_->RunLineMove([&] {
+    core_->RunSelectionEdit([&] {
         if (singleLine) {
             const auto destination = caretLine + (upwards ? -1 : 1);
             const auto start = Send(Message::PositionFromLine, caretLine);

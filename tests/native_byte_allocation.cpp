@@ -364,6 +364,46 @@ void CheckRejectedLineCopies(EditorControl& editor) {
     }
 }
 
+void CheckRejectedCaretDeletion(EditorControl& editor) {
+    std::string original = "keep word\n  text\n";
+    const auto raw = AppendRawRuns(original);
+    for (const bool left : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        editor.Send(SetMultipleSelection, 1);
+        editor.Send(SetAdditionalSelectionTyping, 1);
+        if (left) {
+            editor.Send(SetSel, 9, 9);
+            editor.Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+            editor.Send(SetSelectionNCaretVirtualSpace, 0, 2);
+            editor.Send(AddSelection, 12, 12);
+        } else {
+            editor.Send(SetSel, 2, 1);
+            editor.Send(AddSelection, 5, 6);
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                        !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                    "a rejected caret deletion preserves the original document and history");
+            Require(editor.Send(GetSelections) == 2 && editor.Send(GetMainSelection) == 1 &&
+                        editor.Send(GetSelectionNAnchor, 0) == (left ? 9 : 2) &&
+                        editor.Send(GetSelectionNCaret, 0) == (left ? 9 : 1) &&
+                        editor.Send(GetSelectionNCaretVirtualSpace, 0) == (left ? 2 : 0) &&
+                        editor.Send(GetAnchor) == (left ? 12 : 6) && editor.Send(GetCurrentPos) == (left ? 12 : 5),
+                    "a rejected caret deletion preserves both ranges and virtual space");
+        };
+        check();
+        RejectAllocation(&editor, raw.size() + 1, [&] {
+            if (left)
+                editor.DeleteWord(true);
+            else
+                editor.Send(DelLineRight);
+        });
+        check();
+    }
+}
+
 void CheckRejectedCommands(EditorControl& editor) {
     std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
     original += ",word\n{\n";
@@ -706,6 +746,7 @@ public:
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
+                CheckRejectedCaretDeletion(*frame->Editor());
                 CheckRejectedStartupEncoding(frame);
                 CheckRejectedLineEndings(frame);
                 CheckRejectedSaveCleanup(frame);

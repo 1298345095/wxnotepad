@@ -204,6 +204,11 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message) {
     // For line deletion, disjoint rows retain the core's original selection
     // and Undo behavior. Only carets on the same row can overlap here.
     if (toLineEdge ? DistinctCaretLines().size() == sel.Count() : !sel.Empty()) return false;
+    RunSelectionEdit([&] { DeleteCaretRanges(left, toLineEdge); });
+    return true;
+}
+
+void EditorControl::Core::DeleteCaretRanges(bool left, bool toLineEdge) {
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
@@ -274,7 +279,6 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message) {
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();
-    return true;
 }
 
 bool EditorControl::Core::DeleteNativeWordOrLine(Scintilla::Message message) {
