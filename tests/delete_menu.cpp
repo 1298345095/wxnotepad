@@ -578,6 +578,45 @@ void InteriorCharacterCarets(EditorControl* editor) {
         }
     }
 }
+void OvertypeOverlappingCharacter(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const std::string unit : {"中", "😀"}) {
+        const auto before = "a" + unit + "bc";
+        const auto end = static_cast<intptr_t>(1 + unit.size());
+        for (const bool caretFirst : {false, true}) {
+            for (const auto caret : {intptr_t{1}, end - 1, end}) {
+                const int start = caret == 1 ? 2 : 1;
+                TestEditor::ResetStream(editor, before.c_str(), caretFirst ? caret : start,
+                                        caretFirst ? caret : start + 1);
+                editor->Send(AddSelection, caretFirst ? start + 1 : caret, caretFirst ? start : caret);
+                Require(editor->Send(GetSelections) == 2, "a partial selection and a separate caret");
+                OvertypeX(editor);
+                const auto expected = caret == end ? "axxc" : "axbc";
+                Require(TestEditor::Text(editor) == expected,
+                        "overtype replaces the same character once and preserves an adjacent target");
+                if (caret != end) {
+                    wxKeyEvent event(wxEVT_CHAR);
+                    event.m_keyCode = event.m_uniChar = 'y';
+                    event.SetEventObject(editor);
+                    editor->GetEventHandler()->ProcessEvent(event);
+                    Require(TestEditor::Text(editor) == "axybc", "the next character is inserted once per target");
+                    editor->Send(Undo);
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "Undo restores both targets");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == expected && editor->Send(GetSelections) == (caret == end ? 2 : 1),
+                        "Redo restores one caret per complete character");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void ProtectedCharacterDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -1400,6 +1439,7 @@ private:
             WordDeletionAtCarets(frame, commands);
             VirtualForwardDeletion(frame->Editor());
             InteriorCharacterCarets(frame->Editor());
+            OvertypeOverlappingCharacter(frame->Editor());
             MixedWordSelections(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
