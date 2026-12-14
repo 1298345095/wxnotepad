@@ -498,6 +498,44 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }
 
+void CheckRejectedLineDeletion(EditorControl& editor) {
+    std::string original = "a\rB\n\nq\n";
+    const auto raw = AppendRawRuns(original);
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    bool retained = true;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        for (const bool blank : {false, true}) {
+            EditorCoreObservation::SetNativeText(editor, original, raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            const auto anchor = blank ? 4 : 3;
+            const auto caret = blank ? 4 : 2;
+            editor.Send(SetSel, anchor, caret);
+            editor.Send(SetSelectionMode, lines);
+            RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                        !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                    "failed line deletion preserves bytes, native ranges and history");
+            if (editor.Send(GetSelectionMode) != lines || editor.Send(GetAnchor) != anchor ||
+                editor.Send(GetCurrentPos) != caret) {
+                std::fprintf(stderr, "Rejected message %u changed whole-line selection (blank=%d)\n",
+                             static_cast<unsigned>(command), blank);
+                retained = false;
+                continue;
+            }
+            editor.Send(command);
+            auto expected = original;
+            expected.erase(caret, 1);
+            Require(TestEditor::Text(&editor) == expected, "retry deletes only the intended row");
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && *editor.RawNativeBytes() == raw,
+                    "one Undo restores the original rows and native byte ranges");
+        }
+    }
+    editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    Require(retained, "failed deletion keeps the original whole-line selection");
+}
+
 void CheckRejectedCommands(EditorControl& editor) {
     std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
     original += ",word\n{\n";
@@ -850,6 +888,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedMultiCaretKeys(*frame->Editor());
+                CheckRejectedLineDeletion(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
