@@ -5,6 +5,7 @@
 #include "settings/settings_store.h"
 #include "encoded_file_helpers.h"
 #include "transliteration_test_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <wx/modalhook.h>
 #include <wx/msgdlg.h>
@@ -132,6 +133,19 @@ void PartialHanja(EditorControl* editor) {
     TestEditor::RequireSelection(editor, 3, 2, "dictionary failure preserves the exact partial selection");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "x한y", "dictionary failure keeps pending Redo");
+    constexpr int locked = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, locked, 0);
+    editor->Send(TextHeight);
+    TestEditor::ResetStream(editor, "x漢y", 4, 1);
+    editor->Send(StartStyling, 2);
+    editor->Send(SetStyling, 1, locked);
+    Require(editor->ConvertHanja() && TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo),
+            "a protected Hanja cannot receive a second spelling alongside the original");
+    TestEditor::RequireSelection(editor, 4, 1, "a protected Hanja keeps its original selection");
+    editor->Send(StyleSetChangeable, locked, 1);
+    editor->Send(SetLexer, lexer);
 }
 
 void UnavailableServices(EditorFrame* frame) {
