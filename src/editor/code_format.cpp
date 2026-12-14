@@ -768,11 +768,11 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         return previousStyle > syntax.original.commentStyleMarker && style > syntax.original.commentStyleMarker &&
                CssValuesWouldMerge(previous, next);
     };
-    const auto needsSeparator = [&](int next, bool atEdge) {
+    const auto needsSeparator = [&](int next) {
         const auto previous = output.empty() ? edges.before : chPrev;
-        // Inside the range AddStyleSeparator owns the original prefix/postfix
-        // operator spacing. At a selection edge it cannot see both tokens.
-        if (atEdge && previous == next && (next == '+' || next == '-')) return true;
+        // Only called across a gap. Merging + ++ or - -- would move
+        // the increment or decrement from the right operand to the left.
+        if (previous == next && (next == '+' || next == '-')) return true;
         return KeepJavaScriptSpace(output.empty() ? edges.beforeStyle : tokenStyle, previous, next, output);
     };
     for (size_t offset = first; offset < limit; ++offset) {
@@ -802,7 +802,7 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
             emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) || needsCssSpace(ch, style) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
-                    needsSeparator(ch, output.empty()))) {
+                    needsSeparator(ch))) {
             output += ' ';
         }
         cssSpace = false;
@@ -825,10 +825,9 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         output += text.substr(limit);
     } else if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
-    } else if (edges.after >= 0 &&
-               (needsCssSpace(edges.after, edges.afterStyle) ||
-                (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
-                 needsSeparator(edges.after, true)))) {
+    } else if (edges.after >= 0 && (needsCssSpace(edges.after, edges.afterStyle) ||
+                                    (syntax.lexer == SCLEX_JAVASCRIPT &&
+                                     stylePrev <= syntax.original.commentStyleMarker && needsSeparator(edges.after)))) {
         output += ' ';
     }
     return output;
