@@ -188,6 +188,12 @@ void CheckDragOffers(EditorFrame* frame) {
         };
         check("\xc2\xa0", page == FileEncoding::Gbk ? "\u807dé" : "Â\u00a0é");
         if (page == FileEncoding::Windows1252) check("\x80", "€é");
+        if (page == FileEncoding::Gbk) {
+            editor.Send(SetSel, 2, 1);
+            Require(EditorCoreObservation::DragText(editor) == "\u807d",
+                    "a partial GBK drag offers the whole character");
+            TestEditor::RequireSelection(&editor, 2, 1, "building an offer keeps the byte selection");
+        }
     }
     std::filesystem::remove(path);
     Require(correct, "external drags decode native bytes separately from adjacent UTF-8");

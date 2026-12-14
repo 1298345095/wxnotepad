@@ -2657,20 +2657,29 @@ bool EditorControl::Core::DragSourceUnchanged() const {
     return dragSource_ && IsCurrent(*dragSource_);
 }
 
+core::SelectionRange EditorControl::Core::DragRange() const {
+    // Only one stream selection can start a drag. Resolve it without
+    // moving the live endpoints while the platform can cancel the drag.
+    auto range = sel.RangeMain();
+    if (range.Length()) AlignCharacterRange(range);
+    return range;
+}
+
 struct EditorControl::Core::DropPreparation {
     bool moving = false;
     std::string padding;
     Sci::Position previousIndent = 0;
-    bool PreparePadding(Core& editor, TextDropPosition target);
+    bool PreparePadding(Core& editor, TextDropPosition target, const core::SelectionRange& source);
     void RemovePreviousIndent(core::Document& doc, Sci::Position inserted) const;
 };
 
 // Match Editor::RealizeVirtualSpace and Document::SetLineIndentation before
 // deleting the source. A move within the same row can change its indentation.
-bool EditorControl::Core::DropPreparation::PreparePadding(Core& editor, TextDropPosition target) {
+bool EditorControl::Core::DropPreparation::PreparePadding(Core& editor, TextDropPosition target,
+                                                          const core::SelectionRange& source) {
     const auto& doc = *editor.pdoc;
-    const auto sourceStart = editor.SelectionStart().Position();
-    const auto sourceEnd = editor.SelectionEnd().Position();
+    const auto sourceStart = source.Start().Position();
+    const auto sourceEnd = source.End().Position();
     auto start = doc.LineStartPosition(target.offset);
     const bool joinsSource = moving && sourceEnd >= start && sourceEnd <= target.offset;
     if (joinsSource) start = doc.LineStartPosition(sourceStart);
@@ -2721,33 +2730,47 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
                if (internal && !DragSourceUnchanged()) return;
                DropPreparation drop;
                drop.moving = move && internal;
+               const auto source = internal ? DragRange() : sel.RangeMain();
                // ClearSelection skips protected ranges, but DropAt would
                // still insert the copy at a deletion-adjusted position.
-               if (drop.moving && SelectionContainsProtected()) return;
+               if (drop.moving && RangeContainsProtected(source)) return;
                const core::SelectionPosition position(target.offset, target.virtualSpace);
                if (target.virtualSpace > 0) {
-                   const bool copyAtEdge = !move && (position == SelectionStart() || position == SelectionEnd());
-                   if ((!internal || copyAtEdge || !sel.RangeMain().Contains(position)) &&
-                       !drop.PreparePadding(*this, target))
+                   const bool copyAtEdge = !move && (position == source.Start() || position == source.End());
+                   if ((!internal || copyAtEdge || !source.Contains(position)) &&
+                       !drop.PreparePadding(*this, target, source))
                        return;
                }
                wxON_BLOCK_EXIT_SET(pendingDrop_, pendingDrop_);
                wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
                pendingDrop_ = &drop;
-               // DropAt selects the inserted bytes. Keep both endpoints outside
-               // newly joined CRLF and native pairs before recording Redo.
-               const core::UndoGroup group(pdoc);
-               DropAt(position, text, move, false);
-               if (window_.DocumentRevision() != target.revision) {
-                   if (!drop.padding.empty()) {
-                       drop.RemovePreviousIndent(*pdoc, sel.RangeMain().anchor.Position());
-                       auto anchor = sel.RangeMain().anchor;
-                       anchor.Add(static_cast<Sci::Position>(drop.padding.size()));
-                       SetSelection(sel.RangeMain().caret, anchor);
+               const auto apply = [&] {
+                   // DropAt selects the inserted bytes. Keep both endpoints outside
+                   // newly joined CRLF and native pairs before recording Redo.
+                   const core::UndoGroup group(pdoc);
+                   DropAt(position, text, move, false);
+                   if (window_.DocumentRevision() != target.revision) {
+                       if (!drop.padding.empty()) {
+                           drop.RemovePreviousIndent(*pdoc, sel.RangeMain().anchor.Position());
+                           auto anchor = sel.RangeMain().anchor;
+                           anchor.Add(static_cast<Sci::Position>(drop.padding.size()));
+                           SetSelection(sel.RangeMain().caret, anchor);
+                       }
+                       RepairJoinedCharacters(window_);
                    }
-                   RepairJoinedCharacters(window_);
+                   accepted = true;
+               };
+               if (source == sel.RangeMain()) {
+                   apply();
+               } else {
+                   // DropAt must read, remove and adjust the target by the
+                   // same whole characters used for the external offer.
+                   RunSelectionEdit([&] {
+                       const CommandUndoGroup group(*this);
+                       SetSelection(source.caret, source.anchor);
+                       apply();
+                   });
                }
-               accepted = true;
            }) &&
            accepted;
 }
@@ -2805,7 +2828,9 @@ std::string_view EditorControl::Core::DragOffer(std::string& repaired) {
     // CopySelectionRange has no native byte metadata. Decode the marked
     // spans before offering Unicode, even if their bytes look like UTF-8.
     // PrepareDrop still reads the original bytes for an internal transfer.
-    if (window_.nativeBufferCodePage_ && !nativeBytes_.Snapshot()->empty()) ClipboardSelection(drag);
+    const auto source = DragRange();
+    if (source != sel.RangeMain() || (window_.nativeBufferCodePage_ && !nativeBytes_.Snapshot()->empty()))
+        drag.Copy(ClipboardRange(source.Start().Position(), source.End().Position()), pdoc->dbcsCodePage, false, false);
     const auto offer = drag.AsView();
     if (core::UTF8IsValid(offer)) return offer;
     repaired = WindowsUtf8::ReplaceInvalid(offer);
@@ -2833,7 +2858,8 @@ void EditorControl::Core::StartDrag() {
     source.SetData(data);
     const auto result = source.DoDragDrop(wxDrag_DefaultMove);
 #endif
-    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged()) ClearSelection();
+    if (result == wxDragMove && dropWentOutside && DragSourceUnchanged())
+        RunStreamEdit(StreamEdit::Selection, [&] { ClearSelection(); });
     inDragDrop = DragDrop::none;
     ClearDropFeedback();
     drag.Clear();

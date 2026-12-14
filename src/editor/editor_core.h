@@ -239,6 +239,7 @@ private:
     struct DropPreparation;
     const DropPreparation* pendingDrop_ = nullptr;
     bool DragSourceUnchanged() const;
+    Scintilla::Internal::SelectionRange DragRange() const;
     bool DropTextAt(TextDropPosition target, std::string_view text, bool move);
     int verticalWheel_ = 0;
     int horizontalWheel_ = 0;

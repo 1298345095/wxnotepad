@@ -991,6 +991,32 @@ void CheckDropBeyondSelection(EditorFrame* frame) {
             "a virtual column still inside the source remains a self-drop");
 }
 
+void CheckPartialDrag(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "bc";
+        const auto end = static_cast<intptr_t>(1 + unit.size());
+        for (const bool move : {false, true}) {
+            for (const auto edge : {intptr_t{1}, end}) {
+                TestEditor::ResetStream(&editor, before.c_str(), edge, 2, Scintilla::EndOfLine::CrLf);
+                Require(EditorCoreObservation::DropSelection(editor, before.size(), 0, move),
+                        "drop a partially selected character at EOF");
+                const auto after = (move ? "abc" : before) + unit;
+                Require(TestEditor::Text(&editor) == after, "moving or copying cannot split a character or CRLF");
+                TestEditor::RequireSelection(&editor, after.size() - unit.size(), after.size(),
+                                             "drop selects the full character");
+                editor.Send(Undo);
+                Require(TestEditor::Text(&editor) == before && !editor.Send(CanUndo),
+                        "one Undo restores the original drag source");
+                TestEditor::RequireSelection(&editor, edge, 2, "Undo restores the original byte selection");
+                editor.Send(Redo);
+                Require(TestEditor::Text(&editor) == after, "Redo repeats the whole-character drop");
+            }
+        }
+    }
+}
+
 void CheckProtectedDrop(EditorFrame* frame) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -1022,6 +1048,19 @@ void CheckProtectedDrop(EditorFrame* frame) {
         }
     }
     Require(preserved, "dragging cannot duplicate protected source text or replace protected indentation");
+    EditorControl editor(frame);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleSetChangeable, protectedStyle, 0);
+    editor.Send(TextHeight);
+    TestEditor::ResetStream(&editor, "a中bc", 1, 2);
+    editor.Send(StartStyling, 3);
+    editor.Send(SetStyling, 1, protectedStyle);
+    Require(!EditorCoreObservation::DropSelection(editor, 6) && TestEditor::Text(&editor) == "a中bc" &&
+                !editor.Send(CanUndo),
+            "a move cannot consume a protected byte beyond the selected prefix");
+    TestEditor::RequireSelection(&editor, 1, 2, "a blocked move preserves the partial selection");
+    Require(EditorCoreObservation::DropSelection(editor, 6, 0, false) && TestEditor::Text(&editor) == "a中bc中",
+            "a protected partial selection can still be copied intact");
 }
 
 void CheckLineCutAllocation(EditorFrame* frame) {
@@ -1218,6 +1257,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckIndentedDrop(frame);
     CheckVirtualCopy(frame);
     CheckProtectedDrop(frame);
+    CheckPartialDrag(frame);
     CheckDropBeyondSelection(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
