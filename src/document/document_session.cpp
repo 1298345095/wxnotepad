@@ -29,6 +29,12 @@ namespace {
 constexpr intptr_t NativeConversionLimit = (intptr_t{1} << 30) - 16;
 constexpr int UnreachableSavePoint = -1;
 
+// A BOM is the entire contents of an otherwise empty file. UTF-16LE and
+// UTF-16BE have the same BOM length but different bytes.
+bool SameEmptyFileBytes(const std::optional<EncodingChoice>& saved, EncodingChoice choice) {
+    return saved && ((!saved->bom && !choice.bom) || *saved == choice);
+}
+
 // Keep allocation handling before publication or document replacement.
 // User callbacks and changes to the live session stay outside this boundary.
 template <typename Prepare> auto PrepareDocumentData(EditorControl& editor, Prepare prepare) -> decltype(prepare()) {
@@ -771,9 +777,8 @@ bool DocumentSession::SelectEncoding(EncodingChoice choice, const EncodingChange
         history->Restore(editor_);
         if (restoreLexer) ApplySyntaxLanguage(editor_, Language(), markupDialect_, csvOptions_);
     }
-    // Only a saved empty file can adopt a different format with the same
-    // BOM presence. Undoing a deletion still needs the saved encoding.
-    if (!length && !cleared && (path_.empty() || choice.bom == (originalEncoding_ && originalEncoding_->bom)))
+    // Undoing a deletion still needs the saved encoding.
+    if (!length && !cleared && (path_.empty() || SameEmptyFileBytes(originalEncoding_, choice)))
         originalEncoding_ = choice;
     if (length && crossesAnsi) originalEncoding_.reset();
     SetCurrentEncoding(choice);
@@ -835,7 +840,7 @@ void DocumentSession::ApplyEmptySchemeDefaults(bool overrideEncoding) {
         encoding = EncodingChoice(encoding->encoding);
     if (encoding && *encoding != CurrentEncoding()) {
         SetCurrentEncoding(*encoding);
-        originalEncoding_ = CurrentEncoding();
+        if (path_.empty() || SameEmptyFileBytes(originalEncoding_, *encoding)) originalEncoding_ = *encoding;
     }
 }
 
