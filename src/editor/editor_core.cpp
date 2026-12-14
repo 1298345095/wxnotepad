@@ -1690,6 +1690,14 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
 }
 
 void EditorControl::Core::SyncColumnCarets() {
+    // A deletion can join previously isolated native bytes on any row.
+    // Correct each insertion point before deriving the two column corners.
+    if (window_.UsesNativeWordBoundaries()) {
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            auto& range = sel.Range(i);
+            if (range.Empty()) AlignNativeRange(range);
+        }
+    }
     // History only stores the two corners of a column. Even on consecutive
     // rows, tabs or uneven indentation can move the individual carets to
     // positions that cannot be reproduced from those corners.
