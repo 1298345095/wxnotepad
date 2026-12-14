@@ -21,6 +21,11 @@ consumes a complete line ending. The next original line remains eligible,
 even when deleting the match or replacing it with the same text. Deleting
 only a prefix still visits each original line start once.
 
+The pinned commands also stop when a line skip reaches the end of the file.
+The wx adapter counts the final empty line after a trailing separator for a
+zero-width `^` match. In both commands, replacing `^` with empty text in
+`a\nb\n` counts three matches without creating an Undo action.
+
 For a zero-width leading `^`, the Boost matcher recognizes form feed,
 NEL (U+0085), line separator (U+2028) and paragraph separator (U+2029)
 within an editor line. A line skip stops at the first such separator.
