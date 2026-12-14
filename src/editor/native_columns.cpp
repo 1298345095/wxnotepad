@@ -16,6 +16,28 @@ struct Measurements {
     intptr_t column;
 };
 
+// Keep the caret on the same visual row. At the adjusted stop a second
+// wrapped Home/End must still reach the logical line boundary.
+Sci::Position DisplayBoundary(const core::Document& doc, Message message, Sci::Position from, Sci::Position hit) {
+    using enum Message;
+    switch (message) {
+    case HomeWrap:
+    case HomeWrapExtend:
+        return hit + 1 == from ? doc.LineStartPosition(from) : hit + 1;
+    case VCHomeWrap:
+    case VCHomeWrapExtend:
+        return hit + 1 == from ? doc.VCHomePosition(from) : hit + 1;
+    case LineEndWrap:
+    case LineEndWrapExtend:
+        return hit - 1 == from ? doc.LineEndPosition(from) : hit - 1;
+    case LineEndDisplay:
+    case LineEndDisplayExtend:
+        return hit - 1;
+    default:
+        return hit + 1;
+    }
+}
+
 Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int page, Measurements result,
                      intptr_t end, unsigned tabWidth, intptr_t target = std::numeric_limits<intptr_t>::max()) {
     auto range = std::ranges::upper_bound(raw, result.position, {}, &NativeByteRange::end);
@@ -134,7 +156,14 @@ bool EditorControl::Core::ExtendNativeRectangle(bool right) {
 bool EditorControl::Core::MoveNativeCharacter(Message message) {
     using enum Message;
     const bool right = message == CharRight || message == CharRightExtend || message == CharRightRectExtend;
-    if (!right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend) return false;
+    const bool home = message == HomeDisplay || message == HomeDisplayExtend || message == HomeWrap ||
+                      message == HomeWrapExtend || message == VCHomeDisplay || message == VCHomeDisplayExtend ||
+                      message == VCHomeWrap || message == VCHomeWrapExtend;
+    const bool display = home || message == LineEndDisplay || message == LineEndDisplayExtend ||
+                         message == LineEndWrap || message == LineEndWrapExtend;
+    if (!display && !right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend)
+        return false;
+    if (display && (sel.IsRectangular() || !Wrapping() || !window_.UsesNativeWordBoundaries())) return false;
     if (sel.selType == core::Selection::SelTypes::lines || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return false;
@@ -145,21 +174,28 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     // Editor::HorizontalMove and SelectionMove at 89b8b36. Only replace the
     // UTF-8 step inside marked text. Keep core selection and virtual-space rules.
     if (ac.Active()) AutoCompleteCancel();
-    if (sel.MoveExtends()) message = right ? CharRightExtend : CharLeftExtend;
-    const bool extend = message == CharRightExtend || message == CharLeftExtend;
+    if (sel.MoveExtends() && !display) message = right ? CharRightExtend : CharLeftExtend;
+    const bool extend = sel.MoveExtends() || message == CharRightExtend || message == CharLeftExtend ||
+                        message == HomeDisplayExtend || message == HomeWrapExtend || message == VCHomeDisplayExtend ||
+                        message == VCHomeWrapExtend || message == LineEndDisplayExtend || message == LineEndWrapExtend;
     InvalidateWholeSelection();
     if (!multipleSelection || !additionalSelectionTyping) sel.DropAdditionalRanges();
     for (size_t index = 0; index < sel.Count(); ++index) {
         auto& range = sel.Range(index);
         const auto from = range.caret.Position();
-        const auto next = PositionMove(message, range.caret).Position();
-        if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
-            !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
-            RangeContainsProtected(next - 1, next + 1)) {
+        auto next = PositionMove(message, range.caret).Position();
+        core::SelectionPosition caret;
+        if (display) {
+            if (window_.IsNativeTrailByte(next)) next = DisplayBoundary(*pdoc, message, from, next);
+            caret = MovePositionSoVisible(next, next < from ? -1 : 1);
+        } else if ((!extend && !range.Empty()) || next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
+                   !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
+                   RangeContainsProtected(next - 1, next + 1)) {
             range = SelectionMove(message, index);
             continue;
+        } else {
+            caret = core::SelectionPosition(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
         }
-        const core::SelectionPosition caret(NativeColumn(right ? PositionAfter : PositionBefore, from, 0));
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
         if (extend) sel.TrimOtherSelections(index, range);
     }

@@ -1,5 +1,7 @@
 #include "diagnostics/print.h"
 #include "editor/editor_control.h"
+#include "document/document_session.h"
+#include "file_helpers.h"
 #include "ScintillaTypes.h"
 #include <wx/wx.h>
 #include <cstdio>
@@ -57,6 +59,59 @@ void Visible(EditorControl* editor) {
     const auto y = editor->Send(PointYFromPosition, 0, position);
     Require(x >= 0 && x < editor->GetClientSize().x && y >= 0 && y < editor->GetClientSize().y,
             "navigation reveals the caret on both axes");
+}
+void CheckNativeRows(EditorControl* editor, char trail) {
+    using enum Scintilla::Message;
+    std::string source;
+    for (int i = 0; i < 200; ++i) {
+        source += '\x81';
+        source += trail;
+    }
+    const auto length = static_cast<intptr_t>(source.size());
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(source, {{0, length}});
+    editor->Send(SetWrapMode, std::to_underlying(Scintilla::Wrap::Char));
+    editor->Send(GotoPos, 0);
+    Layout(editor);
+    Require(editor->Send(WrapCount, 0) > 3, "native pairs span multiple display rows");
+    const auto y = editor->Send(PointYFromPosition, 0, 0);
+    intptr_t second = 0;
+    while (second < length && editor->Send(PointYFromPosition, 0, second) == y)
+        ++second;
+    Require(second > 4 && second + 4 < length, "locate a wrapped row inside the GBK run");
+    const auto inside = second + (second % 2) + 2;
+    for (const bool home : {false, true}) {
+        for (const bool extend : {false, true}) {
+            editor->Send(GotoPos, inside);
+            Key(editor, home ? WXK_HOME : WXK_END, false, extend);
+            const auto target = editor->Send(GetCurrentPos);
+            if (target % 2)
+                std::println(stderr, "Wrapped {} at byte {}, next row starts at {}", home ? "Home" : "End", target,
+                             second);
+            Require((home ? target < inside : target > inside) && target % 2 == 0 &&
+                        editor->Send(PointYFromPosition, 0, target) == editor->Send(PointYFromPosition, 0, inside),
+                    "visual boundary keeps GBK pairs intact on the same display row");
+            Selection(editor, extend ? inside : target, target, "wrapped movement respects the selection anchor");
+            Key(editor, home ? WXK_HOME : WXK_END, false, extend);
+            const auto logical = home ? 0 : length;
+            Selection(editor, extend ? inside : logical, logical, "repeated key reaches the logical boundary");
+            editor->Send(GotoPos, inside);
+            editor->Send(home ? (extend ? HomeDisplayExtend : HomeDisplay)
+                              : (extend ? LineEndDisplayExtend : LineEndDisplay));
+            Selection(editor, extend ? inside : target, target, "display commands share the native boundary");
+        }
+    }
+}
+void NativeWrappedNavigation(EditorControl* editor) {
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "wrapped.txt";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a GBK document for wrapped navigation");
+    CheckNativeRows(editor, ']');
+    CheckNativeRows(editor, '\x81');
 }
 class NavigationApp final : public wxApp {
 public:
@@ -144,6 +199,7 @@ public:
                 editor->Send(SetWrapMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::Wrap::Word)));
                 Paragraphs(editor);
                 FoldedParagraphs(editor);
+                NativeWrappedNavigation(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
