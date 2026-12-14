@@ -1128,6 +1128,28 @@ int EditorControl::Core::KeyCommand(Message message) {
     // An unmarked outer row can still project a column through native bytes.
     if (!handled && message >= Message::LineDownRectExtend && message <= Message::PageDownRectExtend)
         RestoreNativeRectangleRanges();
+    // CursorUpOrDown and PageMove project the preferred x onto a new row.
+    // Keep that x for the return trip even if the hit splits a native pair.
+    const bool vertical = (message >= Message::LineDown && message <= Message::LineUpExtend) ||
+                          (message >= Message::PageUp && message <= Message::PageDownExtend) ||
+                          (message >= Message::StutteredPageUp && message <= Message::StutteredPageDownExtend);
+    if (vertical && sel.selType == core::Selection::SelTypes::stream && window_.UsesNativeWordBoundaries()) {
+        const auto previous = sel.RangeMain().caret;
+        bool changed = false;
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            auto range = sel.Range(i);
+            AlignNativeRange(range);
+            if (range == sel.Range(i)) continue;
+            if (!changed) InvalidateWholeSelection();
+            sel.Range(i) = range;
+            changed = true;
+        }
+        if (changed) {
+            sel.RemoveDuplicates();
+            MovedCaret(sel.RangeMain().caret, previous, true, caretPolicies);
+            InvalidateWholeSelection();
+        }
+    }
     if (deleting) RepairJoinedLineEndings(window_, lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy

@@ -741,10 +741,10 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
     const auto bottom = editor->Send(PositionFromLine, 2);
+    intptr_t column = 1;
     for (const bool reverse : {false, true}) {
         // Grow the rectangle until it first covers the glyph on the middle row.
-        intptr_t column = 1;
-        for (; column < middle; ++column) {
+        for (column = 1; column < middle; ++column) {
             editor->Send(SetRectangularSelectionAnchor, reverse ? bottom + column : 0);
             editor->Send(SetRectangularSelectionCaret, reverse ? 0 : bottom + column);
             if (editor->Send(GetSelectionNEnd, 1) > middle) break;
@@ -791,7 +791,43 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(SetRectangularSelectionCaret, reverse ? middle - 1 : bottom + middle - 1);
         Require(editor->Send(GetSelectionNStart, 1) != middle + 1,
                 "a selection starting inside the GBK character cannot leave its lead behind");
+
+        const auto from = reverse ? bottom + column : column;
+        editor->Send(SetSel, from, from);
+        editor->Send(ChooseCaretX);
+        editor->Send(reverse ? LineUp : LineDown);
+        TestEditor::RequireSelection(editor, middle + 2, middle + 2, "vertical motion passes the GBK trail");
+        editor->Send(reverse ? LineDown : LineUp);
+        TestEditor::RequireSelection(editor, from, from, "vertical motion retains the original display column");
+        editor->Send(reverse ? LineUpExtend : LineDownExtend);
+        TestEditor::RequireSelection(editor, from, reverse ? middle : middle + 2,
+                                     "vertical extension includes both bytes of the GBK character");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) ==
+                        (reverse ? outer + "\n" + remaining : outer.substr(0, column) + "!\n" + outer) &&
+                    editor->RawNativeBytes()->empty(),
+                "vertical selection deletion keeps adjacent punctuation and ordinary text");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == projected && *editor->RawNativeBytes() == marked && !editor->Send(CanUndo),
+                "Undo restores both lines and the full native pair after a vertical selection");
     }
+    // One page of movement leaves one visible line in common.
+    const auto page = editor->Send(LinesOnScreen) - 1;
+    Require(page > 0, "the editor shows at least two lines");
+    const auto padding = std::string(page, '\n');
+    const auto target = static_cast<intptr_t>(outer.size()) + page;
+    const auto last = target + 3 + page;
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(outer + padding + "\x81]!" + padding + outer, {{target, target + 2}});
+    for (const bool reverse : {false, true}) {
+        const auto from = reverse ? last + column : column;
+        editor->Send(GotoPos, from);
+        editor->Send(ChooseCaretX);
+        editor->Send(reverse ? PageUpExtend : PageDownExtend);
+        TestEditor::RequireSelection(editor, from, reverse ? target : target + 2,
+                                     "page extension includes both bytes of the GBK character");
+    }
+    editor->Send(SetSavePoint);
     Require(frame->NewDocument(), "close native word fixture");
 }
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
