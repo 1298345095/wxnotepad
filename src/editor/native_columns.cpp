@@ -244,6 +244,17 @@ int EditorControl::Core::TabAtCarets(Message message) {
         auto& mode = sel.selType;
         wxON_BLOCK_EXIT_SET(mode, mode);
         if (sel.IsRectangular()) mode = core::Selection::SelTypes::stream;
+        if (!back) {
+            // Editor::Indent only sees byte positions. Materialize the left
+            // edge on short rows before it computes the next stop. Padding
+            // itself must not be expanded as a native Tab insertion.
+            wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+            keyInsertion_ = KeyInsertion::None;
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                const auto start = sel.Range(i).Start();
+                if (start.VirtualSpace()) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
+            }
+        }
         ScintillaBase::KeyCommand(message);
         for (const auto& stop : stops)
             sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, stop.column));

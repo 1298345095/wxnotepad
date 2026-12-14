@@ -206,6 +206,30 @@ void RectangleTab(EditorControl* editor) {
                 editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 17,
             "aligned replacement keeps thin column carets after Redo");
 }
+void VirtualTab(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetTabIndents, 0);
+    for (const bool literal : {false, true}) {
+        editor->Send(SetUseTabs, literal);
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "x     !\nx\nx     !", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, reverse ? 16 : 6);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 6 : 16);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, 1) == 5,
+                    "short middle row starts five virtual spaces past x");
+            editor->Send(Tab);
+            const auto after = literal ? "x     \t!\nx     \t\nx     \t!" : "x       !\nx       \nx       !";
+            History(editor, after, "x     !\nx\nx     !");
+            Require(editor->Send(GetSelections) == 3 && !editor->Send(GetSelectionNCaretVirtualSpace, 1) &&
+                        editor->Send(GetSelectionNCaret, 1) == editor->Send(GetLineEndPosition, 1),
+                    "the middle caret follows Tab at the original virtual column");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, 1) == 5,
+                    "one Undo restores the short row's virtual column");
+        }
+    }
+}
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     TestFiles::WriteBytes(path, "seed");
@@ -465,6 +489,7 @@ public:
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
                 RectangleTab(editor);
+                VirtualTab(editor);
                 NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
