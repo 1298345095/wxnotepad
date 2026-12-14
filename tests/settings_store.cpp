@@ -218,6 +218,25 @@ void CheckScalarSettings(const wxString& path) {
             "date formats use case-insensitive keys, either quote style and the first matching empty field");
 }
 
+void CheckWindowCoordinates(const wxString& path) {
+    const wxSize screen(1920, 1080);
+    for (const wxString fields : {"WindowPosX=\nWindowPosY=120", "WindowPosX=100\nWindowPosY=invalid",
+                                  "WindowPosX=-2147483648\nWindowPosY=0", "WindowPosX=0\nWindowPosY=-2147483648"}) {
+        const auto record = "\nWindowSizeX=640\nWindowSizeY=480\n" + fields + "\n";
+        WriteSettings(path, "[Window Position 1920x1080]" + record + "[wxnotepad Wayland Window]" + record);
+        const SettingsStore settings(path);
+        Require(!settings.LoadWindowPosition(screen, true), "an invalid coordinate requests default placement");
+        const auto wayland = settings.LoadWindowPosition(screen, false);
+        Require(wayland && wayland->normal.GetSize() == wxSize(640, 480),
+                "Wayland still restores the size without reading coordinates");
+    }
+    WriteSettings(path, "[Window Position 1920x1080]\nWindowPosX=-100left\nWindowPosY=0\n"
+                        "WindowSizeX=640\nWindowSizeY=480\n");
+    const auto valid = SettingsStore(path).LoadWindowPosition(screen, true);
+    Require(valid && valid->normal == wxRect(-100, 0, 640, 480),
+            "signed decimal prefixes and zero are valid window coordinates");
+}
+
 void CheckSchemeIndentation(const wxString& path) {
     const wxString section = SyntaxSettingsSection(SyntaxLanguage::Matlab);
     const IndentationPreferences initial;
@@ -637,6 +656,7 @@ public:
             CheckDamagedSettings();
             CheckUtf16Bounds(path);
             CheckScalarSettings(path);
+            CheckWindowCoordinates(path);
             CheckCompletionPunctuation(path);
             CheckIniLineEndings(path);
             CheckIndexedValues(path);
