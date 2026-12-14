@@ -204,6 +204,31 @@ void MixedEndingIndent(EditorControl* editor) {
     editor->SetIndentationWidths(4, 2);
     editor->Send(SetUseTabs, 0);
     editor->Send(SetTabIndents, 1);
+    for (const auto command : {Tab, BackTab}) {
+        constexpr auto original = "A\r    \nB";
+        Reset(editor, original, 3, 3);
+        editor->Send(AddSelection, 5, 5);
+        editor->Send(command);
+        History(editor, command == Tab ? "A\r      \nB" : "A\r  \nB", original);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (command == Tab ? 8 : 4),
+                "two carets in one indentation move to the same new stop");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                    editor->Send(GetSelectionNCaret, 0) == 3 && editor->Send(GetSelectionNCaret, 1) == 5,
+                "Undo restores both indentation carets and the main selection");
+    }
+    Reset(editor, "    abc\n    xyz", 1, 1);
+    editor->Send(AddSelection, 10, 10);
+    editor->Send(AddSelection, 3, 3);
+    editor->Send(BackTab);
+    History(editor, "  abc\n  xyz", "    abc\n    xyz");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 8,
+            "nonadjacent carets in the same indentation retain the primary row");
+    Reset(editor, "abcde", 1, 1);
+    editor->Send(AddSelection, 3, 3);
+    editor->Send(Tab);
+    History(editor, "a   bc  de", "abcde");
     for (const auto command : {LineDedent, BackTab}) {
         Reset(editor, "A\r  \nB", 4, 4);
         editor->Send(command);
