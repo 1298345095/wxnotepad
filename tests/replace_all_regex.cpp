@@ -114,6 +114,10 @@ public:
                 example("中文中文", "(?=中)", "_", "_中文_中文", "2 replacements");
                 example("😀中", "(?=.)", "_", "_😀_中", "2 replacements");
                 example("中文\n测试\n", "^", ">", ">中文\n>测试\n>", "3 replacements");
+                example("a\n", "^", "\\n", "\na\n\n", "2 replacements");
+                example("a\r\n", "^", "\\r\\n", "\r\na\r\n\r\n", "2 replacements");
+                example("a\u2028", "^", "\\n", "\na\u2028\n", "2 replacements");
+                example("a", "^", "\\n", "\na", "1 replacement");
                 example("中文\r\n测试\r\n", "(?:^)", ">", ">中文\r\n>测试\r\n>", "3 replacements");
                 example("中文\r\n测试\r\n", "$", "<", "中文<\r\n测试<\r\n<", "3 replacements");
                 example("a\n\nb\n", "^$", "X", "a\nX\nb\nX", "2 replacements");

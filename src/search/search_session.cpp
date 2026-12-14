@@ -298,7 +298,10 @@ bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchR
                 next = cursor.position + FirstRegexLineEnd({bytes, static_cast<size_t>(length)});
             }
             cursor.position = next;
-            return cursor.position != cursor.limit;
+            // Reaching EOF by stepping over a separator still leaves one
+            // empty line to visit. A match at EOF itself stops above.
+            return cursor.position != cursor.limit ||
+                   (match.start == match.end && LineStartAt(editor, next, boostAnchors) != LineStart::None);
         }
         // An inserted Boost separator can create a new ^ at this exact
         // target without creating a Scintilla line. Always make progress.
