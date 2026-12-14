@@ -93,7 +93,7 @@ bool EditorControl::ModifyLines(const wxString& before, const wxString& after, b
         else
             Send(Message::SetSel, anchor, caret);
     } else if (multiline) {
-        RepairJoinedLineEndings(*this);
+        RepairJoinedCharacters(*this);
     }
     return true;
 }

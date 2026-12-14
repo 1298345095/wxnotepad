@@ -347,15 +347,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 const CommandUndoGroup group(*this);
                 ScintillaBase::WndProc(Message::SetSel, end, start);
                 const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-                RepairJoinedLineEndings(window_);
+                RepairJoinedCharacters(window_);
                 return result;
             }
         }
-        if (message == Message::Clear && DeletionMayJoinLines(message)) {
+        if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            RepairJoinedLineEndings(window_, lines);
+            RepairJoinedCharacters(window_, lines);
             return result;
         }
         if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeBufferCodePage_ &&
@@ -385,14 +385,16 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             // The core collapses to the inserted byte end. A trailing CR
             // or an empty replacement can put that caret before a joined LF.
             // Whole lines and adjacent selections can remove bytes beyond the main endpoint.
-            const bool mayJoin = sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
-                                 pdoc->CharAt(SelectionEnd().Position()) == '\n';
+            const bool mayJoin =
+                sel.Count() > 1 || sel.selType == core::Selection::SelTypes::lines ||
+                pdoc->CharAt(SelectionEnd().Position()) == '\n' ||
+                (!*reinterpret_cast<const char*>(lParam) && !sel.Empty() && window_.UsesNativeWordBoundaries());
             const core::UndoGroup group(pdoc, mayJoin);
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
             if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
                 ReserveSelectionReplacement();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            if (mayJoin) RepairJoinedLineEndings(window_);
+            if (mayJoin) RepairJoinedCharacters(window_);
             return result;
         }
         switch (message) {
@@ -1043,16 +1045,16 @@ bool EditorControl::Core::DeleteSelectedCaretLine() {
     return true;
 }
 
-bool EditorControl::Core::DeletionMayJoinLines(Message message) {
+bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     using enum Scintilla::Message;
     auto caret = sel.MainCaret();
     // Deleting from a native trail consumes the whole pair. Check for a
     // possible join at the same edge used by DeleteCharacterAt and DeleteNativeWordOrLine.
     if (message == Clear || message == DelWordRight || message == DelWordRightEnd || message == DelLineRight) {
-        if (caret > 1 && pdoc->CharAt(caret - 2) == '\r' && window_.IsNativeTrailByte(caret)) --caret;
+        if (window_.IsNativeTrailByte(caret)) --caret;
     } else if (message == DeleteBack || message == DeleteBackNotLine || message == DelWordLeft ||
                message == DelLineLeft) {
-        if (pdoc->CharAt(caret + 1) == '\n' && window_.IsNativeTrailByte(caret)) ++caret;
+        if (window_.IsNativeTrailByte(caret)) ++caret;
     }
     switch (message) {
     case LineDelete: {
@@ -1062,16 +1064,23 @@ bool EditorControl::Core::DeletionMayJoinLines(Message message) {
     }
     case DelLineLeft:
     case DelWordLeft:
-        return sel.Count() > 1 || pdoc->CharAt(caret) == '\n';
+        return sel.Count() > 1 || pdoc->CharAt(caret) == '\n' || window_.UsesNativeWordBoundaries();
     case DelLineRight:
     case DelWordRight:
     case DelWordRightEnd:
-        return sel.Count() > 1 || (caret > 0 && pdoc->CharAt(caret - 1) == '\r');
+        return sel.Count() > 1 || (caret > 0 && pdoc->CharAt(caret - 1) == '\r') || window_.UsesNativeWordBoundaries();
     case Clear:
     case DeleteBack:
     case DeleteBackNotLine:
         // Preserve the core's coalescing of ordinary single-character edits.
         if (sel.Count() > 1 || !sel.Empty()) return true;
+        if (window_.UsesNativeWordBoundaries()) {
+            const auto raw = RawNativeBytes();
+            const auto start = message == Clear ? caret : window_.Send(PositionBefore, caret);
+            const auto end = message == Clear ? window_.Send(PositionAfter, caret) : caret;
+            if (NativeByteRuns::Intersects(*raw, start - 1, start) && NativeByteRuns::Intersects(*raw, end, end + 1))
+                return true;
+        }
         if (message == Clear)
             return caret > 0 && pdoc->CharAt(caret - 1) == '\r' &&
                    pdoc->CharAt(SnapToCharacterBoundary(window_, caret + 1, BoundaryDirection::Forward)) == '\n';
@@ -1112,7 +1121,7 @@ int EditorControl::Core::KeyCommand(Message message) {
         lineBreakInsertion_ = LineBreakInsertion::DuplicateLine;
     else
         lineBreakInsertion_ = LineBreakInsertion::None;
-    const bool deleting = DeletionMayJoinLines(message);
+    const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
@@ -1138,7 +1147,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     // LineScroll calls MoveCaretInsideView(false). Preserve the requested
     // viewport even when the caret now sits at its top or bottom edge.
     if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignNativeStreamRanges(false);
-    if (deleting) RepairJoinedLineEndings(window_, lines);
+    if (deleting) RepairJoinedCharacters(window_, lines);
     if (duplicateColumn && pdoc->LengthNoExcept() > before) {
         // A virtual caret can consume the inserted EOL and land on the copy
         // before Duplicate advances it again. Keep the original virtual
@@ -1552,14 +1561,14 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
             const CommandUndoGroup group(*this);
             ScintillaBase::WndProc(Message::SetSel, end, start);
             ClearSelection();
-            RepairJoinedLineEndings(window_);
+            RepairJoinedCharacters(window_);
             return;
         }
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
     ClearSelection();
-    RepairJoinedLineEndings(window_, lines);
+    RepairJoinedCharacters(window_, lines);
 }
 
 void EditorControl::Core::ReserveSelectionReplacement() {
@@ -1763,7 +1772,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             insert();
         }
         if (!pdoc->IsReadOnly()) {
-            RepairJoinedLineEndings(window_);
+            RepairJoinedCharacters(window_);
             if ((pasteEachRow || shape == PasteShape::line) && sel.IsRectangular()) SyncColumnCarets();
         }
         return;

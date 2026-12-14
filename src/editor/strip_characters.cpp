@@ -24,7 +24,7 @@ bool EditorControl::StripFirstCharacter() {
         const auto after = Send(Message::PositionAfter, position);
         if (!DeleteTextRange(*this, position, after)) break;
     }
-    RepairJoinedLineEndings(*this, lines);
+    RepairJoinedCharacters(*this, lines);
     return true;
 }
 
@@ -51,6 +51,6 @@ bool EditorControl::StripLastCharacter() {
             if (!DeleteTextRange(*this, position, lineEnd)) break;
         }
     }
-    RepairJoinedLineEndings(*this, lines);
+    RepairJoinedCharacters(*this, lines);
     return true;
 }
