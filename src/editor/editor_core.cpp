@@ -922,6 +922,10 @@ void EditorControl::Core::Character(std::string_view text) {
             InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
+    } else if (ReplacingNativeSelection()) {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        ReserveSelectionReplacement();
+        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     } else {
         RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
     }
@@ -1133,6 +1137,15 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    // Enter and single-line Tab delete the selection before inserting.
+    // Reserve the insertion's native ranges while the text is intact.
+    if ((message == NewLine || message == Tab) && !ac.Active() && ReplacingNativeSelection() &&
+        (message == NewLine ||
+         pdoc->SciLineFromPosition(sel.MainAnchor()) == pdoc->SciLineFromPosition(sel.MainCaret()))) {
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        ReserveSelectionReplacement();
+        return ApplyKeyCommand(message);
+    }
     // These commands drop additional carets before attempting the first
     // edit. Keep the original ranges if that edit is rejected.
     const bool filter =
@@ -1655,6 +1668,11 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     const auto lines = pdoc->LinesTotal();
     ClearSelection();
     RepairJoinedCharacters(window_, lines);
+}
+
+bool EditorControl::Core::ReplacingNativeSelection() const {
+    return sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream && !sel.Empty() &&
+           !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
 }
 
 void EditorControl::Core::ReserveSelectionReplacement() {

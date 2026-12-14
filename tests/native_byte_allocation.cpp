@@ -281,11 +281,24 @@ void CheckRejectedReplacements(EditorControl& editor) {
             "one Undo restores the interrupted batch and its byte origins");
 }
 
+void TypeX(EditorControl& editor) {
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = 'X';
+    event.SetEventObject(&editor);
+    editor.GetEventHandler()->ProcessEvent(event);
+}
+
 void CheckReplacementInsertionFailure(EditorControl& editor) {
     const std::string original = "é é é é é é";
     const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
     bool retained = true;
-    for (const std::string_view operation : {"target", "native", "selection"}) {
+    const auto eol = editor.Send(GetEOLMode);
+    const auto tabs = editor.Send(GetUseTabs);
+    const auto indent = editor.Send(GetTabIndents);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor.Send(SetUseTabs, 1);
+    editor.Send(SetTabIndents, 0);
+    for (const std::string_view operation : {"target", "native", "selection", "typing", "enter", "tab"}) {
         const bool native = operation == "native";
         EditorCoreObservation::SetNativeText(editor, original, raw);
         editor.Send(EmptyUndoBuffer);
@@ -300,6 +313,12 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
                 EditorCoreObservation::ReplaceNativeTarget(editor, "X", {{0, 1}});
             else if (operation == "selection")
                 editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
+            else if (operation == "typing")
+                TypeX(editor);
+            else if (operation == "enter")
+                editor.Send(NewLine);
+            else if (operation == "tab")
+                editor.Send(Tab);
             else
                 editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("X"));
         };
@@ -313,17 +332,22 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
         }
         replace();
         const auto changed = editor.RawNativeBytes();
-        Require(TestEditor::Text(&editor) == "X é é é é é" && changed->size() == raw.size() - (native ? 0 : 1) &&
+        const char inserted = operation == "enter" ? '\n' : operation == "tab" ? '\t' : 'X';
+        const auto expected = inserted + original.substr(2);
+        Require(TestEditor::Text(&editor) == expected && changed->size() == raw.size() - (native ? 0 : 1) &&
                     changed->front().start == (native ? 0 : 2),
                 "retry records the intended inserted byte origins");
         editor.Send(Undo);
         Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
                 "retry after allocation failure is one undoable replacement");
         editor.Send(Redo);
-        Require(TestEditor::Text(&editor) == "X é é é é é" && *editor.RawNativeBytes() == *changed,
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == *changed,
                 "redo restores the insertion's prepared undo record");
         editor.Send(Undo);
     }
+    editor.Send(SetTabIndents, indent);
+    editor.Send(SetUseTabs, tabs);
+    editor.Send(SetEOLMode, eol);
     Require(retained, "failed replacement insertion reservation keeps the original target");
 }
 
@@ -444,12 +468,7 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     };
     checkSelection("clear", [&] { editor.Send(Clear); });
     checkSelection("replace", [&] { editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("x")); });
-    checkSelection("typing", [&] {
-        wxKeyEvent event(wxEVT_CHAR);
-        event.m_keyCode = event.m_uniChar = 'x';
-        event.SetEventObject(&editor);
-        editor.GetEventHandler()->ProcessEvent(event);
-    });
+    checkSelection("typing", [&] { TypeX(editor); });
     editor.Send(SetAdditionalSelectionTyping, additional);
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }
