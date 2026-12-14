@@ -487,8 +487,39 @@ void VirtualTab(EditorControl* editor) {
             editor->Send(Undo);
             Require(editor->Send(GetSelectionNCaretVirtualSpace, 1) == 5,
                     "one Undo restores the short row's virtual column");
+            editor->Send(BackTab);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, 1) == 3 &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 1) == 3 &&
+                        editor->Send(GetSelectionNCaret, 1) == 9 &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                        !editor->Send(CanUndo),
+                    "BackTab from column six keeps the short row at column four");
         }
     }
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool literal : {false, true}) {
+        editor->Send(SetUseTabs, literal);
+        Reset(editor, "x\nnext", 1, 1);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 5);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 5);
+        editor->Send(Tab);
+        History(editor, literal ? "x     \t\nnext" : "x       \nnext", "x\nnext");
+        Require(editor->Send(GetColumn, editor->Send(GetCurrentPos)) == 8 &&
+                    !editor->Send(GetSelectionNCaretVirtualSpace, 0),
+                "stream Tab uses the virtual column before inserting a tab or spaces");
+        editor->Send(Undo);
+        Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 5, "Undo restores stream virtual space");
+    }
+    editor->Send(SetTabIndents, 1);
+    Reset(editor, "a\r  \nb", 4, 4);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 4);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 4);
+    editor->Send(BackTab);
+    Require(NativeSearch::Text(editor) == "a\r  \nb" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+            "BackTab in virtual space leaves blank indentation and mixed line endings untouched");
+    editor->Send(SetVirtualSpaceOptions, options);
 }
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
@@ -511,6 +542,15 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     editor->Send(Tab);
     NativeSearch::Selection(editor, 5, 5, "Tab after a GBK pair advances three spaces to column four");
     History(editor, "\x81Z   !", "\x81Z!");
+    reset("\x81Z", {{0, 2}}, 2, 2);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 5);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 5);
+    editor->Send(BackTab);
+    Require(editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3 &&
+                !editor->Send(CanUndo),
+            "the previous stop in virtual space counts a GBK pair as one column");
+    editor->Send(Tab);
+    History(editor, "\x81Z       ", "\x81Z");
     reset("\x81Zxy\nx\x81Z!", {{0, 2}, {6, 8}}, 4, 2);
     editor->Send(AddSelection, 8, 8);
     editor->Send(Tab);

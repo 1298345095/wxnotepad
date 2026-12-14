@@ -1026,6 +1026,26 @@
  	}
  	if (sel.Count() && sel.IsRectangular()) {
  		SelectionPosition last = sel.Last();
+@@ -4395,14 +4468,16 @@
+ 			} else {
+ 				const int indentation = pdoc->GetLineIndentation(lineCurrentPos);
+-				const Sci::Position column = pdoc->GetColumn(caretPosition, lineCurrentPos);
++				const Sci::Position textColumn = WndProc(Message::GetColumn, caretPosition, lineCurrentPos);
++				const Sci::Position column = textColumn + sel.Range(r).caret.VirtualSpace();
+ 				if (column <= indentation && pdoc->tabIndents) {
+ 					const Sci::Position posSelect = pdoc->SetLineIndentation(lineCurrentPos, indentation - indentationStep);
+ 					sel.Range(r) = SelectionRange(posSelect);
+ 				} else {
+ 					const Sci::Position newColumn = std::max<Sci::Position>(0,
+ 						((column - 1) / pdoc->tabInChars) * pdoc->tabInChars);
+-					const Sci::Position newPos = pdoc->FindColumn(lineCurrentPos, newColumn);
+-					sel.Range(r) = SelectionRange(newPos);
++					const Sci::Position newPos = WndProc(Message::FindColumn, lineCurrentPos, newColumn);
++					const Sci::Position space = std::max<Sci::Position>(0, newColumn - textColumn);
++					sel.Range(r) = SelectionRange(SelectionPosition(newPos, space));
+ 				}
+ 			}
+ 		} else {	// Multiline or LineIndent
 @@ -4731,7 +4804,8 @@
  	if (inDragDrop == DragDrop::dragging)
  		dropWentOutside = false;
