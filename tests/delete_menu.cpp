@@ -175,9 +175,53 @@ void Compare(EditorControl* editor, const DeleteReference::State& expected, cons
             "native deletion text, all selections, folding and history match original observations");
     }
 }
+void DeleteColumnLineFragments(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        for (const auto command : {DelLineLeft, DelLineRight}) {
+            const bool left = command == DelLineLeft;
+            TestEditor::ResetStream(editor, "abc\rdef\nghi\nTAIL");
+            const int top = left ? 3 : 0;
+            const int bottom = top + 8;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom : top);
+            editor->Send(SetRectangularSelectionCaret, reverse ? top : bottom);
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "\r\n\n\nTAIL" && editor->Send(GetSelections) == 3 &&
+                            editor->Send(GetSelectionEmpty) && editor->Send(GetSelectionNCaret, 1) == 2,
+                        "deleting to either line boundary keeps the row between CR and LF");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "abc\rdef\nghi\nTAIL" && !editor->Send(CanUndo) &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : top),
+                    "Undo restores the column and its mixed endings");
+            editor->Send(Redo);
+            check();
+        }
+        TestEditor::ResetStream(editor, "abcX\nx\nabcY");
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 3);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 3 : 10);
+        const auto space = editor->Send(GetSelectionNCaretVirtualSpace, 1);
+        Require(space > 0, "column crosses a shorter row");
+        editor->Send(DelLineRight);
+        editor->Send(DelLineRight);
+        Require(TestEditor::Text(editor) == "abc\nx\nabc" && editor->Send(GetSelectionNCaretVirtualSpace, 1) == space,
+                "Delete Line Right leaves virtual space untouched");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "abcX\nx\nabcY" && !editor->Send(CanUndo),
+                "repeated Delete Line Right at the line ends creates no history");
+        editor->Send(Clear);
+        editor->Send(DelLineLeft);
+        Require(TestEditor::Text(editor) == "\n\n" && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 1) == 0,
+                "Delete Line Left from thin carets removes the real text on each row");
+    }
+}
 void RepeatedColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
+    DeleteColumnLineFragments(editor);
     const auto backspace = editor->Send(GetBackSpaceUnIndents);
     editor->SetIndentationWidths(8, 4);
     for (const bool reverse : {false, true}) {
