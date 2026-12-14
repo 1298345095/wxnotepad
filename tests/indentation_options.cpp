@@ -42,6 +42,53 @@ void History(EditorControl* editor, const std::string& edited, std::string_view 
     editor->Send(Redo);
     Require(NativeSearch::Text(editor) == edited, "one Redo must restore the indent edit");
 }
+void CurrentLineIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    Reset(editor, "abc\nxyz", 1, 1);
+    editor->Send(AddSelection, 2, 2);
+    editor->IndentLines(true);
+    History(editor, "  abc\nxyz", "abc\nxyz");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == 1 &&
+                editor->Send(GetSelectionNCaret, 1) == 2,
+            "Undo restores both carets on the same line after one indentation step");
+    Reset(editor, "abc\nxyz", 1, 1);
+    editor->Send(AddSelection, 5, 5);
+    editor->Send(AddSelection, 2, 2);
+    editor->IndentLines(true);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+            "merging nonadjacent carets on the same line keeps their line primary");
+    History(editor, "  abc\n  xyz", "abc\nxyz");
+    for (const bool forwards : {false, true}) {
+        const auto* before = forwards ? "abc\nxyz" : "  abc\n  xyz";
+        const auto* after = forwards ? "  abc\n  xyz" : "abc\nxyz";
+        const auto second = forwards ? 4 : 6;
+        Reset(editor, before, 0, 0);
+        editor->Send(AddSelection, second, second);
+        editor->IndentLines(forwards);
+        History(editor, after, before);
+        editor->Send(Undo);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == second,
+                "Undo restores both line-start carets");
+        for (const int pos : {0, 2}) {
+            Reset(editor, before, pos, pos);
+            editor->IndentLines(forwards);
+            Require(editor->Send(CanUndo), "current line indentation creates an edit");
+            editor->Send(Undo);
+            NativeSearch::Selection(editor, pos, pos, "Undo returns to the original current-line caret");
+        }
+    }
+    Reset(editor, "abc\nxyz", 1, 1);
+    editor->IndentLines(false);
+    NativeSearch::Selection(editor, 1, 1, "no-op unindent preserves the insertion point");
+    editor->Send(SetReadOnly, 1);
+    editor->IndentLines(true);
+    editor->Send(SetReadOnly, 0);
+    NativeSearch::Selection(editor, 1, 1, "read-only indent preserves the insertion point");
+}
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     TestFiles::WriteBytes(path, "seed");
@@ -297,6 +344,7 @@ public:
                         "Save As applies the new filename scheme");
                 Check(editor, 9, 5, false);
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
+                CurrentLineIndent(editor);
                 NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
