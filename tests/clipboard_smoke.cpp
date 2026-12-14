@@ -2023,6 +2023,25 @@ void SwapShapes(EditorControl* editor, Peer& peer) {
 
 void SwapMultiple(EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "bcd";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (const bool additional : {false, true}) {
+            TestEditor::ResetStream(editor, before.c_str(), end + 1, end + 2, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, additional);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+            SwapNow(editor);
+            const auto expected = "a" + unit + (additional ? "Qbd" : "Qbcd");
+            Require(Text(editor) == expected, "Swap with secondary text inserts after the whole main character");
+            TestEditor::RequireSelection(editor, end + 1, end, "Swap selects only the insertion at the main caret");
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the mixed Swap");
+            editor->Send(Redo);
+            Require(Text(editor) == expected, "Redo restores the complete character and mixed Swap");
+        }
+    }
     for (const bool additional : {false, true}) {
         TestEditor::ResetStream(editor, "abcd efgh ijkl", 1, 3, Scintilla::EndOfLine::CrLf);
         editor->Send(SetMultipleSelection, 1);

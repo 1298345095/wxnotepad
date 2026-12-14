@@ -1852,7 +1852,9 @@ void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replac
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
     if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
-    RunStreamEdit(StreamEdit::Selection, [&] { ApplySwap(text, replacementLength); });
+    // A secondary selection can trigger Cut while the main range is
+    // an empty insertion point inside a character.
+    RunStreamEdit(StreamEdit::Insert, [&] { ApplySwap(text, replacementLength); });
 }
 
 void EditorControl::Core::ApplySwap(const std::string& text, intptr_t replacementLength) {
