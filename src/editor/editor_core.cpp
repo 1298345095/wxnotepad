@@ -900,16 +900,18 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     };
     if (lineFragment && !carets) {
         // Keep the core's selection and Redo rules for ordinary rectangles.
-        // Only intervene if an entire row can disappear between CR and LF.
-        bool joins = false;
+        // DelLineRight also realizes virtual space before checking for
+        // text to delete, padding rows that end before the column.
+        bool needsColumnEdit = false;
         for (size_t i = 0; i < sel.Count(); ++i) {
-            const auto [start, end] = fragment(sel.Range(i).caret.Position());
-            if (joinsRows(start, end)) {
-                joins = true;
+            const auto caret = sel.Range(i).caret;
+            const auto [start, end] = fragment(caret.Position());
+            if (joinsRows(start, end) || (message == Message::DelLineRight && caret.VirtualSpace())) {
+                needsColumnEdit = true;
                 break;
             }
         }
-        if (!joins) return false;
+        if (!needsColumnEdit) return false;
     }
     const bool forward = carets && message == Message::Clear;
 
@@ -919,9 +921,8 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         if (message == Message::DelLineRight) sel.Range(i) = core::SelectionRange(sel.Range(i).caret);
         const auto range = sel.Range(i);
         auto start = range.Start().Position();
-        // Clear realizes virtual space before skipping the EOL. Only rows
-        // with a real character at the column caret can change.
-        if (carets && range.caret.VirtualSpace()) continue;
+        // A forward deletion past the end of the row has no text to remove.
+        if ((carets || lineFragment) && range.caret.VirtualSpace()) continue;
         auto end = range.End().Position();
         if (lineFragment) {
             std::tie(start, end) = fragment(range.caret.Position());
