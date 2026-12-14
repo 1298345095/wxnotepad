@@ -103,15 +103,14 @@ wxString RecentFiles::ExpandPath(wxString path, PathKind kind) {
     if (path.StartsWith("file:///") && !path.Contains("%00")) return wxFileName::URLToFileName(path).GetFullPath();
 #endif
     constexpr auto documentsToken = "%CSIDL:MYDOCUMENTS%";
-    int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
+    const int flags = wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE;
     if (path.StartsWith(documentsToken)) {
         path = path.Mid(wxString(documentsToken).length());
         if (path.StartsWith("\\") || path.StartsWith("/")) path = path.Mid(1);
         path = wxFileName::DirName(DocumentsDirectory()).GetPathWithSep() + path;
     }
     if (kind == PathKind::Directory) {
-        path = ExpandWindowsEnvironment(path);
-        flags |= wxPATH_NORM_ENV_VARS;
+        path = ExpandDirectoryEnvironment(path);
     } else if (path.StartsWith("%") || path.StartsWith("$")) {
         // Portable file history substitutes only a leading directory. The
         // remaining path is literal even if the remembered file is missing.
