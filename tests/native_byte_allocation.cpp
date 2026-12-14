@@ -404,6 +404,25 @@ void CheckRejectedCaretDeletion(EditorControl& editor) {
     }
 }
 
+void CheckRejectedEnter(EditorControl& editor) {
+    std::string original = "first\nsecond\n";
+    const auto raw = AppendRawRuns(original);
+    EditorCoreObservation::SetNativeText(editor, original, raw);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    editor.Send(SetMultipleSelection, 1);
+    const auto additional = editor.Send(GetAdditionalSelectionTyping);
+    editor.Send(SetAdditionalSelectionTyping, 0);
+    editor.Send(SetSel, 1, 1);
+    editor.Send(AddSelection, 8, 8);
+    RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(NewLine); });
+    editor.Send(SetAdditionalSelectionTyping, additional);
+    Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw && editor.Send(GetSelections) == 2 &&
+                editor.Send(GetSelectionNCaret, 0) == 1 && editor.Send(GetCurrentPos) == 8,
+            "rejected Enter restores secondary carets when additional typing is disabled");
+}
+
 void CheckRejectedCommands(EditorControl& editor) {
     std::string original = "1 \\alpha\nB\n  b \n  aa  \n\n\nc\n\n\nd\n// one\n// two\n/* body */\n";
     original += ",word\n{\n";
@@ -486,7 +505,13 @@ void CheckRejectedCommands(EditorControl& editor) {
     check("dedent", last, first + 1, [&] { editor.Send(LineDedent); });
     check("indent rectangle", first, first + 11, [&] { editor.Send(LineIndent); }, true);
     check("dedent rectangle", first + 11, first, [&] { editor.Send(LineDedent); }, true);
+    check("enter rectangle", first, first + 11, [&] { editor.Send(NewLine); }, true);
+    check("reverse enter rectangle", first + 11, first, [&] { editor.Send(NewLine); }, true);
+    check("tab rectangle", first, first + 11, [&] { editor.Send(Tab); }, true);
+    check("backtab rectangle", first + 11, first, [&] { editor.Send(BackTab); }, true);
     editor.Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    check("enter", first + 1, first + 2, [&] { editor.Send(NewLine); });
+    check("tab", first + 1, first + 2, [&] { editor.Send(Tab); });
     check("duplicate line", 1, 0, [&] { editor.Send(LineDuplicate); });
     check("duplicate selection", 1, 0, [&] { editor.Send(SelectionDuplicate); });
     check("transpose", 10, 9, [&] { editor.Send(LineTranspose); });
@@ -749,6 +774,7 @@ public:
                 CheckRejectedSearches(*frame->Editor());
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
+                CheckRejectedEnter(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());
