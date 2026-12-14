@@ -391,6 +391,10 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
         if (message == Message::ReplaceSel && lParam && !pdoc->IsReadOnly()) {
+            // ClearSelection skips protected ranges, but ReplaceSel would
+            // still insert at the main caret after deleting writable rows.
+            if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping))
+                return 0;
             // The core collapses to the inserted byte end. A trailing CR
             // or an empty replacement can put that caret before a joined LF.
             // Whole lines and adjacent selections can remove bytes beyond the main endpoint.
@@ -1174,11 +1178,7 @@ int EditorControl::Core::KeyCommand(Message message) {
         if (message == NewLine) {
             // Enter inserts an EOL even if ClearSelection skips a protected
             // range. Check before dropping any secondary rows or corners.
-            if (sel.IsRectangular() || !additionalSelectionTyping) {
-                if (RangeContainsProtected(ClipboardLineRange(true).value_or(sel.RangeMain()))) return 0;
-            } else if (ClipboardSelectionProtected()) {
-                return 0;
-            }
+            if (ReplacementProtected(sel.IsRectangular() || !additionalSelectionTyping)) return 0;
         } else if (IndentTouchesProtected(message)) {
             return 0;
         }
@@ -1659,6 +1659,11 @@ bool EditorControl::Core::WriteClipboardSelection(bool lineCopy) const {
         ClipboardSelection(text);
     }
     return EditorClipboard::Write(window_, text);
+}
+
+bool EditorControl::Core::ReplacementProtected(bool mainOnly) const noexcept {
+    if (mainOnly) return RangeContainsProtected(ClipboardLineRange(true).value_or(sel.RangeMain()));
+    return ClipboardSelectionProtected(Scintilla::MultiPaste::Each);
 }
 
 bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode) const noexcept {

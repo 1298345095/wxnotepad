@@ -4,6 +4,7 @@
 #include <array>
 #include "encoded_file_helpers.h"
 #include "settings/settings_store.h"
+#include <SciLexer.h>
 #include <wx/datetime.h>
 #include <ctime>
 #include <cstring>
@@ -29,9 +30,57 @@ void History(EditorControl* editor, const char* before, const char* after) {
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == after, "one Redo restores inserted bytes");
 }
+void ProtectedInsertions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    constexpr auto before = "aBC\r\ndef";
+    for (const bool lines : {false, true}) {
+        TestEditor::ResetStream(editor, before, 3, 1);
+        if (lines) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        const auto anchor = editor->Send(GetAnchor);
+        const auto caret = editor->Send(GetCurrentPos);
+        editor->Send(StartStyling, lines ? 4 : 2);
+        editor->Send(SetStyling, 1, protectedStyle);
+        editor->InsertDateTime(DateTimeInsertion::Short, "D");
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetAnchor) == anchor && editor->Send(GetCurrentPos) == caret,
+                "date replacement respects protected selection bytes and the implicit line ending");
+    }
+    for (const bool each : {true, false}) {
+        TestEditor::ResetStream(editor, before, 1, 3);
+        editor->Send(SetAdditionalSelectionTyping, each);
+        editor->Send(AddSelection, 7, 6);
+        editor->Send(StartStyling, 2);
+        editor->Send(SetStyling, 1, protectedStyle);
+        editor->InsertDateTime(DateTimeInsertion::Short, "D");
+        if (each) {
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                    "a protected secondary range prevents a partial replacement");
+        } else {
+            History(editor, before, "aBC\r\ndDf");
+        }
+    }
+    TestEditor::ResetStream(editor, before);
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 7);
+    editor->Send(StartStyling, 1);
+    editor->Send(SetStyling, 1, protectedStyle);
+    editor->InsertDateTime(DateTimeInsertion::Short, "D");
+    Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+            "ReplaceSel checks every rectangle row even with additional typing disabled");
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
 void SelectionCases(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    ProtectedInsertions(editor);
     TestEditor::ResetStream(editor, "aX\nb", 2, 1);
     Require(editor->InsertDateTime(DateTimeInsertion::Short, "D\r"), "insert a custom format ending in CR");
     TestEditor::RequireSelection(editor, 4, 4, "date insertion keeps caret outside the joined CRLF");
