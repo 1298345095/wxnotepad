@@ -56,11 +56,11 @@ int RecentFiles::ClampCapacity(long long capacity) {
     return static_cast<int>(std::clamp<long long>(capacity, MinimumCapacity, MaximumCapacity));
 }
 
-bool RecentFiles::Equal(const wxString& left, const wxString& right) {
+int RecentFiles::Compare(const wxString& left, const wxString& right) {
 #ifdef __WXMSW__
-    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) == CSTR_EQUAL;
+    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
 #else
-    return left == right;
+    return left.Cmp(right);
 #endif
 }
 

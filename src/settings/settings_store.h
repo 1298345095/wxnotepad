@@ -4,6 +4,7 @@
 #include "settings/ini_document.h"
 #include "syntax/syntax_catalog.h"
 #include "settings/window_position.h"
+#include <set>
 
 class IniDirectoryUpdate;
 
@@ -130,10 +131,12 @@ private:
     struct HistorySection {
         const char* name;
         HistoryEntries OriginalSettings::* entries;
-        HistoryEntries removed{};
         bool IsFileHistory() const { return entries == &OriginalSettings::recentFiles; }
-        bool IsRemoved(const wxString& item) const;
-        void MarkRemoved(const HistoryEntries& items);
+        struct Less {
+            bool files;
+            bool operator()(const wxString& left, const wxString& right) const;
+        };
+        std::set<wxString, Less> removed{Less{IsFileHistory()}};
         void EraseRemoved(HistoryEntries& items) const;
     };
     HistorySection recentFiles_{"Recent Files", &OriginalSettings::recentFiles};

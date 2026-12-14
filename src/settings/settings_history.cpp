@@ -44,19 +44,12 @@ void SettingsStore::HistoryOptions::Write(IniDocument& document, const OriginalS
     document.WriteInt("FindReplaceFlag", saveSearch ? searchFlags : defaults.findReplaceFlag, defaults.findReplaceFlag);
 }
 
-bool SettingsStore::HistorySection::IsRemoved(const wxString& item) const {
-    return std::ranges::any_of(removed, [&](const wxString& entry) {
-        return IsFileHistory() ? RecentFiles::Equal(entry, item) : entry == item;
-    });
-}
-
-void SettingsStore::HistorySection::MarkRemoved(const HistoryEntries& items) {
-    for (const auto& item : items)
-        if (!IsRemoved(item)) removed.push_back(item);
+bool SettingsStore::HistorySection::Less::operator()(const wxString& left, const wxString& right) const {
+    return files ? RecentFiles::Compare(left, right) < 0 : left < right;
 }
 
 void SettingsStore::HistorySection::EraseRemoved(HistoryEntries& items) const {
-    std::erase_if(items, [this](const auto& item) { return IsRemoved(item); });
+    std::erase_if(items, [this](const auto& item) { return removed.contains(item); });
 }
 
 SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section) const {
@@ -106,7 +99,7 @@ void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString*
     if (loaded) document_ = std::move(latest);
     auto stored = ReadHistory(section);
     if (singleFile) {
-        section.MarkRemoved({*singleFile});
+        section.removed.insert(*singleFile);
         if (!loaded) return;
         section.EraseRemoved(stored);
         WriteHistory(section, stored);
@@ -123,9 +116,10 @@ void SettingsStore::RemoveStoredHistory(HistorySection& section, const wxString*
     }
     // Retry only the entries known at Clear. A blanket clear here would erase
     // entries another instance added between the failed write and the retry.
-    section.MarkRemoved(stored);
-    section.MarkRemoved(values.*section.entries);
-    if (savedValues_) section.MarkRemoved((*savedValues_).*section.entries);
+    const auto markRemoved = [&](const HistoryEntries& items) { section.removed.insert(items.begin(), items.end()); };
+    markRemoved(stored);
+    markRemoved(values.*section.entries);
+    if (savedValues_) markRemoved((*savedValues_).*section.entries);
 }
 
 void SettingsStore::ConfirmHistoryRemovals(HistorySection& section) {
@@ -157,7 +151,7 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
         auto changed = local.rbegin();
         for (; changed != local.rend(); ++changed) {
             prior = std::find_if(prior, previous.rend(), [&](const auto& old) { return equal(old, *changed); });
-            if (prior == previous.rend() || section.IsRemoved(*changed)) break;
+            if (prior == previous.rend() || section.removed.contains(*changed)) break;
             ++prior;
         }
         // Replaying an unchanged file list would look up and rotate every
