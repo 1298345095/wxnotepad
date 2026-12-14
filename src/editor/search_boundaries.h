@@ -4,6 +4,7 @@
 #include "editor/native_byte_runs.h"
 #include <CaseConvert.h>
 #include <ScintillaStructures.h>
+#include <iterator>
 #include <utility>
 
 // The UTF-8 matcher cannot classify words in marked double-byte text.
@@ -21,6 +22,13 @@ public:
         if (!pattern.empty()) {
             checkStart_ = UTF8IsTrailByte(static_cast<unsigned char>(pattern.front()));
             checkEnd_ = !UTF8IsAscii(pattern.back()) && !UTF8IsValid(pattern);
+        }
+        // A high byte has no UTF-8 case mapping by itself. In a single-byte
+        // document it can be one of several marked bytes resembling a scalar.
+        if (pattern.size() == 1 && checkEnd_ && !native_ && !(flags & std::to_underlying(WholeWord | WordStart)) &&
+            !editor.RawNativeBytes()->empty()) {
+            leading_ = pattern;
+            return;
         }
         middle_ = pattern;
         if (editor.IsNativePair(middle_.substr(0, 2)) && NativeByteRuns::IsMalformedByte(UTF8Classify(middle_))) {
@@ -46,29 +54,35 @@ public:
 
     unsigned CandidateFlags(unsigned flags) const { return flags & ~wordFlags_; }
 
-    // Two adjacent native pairs can look like one UTF-8 scalar. The core
-    // skips the boundary between them even for a byte-exact search. Only
-    // anchor on a native pair that cannot also be Unicode text.
-    std::optional<Scintilla::CharacterRangeFull> FindPair(intptr_t from, intptr_t to) const {
+    // Adjacent native characters can look like one UTF-8 scalar. The core
+    // skips the boundary between them even for a byte-exact search.
+    std::optional<Scintilla::CharacterRangeFull> FindNative(intptr_t from, intptr_t to) const {
         const bool before = leading_.empty();
-        const auto pair = before ? trailing_ : leading_;
-        if (pair.empty()) return std::nullopt;
+        const auto anchor = before ? trailing_ : leading_;
+        if (anchor.empty()) return std::nullopt;
         constexpr Scintilla::CharacterRangeFull missing{-1, -1};
-        // The last marked pair can disappear during Replace All. Do not
-        // resume matching its bytes inside unmarked Unicode characters.
-        const auto raw = editor_.RawNativeBytes();
-        if (raw->empty()) return missing;
         const bool forward = from <= to;
-        const auto first = std::max(std::min(from, to), raw->front().start);
-        const auto length = std::min(std::max(from, to), raw->back().end) - first;
-        if (length < 2) return missing;
+        auto first = std::min(from, to);
+        auto last = std::max(from, to);
+        if (anchor.size() == 2) {
+            // Only a marked DBCS pair can anchor a mixed literal.
+            const auto raw = editor_.RawNativeBytes();
+            if (raw->empty()) return missing;
+            first = std::max(first, raw->front().start);
+            last = std::min(last, raw->back().end);
+        }
+        const auto length = last - first;
+        if (length < std::ssize(anchor)) return missing;
         const auto* data =
             reinterpret_cast<const char*>(editor_.Send(Scintilla::Message::GetRangePointer, first, length));
         const std::string_view bytes(data, length);
         const auto limit = before ? std::min(from, to) : std::max(from, to);
-        auto at = forward ? bytes.find(pair) : bytes.rfind(pair);
+        auto at = forward ? bytes.find(anchor) : bytes.rfind(anchor);
         while (at != bytes.npos) {
             const auto pos = first + static_cast<intptr_t>(at);
+            // Include isolated, unmarked bytes too. Accepts rejects partial
+            // matches inside unmarked Unicode characters.
+            if (anchor.size() == 1) return Scintilla::CharacterRangeFull{pos, pos + 1};
             if (editor_.IsNativeTrailByte(pos + 1)) {
                 Scintilla::CharacterRangeFull match{pos, pos + 2};
                 auto& edge = before ? match.cpMin : match.cpMax;
@@ -83,7 +97,7 @@ public:
                 }
             }
             if (!forward && !at) break;
-            at = forward ? bytes.find(pair, at + 1) : bytes.rfind(pair, at - 1);
+            at = forward ? bytes.find(anchor, at + 1) : bytes.rfind(anchor, at - 1);
         }
         return missing;
     }
