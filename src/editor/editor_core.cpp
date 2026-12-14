@@ -1136,27 +1136,35 @@ int EditorControl::Core::KeyCommand(Message message) {
         if (message == Message::BackTab) message = Message::LineDedent;
     }
     if (message == Message::NewLine) {
-        std::optional<CommandUndoGroup> columnEnter;
-        if (sel.IsRectangular()) {
-            if (pdoc->IsReadOnly()) {
-                pdoc->CheckReadOnly();
-                return 0;
+        int result = 0;
+        const auto enter = [&] {
+            std::optional<CommandUndoGroup> columnEnter;
+            if (sel.IsRectangular()) {
+                if (pdoc->IsReadOnly()) {
+                    pdoc->CheckReadOnly();
+                    return;
+                }
+                // NewLine keeps only the main row. Drop the rectangle's corners
+                // too, so indentation and Redo see the new caret, not the old column.
+                columnEnter.emplace(*this);
+                const auto main = sel.RangeMain();
+                InvalidateWholeSelection();
+                sel.Clear();
+                sel.SetSelection(main);
             }
-            // NewLine keeps only the main row. Drop the rectangle's corners
-            // too, so indentation and Redo see the new caret, not the old column.
-            columnEnter.emplace(*this);
-            const auto main = sel.RangeMain();
-            InvalidateWholeSelection();
-            sel.Clear();
-            sel.SetSelection(main);
-        }
-        // Multi-caret indentation uses the target for each insertion.
-        wxON_BLOCK_EXIT_SET(targetRange, targetRange);
-        window_.typing_.BeginNewLine();
-        StyleBeforeInput('\n');
-        keyInsertion_ = KeyInsertion::NewLine;
-        const auto result = ScintillaBase::KeyCommand(message);
-        RememberCurrentSelectionForRedoOntoStack();
+            // Multi-caret indentation uses the target for each insertion.
+            wxON_BLOCK_EXIT_SET(targetRange, targetRange);
+            window_.typing_.BeginNewLine();
+            StyleBeforeInput('\n');
+            keyInsertion_ = KeyInsertion::NewLine;
+            result = ScintillaBase::KeyCommand(message);
+            RememberCurrentSelectionForRedoOntoStack();
+        };
+        // Both paths can discard secondary rows before inserting the EOL.
+        if (sel.IsRectangular() || (sel.Count() > 1 && !additionalSelectionTyping))
+            RunSelectionEdit(enter);
+        else
+            enter();
         return result;
     }
     if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
