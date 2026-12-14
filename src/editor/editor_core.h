@@ -128,6 +128,7 @@ private:
     class TextDropTarget;
     class CallTipPopup;
     void DestroyCallTipWindow() noexcept;
+    Scintilla::Internal::SelectionPosition DropPositionAt(int x, int y);
     void ShowDropFeedback(int x, int y);
     void ClearDropFeedback();
 #ifdef __WXMSW__

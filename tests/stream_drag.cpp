@@ -851,6 +851,38 @@ void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
     Require(retained, "self-drop preserves embedded NULs through line-ending conversion");
     editor->Send(Message::SetEOLMode, eol);
 }
+void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "drop.txt";
+    TestFiles::WriteBytes(path, "seed");
+    DocumentSession document(*editor);
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open GBK drag target");
+    const NativeByteRanges raw{{8, 10}};
+    const std::string source = "ab more \x81]!";
+    EditorCoreObservation::SetNativeText(*editor, source, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    for (const bool copy : {false, true}) {
+        editor->Send(SetSel, 0, 2);
+        NativePaint::Complete(editor);
+        Drag(frame, At(editor, 1), At(editor, 9), copy ? "ctrl" : "");
+        const std::string expected = copy ? "ab more \x81]ab!" : " more \x81]ab!";
+        const auto ranges = copy ? raw : NativeByteRanges{{6, 8}};
+        if (Text(editor) != expected) PrintBytes("GBK drop", Text(editor));
+        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges,
+                "drop inside a GBK pair inserts after both bytes");
+        editor->Send(Undo);
+        Require(Text(editor) == source && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                "one Undo restores the source and GBK drop target");
+        editor->Send(Redo);
+        Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges, "Redo preserves the GBK pair");
+        editor->Send(Undo);
+    }
+    Require(document.New().status == OpenStatus::Opened, "reset drag document");
+}
 void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
     using Scintilla::Message;
     peer->Assign(wxString::FromUTF8("中😀\nline"));
@@ -1351,6 +1383,7 @@ private:
 #endif
                 OutgoingPeerDrags(frame, editor, peer);
                 NativeByteDrags(frame, editor);
+                NativeDropBoundary(frame, editor);
                 DragScrollCancellation(frame, editor);
                 IndependentProcessDrags(frame, editor);
             } catch (const std::exception& error) {

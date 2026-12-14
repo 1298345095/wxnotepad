@@ -266,6 +266,17 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
 #endif
         if (message == Message::BraceMatch && !nativeBytes_.Snapshot()->empty())
             return MatchNativeBrace(static_cast<intptr_t>(wParam), lParam);
+        if ((message == Message::PositionFromPoint || message == Message::PositionFromPointClose ||
+             message == Message::CharPositionFromPoint || message == Message::CharPositionFromPointClose) &&
+            window_.UsesNativeWordBoundaries()) {
+            const auto hit = ScintillaBase::WndProc(message, wParam, lParam);
+            if (hit < 0 || !window_.IsNativeTrailByte(hit)) return hit;
+            // Character queries name the lead byte. Insertion queries use
+            // the same boundary as a click at this pixel.
+            return message == Message::CharPositionFromPoint || message == Message::CharPositionFromPointClose
+                       ? hit - 1
+                       : hit + 1;
+        }
         if ((message == Message::WordStartPosition || message == Message::WordEndPosition ||
              message == Message::IsRangeWord) &&
             window_.UsesNativeWordBoundaries()) {
@@ -552,8 +563,7 @@ EditorControl::Core::Core(EditorControl& window, int selectionOptions) : window_
                      [this](int x, int y) {
                          std::optional<TextDropPosition> target;
                          RunNativeOperation([&] {
-                             const auto pos =
-                                 SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
+                             const auto pos = DropPositionAt(x, y);
                              target = TextDropPosition{window_.DocumentRevision(), pos.Position(), pos.VirtualSpace()};
                          });
                          return target;
@@ -1338,8 +1348,14 @@ void EditorControl::Core::RepairFoldSelection() {
     }
 }
 
+core::SelectionPosition EditorControl::Core::DropPositionAt(int x, int y) {
+    auto pos = SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
+    if (window_.UsesNativeWordBoundaries() && window_.IsNativeTrailByte(pos.Position())) pos.Add(1);
+    return pos;
+}
+
 void EditorControl::Core::ShowDropFeedback(int x, int y) {
-    SetDragPosition(SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace()));
+    SetDragPosition(DropPositionAt(x, y));
 }
 
 void EditorControl::Core::ClearDropFeedback() {
