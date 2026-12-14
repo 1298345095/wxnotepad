@@ -769,6 +769,25 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->Send(SetRectangularSelectionAnchor, reverse ? bottom + column : column);
         editor->Send(SetRectangularSelectionCaret, reverse ? column : bottom + column);
         Require(editor->Send(GetSelectionEmpty), "a zero-width rectangle stays empty across a native pair");
+        const auto typed = outer.substr(0, column) + "X" + remaining;
+        const auto expected = typed + "\n\x81]X!\n" + typed;
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        const auto checkTyped = [&] {
+            Require(TestEditor::Text(editor) == expected &&
+                        *editor->RawNativeBytes() == NativeByteRanges{{middle + 1, middle + 3}},
+                    "column typing inserts after the complete GBK pair and keeps its byte markings");
+        };
+        checkTyped();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == projected && *editor->RawNativeBytes() == marked &&
+                    editor->Send(GetSelectionNCaret, 1) == middle + 2 && !editor->Send(CanUndo),
+                "Undo restores the column caret outside the GBK pair");
+        editor->Send(Redo);
+        checkTyped();
+        editor->Send(Undo);
         editor->Send(SetRectangularSelectionCaret, reverse ? middle - 1 : bottom + middle - 1);
         Require(editor->Send(GetSelectionNStart, 1) != middle + 1,
                 "a selection starting inside the GBK character cannot leave its lead behind");
