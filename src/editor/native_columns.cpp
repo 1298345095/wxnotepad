@@ -149,6 +149,40 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
     return true;
 }
 
+// Editor::LinesSplit at Notepad4 89b8b36, with break positions adjusted
+// for native characters that the UTF-8 layout sees as separate bytes.
+void EditorControl::Core::SplitNativeLines(int pixelWidth) {
+    if (RangeContainsProtected(targetRange.start.Position(), targetRange.end.Position())) return;
+    if (!pixelWidth) pixelWidth = static_cast<int>(GetTextRectangle().Width());
+    const auto eol = pdoc->EOLString();
+    const core::UndoGroup undo(pdoc);
+    for (auto line = pdoc->SciLineFromPosition(targetRange.start.Position());
+         line <= pdoc->SciLineFromPosition(targetRange.end.Position()); ++line) {
+        const core::AutoSurface surface(this);
+        if (!surface) continue;
+        const auto start = pdoc->LineStart(line);
+        const auto length = pdoc->LineEnd(line) - start;
+        const auto layout = view.RetrieveLineLayout(line, *this);
+        view.LayoutLine(*this, surface, vs, layout.get(), pixelWidth, core::LayoutLineOption::AutoUpdate,
+                        layout->maxLineLength);
+        Sci::Position inserted = 0;
+        Sci::Position previous = 0;
+        for (int row = 1; row < layout->lines; ++row) {
+            Sci::Position offset = layout->LineStart(row);
+            if (offset <= previous) continue;
+            if (window_.IsNativeTrailByte(start + inserted + offset)) {
+                // Wrap before a pair unless even one character exceeds the width.
+                offset += offset == previous + 1 ? 1 : -1;
+            }
+            if (offset >= length) break;
+            const auto added = pdoc->InsertString(start + inserted + offset, eol);
+            targetRange.end.Add(added);
+            inserted += added;
+            previous = offset;
+        }
+    }
+}
+
 intptr_t EditorControl::Core::NativeColumn(Message message, uintptr_t wParam, intptr_t lParam) {
     const auto raw = RawNativeBytes();
     const auto page = static_cast<int>(*window_.nativeBufferCodePage_);
