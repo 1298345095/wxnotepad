@@ -2,6 +2,8 @@
 #include <algorithm>
 
 namespace {
+constexpr intptr_t PendingDropPosition = -1;
+
 void Append(NativeByteRanges& output, intptr_t start, intptr_t end) {
     if (start == end) return;
     if (!output.empty() && output.back().end == start)
@@ -16,17 +18,23 @@ NativeByteHistory::NativeByteHistory() : empty_(std::make_shared<const NativeByt
 
 void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges) {
     if (ranges.empty()) return;
-    // A typed enclosure has already prepared this snapshot and its undo
-    // node before deletion. Keep their shared identity during insertion.
-    if (expected_ && expected_->position == position && expected_->length == length && *expected_->ranges == ranges)
+    // Enclosures and moves prepare the snapshot and its undo node before
+    // deletion. DropAt resolves the final insertion position afterwards.
+    if (expected_ && (expected_->position == position || expected_->position == PendingDropPosition) &&
+        expected_->length == length && *expected_->ranges == ranges) {
+        expected_->position = position;
         return;
+    }
     expected_ = std::make_unique<ExpectedInsertion>(position, length,
                                                     std::make_shared<const NativeByteRanges>(std::move(ranges)));
     active_ = true;
 }
 
-void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool collecting) {
-    if (end <= start || (!expected_ && (current_->empty() || end >= current_->back().end))) return;
+void NativeByteHistory::ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved) {
+    if (end <= start) return;
+    if (moved) ExpectInsertion(PendingDropPosition, static_cast<intptr_t>(moved->bytes.size()), moved->raw);
+    // Even a plain suffix may move ahead of existing native ranges.
+    if (!expected_ && (current_->empty() || (!moved && end >= current_->back().end))) return;
     // ReplaceTarget and ReplaceSel delete first. Reserve the insertion's byte
     // ranges and undo node while the original target is still intact.
     const auto first = std::ranges::lower_bound(*current_, start, {}, &NativeByteRange::start);

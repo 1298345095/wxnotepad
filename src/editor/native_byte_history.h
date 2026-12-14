@@ -11,7 +11,7 @@ public:
     NativeByteHistory();
     NativeByteSnapshot Snapshot() const { return current_; }
     void ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges);
-    void ReserveReplacement(intptr_t start, intptr_t end, bool collecting);
+    void ReserveReplacement(intptr_t start, intptr_t end, bool collecting, const NativeTextCopy* moved = nullptr);
     void FinishInsertion();
     void BeforeChange(int action, bool collecting, bool undo, bool redo, bool insertion, intptr_t position,
                       intptr_t length);
