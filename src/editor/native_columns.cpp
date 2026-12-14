@@ -45,13 +45,44 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 }
 } // namespace
 
+bool EditorControl::Core::ExtendNativeRectangle(bool right) {
+    const auto base = sel.IsRectangular() ? sel.RectangularCopy() : sel.RangeMain();
+    const auto from = base.caret.Position();
+    const auto byte = right ? from : from - 1;
+    if (base.caret.VirtualSpace() || byte < 0 || byte >= pdoc->LengthNoExcept() ||
+        !NativeByteRuns::Intersects(*RawNativeBytes(), byte, byte + 1) || pdoc->IsPositionInLineEnd(byte))
+        return false;
+    const auto to = NativeColumn(right ? Message::PositionAfter : Message::PositionBefore, from, 0);
+    if (RangeContainsProtected(std::min(from, to), std::max(from, to))) return false;
+
+    // Editor::HorizontalMove extends the outer corner by a UTF-8 character.
+    // Use the native step, then let Scintilla project the intervening rows.
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
+    InvalidateWholeSelection();
+    if (!sel.IsRectangular()) sel.DropAdditionalRanges();
+    sel.selType = core::Selection::SelTypes::rectangle;
+    sel.Rectangular() = core::SelectionRange(core::SelectionPosition(to), base.anchor);
+    SetRectangularRange();
+    // A pixel round trip can merge adjacent native bytes that spell UTF-8.
+    sel.Range(0).anchor = base.anchor;
+    sel.Range(sel.Count() - 1).caret = core::SelectionPosition(to);
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
 bool EditorControl::Core::MoveNativeCharacter(Message message) {
     using enum Message;
-    const bool right = message == CharRight || message == CharRightExtend;
-    if (!right && message != CharLeft && message != CharLeftExtend) return false;
-    if (sel.selType != core::Selection::SelTypes::stream || !window_.nativeBufferCodePage_ ||
+    const bool right = message == CharRight || message == CharRightExtend || message == CharRightRectExtend;
+    if (!right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend) return false;
+    if (sel.selType == core::Selection::SelTypes::lines || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return false;
+    if (message == CharRightRectExtend || message == CharLeftRectExtend || (sel.IsRectangular() && sel.MoveExtends()))
+        return ExtendNativeRectangle(right);
+    if (sel.IsRectangular()) return false;
 
     // Editor::HorizontalMove and SelectionMove at 89b8b36. Only replace the
     // UTF-8 step inside marked text. Keep core selection and virtual-space rules.
