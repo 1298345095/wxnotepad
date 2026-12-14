@@ -65,6 +65,8 @@ pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
 Both commands preserve escaped spaces and punctuation in CSS selectors,
 including when a selection starts just before or after the escaped byte.
+After a hexadecimal escape, the first space terminates the escape.
+In `.\31  .child`, the second space selects a descendant and must remain.
 
 Pretty keeps CSS range comparisons and attribute matches intact, including
 when a selection ends between the two characters of `>=` or `~=`. The JavaScript
