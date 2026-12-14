@@ -184,6 +184,36 @@ void DuplicateFileRemoval(const std::filesystem::path& directory) {
     }
 }
 
+void PromotedFiles(const std::filesystem::path& directory) {
+    const auto file = directory / "promotions.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int Count = 4000;
+    std::string ini = "[Settings]\nSaveRecentFiles=" + std::to_string(Count * 2 + 1) + "\n[Recent Files]\n";
+    for (int i = 0; i < Count; ++i)
+        ini += std::to_string(i + 1) + "=item" + std::to_string(i) + ".txt\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore local(path);
+    Require(local.values.recentFiles.size() == Count, "load imported paths for promotion");
+    const auto promoted = local.values.recentFiles[Count / 2];
+    local.AddRecentFile(promoted);
+    const auto expected = local.values.recentFiles;
+    Require(local.Save(false), "save a promotion in a full file history");
+    Require(expected.front() == promoted && SettingsStore(path).values.recentFiles == expected,
+            "a promotion retains the order and spelling of the rest of a large file history");
+
+    // Evict a duplicate from the end, then promote its surviving copy.
+    ini.replace(ini.rfind("=item"), std::string::npos, "=item1.txt\n");
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore duplicate(path);
+    const auto retained = duplicate.values.recentFiles[1];
+    Require(duplicate.values.recentFiles.back() == retained, "the imported history ends with a duplicate");
+    duplicate.AddRecentFile(TestFiles::Filename(directory / "new.txt"));
+    duplicate.AddRecentFile(retained);
+    const auto reordered = duplicate.values.recentFiles;
+    Require(duplicate.Save(false) && SettingsStore(path).values.recentFiles == reordered,
+            "evicting a duplicate leaves its earlier occurrence available for promotion");
+}
+
 void RetryHistoryChanges(const std::filesystem::path& directory) {
     const auto path = TestFiles::Filename(directory / "retry-history.ini");
     const auto first = TestFiles::Filename(directory / "first.txt");
@@ -1237,6 +1267,7 @@ public:
             UnchangedHistory(file.parent_path());
             RetryHistoryChanges(file.parent_path());
             DuplicateFileRemoval(file.parent_path());
+            PromotedFiles(file.parent_path());
             PositionsAndHistories(path, file);
             FailedPositionReads(file.parent_path());
             ConcurrentFindReplaceGeometry(file.parent_path());
