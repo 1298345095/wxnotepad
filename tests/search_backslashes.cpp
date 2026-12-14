@@ -130,6 +130,29 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
         editor.Send(Redo);
         TestEditor::RequireSelection(&editor, 2, 2, "Redo restores the deletion caret after a new native pair");
     }
+    const auto history = editor.Send(GetUndoSelectionHistory);
+    editor.Send(SetUndoSelectionHistory, 0);
+    for (const bool native : {true, false}) {
+        const auto separated = native ? "\x81X\x81" : "\rX\n";
+        const auto joined = native ? "\x81\x81" : "\r\n";
+        EditorCoreObservation::SetNativeText(editor, separated,
+                                             native ? NativeByteRanges{{0, 1}, {2, 3}} : NativeByteRanges{});
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 1, 2);
+        search.Configure({"X", "", {}, false});
+        Require(search.ReplaceOne().changed && Text(editor) == joined, "join characters with selection history off");
+        editor.Send(Undo);
+        Require(Text(editor) == separated, "Undo restores the separator with selection history off");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, 2, 2, "Redo places the fallback caret after the joined character");
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(InsertText, 1, reinterpret_cast<intptr_t>("X"));
+        Require(Text(editor) == separated, "insert the separator as a separate edit");
+        editor.Send(Undo);
+        Require(Text(editor) == joined, "Undo joins the bytes again");
+        TestEditor::RequireSelection(&editor, 2, 2, "Undo places the fallback caret after the joined character");
+    }
+    editor.Send(SetUndoSelectionHistory, history);
     const std::string text = "\x81@ @ \x81@";
     const NativeByteRanges raw{{0, 2}, {5, 7}};
     EditorCoreObservation::SetNativeText(editor, text, raw);
