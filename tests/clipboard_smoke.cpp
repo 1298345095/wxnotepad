@@ -2568,6 +2568,44 @@ auto OfferWithReleaseCallback() {
     return callback;
 }
 
+void CheckPartialNativeCut(EditorFrame* frame, EditorControl* editor, [[maybe_unused]] Peer& peer) {
+    using enum Scintilla::Message;
+    editor->Send(SetReadOnly, 0);
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("partial-cut.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a native GBK buffer for failed clipboard transfers");
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    EditorCoreObservation::SetNativeText(*editor, before, raw);
+    editor->Send(SetSel, 2, 1);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+#ifdef __WXMSW__
+    Require(peer.Request("hold") == "held", "hold clipboard during a partial native Cut");
+    editor->Send(Cut);
+    Require(peer.Request("release") == "released", "release clipboard after failed native Cut");
+#else
+    {
+        wxClipboardLocker lock;
+        Require(!!lock, "hold clipboard during a partial native Cut");
+        editor->Send(Cut);
+    }
+#endif
+    Require(Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo) &&
+                editor->Send(GetAnchor) == 2 && editor->Send(GetCurrentPos) == 1,
+            "a failed Cut retains the exact original partial selection");
+    auto callback = OfferWithReleaseCallback();
+    *callback = [&] { editor->Send(SetSel, 3, 4); };
+    editor->Send(Cut);
+    *callback = {};
+    Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
+                editor->Send(GetCurrentPos) == 4,
+            "a delayed Cut keeps the new selection made by a clipboard callback");
+}
+
 void CheckDeferredRectangle(EditorControl* editor) {
     using enum Scintilla::Message;
     bool retained = true;
@@ -3337,6 +3375,7 @@ void RunClipboardScenario(EditorFrame* frame, EditorControl* editor, Peer& peer)
 #ifdef __WXMSW__
             CheckDeferredOleDrop(editor);
 #endif
+            CheckPartialNativeCut(frame, editor, peer);
         }
     }
 }
