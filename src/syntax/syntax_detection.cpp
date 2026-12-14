@@ -332,12 +332,22 @@ SyntaxLanguage ExtensionDialect(SyntaxLanguage language, const wxString& extensi
     return language;
 }
 
+// ASCII filenames and syntax identifiers must also match under Turkish LC_CTYPE.
+wxString LowerAscii(wxString text) {
+    for (size_t index = 0; index < text.length(); ++index) {
+        const auto ch = text[index].GetValue();
+        if (ch >= 'A' && ch <= 'Z') text[index] = ch + ('a' - 'A');
+    }
+    return text;
+}
+
 wxString AssociationExtensions(std::optional<SyntaxLanguage> language, std::string_view stockExtensions,
                                const SyntaxExtensions& extensions) {
     const auto catalog = SyntaxCatalog();
     auto effective = language ? SyntaxExtensionsFor(*language, extensions)
                               : wxString::FromUTF8(stockExtensions.data(), stockExtensions.size());
-    if (language && !extensions.contains(*language)) {
+    if (language && extensions.contains(*language)) return LowerAscii(std::move(effective));
+    if (language) {
         // Delivered dialects share the original canonical association slot.
         // An explicit replacement still replaces that whole scheme's list.
         for (const auto& definition : catalog) {
@@ -367,7 +377,7 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
     for (const auto& [identity, stockExtensions] : associations) {
         const auto language = SyntaxFromOriginalSchemeId(identity);
         if (matchName) {
-            if (language && wxString::FromUTF8(SyntaxSettingsSection(*language)).Lower().StartsWith(extension.Lower()))
+            if (language && LowerAscii(wxString::FromUTF8(SyntaxSettingsSection(*language))).StartsWith(extension))
                 return language;
             continue;
         }
@@ -383,28 +393,19 @@ std::optional<SyntaxLanguage> AssociatedLanguage(const wxString& extension, cons
 } // namespace
 
 namespace {
-wxString AsciiFileExtension(const wxString& path) {
-    auto extension = FileExtension(path);
-    for (size_t index = 0; index < extension.length(); ++index) {
-        const auto ch = extension[index].GetValue();
-        if (ch >= 'A' && ch <= 'Z') extension[index] = ch + ('a' - 'A');
-    }
-    return extension;
-}
-
-std::optional<SyntaxLanguage> UnassociatedFilenameLanguage(const wxString& name, const wxString& lowerName) {
+std::optional<SyntaxLanguage> UnassociatedFilenameLanguage(const wxString& lowerName) {
     using enum SyntaxLanguage;
     if (lowerName.StartsWith("readme")) return PlainText;
     if (lowerName.StartsWith("makefile") || lowerName.StartsWith("kbuild")) return Makefile;
     for (const auto* build : {"mozconfig", "apkbuild", "pkgbuild"}) {
-        if (name.CmpNoCase(build) == 0) return Bash;
+        if (lowerName == build) return Bash;
     }
     if (lowerName == "cakefile") return CoffeeScript;
     if (lowerName == "jamroot" || lowerName.StartsWith("jamfile")) return Jamfile;
     if (lowerName == "emakefile") return Erlang;
     if (lowerName.StartsWith("kconfig") || lowerName.StartsWith("doxyfile")) return Config;
     for (const auto* ruby : {"rakefile", "podfile", "steepfile"})
-        if (name.CmpNoCase(ruby) == 0) return Ruby;
+        if (lowerName == ruby) return Ruby;
     return std::nullopt;
 }
 
@@ -412,22 +413,22 @@ std::optional<SyntaxLanguage> AssociatedPathLanguage(const wxString& path, const
                                                      const wxString& favoriteSchemes) {
     using enum SyntaxLanguage;
     const auto name = wxFileName(path).GetFullName();
+    const auto lowerName = LowerAscii(name);
     // Pinned Styles.cpp::Style_GetLexerFromFile checks these .txt names first.
-    if (name.CmpNoCase("CMakeLists.txt") == 0 || name.CmpNoCase("CMakeCache.txt") == 0) return CMake;
+    if (lowerName == "cmakelists.txt" || lowerName == "cmakecache.txt") return CMake;
     if (const auto originalExtension = FileExtension(path);
         name.StartsWith(".") && (originalExtension.StartsWith("bash") || originalExtension == "profile"))
         return Bash;
-    const auto extension = AsciiFileExtension(path);
+    const auto extension = LowerAscii(FileExtension(path));
     // Original MySQL settings use the generic Config scheme and remain eligible
     // for shebang/XML sniffing, rather than the Ini Config File association.
-    const auto lowerName = name.Lower();
     if (lowerName.StartsWith("my") && (extension == "ini" || extension == "cnf")) return Config;
     if (const auto language = AssociatedLanguage(extension, extensions, favoriteSchemes)) {
         if (SyntaxSettingsLanguage(*language) == Config && (lowerName.StartsWith("httpd") || extension == "htaccess"))
             return ApacheConfig;
         return *language;
     }
-    return UnassociatedFilenameLanguage(name, lowerName);
+    return UnassociatedFilenameLanguage(lowerName);
 }
 } // namespace
 
@@ -440,12 +441,12 @@ namespace {
 std::optional<SyntaxLanguage> FileModeLanguage(std::string_view mode, std::string_view prefix,
                                                const SyntaxDetectionOptions& options) {
     if (mode.empty()) return std::nullopt;
-    const auto name = wxString::FromUTF8(mode.data(), mode.size());
-    if (!options.noCgiGuess && (name.CmpNoCase("cgi") == 0 || name.CmpNoCase("fcgi") == 0)) {
+    const auto name = LowerAscii(wxString::FromUTF8(mode.data(), mode.size()));
+    if (!options.noCgiGuess && (name == "cgi" || name == "fcgi")) {
         if (const auto interpreter = SniffInterpreter(prefix)) return interpreter;
     }
     if (options.autoSelect) {
-        if (const auto ambiguous = SniffAmbiguousSuffix(name.Lower(), prefix)) return ambiguous;
+        if (const auto ambiguous = SniffAmbiguousSuffix(name, prefix)) return ambiguous;
     }
     if (const auto associated = AssociatedLanguage(name, options.extensions, options.favoriteSchemes))
         return SyntaxSettingsLanguage(*associated);
@@ -480,7 +481,7 @@ std::optional<DetectedSyntax> DetectAutomaticPath(const wxString& path, std::str
                                                   const SyntaxDetectionOptions& options,
                                                   std::optional<SyntaxLanguage> interpreter) {
     using enum SyntaxLanguage;
-    auto extension = FileExtension(path).Lower();
+    auto extension = LowerAscii(FileExtension(path));
     if (const auto ambiguous = SniffAmbiguousSuffix(extension, prefix)) return DetectedSyntax{*ambiguous};
     if ((extension == "cgi" || extension == "fcgi") && interpreter) return DetectedSyntax{*interpreter};
     auto language = AssociatedPathLanguage(path, options.extensions, options.favoriteSchemes);
@@ -488,7 +489,7 @@ std::optional<DetectedSyntax> DetectAutomaticPath(const wxString& path, std::str
     // results still pass through the subsequent XML/shebang sniffing stage.
     if (extension == "in") {
         const auto underlying = path.BeforeLast('.');
-        const auto underlyingExtension = FileExtension(underlying).Lower();
+        const auto underlyingExtension = LowerAscii(FileExtension(underlying));
         if (const auto ambiguous = SniffAmbiguousSuffix(underlyingExtension, prefix)) return DetectedSyntax{*ambiguous};
         if (const auto matched = AssociatedPathLanguage(underlying, options.extensions, options.favoriteSchemes)) {
             language = matched;
