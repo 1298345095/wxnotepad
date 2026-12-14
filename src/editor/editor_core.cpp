@@ -2367,11 +2367,16 @@ std::string EditorControl::Core::NativeSelectedBytes(bool binary, std::optional<
 }
 
 std::string EditorControl::Core::NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const {
-    // A native DBCS scalar consumes at most two bytes, each possibly stored as
-    // a four-byte UTF-8 scalar in the migrated core.
-    constexpr intptr_t characterLookaheadBytes = 8;
-    const auto end = std::min(position + characterLookaheadBytes, pdoc->Length());
-    return NativeBytesFromRanges(RangeText(position, end), position, *nativeBytes_.Snapshot(), codePage);
+    // A native lead cannot consume an ASCII trail across a provenance
+    // boundary. Both UTF-8 and GB18030 require at most four source bytes.
+    const auto raw = RawNativeBytes();
+    const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);
+    auto end = std::min(position + core::UTF8MaxBytes, pdoc->Length());
+    if (range != raw->end()) {
+        if (position >= range->start) return RangeText(position, std::min(end, range->end));
+        end = std::min(end, range->start);
+    }
+    return NativeBytesFromRanges(RangeText(position, end), position, {}, codePage);
 }
 
 NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {

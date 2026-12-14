@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <optional>
 
 namespace Gb18030 {
 // Windows CP54936 retains the original GB18030 mapping. glibc implements
@@ -21,4 +22,12 @@ inline constexpr std::array<GbMapping, 19> gbMappings = {{
     {0xfe6d, 0xe832, 0x9fb8, 0x82359131}, {0xfe7e, 0xe843, 0x9fb9, 0x82359132}, {0xfe90, 0xe854, 0x9fba, 0x82359133},
     {0xfea0, 0xe864, 0x9fbb, 0x82359134},
 }};
+
+inline std::optional<wchar_t> CompatibilityDecode(unsigned value) {
+    for (const auto& mapping : gbMappings) {
+        if (value == mapping.pair) return mapping.pua;
+        if (value == mapping.four) return mapping.revised;
+    }
+    return std::nullopt;
+}
 } // namespace Gb18030

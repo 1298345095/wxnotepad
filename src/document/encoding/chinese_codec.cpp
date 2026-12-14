@@ -48,11 +48,7 @@ std::optional<wchar_t> CompatibilityDecode(std::string_view bytes, FileEncoding 
     for (const unsigned char byte : bytes)
         value = (value << 8) | byte;
     if (encoding != FileEncoding::Gb18030) return CompatibilityDecodeBig5(value, bytes.size());
-    for (const auto& mapping : Gb18030::gbMappings) {
-        if (value == mapping.pair) return mapping.pua;
-        if (value == mapping.four) return mapping.revised;
-    }
-    return std::nullopt;
+    return Gb18030::CompatibilityDecode(value);
 }
 
 size_t ChineseSequenceWidth(std::string_view bytes, FileEncoding encoding) {
