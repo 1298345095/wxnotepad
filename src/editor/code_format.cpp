@@ -117,7 +117,11 @@ bool IsCssMathSign(int ch, int style) {
     return style == SCE_CSS_OPERATOR2 && (ch == '+' || ch == '-');
 }
 
-bool CssValuesWouldMerge(int previous, int next) {
+bool CssValuesWouldMerge(int previous, int previousStyle, int next) {
+    // A comment alone can separate a condition keyword from '(' or a
+    // number from a fraction. A tag such as h1 can still adjoin a class.
+    if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
+    if (next == '.') return previousStyle == SCE_CSS_NUMBER;
     return IsDefaultWordCharacter(previous) && (IsDefaultWordCharacter(next) || next == '-');
 }
 
@@ -132,9 +136,7 @@ bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
     if (IsCssMathSign(previous, previousStyle) || IsCssMathSign(next, style)) return true;
     // AddStyleSeparator cannot see the token outside a selection. Keep
     // separate values such as "1px solid" and "10px -2px" at either edge.
-    if (CssValuesWouldMerge(previous, next)) return true;
-    // Joining a condition keyword or container name with '(' creates a function token.
-    if (next == '(') return IsDefaultWordCharacter(previous) || previous == '-';
+    if (CssValuesWouldMerge(previous, previousStyle, next)) return true;
     // Whitespace between simple selectors is itself a combinator. A comment
     // without surrounding whitespace does not introduce one.
     if (!(IsDefaultWordCharacter(previous) || previous == ')' || previous == ']' || previous == '*' ||
@@ -781,7 +783,7 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         // A removed comment can separate values even without whitespace.
         // It does not turn a compound selector such as a/**/.b into a descendant.
         return previousStyle > syntax.original.commentStyleMarker && style > syntax.original.commentStyleMarker &&
-               CssValuesWouldMerge(previous, next);
+               CssValuesWouldMerge(previous, previousStyle, next);
     };
     const auto needsSeparator = [&](int next) {
         const auto previous = output.empty() ? edges.before : chPrev;
