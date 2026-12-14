@@ -972,6 +972,30 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
                 "Undo restores an overwritten GBK character");
     }
 
+    for (const bool reverse : {false, true}) {
+        const std::string source = "a\x81!\x81]b";
+        const NativeByteRanges raw{{1, 2}, {3, 5}};
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, raw);
+        editor->Send(SetSel, reverse ? 3 : 2, reverse ? 3 : 2);
+        editor->Send(AddSelection, reverse ? 2 : 3, reverse ? 2 : 3);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(Clear);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\x{81}b" &&
+                        *editor->RawNativeBytes() == NativeByteRanges{{1, 2}} && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 2,
+                    "deleting a separator and the pair to its right preserves the earlier isolated lead");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == raw &&
+                    editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                "Undo restores both native runs before the separator was removed");
+        editor->Send(Redo);
+        check();
+    }
     for (const bool overwrite : {false, true}) {
         for (const bool reverse : {false, true}) {
             editor->Send(TargetWholeDocument);
