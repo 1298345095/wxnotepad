@@ -358,9 +358,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
             const auto lines = pdoc->LinesTotal();
             const core::UndoGroup group(pdoc);
-            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            RepairJoinedCharacters(window_, lines);
-            return result;
+            RunFilteredEdit([&] {
+                ScintillaBase::WndProc(message, wParam, lParam);
+                RepairJoinedCharacters(window_, lines);
+            });
+            return 0;
         }
         if ((message == Message::CopyRange || message == Message::LineCopy) && window_.nativeBufferCodePage_ &&
             !nativeBytes_.Snapshot()->empty()) {
@@ -397,9 +399,11 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
             if (*reinterpret_cast<const char*>(lParam) && !nativeBytes_.Snapshot()->empty())
                 ReserveSelectionReplacement();
-            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
-            if (mayJoin) RepairJoinedCharacters(window_);
-            return result;
+            RunFilteredEdit([&] {
+                ScintillaBase::WndProc(message, wParam, lParam);
+                if (mayJoin) RepairJoinedCharacters(window_);
+            });
+            return 0;
         }
         switch (message) {
         case Message::SetSelectionNCaret:
@@ -919,7 +923,7 @@ void EditorControl::Core::Character(std::string_view text) {
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
     } else {
-        InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
+        RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
     }
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();

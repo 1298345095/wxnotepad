@@ -428,6 +428,28 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
             retained = false;
         }
     }
+    const auto checkSelection = [&](const char* command, const auto& invoke) {
+        editor.Send(SetSel, 2, 1);
+        editor.Send(AddSelection, 8, 9);
+        RejectAllocation(&editor, raw.size() + 1, invoke);
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected multi-selection edits preserve document bytes, native spans and history");
+        if (editor.Send(GetSelections) != 2 || editor.Send(GetMainSelection) != 1 ||
+            editor.Send(GetSelectionNAnchor, 0) != 2 || editor.Send(GetSelectionNCaret, 0) != 1 ||
+            editor.Send(GetAnchor) != 9 || editor.Send(GetCurrentPos) != 8) {
+            std::fprintf(stderr, "Rejected %s changed selected ranges\n", command);
+            retained = false;
+        }
+    };
+    checkSelection("clear", [&] { editor.Send(Clear); });
+    checkSelection("replace", [&] { editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("x")); });
+    checkSelection("typing", [&] {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'x';
+        event.SetEventObject(&editor);
+        editor.GetEventHandler()->ProcessEvent(event);
+    });
     editor.Send(SetAdditionalSelectionTyping, additional);
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }

@@ -84,8 +84,7 @@ public:
     bool MoveStreamBlock(bool upwards);
     template <typename Action> void RunSelectionEdit(Action&& edit) {
         RunNativeOperation([&] {
-            // Line moves and multi-caret deletion prepare selections before
-            // the first edit. Old offsets are safe only if no edit ran.
+            // Old offsets are safe only if no edit ran.
             auto original = sel;
             const auto revision = window_.DocumentRevision();
             errorStatus = Scintilla::Status::Ok;
@@ -177,6 +176,14 @@ private:
     void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
     int ApplyKeyCommand(Scintilla::Message message);
+    template <typename Action> void RunFilteredEdit(Action&& edit) {
+        // Editor::FilterSelections drops every secondary range before
+        // ClearSelection or InsertCharacter attempts its first edit.
+        if (!additionalSelectionTyping && sel.Count() > 1)
+            RunSelectionEdit(std::forward<Action>(edit));
+        else
+            std::forward<Action>(edit)();
+    }
     int IndentCaretLines(Scintilla::Message message);
     int ApplyIndent(Scintilla::Message message);
 
