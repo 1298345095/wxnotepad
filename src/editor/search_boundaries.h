@@ -30,8 +30,12 @@ public:
         if (middle_.size() >= 2) {
             const auto last = middle_.size() - 2;
             const auto pair = middle_.substr(last);
-            // A Unicode scalar can end in bytes that also form a DBCS pair.
-            if (editor.IsNativePair(pair) && !UTF8IsValid(pair) && StartsAtBoundary(middle_, last)) {
+            // A native sequence can also begin with an apparent UTF-8
+            // scalar, shifting the inferred pairing of every following byte.
+            // If the end is a complete scalar the ordinary matcher can
+            // locate it without guessing a trailing pair.
+            if (editor.IsNativePair(pair) && !EndsWithScalar(middle_) &&
+                (!UTF8IsTrailByte(static_cast<unsigned char>(pair.front())) || StartsAtBoundary(middle_, last))) {
                 trailing_ = pair;
                 middle_.remove_suffix(2);
             }
@@ -98,6 +102,15 @@ public:
     }
 
 private:
+    static bool EndsWithScalar(std::string_view text) {
+        using namespace Scintilla::Internal;
+        size_t start = text.size() - 1;
+        while (start && text.size() - start < UTF8MaxBytes && UTF8IsTrailByte(static_cast<unsigned char>(text[start])))
+            --start;
+        const auto status = UTF8Classify(text.substr(start));
+        return !NativeByteRuns::IsMalformedByte(status) && (status & UTF8MaskWidth) == text.size() - start;
+    }
+
     // Scintilla permits caret stops inside Unicode noncharacters. Literal
     // byte searches must still keep their complete UTF-8 encoding together.
     bool SplitsCharacter(intptr_t position) const {
