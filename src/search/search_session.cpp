@@ -564,6 +564,7 @@ std::optional<FindResult> SearchSession::FindSelection(SearchDirection direction
 void SearchSession::RestoreHistory(std::vector<wxString> find, std::vector<wxString> replace, bool lastReplaceEmpty) {
     recentFind_ = std::move(find);
     recentReplace_ = std::move(replace);
+    historyEdits_ = {};
     lastReplaceEmpty_ = lastReplaceEmpty;
 }
 
@@ -575,13 +576,15 @@ void SearchSession::Remember(bool replacement, bool seeded) {
     replacementPrepared_ = replacementPrepared_ || seeded || request_.options != SearchOptions{};
     if (replacement) {
         lastReplaceEmpty_ = request_.replacement.empty();
+        historyEdits_.emptyReplacement = lastReplaceEmpty_;
         replacementInitialized_ = true;
         replacementPrepared_ = replacementPrepared_ || !lastReplaceEmpty_;
     }
 
     // Original SaveFindReplaceText/MRUList::Add: submitted nonempty values,
     // fewer than 2048 UTF-16 code units, exact comparison, 32 entries.
-    const auto add = [this](std::vector<wxString>& history, const wxString& text, FindEscapeOptions options) {
+    const auto add = [this](std::vector<wxString>& history, size_t& promoted, const wxString& text,
+                            FindEscapeOptions options) {
         size_t length = 0;
         for (const auto ch : text)
             length += ch.GetValue() > 0xffff ? 2 : 1;
@@ -599,17 +602,20 @@ void SearchSession::Remember(bool replacement, bool seeded) {
             entry = SingleLineBoostPattern(text);
         else
             entry = EscapeFindText(text, options).text;
+        const auto end = history.begin() + promoted;
+        const bool repeated = std::find(history.begin(), end, entry) != end;
         std::erase(history, entry);
         history.insert(history.begin(), std::move(entry));
         if (history.size() > SearchLimits::HistoryEntries) history.resize(SearchLimits::HistoryEntries);
+        if (!repeated) promoted = std::min(promoted + 1, history.size());
     };
     try {
         const bool escaped = request_.options.transformBackslashes || request_.options.regularExpression;
-        add(recentFind_, request_.query,
+        add(recentFind_, historyEdits_.find, request_.query,
             {.preserveEscapes = escaped, .regexPattern = request_.options.regularExpression});
         // Wildcards use literal query backslashes but the regex replacement formatter.
         if (replacement)
-            add(recentReplace_, request_.replacement,
+            add(recentReplace_, historyEdits_.replace, request_.replacement,
                 {.preserveEscapes = escaped || request_.options.wildcardSearch,
                  .replacementFormat = UsesRegex() && !request_.options.transformBackslashes});
     } catch (const std::bad_alloc&) {
@@ -621,6 +627,8 @@ void SearchSession::Remember(bool replacement, bool seeded) {
 
 void SearchSession::ClearHistory(bool replacement) {
     (replacement ? recentReplace_ : recentFind_).clear();
+    (replacement ? historyEdits_.replace : historyEdits_.find) = 0;
+    if (replacement) historyEdits_.emptyReplacement = false;
 }
 
 std::optional<size_t> SearchSession::MatchCount() {

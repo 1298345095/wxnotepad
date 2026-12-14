@@ -886,6 +886,21 @@ void ConcurrentSearchFlags(const std::filesystem::path& directory) {
     insert.values.recentReplace = {"latest", "nonempty", "earlier"};
     Require(insert.Save(false) && SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
             "a new nonempty replacement cancels a peer's stale empty flag even if the local flag was unchanged");
+
+    SettingsStore repeatedFind(path);
+    SettingsStore other(path);
+    other.values.findReplaceFlag = emptyReplacement | unrelated;
+    Require(other.Save(false), "a peer switches back to a literal and an empty replacement");
+    Require(repeatedFind.Save(false, {.find = 1}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | emptyReplacement | unrelated),
+            "repeating a find restores its mode without replacing the peer's empty replacement");
+    SettingsStore repeatedEmpty(path);
+    Require(insert.Save(false, {.replace = 1}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | unrelated),
+            "repeating a replacement cancels a peer's empty replacement");
+    Require(repeatedEmpty.Save(false, {.emptyReplacement = true}) &&
+                SettingsStore(path).values.findReplaceFlag == (boostRegex | emptyReplacement | unrelated),
+            "submitting an empty replacement again does not require a new history entry");
 }
 
 void ConcurrentFullHistory(const std::filesystem::path& directory) {

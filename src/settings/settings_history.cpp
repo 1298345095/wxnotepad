@@ -56,7 +56,8 @@ void MergeFileHistory(std::vector<wxString>& merged, const std::vector<wxString>
 } // namespace
 
 void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, const HistoryOptions& previous,
-                                                const OriginalSettings& current, const OriginalSettings& saved) {
+                                                const OriginalSettings& current, const OriginalSettings& saved,
+                                                SearchHistoryEdits edits) {
     if (saveFiles == previous.saveFiles) saveFiles = (StoredRecentFiles(document) & 1) != 0;
     if (capacity == previous.capacity) capacity = StoredCapacity(document);
     const bool localSearchEnabled = saveSearch;
@@ -69,7 +70,7 @@ void SettingsStore::HistoryOptions::MergeStored(const IniDocument& document, con
         if (!localSearchEnabled)
             searchFlags = storedFlags;
         else if (previous.saveSearch)
-            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags);
+            searchFlags = MergeSearchFlags(current, saved, previous.searchFlags, storedFlags, edits);
     }
 }
 
@@ -177,7 +178,8 @@ void SettingsStore::ConfirmHistoryRemovals(HistorySection& section) {
     section.removed.clear();
 }
 
-std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const HistorySection& section, bool enabled) {
+std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const HistorySection& section, bool enabled,
+                                                                         size_t promoted) {
     const auto& local = values.*section.entries;
     if (section.removed.empty() && (!enabled || local.empty())) return std::nullopt;
     auto merged = ReadHistory(section);
@@ -185,7 +187,7 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
     if (enabled) {
         const HistoryEntries empty;
         const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
-        const auto promoted = section.IsFileHistory() ? std::min(promotedFileCount_, local.size()) : 0;
+        promoted = std::min(promoted, local.size());
         if (!promoted && section.removed.empty() && local == previous && merged != local) return merged;
         const int capacity =
             section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);

@@ -383,11 +383,11 @@ bool SettingsStore::WritePreferences(IniDirectoryUpdate& update, const OriginalS
     return true;
 }
 
-bool SettingsStore::HasPendingChanges() const {
+bool SettingsStore::HasPendingChanges(SearchHistoryEdits edits) const {
     if (savePending_ || !savedValues_ || values.saveSettings != savedValues_->saveSettings) return true;
     if (!recentFiles_.removed.empty() || !recentFind_.removed.empty() || !recentReplace_.removed.empty()) return true;
-    if (values.saveFindReplace &&
-        (values.recentFind != savedValues_->recentFind || values.recentReplace != savedValues_->recentReplace))
+    if (values.saveFindReplace && (edits.Any() || values.recentFind != savedValues_->recentFind ||
+                                   values.recentReplace != savedValues_->recentReplace))
         return true;
     if (values.saveRecentFiles && (promotedFileCount_ || values.recentFiles != savedValues_->recentFiles)) return true;
     // Keep the existing save/error path when runtime preferences did change,
@@ -425,10 +425,10 @@ void SettingsStore::RememberSavedValues(bool explicitSave) {
     }
 }
 
-bool SettingsStore::Save(bool explicitSave) {
+bool SettingsStore::Save(bool explicitSave, SearchHistoryEdits edits) {
     // A clean automatic save needs no filesystem access. Explicit saves still
     // read/merge/create the file, and changed saves retain failure/retry handling.
-    if (!explicitSave && !HasPendingChanges()) return true;
+    if (!explicitSave && !HasPendingChanges(edits)) return true;
     savePending_ = true;
     const OriginalSettings defaults;
     IniDirectoryUpdate update(Path());
@@ -448,7 +448,7 @@ bool SettingsStore::Save(bool explicitSave) {
         document_.WriteBool("SaveSettings", saveOnExit, defaults.saveSettings);
         HistoryOptions history(values);
         if (!explicitSave && existing && persistedPreferences_ && savedValues_)
-            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_);
+            history.MergeStored(document_, persistedPreferences_->history, values, *savedValues_, edits);
         if (writePreferences) {
             if (!WritePreferences(update, defaults, explicitSave || !existing)) return false;
             history.Write(document_, defaults);
@@ -457,9 +457,9 @@ bool SettingsStore::Save(bool explicitSave) {
         // SaveSettings. Save Settings Now writes flags but not MRU sections.
         if (!explicitSave) {
             const bool saveSearch = values.saveFindReplace && history.saveSearch;
-            MergeHistory(recentFind_, saveSearch);
-            MergeHistory(recentReplace_, saveSearch);
-            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles);
+            MergeHistory(recentFind_, saveSearch, edits.find);
+            MergeHistory(recentReplace_, saveSearch, edits.replace);
+            mergedFiles = MergeHistory(recentFiles_, values.saveRecentFiles && history.saveFiles, promotedFileCount_);
         }
         return true;
     });

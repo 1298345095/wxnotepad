@@ -22,14 +22,15 @@ constexpr int CloseFind = 1 << 4;
 constexpr int CloseReplace = 2 << 4;
 } // namespace
 
-int MergeSearchFlags(const OriginalSettings& current, const OriginalSettings& saved, int previousFlags,
-                     int storedFlags) {
+int MergeSearchFlags(const OriginalSettings& current, const OriginalSettings& saved, int previousFlags, int storedFlags,
+                     SearchHistoryEdits edits) {
     // The search engine and mode belong to the submitted query. A find-only
     // action leaves the last replacement (including an empty one) independent.
     int changed = current.findReplaceFlag ^ previousFlags;
-    if ((changed & SearchMode) || (!current.recentFind.empty() && current.recentFind != saved.recentFind))
+    if (edits.find || (changed & SearchMode) || (!current.recentFind.empty() && current.recentFind != saved.recentFind))
         changed |= SearchMode;
-    if (!current.recentReplace.empty() && current.recentReplace != saved.recentReplace) changed |= LastReplaceEmpty;
+    if (edits.HasReplacement() || (!current.recentReplace.empty() && current.recentReplace != saved.recentReplace))
+        changed |= LastReplaceEmpty;
     return (current.findReplaceFlag & changed) | (storedFlags & ~changed);
 }
 

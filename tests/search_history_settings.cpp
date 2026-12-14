@@ -57,6 +57,18 @@ public:
                 auto* replacement = wxDynamicCast(wxWindow::FindWindowByName("Replacement text", frame), wxTextCtrl);
                 if (action.StartsWith("clear-")) {
                     CheckClearHistory(*settings_, frame, dialog, query, replacement, action);
+                } else if (action == "resubmit") {
+                    SettingsStore peer(settings_->Path());
+                    peer.ClearSearchHistory(false);
+                    peer.ClearSearchHistory(true);
+                    constexpr int boostRegex = 0x20 | 0x80;
+                    constexpr int emptyReplacement = 32 << 10;
+                    constexpr int unrelated = 512;
+                    peer.values.findReplaceFlag = boostRegex | emptyReplacement | unrelated;
+                    Require(peer.Save(false), "a peer clears both histories and changes search options");
+                    query->SetValue("target");
+                    replacement->SetValue("replacement");
+                    NativeSearch::Click(dialog, wxID_FORWARD);
                 } else if (action.StartsWith("submit-")) {
                     const bool replace = action == "submit-replace";
                     NativeSearch::Click(dialog, wxID_CANCEL);

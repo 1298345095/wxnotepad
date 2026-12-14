@@ -4,6 +4,7 @@
 #include "settings/ini_document.h"
 #include "syntax/syntax_catalog.h"
 #include "settings/window_position.h"
+#include "search/search_history_edits.h"
 #include <set>
 
 class IniDirectoryUpdate;
@@ -14,7 +15,7 @@ public:
     explicit SettingsStore(const wxString& path);
     OriginalSettings values;
     const wxString& Path() const { return document_.Path(); }
-    bool Save(bool explicitSave);
+    bool Save(bool explicitSave, SearchHistoryEdits edits = {});
     bool SwitchStyleTheme(StyleTheme theme);
     FontSettings LoadStyleProfile(StyleTheme theme) const;
     bool ImportStyles(const wxString& path);
@@ -51,7 +52,7 @@ private:
               saveSearch(settings.saveFindReplace), dialogOptions(settings.findReplaceOption),
               searchFlags(settings.findReplaceFlag) {}
         void MergeStored(const IniDocument& document, const HistoryOptions& previous, const OriginalSettings& current,
-                         const OriginalSettings& saved);
+                         const OriginalSettings& saved, SearchHistoryEdits edits);
         void Write(IniDocument& document, const OriginalSettings& defaults) const;
         bool saveFiles;
         int capacity;
@@ -101,7 +102,7 @@ private:
     };
     std::optional<PersistedPreferences> persistedPreferences_;
     bool savePending_ = false;
-    bool HasPendingChanges() const;
+    bool HasPendingChanges(SearchHistoryEdits edits) const;
     void RememberSavedValues(bool explicitSave);
     template <typename T> void RememberWrittenPreference(T OriginalSettings::* member, T value) {
         values.*member = value;
@@ -147,5 +148,5 @@ private:
     void WriteHistory(const HistorySection& section, const HistoryEntries& items);
     void RemoveStoredHistory(HistorySection& section, const wxString* singleFile = nullptr);
     void ConfirmHistoryRemovals(HistorySection& section);
-    std::optional<HistoryEntries> MergeHistory(const HistorySection& section, bool enabled);
+    std::optional<HistoryEntries> MergeHistory(const HistorySection& section, bool enabled, size_t promoted);
 };
