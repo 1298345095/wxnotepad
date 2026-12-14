@@ -36,7 +36,9 @@ void MergeFileHistory(std::vector<wxString>& merged, const std::vector<wxString>
         positions.try_emplace(*it, it);
     const auto additions =
         std::count_if(changed, local.rend(), [&](const auto& item) { return !positions.contains(item); });
-    const auto start = !tailInPlace && std::ssize(order) + additions <= capacity ? local.rbegin() : changed;
+    // Once full, replaying the untouched tail makes a peer's newest file
+    // the first one evicted by the next addition.
+    const auto start = !tailInPlace && std::ssize(order) + additions < capacity ? local.rbegin() : changed;
     for (auto item = start; item != local.rend(); ++item) {
         const auto found = positions.find(*item);
         if (found != positions.end()) {
@@ -208,11 +210,10 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
             MergeFileHistory(merged, local, changed, capacity);
         } else {
             const auto stored = [&](const wxString& item) { return std::ranges::contains(merged, item); };
-            // Keep MergeSave order when everything fits. Otherwise replay only
-            // local changes so shared old entries cannot evict a peer's new ones.
+            // As with files, keep MergeSave order while there is spare capacity.
             const auto additions =
                 std::count_if(changed, local.rend(), [&](const auto& item) { return !stored(item); });
-            const auto start = std::ssize(merged) + additions <= capacity ? local.rbegin() : changed;
+            const auto start = std::ssize(merged) + additions < capacity ? local.rbegin() : changed;
             for (auto item = start; item != local.rend(); ++item) {
                 if (item < changed && !stored(*item)) continue;
                 std::erase(merged, *item);
