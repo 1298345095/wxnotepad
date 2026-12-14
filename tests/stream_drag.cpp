@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 #ifdef __WXMSW__
 #include <windows.h>
@@ -791,6 +792,38 @@ void SelfDrags(wxFrame* frame, EditorControl* editor) {
             "cancelled native drag must preserve source text, selection, save point and release capture");
     std::puts("PASS: Ctrl copy, self-drop and cancelled drag");
 }
+void JoinedDropSelections(wxFrame* frame, EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    for (const bool copy : {false, true}) {
+        for (const bool leading : {false, true}) {
+            const auto source = leading ? "ab\nmo\retc" : "ab\nmore\nlast";
+            const auto expected =
+                leading ? (copy ? "ab\nmo\r\nmoetc" : "ab\r\nmoetc") : (copy ? "ab\nmoreab\r\nlast" : "moreab\r\nlast");
+            const auto start = copy ? 7 : 4;
+            editor->Send(SetEOLMode, std::to_underlying(leading ? Scintilla::EndOfLine::Lf : Scintilla::EndOfLine::Cr));
+            editor->Send(SetText, 0, reinterpret_cast<intptr_t>(source));
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            editor->Send(SetSel, leading ? 2 : 0, leading ? 5 : 3);
+            NativePaint::Complete(editor);
+            Drag(frame, At(editor, leading ? 4 : 1), At(editor, leading ? 6 : 7), copy ? "ctrl" : "");
+            const auto check = [&] {
+                if (Text(editor) != expected) PrintBytes("drop next to line ending", Text(editor));
+                Require(Text(editor) == expected, "self-drop converts just the selected line ending");
+                Require(editor->Send(GetAnchor) == start && editor->Send(GetCurrentPos) == start + 2,
+                        "the dropped selection excludes both halves of a newly joined CRLF");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                    "one Undo restores the source and its line endings");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetEOLMode, mode);
+}
 void NativeByteDrags(wxFrame* frame, EditorControl* editor) {
     using Scintilla::Message;
     const NativeByteRanges before{{2, 4}};
@@ -881,6 +914,27 @@ void NativeDropBoundary(wxFrame* frame, EditorControl* editor) {
         Require(Text(editor) == expected && *editor->RawNativeBytes() == ranges, "Redo preserves the GBK pair");
         editor->Send(Undo);
     }
+    const std::string join = "ab\x81 more ]!";
+    const NativeByteRanges marked{{2, 3}, {9, 10}};
+    EditorCoreObservation::SetNativeText(*editor, join, marked);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 0, 3);
+    NativePaint::Complete(editor);
+    Drag(frame, At(editor, 1), At(editor, 9));
+    const auto check = [&] {
+        Require(Text(editor) == " more ab\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{8, 10}},
+                "moving a lone lead byte next to a marked trail creates one GBK pair");
+        Require(editor->Send(GetAnchor) == 6 && editor->Send(GetCurrentPos) == 8,
+                "the new selection omits the unselected half of the joined GBK pair");
+    };
+    check();
+    editor->Send(Undo);
+    Require(Text(editor) == join && *editor->RawNativeBytes() == marked && !editor->Send(GetModify),
+            "Undo restores the separate native bytes");
+    editor->Send(Redo);
+    check();
+    editor->Send(Undo);
     Require(document.New().status == OpenStatus::Opened, "reset drag document");
 }
 void IncomingPeerDrags(wxFrame* frame, EditorControl* editor, NativePeer* peer) {
@@ -1382,6 +1436,7 @@ private:
                 DeferredPeerDrags(frame, editor, peer);
 #endif
                 OutgoingPeerDrags(frame, editor, peer);
+                JoinedDropSelections(frame, editor);
                 NativeByteDrags(frame, editor);
                 NativeDropBoundary(frame, editor);
                 DragScrollCancellation(frame, editor);
