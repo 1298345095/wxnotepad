@@ -46,6 +46,11 @@ text. A double-byte character stays together even if its second byte looks
 like ASCII. For example, the `5C` in GBK `\x81\x5C` cannot escape the following
 letter. Undo and Redo restore the byte ranges as well as the visible text.
 
+Find, Find All and replacement skip matches whose start or end lies inside
+a retained double-byte character, including zero-width insertions. In GBK,
+searching for `@` skips the second byte of `\x81\x40`. The complete pair
+can still be matched with backslash transformation enabled.
+
 `tests/search_backslashes.cpp` uses the actual editor and native controls. It
 checks multiline query positions, every control form, raw hex/NUL, Unicode and
 surrogate forms, incomplete escapes, replacement bytes, selection ranges,

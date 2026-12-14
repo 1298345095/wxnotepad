@@ -309,7 +309,8 @@ void OccurrenceMarking::Continue() {
     // The UTF-8 search cannot see native word edges. For automatic marking,
     // find candidate bytes first and check both ends with the editor's classifier.
     constexpr auto wholeWord = static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::WholeWord));
-    const bool nativeWords = !(flags_ & FromFindAll) && (flags_ & wholeWord) && editor_.UsesNativeWordBoundaries();
+    const bool native = editor_.UsesNativeWordBoundaries();
+    const bool nativeWords = !(flags_ & FromFindAll) && (flags_ & wholeWord) && native;
     const auto searchFlags = nativeWords ? flags_ & ~wholeWord : flags_;
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
@@ -326,7 +327,9 @@ void OccurrenceMarking::Continue() {
             break;
         }
         const auto count = find.chrgText.cpMax - found;
-        const bool match = !nativeWords || editor_.Send(Message::IsRangeWord, found, find.chrgText.cpMax);
+        const bool match = nativeWords ? editor_.Send(Message::IsRangeWord, found, find.chrgText.cpMax)
+                                       : !native || (!editor_.IsNativeTrailByte(found) &&
+                                                     !editor_.IsNativeTrailByte(find.chrgText.cpMax));
         if (match) ++matchCount_;
         if (!count || !match) {
             if (found == length) {
