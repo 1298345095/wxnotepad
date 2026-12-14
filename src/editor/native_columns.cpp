@@ -160,18 +160,26 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 } // namespace
 
 bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
-    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
     // Delete and overtype consume the character at a caret. Insertion
     // instead needs a boundary even if another range contains text.
-    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     if (sel.Empty()) {
-        if (inserting) AlignStreamRanges(false);
+        if ((edit == StreamEdit::Insert || edit == StreamEdit::InsertEach) && !pdoc->IsReadOnly())
+            AlignStreamRanges(false);
         return true;
     }
+    AdjustedRanges adjusted;
+    if (!CollectStreamRanges(edit, adjusted)) return false;
+    ApplyStreamRanges(adjusted);
+    return true;
+}
+
+bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
+    const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
     const bool mainOnly = !additionalSelectionTyping && (edit == StreamEdit::Selection || edit == StreamEdit::Insert);
-    std::vector<core::SelectionRange> ranges;
+    auto& ranges = adjusted.ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
@@ -182,10 +190,6 @@ bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
         if (RangeContainsProtected(range)) return false;
-        if (sel.Count() == 1) {
-            SetSelection(range.caret, range.anchor);
-            return true;
-        }
         if (ranges.empty()) {
             ranges.reserve(sel.Count());
             for (size_t j = 0; j < sel.Count(); ++j)
@@ -193,16 +197,27 @@ bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
         }
         ranges[i] = range;
     }
-    if (ranges.empty()) return true;
-    const auto main = mainOnly ? sel.Main() : MergeExpandedRanges(ranges, sel.Main());
+    if (ranges.size() > 1) {
+        adjusted.main = mainOnly ? sel.Main() : MergeExpandedRanges(ranges, sel.Main());
+        adjusted.removeDuplicates = inserting && !mainOnly;
+    }
+    return true;
+}
+
+void EditorControl::Core::ApplyStreamRanges(const AdjustedRanges& adjusted) {
+    if (adjusted.ranges.empty()) return;
+    if (sel.Count() == 1) {
+        const auto& range = adjusted.ranges.front();
+        SetSelection(range.caret, range.anchor);
+        return;
+    }
     const auto previous = sel.RangeMain().caret;
     InvalidateWholeSelection();
-    sel.SetRanges(ranges);
-    sel.SetMain(main);
-    if (inserting && !mainOnly) sel.RemoveDuplicates();
+    sel.SetRanges(adjusted.ranges);
+    sel.SetMain(adjusted.main);
+    if (adjusted.removeDuplicates) sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, previous, false, caretPolicies);
     InvalidateWholeSelection();
-    return true;
 }
 
 void EditorControl::Core::AlignStreamRanges(bool ensureVisible) {

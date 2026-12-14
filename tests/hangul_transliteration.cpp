@@ -118,6 +118,22 @@ public:
     std::vector<wxString> messages;
 };
 
+void PartialHanja(EditorControl* editor) {
+    TestEditor::ResetStream(editor, "x漢y", 3, 2);
+    Require(editor->ConvertHanja() && TestEditor::Text(editor) == "x한y",
+            "the Korean dictionary receives a complete character for a split selection");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "x漢y" && !editor->Send(CanUndo), "Undo restores the whole Hanja");
+    editor->Send(SetSel, 3, 2);
+    {
+        UnavailableApi failure(GetModuleHandleW(L"combase.dll"), "CoCreateInstance", static_cast<DWORD>(E_FAIL));
+        Require(!editor->ConvertHanja(), "an unavailable dictionary reports failure");
+    }
+    TestEditor::RequireSelection(editor, 3, 2, "dictionary failure preserves the exact partial selection");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == "x한y", "dictionary failure keeps pending Redo");
+}
+
 void UnavailableServices(EditorFrame* frame) {
     ServiceFeedback feedback;
     {
@@ -237,6 +253,7 @@ public:
                 const int decomposition = frame->GetMenuBar()->FindMenuItem("Tools", "Korean Hangul Decomposition");
                 Require(hanja != wxNOT_FOUND && decomposition != wxNOT_FOUND,
                         "Tools exposes original Korean Hanja and Hangul decomposition commands");
+                PartialHanja(frame->Editor());
                 ReferenceFixtures(frame, "available");
                 SavedBytes(frame);
                 UnavailableServices(frame);
