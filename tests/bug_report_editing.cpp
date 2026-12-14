@@ -227,6 +227,26 @@ void RtfBackground(EditorControl& editor) {
             "RTF uses the newline's style for the first paragraph and restores the next background");
     Require(TestEditor::Text(&editor) == "a\nbb\nc" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "paragraph styling export retains source bytes and history");
+    for (const auto* prefix : {"a", "a\nb", "a\r\nb", "a\rb"}) {
+        const auto bytes = std::string(prefix) + "x";
+        const auto exportPrefix = [&](const std::string& document) {
+            TestEditor::ResetStream(&editor, document.c_str(), 0, static_cast<intptr_t>(bytes.size()));
+            editor.Send(StartStyling, 0);
+            editor.Send(SetStyling, bytes.size() - 1, 0);
+            editor.Send(SetStyling, 1, 1);
+            return RichText(editor);
+        };
+        const auto partial = exportPrefix(bytes + "tail");
+        Require(partial.contains(R"(\highlight3 x)"), "the last selected character has its own highlight");
+        Require(exportPrefix(bytes) == partial,
+                "an unterminated final character cannot set the entire paragraph background at EOF");
+    }
+    TestEditor::ResetStream(&editor, "a\r\ntail", 0, 2);
+    editor.Send(StartStyling, 0);
+    editor.Send(SetStyling, 2, 1);
+    editor.Send(SetStyling, 1, 0);
+    Require(RichText(editor).contains(R"(\pard\box\cbpat3)"),
+            "a selected CR sets the paragraph background even when its LF is outside the range");
     TestEditor::ResetStream(&editor, "a\nb\n", 0, 4);
     editor.Send(StyleSetBack, 2, 0x00ff00);
     editor.Send(StyleSetEOLFilled, 2, 0);

@@ -28,7 +28,6 @@ constexpr auto ParagraphEnd = "\\par\n";
 struct StyledRange {
     std::string packed;
     size_t length;
-    std::vector<size_t> lineStarts;
     unsigned codePage;
 };
 
@@ -36,15 +35,7 @@ StyledRange ReadRange(EditorControl& editor, Sci_Position start, Sci_Position en
     std::string packed(2 * static_cast<size_t>(end - start) + 2, '\0');
     const Sci_TextRangeFull range{{start, end}, packed.data()};
     const auto length = static_cast<size_t>(editor.Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
-    std::vector<size_t> lineStarts{0};
-    bool reachedEnd = false;
-    for (auto line = editor.Send(LineFromPosition, start) + 1; !reachedEnd; ++line) {
-        const auto position = editor.Send(PositionFromLine, line);
-        if (position > end || position <= start) break;
-        lineStarts.push_back(static_cast<size_t>(position - start));
-        reachedEnd = position == end;
-    }
-    return {std::move(packed), length, std::move(lineStarts), static_cast<unsigned>(editor.Send(GetCodePage))};
+    return {std::move(packed), length, static_cast<unsigned>(editor.Send(GetCodePage))};
 }
 
 #ifdef __WXMSW__
@@ -55,38 +46,30 @@ void ConvertAnsi(StyledRange& range, Sci_Position start, unsigned codePage, cons
     std::string convertedStyles;
     size_t offset = 0;
     auto raw = rawBytes.begin();
-    const auto append = [&](size_t boundary) {
-        while (offset < boundary) {
-            auto end = boundary;
-            const auto position = start + static_cast<Sci_Position>(offset);
-            while (raw != rawBytes.end() && raw->end <= position)
-                ++raw;
-            const bool inRaw = raw != rawBytes.end() && raw->start <= position;
-            if (raw != rawBytes.end())
-                end = std::min(end, static_cast<size_t>((inRaw ? raw->end : raw->start) - start));
-            if (inRaw) {
-                converted += text.substr(offset, end - offset);
-                convertedStyles += styles.substr(offset, end - offset);
-            } else {
-                // Styles are byte-indexed. Like the Unicode writer, use
-                // the first byte's style for each complete UTF-8 scalar.
-                const auto limit = end;
-                end = offset;
-                do {
-                    end += WindowsUtf8::ReadScalar(text.substr(end, limit - end)).consumed;
-                } while (end < limit && styles[end] == styles[offset]);
-                const auto before = converted.size();
-                converted += NativeBytesFromRanges(text.substr(offset, end - offset), 0, {}, codePage);
-                convertedStyles.append(converted.size() - before, styles[offset]);
-            }
-            offset = end;
+    while (offset < range.length) {
+        auto end = range.length;
+        const auto position = start + static_cast<Sci_Position>(offset);
+        while (raw != rawBytes.end() && raw->end <= position)
+            ++raw;
+        const bool inRaw = raw != rawBytes.end() && raw->start <= position;
+        if (raw != rawBytes.end()) end = std::min(end, static_cast<size_t>((inRaw ? raw->end : raw->start) - start));
+        if (inRaw) {
+            converted += text.substr(offset, end - offset);
+            convertedStyles += styles.substr(offset, end - offset);
+        } else {
+            // Styles are byte-indexed. Like the Unicode writer, use
+            // the first byte's style for each complete UTF-8 scalar.
+            const auto limit = end;
+            end = offset;
+            do {
+                end += WindowsUtf8::ReadScalar(text.substr(end, limit - end)).consumed;
+            } while (end < limit && styles[end] == styles[offset]);
+            const auto before = converted.size();
+            converted += NativeBytesFromRanges(text.substr(offset, end - offset), 0, {}, codePage);
+            convertedStyles.append(converted.size() - before, styles[offset]);
         }
-    };
-    for (auto& boundary : range.lineStarts) {
-        append(boundary);
-        boundary = converted.size();
+        offset = end;
     }
-    append(range.length);
     range.length = converted.size();
     range.packed = std::move(convertedStyles);
     range.packed += '\0';
@@ -357,13 +340,17 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const auto styleAt = [&](size_t offset) -> const RtfStyle& {
         return rtf[indices[static_cast<unsigned char>(packed[offset])]];
     };
-    const auto paragraphAt = [&](size_t line) -> const RtfStyle* {
-        if (line >= range.lineStarts.size() || !range.lineStarts[line]) return nullptr;
-        return &styleAt(range.lineStarts[line] - 1);
-    };
-    ParagraphStyles paragraphs(paragraphAt(1));
-    paragraphs.Start(output);
     const auto text = packed.substr(length + 1, length);
+    const auto paragraphAt = [&](size_t start) -> const RtfStyle* {
+        // Only a separator in the exported bytes can fill a paragraph.
+        // PositionFromLine also returns EOF for a missing next line.
+        auto eol = text.find_first_of("\r\n", start);
+        if (eol == text.npos) return nullptr;
+        if (text[eol] == '\r' && eol + 1 < length && text[eol + 1] == '\n') ++eol;
+        return &styleAt(eol);
+    };
+    ParagraphStyles paragraphs(paragraphAt(0));
+    paragraphs.Start(output);
     const bool useTabs = editor.Send(GetUseTabs);
     const auto tabWidth = static_cast<size_t>(editor.Send(GetTabWidth));
     size_t column = 0;
@@ -382,8 +369,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         } else if (character == '\r' || character == '\n') {
             column = 0;
             if (character == '\r' && offset + 1 < length && text[offset + 1] == '\n') ++offset;
-            const auto nextLine = std::ranges::upper_bound(range.lineStarts, offset) - range.lineStarts.begin();
-            paragraphs.EndLine(output, paragraphAt(static_cast<size_t>(nextLine) + 1));
+            paragraphs.EndLine(output, paragraphAt(offset + 1));
         } else if (character == '\0') {
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
