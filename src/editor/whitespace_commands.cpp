@@ -100,8 +100,11 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         }
     }
     RepairJoinedCharacters(editor, lines);
-    if (sel.selType == Scintilla::Internal::Selection::SelTypes::thin && editor.DocumentRevision() != revision)
-        RunNativeOperation([this] { SyncColumnCarets(); });
+    if (sel.IsRectangular() && editor.DocumentRevision() != revision) {
+        // Trimming can move just the outer rows. Redo must not project
+        // their new columns onto an unchanged selection in the middle.
+        RunNativeOperation([this] { SyncColumnRanges(sel.selType); });
+    }
     editor.Send(EndUndoAction);
 }
 
