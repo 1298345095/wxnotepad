@@ -117,7 +117,7 @@ bool EditorFrame::HandleInsertionKey(const wxKeyEvent& event) {
     }
     if (event.GetKeyCode() == 'X' && event.AltDown() && !event.ControlDown() && !event.ShiftDown() &&
         !event.MetaDown()) {
-        ShowInsertTagDialog(this, *editor_);
+        ShowInsertTagDialog(this, *editor_, document_.Language());
         return true;
     }
     return HandleDateTimeKey(event);

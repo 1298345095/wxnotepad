@@ -5,6 +5,7 @@
 #include "document/document_file.h"
 #include "app/desktop_launch.h"
 #include "syntax/syntax_detection.h"
+#include "text/ascii_case.h"
 #include "settings/environment_expansion.h"
 #include "settings/settings_store.h"
 #include "diagnostics/trace.h"
@@ -413,7 +414,7 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
     }
     if (path && !wxDirExists(*path)) {
         const wxFileName name(*path);
-        const auto extension = name.GetExt().Lower();
+        const auto extension = LowerAscii(name.GetExt());
         SyntaxDetectionOptions detection;
         detection.extensions = Preferences().schemeExtensions;
         detection.favoriteSchemes = Preferences().favoriteSchemes;
