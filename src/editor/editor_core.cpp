@@ -1158,36 +1158,8 @@ int EditorControl::Core::KeyCommand(Message message) {
     else
         keyInsertion_ = KeyInsertion::None;
     if ((message == Message::LineIndent || message == Message::LineDedent) &&
-        sel.selType == core::Selection::SelTypes::stream && sel.Empty()) {
-        // Editor::Indent excludes a line-start endpoint and processes every
-        // range separately. Include each caret line exactly once, keeping
-        // the original positions for Undo and for commands that change nothing.
-        const CommandUndoGroup group(*this);
-        auto original = sel;
-        const auto revision = window_.DocumentRevision();
-        InvalidateWholeSelection();
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            auto& range = sel.Range(i);
-            range = core::SelectionRange(pdoc->LineEnd(pdoc->SciLineFromPosition(range.caret.Position())));
-        }
-        const auto mainEnd = sel.MainCaret();
-        sel.RemoveDuplicates();
-        // Removing a duplicate main range promotes the preceding index,
-        // which may belong to an unrelated line.
-        if (sel.MainCaret() != mainEnd) {
-            for (size_t i = 0; i < sel.Count(); ++i)
-                if (sel.Range(i).caret.Position() == mainEnd) sel.SetMain(i);
-        }
-        const auto result = ScintillaBase::KeyCommand(message);
-        if (revision == window_.DocumentRevision()) {
-            InvalidateWholeSelection();
-            sel = std::move(original);
-            InvalidateWholeSelection();
-            SetLastXChosen();
-            EnsureCaretVisible();
-        }
-        return result;
-    }
+        (sel.IsRectangular() || (sel.selType == core::Selection::SelTypes::stream && sel.Empty())))
+        return IndentCaretLines(message);
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
