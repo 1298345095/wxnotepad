@@ -61,6 +61,39 @@ void CheckJoinedSeparators(EditorControl& editor, SearchSession& search) {
     editor.Send(Redo);
     TestEditor::RequireSelection(&editor, 4, 3, "Redo keeps both endpoints outside CRLF");
 }
+void CheckPartialUtf8(EditorControl& editor, SearchSession& search) {
+    using enum Message;
+    constexpr std::array<std::pair<const char*, const char*>, 4> forms{{
+        {R"(\xE4)", "\xe4"},
+        {R"(\xE4\xB8)", "\xe4\xb8"},
+        {R"(\xF0\x9F\x98)", "\xf0\x9f\x98"},
+        {R"(\xB8\xAD)", "\xb8\xad"},
+    }};
+    for (const auto& [query, bytes] : forms) {
+        const std::string prefix = "中😀 ";
+        const auto text = prefix + bytes + " 中😀";
+        for (const bool matchCase : {true, false}) {
+            Load(editor, text);
+            search.Configure({query, "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+            const auto replaced = search.ReplaceAll();
+            if (Text(editor) != "中😀 X 中😀")
+                std::println(stderr, "query={} case={} replacements={} length={}", query, matchCase, replaced.count,
+                             Text(editor).size());
+            Require(replaced.count == 1 && Text(editor) == "中😀 X 中😀",
+                    "hex replacement cannot leave dangling UTF-8 continuation bytes");
+            editor.Send(Undo);
+            Require(Text(editor) == text && !editor.Send(CanUndo), "Undo restores only the isolated bytes");
+            Require(search.FindAll().count == 1, "a truncated UTF-8 query only matches isolated bytes");
+            for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+                editor.Send(GotoPos, direction == SearchDirection::Forward ? 0 : text.size());
+                const auto found = search.Find(direction);
+                Require(found.status == FindStatus::Found && found.start == prefix.size() &&
+                            found.end == prefix.size() + std::string_view(bytes).size(),
+                        "Find skips incomplete matches inside Unicode text in both directions");
+            }
+        }
+    }
+}
 void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
     using enum Message;
     for (const bool boost : {true, false}) {
@@ -717,6 +750,7 @@ public:
                         "transformed no-match replacement preserves history");
                 std::puts("PASS: transformed replacement bytes, capture distinction, Undo and no-op history");
                 CheckJoinedSeparators(*editor, search);
+                CheckPartialUtf8(*editor, search);
                 CheckNativeCaptures(*editor, search);
                 CheckNativeCaptureSave(*editor, search);
                 CheckEscapeForms(*editor, search);

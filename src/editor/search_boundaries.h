@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/native_byte_runs.h"
 #include <CaseConvert.h>
 #include <ScintillaStructures.h>
@@ -16,6 +17,12 @@ public:
         if (flags & std::to_underlying(RegExp)) return;
         caseFlag_ = flags & std::to_underlying(MatchCase);
         using namespace Scintilla::Internal;
+        // Hex escapes can supply an incomplete UTF-8 character. The byte
+        // matcher can then return only part of a valid document character.
+        if (!pattern.empty()) {
+            checkStart_ = UTF8IsTrailByte(static_cast<unsigned char>(pattern.front()));
+            checkEnd_ = !UTF8IsAscii(pattern.back()) && !UTF8IsValid(pattern);
+        }
         middle_ = pattern;
         if (editor.IsNativePair(middle_.substr(0, 2)) && (UTF8Classify(middle_) & UTF8MaskInvalid)) {
             leading_ = middle_.substr(0, 2);
@@ -80,6 +87,8 @@ public:
 
     bool Accepts(intptr_t start, intptr_t end) const {
         using enum Scintilla::Message;
+        if (checkStart_ && SnapToCharacterBoundary(editor_, start, BoundaryDirection::Backward) != start) return false;
+        if (checkEnd_ && SnapToCharacterBoundary(editor_, end, BoundaryDirection::Forward) != end) return false;
         if (!native_) return true;
         if (!foldedLiteral_.empty() && !MatchesNativeBytes(start, end)) return false;
         if (wordFlags_ & std::to_underlying(Scintilla::FindOption::WholeWord))
@@ -177,6 +186,8 @@ private:
 
     EditorControl& editor_;
     bool native_;
+    bool checkStart_ = false;
+    bool checkEnd_ = false;
     std::string_view leading_;
     std::string_view middle_;
     std::string_view trailing_;

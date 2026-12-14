@@ -38,6 +38,10 @@ embedded NUL and keep document positions in UTF-8 bytes independently of file
 encoding. Literal transforms leave `$1` and `\1` literal; regex capture formatting
 remains the original core's separate operation.
 
+Literal hex searches respect complete UTF-8 characters even with Match Case
+enabled. For example, `\xE4` can match an isolated byte but skips the first
+byte of `中` (`E4 B8 AD`). This also applies to replacement and Find All.
+
 In a legacy ANSI buffer, high bytes from `\xHH` in replacement text keep
 their exact values on disk even when adjacent escapes form valid UTF-8.
 For example, in GBK, `\xC3\xA9` saves as `C3 A9`, while `\u00E9` saves as
