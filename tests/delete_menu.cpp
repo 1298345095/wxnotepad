@@ -466,6 +466,50 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
     }
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
+void VirtualForwardDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto spaces = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd}) {
+        TestEditor::ResetStream(editor, "end", 3, 3);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "end" && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2,
+                "forward deletion in virtual space beyond EOF does not insert padding");
+        if (command == DelWordRight || command == DelWordRightEnd) continue;
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, "a\nbX", reverse ? 3 : 1, reverse ? 3 : 1);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, reverse ? 1 : 3, reverse ? 1 : 3);
+            const auto row = reverse ? 1 : 0;
+            editor->Send(SetSelectionNAnchorVirtualSpace, row, 2);
+            editor->Send(SetSelectionNCaretVirtualSpace, row, 2);
+            editor->Send(command);
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "a\nb" && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, row) == 2,
+                        "forward deletion skips a virtual caret and only removes real text on the other row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\nbX" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, row) == 2,
+                    "one Undo restores the deleted character without virtual padding");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    TestEditor::ResetStream(editor, "a\nb", 1, 1);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "a  b", "a single virtual Delete can still join the next line");
+    editor->Send(SetVirtualSpaceOptions, spaces);
+}
 void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -1294,6 +1338,7 @@ private:
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
             WordDeletionAtCarets(frame, commands);
+            VirtualForwardDeletion(frame->Editor());
             MixedWordSelections(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
