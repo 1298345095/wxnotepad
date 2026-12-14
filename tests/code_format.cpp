@@ -179,6 +179,30 @@ void PartialCharacters(EditorFrame* frame) {
     }
 }
 
+void ScriptHeader(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const auto eol : {"\n", "\r", "\r\n"}) {
+        const std::string header = std::string("#!/usr/bin/env -S node --no-warnings") + eol;
+        const auto input = header + "/* remove */ const x = 1;";
+        const auto expected = header + "const x=1;";
+        for (const bool selected : {false, true}) {
+            TestEditor::ResetStream(editor, input.c_str(), selected ? input.size() : 0, 0);
+            NativeSearch::Command(frame, Command(frame, false));
+            Require(TestEditor::Text(editor) == expected,
+                    "compression preserves the interpreter line and its separator");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores the script body");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "redo keeps the script executable");
+        }
+    }
+    constexpr auto header = "#!/usr/bin/env node";
+    TestEditor::ResetStream(editor, header);
+    NativeSearch::Command(frame, Command(frame, false));
+    Require(TestEditor::Text(editor) == header && !editor->Send(CanUndo), "a header alone has nothing to compress");
+}
+
 void TemplateContinuations(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -449,6 +473,7 @@ public:
                 Require(presented, "private compositor presents the owned application");
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
+                ScriptHeader(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
 #ifdef __WXMSW__

@@ -713,8 +713,10 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
     const bool left =
         block(edges.beforeStyle) && block(styles.front()) && !(edges.before == '/' && text.starts_with("/*"));
     const bool right = block(edges.afterStyle) && block(styles.back()) && !(edges.after == '/' && text.ends_with("*/"));
-    if (line(edges.beforeStyle) && !IsLineEnding(edges.before)) {
-        // The next statement must stay outside the unselected // prefix.
+    // JavaScript styles the interpreter directive as a line comment.
+    // Keep its separator just like the end of a partially selected // line.
+    const bool hashbang = lexer == SCLEX_JAVASCRIPT && edges.before < 0 && text.starts_with("#!");
+    if (hashbang || (line(edges.beforeStyle) && !IsLineEnding(edges.before))) {
         const auto eol = text.find_first_of("\r\n");
         if (eol == text.npos) return {0, 0};
         first = eol + (text.substr(eol).starts_with("\r\n") ? 2 : 1);
