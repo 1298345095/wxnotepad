@@ -16,6 +16,10 @@ NativeByteHistory::NativeByteHistory() : empty_(std::make_shared<const NativeByt
 
 void NativeByteHistory::ExpectInsertion(intptr_t position, intptr_t length, NativeByteRanges ranges) {
     if (ranges.empty()) return;
+    // A typed enclosure has already prepared this snapshot and its undo
+    // node before deletion. Keep their shared identity during insertion.
+    if (expected_ && expected_->position == position && expected_->length == length && *expected_->ranges == ranges)
+        return;
     expected_ = std::make_unique<ExpectedInsertion>(position, length,
                                                     std::make_shared<const NativeByteRanges>(std::move(ranges)));
     active_ = true;
