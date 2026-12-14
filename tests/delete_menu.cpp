@@ -917,6 +917,28 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         }
     }
 
+    for (const bool reverse : {false, true}) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("a\x81]!?z", {{1, 3}});
+        editor->Send(SetSelection, reverse ? 2 : 1, reverse ? 2 : 1);
+        editor->Send(AddSelection, reverse ? 1 : 2, reverse ? 1 : 2);
+        editor->Send(AddSelection, 6, 5);
+        editor->Send(EmptyUndoBuffer);
+        OvertypeX(editor);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "ax!?x" && editor->RawNativeBytes()->empty() &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 5,
+                    "a separate selection does not make two carets overwrite the same GBK character twice");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\x81]!?z" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                    editor->Send(GetSelections) == 3 && editor->Send(GetCurrentPos) == 6 && !editor->Send(CanUndo),
+                "Undo restores the selected text and both native overtype carets");
+        editor->Send(Redo);
+        check();
+    }
+
     const std::string before = "\x81]!\n\x81[!";
     const NativeByteRanges raw{{0, 2}, {4, 6}};
     editor->Send(TargetWholeDocument);
