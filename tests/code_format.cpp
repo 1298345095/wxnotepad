@@ -479,6 +479,25 @@ public:
                 }
                 Require(prettyCorrect, "Pretty retains JavaScript statement and token boundaries");
                 bool edgesCorrect = true;
+                for (const std::string op : {"=>", "?.", "===", "!==", ">>>=", "**=", "&&=", "||=",
+                                             "?"
+                                             "?=",
+                                             "+=", "<="}) {
+                    const std::string prefix = "const f=x";
+                    const auto input = prefix + op + "value;";
+                    for (size_t split = 1; split < op.size(); ++split) {
+                        const auto end = prefix.size() + split;
+                        TestEditor::ResetStream(frame->Editor(), input.c_str(), end, 0);
+                        NativeSearch::Command(frame, pretty);
+                        const auto actual = TestEditor::Text(frame);
+                        if (!actual.contains(op) || !actual.ends_with(input.substr(end))) {
+                            std::println(stderr, "Partial Pretty split {} at {} in <{}>", op, split, actual);
+                            edgesCorrect = false;
+                        }
+                        if (actual != input) frame->Editor()->Send(Undo);
+                        Require(TestEditor::Text(frame) == input, "Undo restores the partially formatted operator");
+                    }
+                }
                 for (const auto& [selection, expected] : {
                          std::pair{"const[   ]item=1;", "const   item=1;"},
                          std::pair{"const[ item=123;]next();", "const item = 123;\nnext();"},

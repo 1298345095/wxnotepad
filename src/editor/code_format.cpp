@@ -69,6 +69,12 @@ bool CanEndJavaScriptStatement(int previous) {
     return std::string_view(";{([,:").find(static_cast<char>(previous)) == std::string_view::npos;
 }
 
+bool ContinuesJavaScriptOperator(char left, int right) {
+    if (right == '=') return std::string_view("=!<>+-*/%&|^?").contains(left);
+    if (right == left) return std::string_view("+-*<>&|?").contains(left);
+    return (left == '=' && right == '>') || (left == '?' && right == '.');
+}
+
 bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left);
 
 constexpr auto HexDigits = std::string_view("0123456789abcdefABCDEF");
@@ -236,8 +242,16 @@ public:
             int spaceOption = style <= syntax.original.commentStyleMarker ? CommentSpacing(ch, offset)
                                                                           : TransitionSpacing(style, ch, offset);
             unsigned operatorLen = 0;
-            if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2)
+            if (style == syntax.original.operatorStyle || style == syntax.original.operatorStyle2) {
                 spaceOption = OperatorSpacing(spaceOption, style, ch, offset, operatorLen);
+                // A selection may stop inside a token such as => or >>>=.
+                // Inspect the next byte without copying it into the result.
+                if (syntax.lexer == SCLEX_JAVASCRIPT && offset + std::max(1u, operatorLen) == textLength &&
+                    ContinuesJavaScriptOperator(textBuffer[textLength - 1], edges.after)) {
+                    spaceOption &= ~SpaceOption_SpaceAfter;
+                    if (ch == '?' && edges.after == '.') spaceOption &= ~SpaceOption_SpaceBefore;
+                }
+            }
             if (cssSpace) {
                 if (KeepCssSpace(chPrevNonWhite, stylePrev, ch, style)) spaceOption |= SpaceOption_SpaceBefore;
                 cssSpace = false;
