@@ -1225,6 +1225,9 @@ int EditorControl::Core::KeyCommand(Message message) {
         break;
     case DeleteBack:
     case DeleteBackNotLine:
+        if (additionalSelectionTyping && sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream &&
+            sel.Empty() && pdoc->backspaceUnindents && !pdoc->IsReadOnly() && !ac.Active())
+            return BackspaceAtCarets(message);
         if (additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
         break;
     default:

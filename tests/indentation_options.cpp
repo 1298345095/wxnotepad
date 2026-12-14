@@ -230,6 +230,31 @@ void RectangleLineIndent(EditorControl* editor) {
         }
     }
 }
+void OverlappingBackspace(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto saved = editor->Send(GetBackSpaceUnIndents);
+    editor->SetIndentationWidths(4, 4);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto policy : {2, 1}) {
+        editor->Send(SetBackSpaceUnIndents, policy);
+        for (const bool reverse : {false, true}) {
+            const int first = reverse ? 10 : 8;
+            const int second = reverse ? 8 : 10;
+            Reset(editor, "keep\r\n    text", first, first);
+            editor->Send(AddSelection, second, second);
+            editor->Send(DeleteBack);
+            History(editor, "keep\r\ntext", "keep\r\n    text");
+            Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == 6,
+                    "overlapping Backspaces keep the preceding line break and one caret");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == first &&
+                        editor->Send(GetSelectionNCaret, 1) == second && editor->Send(GetMainSelection) == 1,
+                    "Undo restores the original caret order before Backspace");
+        }
+    }
+    editor->Send(SetBackSpaceUnIndents, saved);
+}
 void CoincidentBackTab(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
@@ -733,6 +758,7 @@ public:
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
                 CoincidentBackTab(editor);
+                OverlappingBackspace(editor);
                 RectangleTab(editor);
                 VirtualTab(editor);
                 NativeTabStops(frame, directory / "native.txt");
