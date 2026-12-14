@@ -149,12 +149,12 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         if (tabKey && first == last) {
             const bool replace = message == Message::Tab;
             if (replace && RangeContainsProtected(range)) return true;
-            if (!replace && range.caret.VirtualSpace()) continue;
+            // Virtual padding can append after protected whitespace. Only
+            // the following indentation step would rewrite that prefix.
+            if (!pdoc->tabIndents || (!replace && range.caret.VirtualSpace())) continue;
             const auto indent = pdoc->GetLineIndentPosition(first);
             const auto pos = replace ? start : range.caret.Position();
-            // RealizeVirtualSpace also rebuilds a blank row's indentation.
-            if (pos > indent || (!pdoc->tabIndents && !(replace && range.Start().VirtualSpace() && pos == indent)))
-                continue;
+            if (pos > indent) continue;
             // Removing the selection can expose more leading whitespace.
             auto limit = indent;
             if (replace && end > indent) {
