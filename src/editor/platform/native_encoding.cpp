@@ -9,15 +9,13 @@
 #include <utility>
 
 namespace {
-constexpr unsigned gb18030 = 54936;
-
 bool Gb18030DigitPair(std::string_view bytes) {
     return bytes.size() >= 2 && IsDbcsLeadByte(static_cast<unsigned char>(bytes[0]), Scintilla::Internal::cp936) &&
            bytes[1] >= '0' && bytes[1] <= '9';
 }
 
 bool StartsNativeBytePair(std::string_view bytes, unsigned page) {
-    if (page != gb18030) return StartsWithDbcsPair(bytes, page);
+    if (page != Gb18030CodePage) return StartsWithDbcsPair(bytes, page);
     // GB18030 uses GBK pairs and four-byte sequences made of two
     // lead/digit pairs. Each digit may be typed outside a hex escape.
     return StartsWithDbcsPair(bytes, Scintilla::Internal::cp936) || Gb18030DigitPair(bytes);
@@ -115,7 +113,7 @@ bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
 
 int NativeLegacyCharacterWidth(std::string_view bytes, unsigned page) {
     if (bytes.empty()) return 0;
-    if (page == gb18030) {
+    if (page == Gb18030CodePage) {
         if (Gb18030DigitPair(bytes)) return Gb18030DigitPair(bytes.substr(2)) ? 4 : 0;
         page = Scintilla::Internal::cp936;
     }

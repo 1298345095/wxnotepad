@@ -108,6 +108,8 @@ public:
     void FormatCode(CodeFormatting command, const SyntaxDefinition& syntax);
     NativeByteSnapshot RawNativeBytes() const;
     bool IsNativeTrailByte(intptr_t position);
+    bool UsesNativeCharacterBoundaries() const;
+    intptr_t NativeCharacterBoundary(intptr_t position, int direction);
     bool IsNativePair(std::string_view bytes) const;
     bool UsesNativeWordBoundaries() const;
     bool IsNativeWordStart(intptr_t position);

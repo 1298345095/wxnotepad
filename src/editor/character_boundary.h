@@ -16,8 +16,7 @@ inline intptr_t SnapToCharacterBoundary(EditorControl& editor, intptr_t position
     // Adjacent native pairs can look like a single UTF-8 character.
     if (NativeByteRuns::Intersects(*editor.RawNativeBytes(), position, position + 1) &&
         editor.Send(GetCharAt, position) != '\n') {
-        if (!editor.IsNativeTrailByte(position)) return position;
-        return forward ? position + 1 : position - 1;
+        return editor.NativeCharacterBoundary(position, forward ? 1 : -1);
     }
     return forward ? editor.Send(PositionAfter, position - 1) : editor.Send(PositionBefore, position + 1);
 }

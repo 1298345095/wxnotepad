@@ -927,8 +927,8 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
         NativeByteRuns::Intersects(*raw, byte, byte + 1) && !pdoc->IsPositionInLineEnd(byte)) {
         // Native pairs may contain ASCII or form a valid UTF-8 sequence across
         // adjacent characters. Overtype must insert at the actual deletion start.
-        const auto start = byte - window_.IsNativeTrailByte(byte);
-        const auto end = start + (window_.IsNativeTrailByte(start + 1) ? 2 : 1);
+        const auto start = window_.NativeCharacterBoundary(byte, -1);
+        const auto end = window_.NativeCharacterBoundary(start + 1, 1);
         if (RangeContainsProtected(start, end)) return Sci::invalidPosition;
         pdoc->DeleteChars(start, end - start);
         return start;

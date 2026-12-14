@@ -61,9 +61,11 @@ like ASCII. For example, the `5C` in GBK `\x81\x5C` cannot escape the following
 letter. Undo and Redo restore the byte ranges as well as the visible text.
 
 Find, Find All and replacement skip matches whose start or end lies inside
-a retained double-byte character, including zero-width insertions. In GBK,
+a retained multibyte character, including zero-width insertions. In GBK,
 searching for `@` skips the second byte of `\x81\x40`. The complete pair
 can still be matched with backslash transformation enabled.
+In GB18030, these checks also cover four-byte characters. A search for
+`9` skips the digit inside `\x94\x39\xFC\x36`.
 When a literal query begins or ends with a native pair that is invalid as
 UTF-8, the adapter locates the pair at retained character boundaries. The
 core checks the adjacent text with the requested case sensitivity. In GBK,
