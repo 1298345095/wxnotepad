@@ -75,6 +75,17 @@ void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
                    editor->Send(GetSelectionNCaret, 0) == to;
         };
         editor->Send(SetSel, from, from);
+        editor->Send(SetRectangularSelectionAnchor, from);
+        editor->Send(SetRectangularSelectionCaret, to);
+        Require(exactRectangle(), "restoring rectangle endpoints selects exactly the requested native bytes");
+        editor->Send(SetRectangularSelectionAnchorVirtualSpace, 0);
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, 0);
+        Require(exactRectangle(), "resetting virtual space preserves both native endpoints");
+        editor->Send(SetRectangularSelectionCaret, from);
+        editor->Send(SetRectangularSelectionAnchor, to);
+        Require(editor->Send(GetSelectionNAnchor, 0) == to && editor->Send(GetSelectionNCaret, 0) == from,
+                "moving the rectangle anchor also preserves native byte positions");
+        editor->Send(SetSel, from, from);
         editor->Send(right ? CharRightRectExtend : CharLeftRectExtend);
         Require(exactRectangle(), "rectangle extension selects one complete native character");
         const auto zoom = editor->Send(GetZoom);

@@ -407,6 +407,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             // These setters redraw without notifying the container in the pinned core.
             const auto before = SelectionRevision();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            RestoreNativeRectangleCorners();
             if (before != SelectionRevision()) ContainerNeedsUpdate(Scintilla::Update::Selection);
             return result;
         }
