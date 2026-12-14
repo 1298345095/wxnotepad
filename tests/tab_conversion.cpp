@@ -121,6 +121,13 @@ void WrapBoundaries(EditorControl* editor, bool backwards) {
 
 void SelectionBoundaries(EditorFrame* frame, bool backwards) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "A\t中Z", backwards ? 3 : 0, backwards ? 0 : 3);
+    Menu(frame, "Untabify Selection");
+    Require(TestEditor::Text(editor) == "A   中Z", "untabifying keeps the adjacent UTF-8 character");
+    Range(editor, backwards ? 7 : 0, backwards ? 0 : 7);
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "A\t中Z" && !editor->Send(Message::CanUndo),
+            "Undo restores the tab and complete UTF-8 character");
     TestEditor::ResetStream(editor, "xx\tA\n \tBtail", backwards ? 8 : 2, backwards ? 2 : 8);
     Menu(frame, "Untabify Selection");
     Require(TestEditor::Text(editor) == "xx  A\n    Btail", "first line expands but exact final byte boundary remains");

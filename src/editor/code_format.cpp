@@ -855,11 +855,8 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         start = 0;
         end = Send(GetLength);
         if (!end) return;
-    } else if (!Send(GetReadOnly) && Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
-        // Comments can be discarded byte by byte. Read styles and replace
-        // text over the same complete characters, retaining individual CR/LF.
-        if (Send(GetCharAt, start) != '\n') start = SnapToCharacterBoundary(*this, start, BoundaryDirection::Backward);
-        if (Send(GetCharAt, end) != '\n') end = SnapToCharacterBoundary(*this, end, BoundaryDirection::Forward);
+    } else {
+        AlignFormattingRange(*this, start, end);
     }
     try {
         // CSS needs the next token's style to distinguish a pseudo-class
