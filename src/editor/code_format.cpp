@@ -165,7 +165,9 @@ void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packe
     // A selection may cut through the escape or start after its terminator.
     // Recover the escape state just before the byte to the left of the cut.
     constexpr intptr_t maxHexDigits = 6;
-    const auto left = start > 0 ? start - 1 : 0;
+    auto left = start > 0 ? start - 1 : 0;
+    // CRLF counts as one terminator, even when the cut falls after LF.
+    if (edges.before == '\n' && left > 0 && editor.Send(GetCharAt, left - 1) == '\r') --left;
     auto pos = left;
     while (pos > 0 && left - pos < maxHexDigits &&
            HexDigits.contains(static_cast<char>(editor.Send(GetCharAt, pos - 1))))
@@ -176,7 +178,9 @@ void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packe
            editor.Send(GetStyleIndexAt, pos - 1) == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(pos - 1))
         --pos;
     bool escaped = (firstDigit - pos) % 2 != 0;
+    bool escapedCR = false;
     const auto restore = [&](int ch, int style, intptr_t position) {
+        if (std::exchange(escapedCR, false) && ch == '\n') return SCE_CSS_ESCAPECHAR;
         if (escaped) {
             if (digits < maxHexDigits && HexDigits.contains(static_cast<char>(ch))) {
                 ++digits;
@@ -184,16 +188,18 @@ void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packe
             }
             // The first space terminates a hex escape. A second space
             // separates selectors and must remain a distinct character.
-            if ((style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t')) ||
+            const bool lineBreak = digits && (ch == '\r' || ch == '\n' || ch == '\f');
+            if ((style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t' || lineBreak)) ||
                 (!digits && (style == SCE_CSS_OPERATOR || style == SCE_CSS_OPERATOR2)))
                 style = SCE_CSS_ESCAPECHAR;
+            escapedCR = lineBreak && ch == '\r';
         }
         escaped = ch == '\\' && style == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(position);
         digits = 0;
         return style;
     };
-    if (start > 0) edges.beforeStyle = restore(edges.before, edges.beforeStyle, left);
-    if (!escaped && !text.contains('\\')) return;
+    if (start > 0) edges.beforeStyle = restore(edges.before, edges.beforeStyle, start - 1);
+    if (!escaped && !escapedCR && !text.contains('\\')) return;
     for (size_t i = 0; i < length; ++i)
         packed[i] = static_cast<char>(restore(text[i], packed[i], start + static_cast<intptr_t>(i)));
 }
@@ -653,7 +659,11 @@ private:
     }
 
     void EmitCharacter(uint8_t style, uint8_t ch, size_t& offset, unsigned operatorLen, int& spaceOption) {
-        if (ch == '\r' || ch == '\n') {
+        // Copy a CSS escape terminator verbatim, including a selected half
+        // of CRLF. It must not trigger indentation or newline removal.
+        const bool escapedBreak =
+            syntax.lexer == SCLEX_CSS && style == SCE_CSS_ESCAPECHAR && (ch == '\r' || ch == '\n');
+        if ((ch == '\r' || ch == '\n') && !escapedBreak) {
             spaceOption |= SpaceOption_NewLineAfter;
             if (ch == '\r' && textBuffer[offset + 1] == '\n') ++offset;
             return;
@@ -666,7 +676,7 @@ private:
             offset += operatorLen - 1;
             chPrevNonWhite = chPrev = fmtbuf[fmtlen - 1];
         } else {
-            chPrev = ch;
+            chPrev = escapedBreak ? '\r' : ch;
             fmtbuf[fmtlen++] = static_cast<char>(ch);
         }
     }

@@ -67,6 +67,8 @@ Both commands preserve escaped spaces and punctuation in CSS selectors,
 including when a selection starts just before or after the escaped byte.
 After a hexadecimal escape, the first space terminates the escape.
 In `.\31  .child`, the second space selects a descendant and must remain.
+The terminator can also be a tab, form feed or line break. CRLF counts
+as a single terminator even when the selection starts between CR and LF.
 
 Pretty keeps CSS range comparisons and attribute matches intact, including
 when a selection ends between the two characters of `>=` or `~=`. The JavaScript
