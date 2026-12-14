@@ -52,6 +52,28 @@ void Unchanged(EditorControl* editor, const std::string& expected) {
             "pending redo still performs the original edit");
     editor->Send(Undo);
 }
+void CoincidentCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto text = "abcde\nfgh";
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>(text));
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const auto command : {Home, LineEnd}) {
+        SeedHistory(editor);
+        editor->Send(SetSel, 1, 1);
+        editor->Send(AddSelection, 7, 7);
+        editor->Send(AddSelection, 3, 3);
+        editor->Send(command);
+        const auto first = command == Home ? 0 : 5;
+        const auto second = command == Home ? 6 : 9;
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 0) == first &&
+                    editor->Send(GetSelectionNCaret, 1) == second,
+                "merge two nonadjacent carets on the first row");
+        Require(editor->Send(GetMainSelection) == 0 && editor->Send(GetCurrentPos) == first,
+                "Home and End keep the surviving caret on the primary row");
+        Unchanged(editor, text);
+    }
+}
 void Visible(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto position = editor->Send(GetCurrentPos);
@@ -200,6 +222,7 @@ public:
                 Paragraphs(editor);
                 FoldedParagraphs(editor);
                 NativeWrappedNavigation(editor);
+                CoincidentCarets(editor);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
