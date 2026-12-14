@@ -1698,7 +1698,7 @@ bool EditorControl::Core::WriteClipboardSelection(bool lineCopy) const {
         const auto& range = lines ? *lines : sel.RangeMain();
         text.Copy(ClipboardRange(range.Start().Position(), range.End().Position()), pdoc->dbcsCodePage, false, true);
     } else {
-        ClipboardSelection(text);
+        ClipboardSelection(text, true);
     }
     return EditorClipboard::Write(window_, text);
 }
@@ -2158,13 +2158,26 @@ std::string EditorControl::Core::SelectedBytes(std::optional<unsigned> nativeCod
     return result;
 }
 
-void EditorControl::Core::ForEachSelectedRange(const auto& append) const {
+void EditorControl::Core::ForEachSelectedRange(const auto& append, bool wholeCharacters) const {
     // As in Editor::CopySelectionRange, sorting only reorders the returned pointers.
     const auto ranges = const_cast<core::Selection&>(sel).SortedRanges();
     const auto separator = SelectionSeparator();
     for (size_t index = 0; index < ranges.size(); ++index) {
-        const auto start = ranges[index]->Start().Position();
-        const auto end = ranges[index]->End().Position();
+        auto start = ranges[index]->Start().Position();
+        auto end = ranges[index]->End().Position();
+        if (wholeCharacters && start < end) {
+            if (window_.IsNativeTrailByte(start)) --start;
+            // Adjacent ranges can divide a pair. Decode them together,
+            // without duplicating that character or inserting a separator.
+            while (window_.IsNativeTrailByte(end)) {
+                if (index + 1 == ranges.size() || ranges[index + 1]->Start().Position() != end ||
+                    !ranges[index + 1]->Length()) {
+                    ++end;
+                    break;
+                }
+                end = ranges[++index]->End().Position();
+            }
+        }
         append(start, end, index + 1 != ranges.size() ? separator : std::string_view{});
     }
 }
@@ -2179,16 +2192,18 @@ std::string EditorControl::Core::ClipboardRange(Sci::Position start, Sci::Positi
     return DecodeNativeSpans(copy.bytes, copy.raw, *page);
 }
 
-void EditorControl::Core::ClipboardSelection(core::SelectionText& text) const {
+void EditorControl::Core::ClipboardSelection(core::SelectionText& text, bool wholeCharacters) const {
     if (!window_.nativeBufferCodePage_ || nativeBytes_.Snapshot()->empty() || sel.Empty()) {
         CopySelectionRange(text);
         return;
     }
     std::string bytes;
-    ForEachSelectedRange([&](intptr_t start, intptr_t end, std::string_view separator) {
-        bytes += ClipboardRange(start, end);
-        bytes += separator;
-    });
+    ForEachSelectedRange(
+        [&](intptr_t start, intptr_t end, std::string_view separator) {
+            bytes += ClipboardRange(start, end);
+            bytes += separator;
+        },
+        wholeCharacters && sel.selType == core::Selection::SelTypes::stream);
     text.Copy(bytes, pdoc->dbcsCodePage, sel.IsRectangular(), sel.selType == core::Selection::SelTypes::lines);
 }
 

@@ -328,7 +328,9 @@ bool EditorControl::CopyAdd() {
             added = core_->ClipboardRange(0, Send(Message::GetLength));
             if (const auto nul = added.find('\0'); nul != std::string::npos) added.resize(nul);
         } else {
-            added = SelectionUtf8();
+            core::SelectionText selection;
+            core_->ClipboardSelection(selection, true);
+            added.assign(selection.AsView());
         }
         if (added.empty()) return;
         auto old = EditorClipboard::ReadPlainText(*GetParent());

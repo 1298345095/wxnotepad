@@ -50,7 +50,7 @@ public:
     // Pass selected text when parsing ASCII syntax across native byte marks.
     NativeByteRanges SelectedNativeRanges(std::string_view syntaxText = {});
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
-    void ClipboardSelection(Scintilla::Internal::SelectionText& text) const;
+    void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;
     std::string NativeBytesAfter(intptr_t position, std::optional<unsigned> codePage) const;
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
 
@@ -159,7 +159,7 @@ private:
     void SplitNativeLines(int pixelWidth);
     intptr_t MatchNativeBrace(intptr_t position, intptr_t start);
     std::string_view SelectionSeparator() const noexcept;
-    void ForEachSelectedRange(const auto& append) const;
+    void ForEachSelectedRange(const auto& append, bool wholeCharacters = false) const;
     void ReserveSelectionReplacement(bool dropAdditional = false);
     void ApplySwap(const std::string& text, intptr_t replacementLength);
     enum class PastePlacement { Selection, AppendWithNewlines, PasteBoard };
