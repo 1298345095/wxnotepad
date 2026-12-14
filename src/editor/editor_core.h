@@ -137,6 +137,7 @@ public:
 private:
     void StripSelectedBlanks(bool leading);
     void ConvertLineEndings(uintptr_t mode);
+    bool ConvertEditableLineEndings(Scintilla::EndOfLine mode);
     void SyncColumnCarets();
     void SyncColumnRanges(Scintilla::Internal::Selection::SelTypes mode);
     bool TransposeAcrossMixedEndings();
