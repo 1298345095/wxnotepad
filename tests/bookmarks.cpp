@@ -189,6 +189,16 @@ void FoldedBookmarks(EditorFrame* frame, int toggle, int next) {
     Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 4),
             "bookmark navigation unfolds the destination and retains unrelated collapsed folds");
     std::puts("PASS: bookmark navigation reveals folded destination and retains unrelated folds");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("top\nhit\nspare"));
+    editor->Send(MarkerDeleteAll, 0);
+    editor->Send(GotoPos, 4);
+    Command(frame, toggle);
+    editor->Send(GotoPos, 0);
+    editor->Send(HideLines, 1, 2);
+    Command(frame, next);
+    Selection(editor, 4, 4, "next bookmark on an explicitly hidden row");
+    Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 2),
+            "bookmark navigation reveals only the destination without a fold parent");
 }
 void FindAllBookmarks(EditorFrame* frame, int toggle, int clear) {
     using enum Scintilla::Message;

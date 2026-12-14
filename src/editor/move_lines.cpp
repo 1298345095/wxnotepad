@@ -182,9 +182,8 @@ bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     // Editor::MoveSelectedLines derives the source line from its screen
     // position. Hidden rows share that position with the next visible row.
     if (!pcs->GetVisible(first) && !pdoc->IsReadOnly()) {
-        EnsureLineVisible(first, false);
-        // HideLines can hide a row without a fold parent.
-        if (!pcs->GetVisible(first)) ScintillaBase::WndProc(Message::ShowLines, first, first);
+        WndProc(Message::EnsureVisible, first, 0);
+        if (!pcs->GetVisible(first)) return false;
     }
     ScintillaBase::WndProc(upwards ? Message::MoveSelectedLinesUp : Message::MoveSelectedLinesDown, 0, 0);
     return true;

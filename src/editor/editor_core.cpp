@@ -409,6 +409,19 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
         switch (message) {
+        case Message::EnsureVisible:
+        case Message::EnsureVisibleEnforcePolicy: {
+            if (wParam >= static_cast<uintptr_t>(pdoc->LinesTotal())) return 0;
+            const auto line = static_cast<Sci::Line>(wParam);
+            if (!pcs->GetVisible(line)) {
+                EnsureLineVisible(line, false);
+                // HideLines can hide a row even without a collapsed fold parent.
+                if (!pcs->GetVisible(line)) ScintillaBase::WndProc(Message::ShowLines, wParam, line);
+                if (message == Message::EnsureVisible) return 0;
+                // Apply the viewport policy with the restored display coordinates.
+            }
+            break;
+        }
         case Message::SetSelectionNCaret:
         case Message::SetSelectionNAnchor:
         case Message::SetSelectionNCaretVirtualSpace:

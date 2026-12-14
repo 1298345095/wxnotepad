@@ -140,6 +140,16 @@ void LogicalLineNavigation(EditorFrame* frame) {
     });
     NativeSearch::Selection(editor, 8, 8, "columns must count Unicode characters, not UTF-8 bytes");
     std::puts("PASS: original two-field numeric prefixes and Unicode columns");
+    editor->Send(Message::GotoPos, 0);
+    editor->Send(Message::HideLines, 1, 2);
+    Dialog(frame, id, [](wxDialog* dialog, wxTextCtrl* input) {
+        input->SetValue("2");
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    NativeSearch::Selection(editor, 5, 5, "Go To Line lands on the hidden logical line");
+    Require(editor->Send(Message::GetLineVisible, 1) && !editor->Send(Message::GetLineVisible, 2),
+            "Go To Line reveals only the destination without a fold parent");
+    editor->Send(Message::ShowLines, 1, 2);
     editor->Send(Message::GotoPos, 12);
     Dialog(frame, id, [editor](wxDialog* dialog, wxTextCtrl* input) {
         for (const auto* invalid : {"", " ", "0", "-1", "4", "999999999999999999999999999"}) {
