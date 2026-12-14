@@ -1126,6 +1126,12 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+    // Lines selections omit the last EOL. Even a single row is a block,
+    // otherwise Editor::Indent replaces its entire text with a tab.
+    if (sel.selType == core::Selection::SelTypes::lines) {
+        if (message == Message::Tab && !ac.Active()) message = Message::LineIndent;
+        if (message == Message::BackTab) message = Message::LineDedent;
+    }
     if (message == Message::NewLine) {
         std::optional<CommandUndoGroup> columnEnter;
         if (sel.IsRectangular()) {
