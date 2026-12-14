@@ -268,6 +268,18 @@ void PartialNativeMovement(EditorControl* editor) {
                                          "extending from a native trail anchors at the opposite character edge");
         }
     }
+    const auto extend = [&](Message message, int anchor, int caret) {
+        editor->Send(SetSel, 2, 2);
+        editor->Send(message);
+        TestEditor::RequireSelection(editor, anchor, caret,
+                                     "extending to a line, paragraph or document edge includes the native pair");
+    };
+    for (const auto message : {HomeExtend, VCHomeExtend, HomeDisplayExtend, VCHomeDisplayExtend, HomeWrapExtend,
+                               VCHomeWrapExtend, DocumentStartExtend, ParaUpExtend})
+        extend(message, 3, 0);
+    for (const auto message :
+         {LineEndExtend, LineEndDisplayExtend, LineEndWrapExtend, DocumentEndExtend, ParaDownExtend})
+        extend(message, 1, 4);
     Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "native boundary movement is observational");
 }
 void PartialNativeSelections(EditorControl* editor) {
