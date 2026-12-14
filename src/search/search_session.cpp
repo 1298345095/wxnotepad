@@ -143,8 +143,13 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
     return std::string_view::npos;
 }
 
-// Zero stops the scan at unsupported groups or when multiline mode is disabled.
-size_t LineAnchorGroupPrefix(std::string_view group, bool& extended) {
+struct LineAnchorModes {
+    bool multiline = true;
+    bool extended = false;
+};
+
+// Zero stops the scan at unsupported groups.
+size_t LineAnchorGroupPrefix(std::string_view group, LineAnchorModes& active) {
     if (group.starts_with("(?:") || group.starts_with("(?=") || group.starts_with("(?!") || group.starts_with("(?>") ||
         group.starts_with("(?|"))
         return 3;
@@ -160,9 +165,25 @@ size_t LineAnchorGroupPrefix(std::string_view group, bool& extended) {
     const auto modes = group.substr(2, end - 2);
     const auto off = modes.find('-');
     const auto disabled = off == std::string_view::npos ? std::string_view{} : modes.substr(off);
-    if (disabled.contains('m')) return 0;
-    if (modes.contains('x')) extended = !disabled.contains('x');
+    if (modes.contains('m')) active.multiline = !disabled.contains('m');
+    if (modes.contains('x')) active.extended = !disabled.contains('x');
     return end + 1;
+}
+
+// Skip the entire escape, including any literal ^ in its argument.
+size_t RegexEscapeEnd(std::string_view query, size_t start) {
+    const auto rest = query.substr(start);
+    if (rest.starts_with(R"(\Q)")) {
+        const auto end = query.find(R"(\E)", start + 2);
+        return end == query.npos ? end : end + 1;
+    }
+    if (rest.starts_with(R"(\c)")) return start + 2;
+    if (rest.size() >= 3 && (rest[1] == 'g' || rest[1] == 'k')) {
+        const auto delimiter = rest[2];
+        if (delimiter == '{' || delimiter == '<' || delimiter == '\'')
+            return query.find(delimiter == '{' ? '}' : delimiter == '<' ? '>' : '\'', start + 3);
+    }
+    return start + 1;
 }
 
 // A replacement may join the next original line to the current one.
@@ -171,19 +192,19 @@ size_t LineAnchorGroupPrefix(std::string_view group, bool& extended) {
 std::string JoinedLinePattern(std::string_view query) {
     std::string pattern;
     size_t copied = 0;
-    bool canAnchor = true;
-    bool extended = false;
-    const bool trackModes = query.contains("(?") && query.contains('x');
-    std::vector<bool> outerModes;
+    LineAnchorModes active;
+    const bool trackModes = query.contains("(?") && query.find_first_of("xm") != std::string_view::npos;
+    std::vector<LineAnchorModes> outerModes;
     for (size_t i = 0; i < query.size(); ++i) {
         const char ch = query[i];
-        if (extended && std::string_view(" \t\r\n\f\v").contains(ch)) continue;
-        if (extended && ch == '#') {
+        if (active.extended && ch == '#') {
             i = query.find_first_of("\r\n", i + 1);
             if (i == std::string_view::npos) break;
             continue;
         }
-        if (canAnchor && ch == '^') {
+        // Even a non-leading anchor can match the target start when the
+        // preceding expression matches zero characters (e.g. a?^).
+        if (active.multiline && ch == '^') {
             pattern.append(query.substr(copied, i - copied));
             pattern += R"((?:^|\G))";
             copied = i + 1;
@@ -194,26 +215,21 @@ std::string JoinedLinePattern(std::string_view query) {
             i = CharacterClassEnd(query, i);
             if (i == std::string_view::npos) break;
         } else if (ch == '\\') {
-            if (rest.starts_with(R"(\Q)")) {
-                i = query.find(R"(\E)", i + 2);
-                if (i == std::string_view::npos) break;
-            }
-            ++i;
+            i = RegexEscapeEnd(query, i);
+            if (i == query.npos) break;
         } else if (ch == '(') {
-            const bool outer = extended;
+            const auto outer = active;
             if (rest.starts_with("(?")) {
-                const auto prefix = LineAnchorGroupPrefix(rest, extended);
+                const auto prefix = LineAnchorGroupPrefix(rest, active);
                 if (!prefix) break;
                 i += prefix - 1;
             }
             // Comments and unscoped modifiers include the closing parenthesis.
             if (trackModes && query[i] != ')') outerModes.push_back(outer);
         } else if (ch == ')' && !outerModes.empty()) {
-            extended = outerModes.back();
+            active = outerModes.back();
             outerModes.pop_back();
         }
-        // A zero-width group such as a lookahead may precede the anchor.
-        canAnchor = ch == '(' || ch == '|' || ch == ')';
     }
     if (copied) pattern.append(query.substr(copied));
     return pattern;
