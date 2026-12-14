@@ -224,13 +224,14 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     if (!CollectStreamRanges(ranges, adjusted)) return;
     // Widening, merging and FilterSelections can all change the byte
     // selection before the first edit. Avoid copying ordinary carets.
-    const bool filtered =
-        (mode == StreamEdit::Selection || mode == StreamEdit::Insert) && !additionalSelectionTyping && sel.Count() > 1;
+    const bool filtered = FiltersStreamRanges(mode) && sel.Count() > 1;
     if (adjusted.ranges.empty() && !filtered) {
         edit();
         return;
     }
     RunSelectionEdit([&] {
+        std::optional<CommandUndoGroup> group;
+        if (adjusted.alignedDeletionCarets) group.emplace(*this);
         ApplyStreamRanges(adjusted);
         edit();
     });
@@ -948,25 +949,6 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
     return position;
 }
 
-void EditorControl::Core::AlignDeletionCarets(std::optional<CommandUndoGroup>& group, bool backspace) {
-    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return;
-    // Resolve carets targeting the same character before the first edit
-    // exposes its neighbor. Backspace needs the far edge, overtype the near one.
-    for (size_t i = 0; i < sel.Count(); ++i) {
-        if ((!additionalSelectionTyping && i != sel.Main()) || !sel.Range(i).Empty()) continue;
-        const auto pos = sel.Range(i).caret.Position();
-        const auto fixed = CharacterBoundary(pos, backspace ? 1 : -1);
-        if (fixed == pos) continue;
-        if (IsNativeTrailByte(pos) && RangeContainsProtected(pos - 1, pos + 1)) continue;
-        if (!group) {
-            group.emplace(*this);
-            InvalidateWholeSelection();
-        }
-        sel.Range(i) = core::SelectionRange(fixed);
-    }
-    if (group) sel.RemoveDuplicates();
-}
-
 void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
     // ClearSelection can skip protected ranges after deleting writable rows.
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
@@ -993,12 +975,10 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
 }
 
 void EditorControl::Core::Character(std::string_view text) {
-    RunStreamEdit(inOverstrike ? StreamEdit::Selection : StreamEdit::Insert, [&] { TypeCharacter(text); });
+    RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] { TypeCharacter(text); });
 }
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {
-    std::optional<CommandUndoGroup> overwrite;
-    if (inOverstrike) AlignDeletionCarets(overwrite, false);
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
@@ -1242,7 +1222,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     else if (ac.Active())
         return RunPreparedKeyCommand(message);
     else if (message == DeleteBack || message == DeleteBackNotLine)
-        mode = StreamEdit::Selection;
+        mode = StreamEdit::Backspace;
     else if (message == Tab)
         mode = StreamEdit::InsertEach;
     else if (message == NewLine || message == FormFeed)
@@ -1257,9 +1237,6 @@ int EditorControl::Core::KeyCommand(Message message) {
 
 int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     using enum Scintilla::Message;
-    std::optional<CommandUndoGroup> backspace;
-    if ((message == DeleteBack || message == DeleteBackNotLine) && !ac.Active() && sel.Empty())
-        AlignDeletionCarets(backspace, true);
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
@@ -1307,7 +1284,7 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
         break;
     case DeleteBack:
     case DeleteBackNotLine:
-        if (additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
+        if (!ac.Active() || additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
         break;
     default:
         return ApplyKeyCommand(message);
