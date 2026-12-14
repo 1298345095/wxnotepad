@@ -189,6 +189,12 @@ public:
                     Require(NativeSearch::Text(editor) == "!a\n!b",
                             "both engines advance zero-width replacements once per line");
                     editor->Send(Undo);
+                    replacement->SetValue("\\n");
+                    load("a\n");
+                    NativeSearch::Click(dialog, wxID_REPLACE_ALL);
+                    Require(NativeSearch::Text(editor) == "\na\n\n",
+                            "a replacement ending at a line start includes the final empty row");
+                    editor->Send(Undo);
                     query->SetValue("(?=a)");
                     load("a");
                     NativeSearch::Click(dialog, findAll->GetId());
