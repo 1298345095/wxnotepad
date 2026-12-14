@@ -540,6 +540,7 @@ void VirtualTyping(EditorControl* editor) {
     const auto lexer = editor->Send(GetLexer);
     const auto tabs = editor->Send(GetUseTabs);
     const auto width = editor->Send(GetTabWidth);
+    const auto tabIndents = editor->Send(GetTabIndents);
     const auto options = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     editor->Send(SetLexer, SCLEX_CONTAINER);
@@ -577,7 +578,44 @@ void VirtualTyping(EditorControl* editor) {
         Require(Text(editor) == after && editor->Send(GetCurrentPos) == (protect ? 6 : 3),
                 "Redo places the caret after the typed character");
     }
+    for (const bool literal : {false, true}) {
+        Reset(editor, "  \nnext", 2);
+        editor->Send(SetUseTabs, literal);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 1, protectedStyle);
+        editor->Send(SetTabIndents, 1);
+        editor->Send(Tab);
+        Require(Text(editor) == "  \nnext" && !editor->Send(CanUndo),
+                "Tab cannot reindent protected spaces on a short blank row");
+        editor->Send(SetTabIndents, 0);
+        editor->Send(Tab);
+        Require(Text(editor) == (literal ? "     \t\nnext" : "        \nnext") &&
+                    editor->Send(GetStyleIndexAt, 1) == protectedStyle,
+                "inline Tab may append padding after a protected blank prefix");
+        editor->Send(Undo);
+        Require(Text(editor) == "  \nnext" && editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3 &&
+                    !editor->Send(CanUndo),
+                "Undo removes only the tab and virtual padding");
+    }
+    Reset(editor, "     !\n  \n     !", 0);
     editor->Send(SetVirtualSpaceOptions, options);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetRectangularSelectionAnchor, 5);
+    editor->Send(SetRectangularSelectionCaret, 15);
+    editor->Send(StartStyling, 8);
+    editor->Send(SetStyling, 1, protectedStyle);
+    const auto virtualColumn = editor->Send(GetSelectionNCaretVirtualSpace, 1);
+    Require(virtualColumn > 0, "the short protected row starts in virtual space");
+    editor->Send(Tab);
+    Require(Text(editor) == "        !\n        \n        !" && editor->Send(GetStyleIndexAt, 11) == protectedStyle,
+            "a protected short row does not block safe column padding on any row");
+    editor->Send(Undo);
+    Require(Text(editor) == "     !\n  \n     !" && editor->Send(GetSelectionNCaretVirtualSpace, 1) == virtualColumn &&
+                !editor->Send(CanUndo),
+            "Undo restores the short protected row in the rectangle");
+    editor->Send(SetTabIndents, tabIndents);
     editor->Send(SetTabWidth, width);
     editor->Send(SetUseTabs, tabs);
     editor->Send(StyleSetChangeable, protectedStyle, 1);
