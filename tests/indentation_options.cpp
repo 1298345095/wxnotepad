@@ -124,6 +124,43 @@ void RectangleLineIndent(EditorControl* editor) {
         }
     }
 }
+void MixedEndingIndent(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetTabIndents, 1);
+    for (const auto command : {LineDedent, BackTab}) {
+        Reset(editor, "A\r  \nB", 4, 4);
+        editor->Send(command);
+        History(editor, "A\r\n\nB", "A\r  \nB");
+        Require(editor->Send(GetLineCount) == 3 && editor->Send(GetCurrentPos) == 3,
+                "complete unindent leaves the caret on the retained blank row");
+        Reset(editor, "A\r\t\nB", 3, 3);
+        editor->Send(command);
+        History(editor, "A\r  \nB", "A\r\t\nB");
+        Reset(editor, "A\r  \n  B\r \nC", 10, 2);
+        editor->Send(command);
+        History(editor, "A\r\n\nB\r\n\nC", "A\r  \n  B\r \nC");
+        Require(editor->Send(GetAnchor) == 8 && editor->Send(GetCurrentPos) == 3,
+                "reverse block unindent covers only the requested rows and keeps its direction");
+        Reset(editor, "A\r  \nB", 0, 2);
+        editor->Send(command);
+        Require(NativeSearch::Text(editor) == "A\r  \nB" && !editor->Send(CanUndo),
+                "a column-zero block endpoint excludes the next row and its line breaks");
+    }
+    editor->Send(SetTabIndents, 0);
+    Reset(editor, "A\r  \nB", 4, 4);
+    editor->Send(BackTab);
+    Require(NativeSearch::Text(editor) == "A\r  \nB" && !editor->Send(CanUndo),
+            "a movement-only BackTab keeps the mixed endings intact");
+    editor->Send(SetTabIndents, 1);
+    Reset(editor, "A\r  \nB", 0, 0);
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, 5);
+    editor->IndentLines(false);
+    History(editor, "A\r\n\nB", "A\r  \nB");
+    Require(editor->Send(GetSelections) == 3, "rectangle unindent retains the intermediate blank row");
+}
 void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     using enum Scintilla::Message;
     TestFiles::WriteBytes(path, "seed");
@@ -381,6 +418,7 @@ public:
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
                 CurrentLineIndent(editor);
                 RectangleLineIndent(editor);
+                MixedEndingIndent(editor);
                 NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

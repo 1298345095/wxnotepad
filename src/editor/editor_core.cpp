@@ -1160,6 +1160,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     if ((message == Message::LineIndent || message == Message::LineDedent) &&
         (sel.IsRectangular() || (sel.selType == core::Selection::SelTypes::stream && sel.Empty())))
         return IndentCaretLines(message);
+    if (message == Message::LineDedent || message == Message::BackTab) return ApplyIndent(message);
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
@@ -1170,7 +1171,6 @@ int EditorControl::Core::KeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool handled = (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
-                         (message == Message::BackTab && NativeBackTab()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
