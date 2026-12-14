@@ -2,6 +2,7 @@
 #include "settings/settings_store.h"
 #include "settings/recent_files.h"
 #include "file_helpers.h"
+#include "turkish_ctype.h"
 #include <wx/wx.h>
 #include <wx/ffile.h>
 #include <array>
@@ -290,6 +291,34 @@ void CheckIniLineEndings(const wxString& path) {
     Require(document.FindValue("Keep", "Settings") == value &&
                 ReadSettings(path).Contains("Keep=" + value + "\r\n\r\n[Recent Find]\r\n"),
             "indexed settings preserve the blank line and normalize mixed separators to CRLF");
+}
+
+void CheckAsciiIniNames(const wxString& path) {
+    WriteSettings(path, "[SETTINGS]\nTabWidth=7\n[SETTINGS2]\nTIMESTAMP=custom\n"
+                        "[RECENT FIND]\n01=before\n[WINDOW POSITION 800X600]\nLeft=4\n");
+    const TurkishCtype locale;
+    IniDocument document(path);
+    Require(document.Load() && document.ReadInt("TabWidth", 0) == 7 && !document.FindValue("tabwidth", "Settings") &&
+                document.FindValue("TimeStamp", "Settings2", IniDocument::KeyCase::Insensitive) == "custom",
+            "INI section names and insensitive keys follow ASCII case rules while exact keys stay exact");
+    document.IndexValues();
+    Require(document.ReadInt("TabWidth", 0) == 7 &&
+                document.ReadHistory("Recent Find", 1) == std::vector<wxString>{"before"},
+            "indexed INI lookups and history reads recognize uppercase sections");
+    Require(document.Update([&] {
+        document.WriteInt("TabWidth", 6, 4);
+        const std::array<IniDocument::Field, 1> fields{{{"Settings", "IndentWidth", "3"}}};
+        document.WriteFields(fields);
+        document.ReplaceHistorySection("Recent Find", {"after"});
+    }),
+            "write uppercase INI sections");
+    Require(document.SectionNames().size() == 4 && document.ReadInt("TabWidth", 0, "SETTINGS") == 6 &&
+                document.ReadInt("IndentWidth", 0, "SETTINGS") == 3 &&
+                document.ReadHistory("RECENT FIND", 2) == std::vector<wxString>{"after"},
+            "individual, bulk and history updates reuse the original INI sections");
+    SettingsStore settings(path);
+    Require(settings.ClearWindowPositionHistory() && !ReadSettings(path).Contains("WINDOW POSITION"),
+            "clearing window history removes uppercase resolution sections");
 }
 
 void CheckIndexedValues(const wxString& path) {
@@ -670,6 +699,7 @@ public:
             CheckWindowCoordinates(path);
             CheckCompletionPunctuation(path);
             CheckIniLineEndings(path);
+            CheckAsciiIniNames(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistoryCapacity(path);

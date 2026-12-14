@@ -7,6 +7,7 @@
 #include "settings/word_completion_io.h"
 #include "settings/style_profile_io.h"
 #include "text/utf16_prefix.h"
+#include "text/ascii_case.h"
 #include <utility>
 #include "settings/recent_files.h"
 #include <ScintillaTypes.h>
@@ -33,7 +34,7 @@ wxString WindowPositionSection(wxSize screen) {
 
 bool IsResolutionSection(const wxString& section) {
     wxString size;
-    if (!section.Lower().StartsWith("window position ", &size)) return false;
+    if (!LowerAscii(section).StartsWith("window position ", &size)) return false;
     const auto digits = [](const wxString& value) {
         return !value.empty() && value.find_first_not_of("0123456789") == wxString::npos;
     };
@@ -609,7 +610,7 @@ bool SettingsStore::ClearWindowPositionHistory() {
     IniDocument latest(Path());
     if (!update.Load(latest) || latest.ReadBool("StickyWindowPosition", false, "Settings2")) return false;
     for (const auto& section : latest.SectionNames())
-        if (IsResolutionSection(section) || section.CmpNoCase("wxnotepad Wayland Window") == 0)
+        if (IsResolutionSection(section) || LowerAscii(section) == "wxnotepad wayland window")
             latest.ReplaceHistorySection(section, {});
     // Run's port-specific DIP width is outside the shared original resolution records.
     latest.WriteInt("RunDlgSizeX", 0, 0, "wxnotepad");
