@@ -1211,7 +1211,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
     if ((message == DeleteBack || message == DeleteBackNotLine || message == Tab || message == NewLine) &&
-        !ac.Active() && !PrepareNativeSelectionEdit())
+        !ac.Active() && !PrepareNativeSelectionEdit(message == Tab))
         return 0;
     if ((message == Tab || message == NewLine) && !ac.Active() && !pdoc->IsReadOnly() && sel.Empty())
         AlignNativeStreamRanges(false);
@@ -1890,7 +1890,7 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
-    if (text && !PrepareNativeSelectionEdit()) return false;
+    if (text && !PrepareNativeSelectionEdit(multiPasteMode == Scintilla::MultiPaste::Each)) return false;
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     const core::UndoGroup group(pdoc, selectFrom && text);
