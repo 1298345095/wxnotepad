@@ -28,6 +28,7 @@
 #include <wx/weakref.h>
 #include <chrono>
 #include <cmath>
+#include <tuple>
 
 using Scintilla::Message;
 namespace core = Scintilla::Internal;
@@ -889,22 +890,41 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     const bool carets = sel.Empty();
     if (message == Message::Cut && carets) return false;
     const bool lineFragment = message == Message::DelLineLeft || message == Message::DelLineRight;
-    if (lineFragment && (!carets || !additionalSelectionTyping)) return false;
+    if (lineFragment && !additionalSelectionTyping) return false;
+    const auto fragment = [&](Sci::Position caret) {
+        return message == Message::DelLineLeft ? std::pair{pdoc->LineStartPosition(caret), caret}
+                                               : std::pair{caret, pdoc->LineEndPosition(caret)};
+    };
+    const auto joinsRows = [&](Sci::Position start, Sci::Position end) {
+        return start > 0 && end > start && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n';
+    };
+    if (lineFragment && !carets) {
+        // Keep the core's selection and Redo rules for ordinary rectangles.
+        // Only intervene if an entire row can disappear between CR and LF.
+        bool joins = false;
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            const auto [start, end] = fragment(sel.Range(i).caret.Position());
+            if (joinsRows(start, end)) {
+                joins = true;
+                break;
+            }
+        }
+        if (!joins) return false;
+    }
     const bool forward = carets && message == Message::Clear;
 
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (message == Message::DelLineLeft) sel.Range(i).ClearVirtualSpace();
+        if (message == Message::DelLineRight) sel.Range(i) = core::SelectionRange(sel.Range(i).caret);
         const auto range = sel.Range(i);
         auto start = range.Start().Position();
         // Clear realizes virtual space before skipping the EOL. Only rows
         // with a real character at the column caret can change.
         if (carets && range.caret.VirtualSpace()) continue;
         auto end = range.End().Position();
-        if (message == Message::DelLineLeft) {
-            start = pdoc->LineStartPosition(end);
-        } else if (message == Message::DelLineRight) {
-            end = pdoc->LineEndPosition(start);
+        if (lineFragment) {
+            std::tie(start, end) = fragment(range.caret.Position());
         } else if (forward) {
             if (pdoc->IsPositionInLineEnd(start)) continue;
             end = window_.Send(Message::PositionAfter, start);
@@ -933,7 +953,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         // When clearing the entire row, finish the preceding CR first so
         // the retained LF cannot disappear into it. Nonempty ranges move
         // past the insertion automatically, empty carets stay before it.
-        if (start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n') {
+        if (joinsRows(start, end)) {
             if (!pdoc->InsertString(start, "\n")) return true;
             if (forward || lineFragment) {
                 ++start;

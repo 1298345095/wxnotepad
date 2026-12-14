@@ -198,6 +198,22 @@ void DeleteColumnLineFragments(EditorControl* editor) {
                     "Undo restores the column and its mixed endings");
             editor->Send(Redo);
             check();
+            // With a nonempty rectangle each row still edits from its caret.
+            // For left deletion this is the right edge, and vice versa.
+            TestEditor::ResetStream(editor, "abc\rdef\nghi\nTAIL");
+            const auto anchor = (reverse ? 8 : 0) + (left ? 0 : 3);
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, reverse ? top : bottom);
+            Require(!editor->Send(GetSelectionEmpty), "each row has a nonempty selection");
+            editor->Send(command);
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "abc\rdef\nghi\nTAIL" && !editor->Send(CanUndo) &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? top : bottom),
+                    "Undo restores both corners of a nonempty column");
+            editor->Send(Redo);
+            check();
         }
         TestEditor::ResetStream(editor, "abcX\nx\nabcY");
         editor->Send(SetRectangularSelectionAnchor, reverse ? 10 : 3);
