@@ -115,6 +115,31 @@ void CheckCssSpacing(EditorFrame* frame, const std::string& input, const auto& v
         check(start, static_cast<intptr_t>(input.size()));
     }
 }
+void CssEscapedCharacters(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::Css);
+    bool correct = true;
+    for (const auto* selector : {R"(.a\ b)", R"(.a\+b)", R"(.a\>b)", R"(.a\,b)", R"(.a\;b)", R"(.a\!b)", R"(.a\~b)",
+                                 R"(.a\  b)", R"(.a\\ b)", R"(.a\+ b)"}) {
+        const std::string input = std::string(selector) + " { color : red; }";
+        const auto cut = input.find('\\') + 1;
+        for (const auto start : {size_t{0}, cut, cut + 1}) {
+            for (const bool pretty : {false, true}) {
+                TestEditor::ResetStream(editor, input.c_str(), start ? input.size() : 0, start);
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(frame);
+                if (!actual.starts_with(selector)) {
+                    std::println(stderr, "CSS {} at {} changed <{}> to <{}>", pretty ? "Pretty" : "Compress", start,
+                                 selector, actual);
+                    correct = false;
+                }
+                if (actual != input) editor->Send(Undo);
+                Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "Undo restores escaped CSS");
+            }
+        }
+    }
+    Require(correct, "CSS escaped characters remain part of the selector");
+}
 void Availability(EditorFrame* frame) {
     auto* bar = frame->GetMenuBar();
     const int parent = bar->FindMenuItem("Tools", "Web Tools");
@@ -486,6 +511,7 @@ public:
                 ScriptHeader(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
+                CssEscapedCharacters(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
 #endif
