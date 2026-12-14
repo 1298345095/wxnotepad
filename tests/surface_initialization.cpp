@@ -685,6 +685,29 @@ void CheckAppendFailure(EditorFrame* frame) {
         Require(TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo), "one Undo restores a partial append");
     }
     Require(stopped, "append stops and reports failures including both separator edits");
+
+    EditorControl editor(frame);
+    editor.Send(CopyText, 4, reinterpret_cast<intptr_t>("text"));
+    for (const bool board : {false, true}) {
+        TestEditor::ResetStream(&editor, "seed", 3, 1, Scintilla::EndOfLine::Lf);
+        editor.Send(SetStatus, Ok);
+        StartupClipboardResult result;
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion, 0);
+            result = board ? editor.CapturePasteBoardClipboard() : editor.ImportStartupClipboard();
+        }
+        Require(result == StartupClipboardResult::EditFailed && editor.Send(GetStatus) == BadAlloc &&
+                    TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "failure before the first separator leaves clipboard import uncommitted");
+        TestEditor::RequireSelection(&editor, 3, 1, "a rejected clipboard append restores the original selection");
+        editor.Send(SetStatus, Ok);
+        result = board ? editor.CapturePasteBoardClipboard() : editor.ImportStartupClipboard();
+        Require(result == StartupClipboardResult::Imported && TestEditor::Text(&editor) == "seed\ntext\n",
+                "retry appends the clipboard once with both separators");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == "seed" && !editor.Send(CanUndo),
+                "one Undo removes the entire retried append");
+    }
 }
 
 void CheckPasteBoundaries(EditorFrame* frame) {
