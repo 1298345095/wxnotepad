@@ -732,24 +732,25 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
     return {first, limit};
 }
 
-std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
-                              FormattingEdges edges, NativeByteRuns::OrderedCopy& copied) {
-    auto* styledText = packed.data();
+std::string_view CompressCode(std::string& output, const char* styledText, size_t textLength,
+                              const SyntaxDefinition& syntax, FormattingEdges edges,
+                              NativeByteRuns::OrderedCopy& copied) {
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
     const auto [first, limit] = CompressionBounds(text, {styledText, textLength}, syntax.lexer, edges);
     if (first == limit) return text;
+    // A separator in a+++b can grow the prefix before later gaps shrink it.
+    // Keep the unread styles intact even when the output overtakes the input.
+    output.reserve(textLength);
     if (first) {
         copied.Copy(0, 0, first);
-        text.copy(styledText, first);
+        output += text.substr(0, first);
     }
     std::string_view pendingBreak;
     bool cssSpace = false;
-    size_t index = first;
     const auto emitBreak = [&] {
-        copied.Copy(pendingBreak.data() - text.data(), index, pendingBreak.size());
-        pendingBreak.copy(styledText + index, pendingBreak.size());
-        index += pendingBreak.size();
+        copied.Copy(pendingBreak.data() - text.data(), output.size(), pendingBreak.size());
+        output += pendingBreak;
         pendingBreak = {};
     };
     int chPrev = first ? text[first - 1] : 0;
@@ -759,8 +760,8 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
     int tokenStyle = first ? edges.beforeStyle : SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
         if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
-        const auto previous = index ? chPrev : edges.before;
-        const auto previousStyle = index ? tokenStyle : edges.beforeStyle;
+        const auto previous = output.empty() ? edges.before : chPrev;
+        const auto previousStyle = output.empty() ? edges.beforeStyle : tokenStyle;
         if (cssSpace) return KeepCssSpace(previous, previousStyle, next, style);
         // A removed comment can separate values even without whitespace.
         // It does not turn a compound selector such as a/**/.b into a descendant.
@@ -768,11 +769,11 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
                CssValuesWouldMerge(previous, next);
     };
     const auto needsSeparator = [&](int next, bool atEdge) {
-        const auto previous = index ? chPrev : edges.before;
+        const auto previous = output.empty() ? edges.before : chPrev;
         // Inside the range AddStyleSeparator owns the original prefix/postfix
         // operator spacing. At a selection edge it cannot see both tokens.
         if (atEdge && previous == next && (next == '+' || next == '-')) return true;
-        return KeepJavaScriptSpace(index ? tokenStyle : edges.beforeStyle, previous, next, {styledText, index});
+        return KeepJavaScriptSpace(output.empty() ? edges.beforeStyle : tokenStyle, previous, next, output);
     };
     for (size_t offset = first; offset < limit; ++offset) {
         const uint8_t style = styledText[offset];
@@ -781,7 +782,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
             if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() &&
-                (index ? CanEndJavaScriptStatement(chPrev) : edges.before >= 0 && !IsLineEnding(edges.before)))
+                (output.empty() ? edges.before >= 0 && !IsLineEnding(edges.before) : CanEndJavaScriptStatement(chPrev)))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             if (syntax.lexer == SCLEX_CSS && style == SCE_CSS_DEFAULT) cssSpace = true;
             stylePrev = style;
@@ -801,17 +802,17 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             emitBreak();
         } else if ((spaceOption & SpaceOption_SpaceBefore) || needsCssSpace(ch, style) ||
                    (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker && offset &&
-                    needsSeparator(ch, index == 0))) {
-            styledText[index++] = ' ';
+                    needsSeparator(ch, output.empty()))) {
+            output += ' ';
         }
         cssSpace = false;
         tokenStyle = style;
-        copied.Copy(offset, index);
+        copied.Copy(offset, output.size());
         chPrev = ch;
-        styledText[index++] = static_cast<char>(ch);
+        output += static_cast<char>(ch);
         if (spaceOption & SpaceOption_SpaceAfter) {
             chPrev = ' ';
-            styledText[index++] = ' ';
+            output += ' ';
         }
         stylePrev = style;
     }
@@ -819,18 +820,18 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         if (!pendingBreak.empty())
             emitBreak();
         else if (needsCssSpace(text[limit], edges.afterStyle))
-            styledText[index++] = ' ';
-        copied.Copy(limit, index, textLength - limit);
-        index += text.copy(styledText + index, textLength - limit, limit);
+            output += ' ';
+        copied.Copy(limit, output.size(), textLength - limit);
+        output += text.substr(limit);
     } else if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
     } else if (edges.after >= 0 &&
                (needsCssSpace(edges.after, edges.afterStyle) ||
                 (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
                  needsSeparator(edges.after, true)))) {
-        styledText[index++] = ' ';
+        output += ' ';
     }
-    return {styledText, index};
+    return output;
 }
 
 } // namespace
@@ -888,7 +889,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         }
         if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
         if (command == CodeFormatting::Compress) {
-            result = CompressCode(packed, textLength, syntax, edges, copied);
+            result = CompressCode(output, packed.data(), textLength, syntax, edges, copied);
             changed = result.size() < textLength;
         } else {
             if (syntax.lexer == SCLEX_JAVASCRIPT && !wholeDocument) {
