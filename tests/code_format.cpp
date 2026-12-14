@@ -120,12 +120,16 @@ void CssEscapedCharacters(EditorFrame* frame) {
     Choose(frame, SyntaxLanguage::Css);
     bool correct = true;
     for (const auto* selector :
-         {R"(.a\ b)", R"(.a\+b)", R"(.a\>b)", R"(.a\,b)", R"(.a\;b)", R"(.a\!b)", R"(.a\~b)", R"(.a\  b)", R"(.a\\ b)",
-          R"(.a\+ b)", R"(.\31  .child)", R"(.\31  b)", R"(.\000031  b)", R"(.a\20  #id)", R"(.\31 2)", R"(.\31 .b)"}) {
+         {R"(.a\ b)",       R"(.a\+b)",      R"(.a\>b)",      R"(.a\,b)",   R"(.a\;b)",        R"(.a\!b)",
+          R"(.a\~b)",       R"(.a\  b)",     R"(.a\\ b)",     R"(.a\+ b)",  R"(.\31  .child)", R"(.\31  b)",
+          R"(.\000031  b)", R"(.a\20  #id)", R"(.\31 2)",     R"(.\31 .b)", ".\\31\n .child",  ".\\31\r b",
+          ".\\31\r\n #id",  ".\\31\t b",     ".\\31\f .child"}) {
         const std::string input = std::string(selector) + " { color : red; }";
+        using enum Scintilla::EndOfLine;
+        const auto eol = input.contains("\r\n") ? CrLf : input.contains('\r') ? Cr : Lf;
         for (size_t start = 0; start < std::string_view(selector).size(); ++start) {
             for (const bool pretty : {false, true}) {
-                TestEditor::ResetStream(editor, input.c_str(), start ? input.size() : 0, start);
+                TestEditor::ResetStream(editor, input.c_str(), start ? input.size() : 0, start, eol);
                 NativeSearch::Command(frame, Command(frame, pretty));
                 const auto actual = TestEditor::Text(frame);
                 if (!actual.starts_with(selector)) {
