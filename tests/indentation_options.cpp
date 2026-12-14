@@ -230,6 +230,42 @@ void RectangleLineIndent(EditorControl* editor) {
         }
     }
 }
+void CoincidentBackTab(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetTabIndents, 1);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool dedent : {false, true}) {
+        const auto original = dedent ? "      abcdef\nXYZ" : "abcdefghi\nXYZ";
+        const int first = dedent ? 2 : 5;
+        const int last = dedent ? 8 : 7;
+        const int other = dedent ? 14 : 11;
+        Reset(editor, original, first, first);
+        editor->Send(AddSelection, other, other);
+        editor->Send(AddSelection, last, last);
+        editor->Send(BackTab);
+        const auto check = [&] {
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetCurrentPos) == 4 && editor->Send(GetSelectionNCaret, 1) == (dedent ? 11 : 10),
+                    "BackTab merges coincident stops and keeps the intended primary caret");
+        };
+        check();
+        if (dedent) {
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == original && editor->Send(GetSelections) == 3 &&
+                        editor->Send(GetMainSelection) == 2,
+                    "Undo restores all three original carets");
+            editor->Send(Redo);
+            check();
+        } else {
+            Require(!editor->Send(CanUndo), "movement-only BackTab creates no edit");
+        }
+        editor->Send(Clear);
+        Require(NativeSearch::Text(editor) == (dedent ? "    bcdef\nYZ" : "abcdfghi\nYZ"),
+                "Delete after BackTab removes only one character at a shared stop");
+    }
+}
 void MixedEndingIndent(EditorControl* editor) {
     using enum Scintilla::Message;
     editor->SetIndentationWidths(4, 2);
@@ -681,6 +717,7 @@ public:
                 WholeLineIndent(editor);
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);
+                CoincidentBackTab(editor);
                 RectangleTab(editor);
                 VirtualTab(editor);
                 NativeTabStops(frame, directory / "native.txt");

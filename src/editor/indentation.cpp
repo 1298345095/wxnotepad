@@ -144,7 +144,27 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
     const auto start = [&](const IndentBlock& block) { return sel.Range(block.index).Start(); };
     const bool columnDependent = message == Message::Tab ? !pdoc->useTabs : pdoc->tabIndents;
     const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
-    if (!reorder && blocks.size() == sel.Count()) return ApplyKeyCommand(message);
+    const auto finish = [&] {
+        if (message != Message::BackTab || sel.Count() < 2) return;
+        // Two inline carets can land at one stop. Keep the primary stop
+        // even when a duplicate was separated from it by an unrelated row.
+        const auto primary = sel.RangeMain();
+        sel.RemoveDuplicates();
+        if (sel.RangeMain() != primary) {
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                if (sel.Range(i) == primary) {
+                    sel.SetMain(i);
+                    break;
+                }
+            }
+        }
+    };
+    if (!reorder && blocks.size() == sel.Count()) {
+        const core::UndoGroup group(pdoc, message == Message::BackTab);
+        const auto result = ApplyKeyCommand(message);
+        finish();
+        return result;
+    }
     std::vector<size_t> order;
     if (reorder) {
         order.resize(blocks.size());
@@ -179,6 +199,7 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
             sel.SetRanges(ranges);
             sel.SetMain(order[main]);
         }
+        finish();
     });
     return result;
 }
