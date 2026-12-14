@@ -101,6 +101,11 @@ std::string CharacterInformation(EditorControl& editor, std::optional<unsigned> 
     const auto position = editor.Send(GetCharAt, start) == '\n'
                               ? start
                               : SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+#ifndef __WXMSW__
+    // Linux keeps unmarked text in UTF-8 even in a native session.
+    if (nativeCodePage && !NativeByteRuns::Intersects(*editor.RawNativeBytes(), position, position + 1))
+        nativeCodePage.reset();
+#endif
     const auto character =
         nativeCodePage
             ? NativeDefaultEncodingCharacter(editor.NativeBytesAfter(position, nativeCodePage), *nativeCodePage)

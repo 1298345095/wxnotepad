@@ -419,6 +419,45 @@ void CharacterInfo(EditorFrame* frame, const CharacterInfoFixture& fixture, bool
                 bool(editor->Send(GetReadOnly)) == readonly,
             "Character Info remains available in original read-only and rectangular modes");
 }
+void NativeCharacterInfo(EditorFrame* frame) {
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "native-info.txt";
+    TestFiles::WriteBytes(path, "seed");
+    for (const auto encoding : {FileEncoding::Gbk, FileEncoding::Gb18030}) {
+        const EncodingChoice choice(encoding, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), choice}).status == OpenStatus::Opened,
+                "open a native Chinese document for Character Info");
+        const auto info = [&](std::string_view text, intptr_t marked, intptr_t pos = 0) {
+            editor.Send(TargetWholeDocument);
+            editor.ReplaceTargetWithNativeBytes(text, {{0, marked}});
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSavePoint);
+            editor.Send(GotoPos, pos);
+            const auto result = CharacterInformation(editor, document.NativeBufferCodePage());
+            Require(editor.Send(GetCurrentPos) == pos && !editor.Send(GetModify) && !editor.Send(CanUndo),
+                    "Character Info preserves native byte offsets and edit history");
+            return result;
+        };
+        const auto isolated = info("\x81", 1);
+        Require(info("\x81@", 1) == isolated, "an isolated native lead cannot absorb a neighboring ASCII character");
+        Require(info("\xd6\xd0", 2, 1).starts_with("Unicode: U+4E2D\n"),
+                "Character Info resolves the marked pair at either byte");
+        Require(info("\x81@中", 2, 2).starts_with("Unicode: U+4E2D\n"),
+                "Unicode following a marked pair retains its own interpretation");
+        Require(info("éé", 2, 0).starts_with("Unicode: U+8305\n") && info("éé", 2, 2).starts_with("Unicode: U+00E9\n"),
+                "only marked C3 A9 uses the native page");
+        if (encoding == FileEncoding::Gb18030) {
+            Require(info("\xa8\xbc", 2).starts_with("Unicode: U+E7C7\n") &&
+                        info("\x81\x35\xf4\x37", 4).starts_with("Unicode: U+1E3F\n"),
+                    "Character Info shares the document codec's CP54936 compatibility mappings");
+            for (int pos = 0; pos < 4; ++pos)
+                Require(info("\x94\x39\xfc\x36", 4, pos).starts_with("Unicode: U+01F600\nUTF-16: D83D DE00\n"),
+                        "Character Info resolves all four offsets of a marked supplementary character");
+        }
+    }
+}
 void EncodedDocuments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const auto directory = TestFiles::TemporaryDirectory("character-information-encoding");
@@ -498,6 +537,7 @@ public:
             try {
                 Require(presented, "native frame presentation completed");
                 Progress("Show Hex fixtures");
+                NativeCharacterInfo(frame);
                 auto* editor = frame->Editor();
                 Reset(editor, "x中y", 3, 2);
                 Require(CharacterInformation(*editor).starts_with("Unicode: U+4E2D\n"),
