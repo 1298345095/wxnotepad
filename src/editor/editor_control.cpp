@@ -445,7 +445,7 @@ void EditorControl::DeleteWord(bool left) {
     if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor) || !Send(GetSelectionEmpty)) {
         Send(SetSel, caret, caret);
     } else {
-        if (Send(GetSelections) > 1 && core_->DeleteAtCarets(left ? DelWordLeft : DelWordRight)) return;
+        if (Send(GetSelections) > 1 && core_->DeleteAtCarets(left ? DelWordLeft : DelWordRight, true)) return;
         const auto line = Send(LineFromPosition, caret);
         const auto start = Send(PositionFromLine, line);
         if (left) {
