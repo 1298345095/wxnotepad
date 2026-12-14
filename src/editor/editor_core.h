@@ -125,6 +125,7 @@ public:
 private:
     void ConvertLineEndings(uintptr_t mode);
     void SyncColumnCarets();
+    void SyncColumnRanges(Scintilla::Internal::Selection::SelTypes mode);
     bool TransposeAcrossMixedEndings();
     void ReverseSelectedLines();
     void DuplicateSelectedLines();

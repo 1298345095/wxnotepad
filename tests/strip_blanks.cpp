@@ -93,6 +93,35 @@ void ColumnCarets(EditorFrame* frame) {
     auto* editor = frame->Editor();
     for (const bool leading : {true, false}) {
         for (const bool reverse : {false, true}) {
+            const auto input = leading ? " aX1\na X2\n aX3" : "aX \naX Y\naX ";
+            Set(editor, input);
+            const auto first = leading ? 2 : 1;
+            const auto last = leading ? 13 : 12;
+            editor->Send(SetRectangularSelectionAnchor, reverse ? last : first);
+            editor->Send(SetRectangularSelectionCaret, reverse ? first : last);
+            const auto middle = leading ? 6 : 4;
+            const auto width = leading ? 1 : 2;
+            Require(editor->Send(GetSelectionNStart, 1) == middle + 1 &&
+                        editor->Send(GetSelectionNEnd, 1) == middle + 1 + width,
+                    "the middle row starts with the intended text selected");
+            NativeSearch::Command(frame, Command(frame, leading));
+            const auto check = [&](const char* step) {
+                Require(TestEditor::Text(editor) == (leading ? "aX1\na X2\naX3" : "aX\naX Y\naX"),
+                        "only whitespace is stripped from the outer rows");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNStart, 1) == middle &&
+                            editor->Send(GetSelectionNEnd, 1) == middle + width,
+                        step);
+            };
+            check("trimming the outer rows keeps the selected middle text");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && editor->Send(SelectionIsRectangle) && !editor->Send(CanUndo),
+                    "one Undo restores the initial rectangle");
+            editor->Send(Redo);
+            check("Redo keeps the original selection on the untrimmed middle row");
+        }
+    }
+    for (const bool leading : {true, false}) {
+        for (const bool reverse : {false, true}) {
             Set(editor, " aX1 \n bX2 \n cX3 ");
             editor->Send(SetRectangularSelectionAnchor, reverse ? 15 : 2);
             editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 15);

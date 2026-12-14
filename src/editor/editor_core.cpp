@@ -1831,6 +1831,10 @@ StartupClipboardResult EditorControl::Core::ImportStartupClipboard(bool pasteBoa
 }
 
 void EditorControl::Core::SyncColumnCarets() {
+    SyncColumnRanges(core::Selection::SelTypes::thin);
+}
+
+void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
     // A deletion can join previously isolated native bytes on any row.
     // Correct each insertion point before deriving the two column corners.
     if (window_.UsesNativeWordBoundaries()) {
@@ -1847,7 +1851,12 @@ void EditorControl::Core::SyncColumnCarets() {
     bool matches = std::abs(last - first) + 1 == static_cast<Sci::Line>(sel.Count());
     if (matches) {
         auto actual = sel;
-        ThinRectangularRange();
+        if (mode == core::Selection::SelTypes::thin) {
+            ThinRectangularRange();
+        } else {
+            SetRectangularRange();
+            RestoreNativeRectangleRanges();
+        }
         matches = sel.Count() == actual.Count();
         for (size_t i = 0; matches && i < sel.Count(); ++i)
             matches = sel.Range(i) == actual.Range(i);
