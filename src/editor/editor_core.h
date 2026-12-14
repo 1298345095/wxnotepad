@@ -57,7 +57,7 @@ public:
     void RequestScrollWidthUpdate() noexcept { scrollWidthDirty_ = true; }
     void Resize();
     void UpdateWrapLayout();
-    void RestoreNativeRectangleCorners(bool refreshStyles = false);
+    void RestoreNativeRectangleRanges(bool refreshStyles = false);
     void FlushPendingUIUpdate() { NotifyUpdateUI(); }
     void DpiChanged();
     void Character(std::string_view text);

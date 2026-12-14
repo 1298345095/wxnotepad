@@ -45,7 +45,7 @@ Measurements Measure(const core::Document& doc, const NativeByteRanges& raw, int
 }
 } // namespace
 
-void EditorControl::Core::RestoreNativeRectangleCorners(bool refreshStyles) {
+void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
     if (sel.selType != core::Selection::SelTypes::rectangle || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return;
@@ -67,6 +67,17 @@ void EditorControl::Core::RestoreNativeRectangleCorners(bool refreshStyles) {
     const auto corners = sel.RectangularCopy();
     restore(sel.Range(0).anchor, corners.anchor);
     restore(sel.Range(sel.Count() - 1).caret, corners.caret);
+    if (!window_.UsesNativeWordBoundaries()) return;
+    // Projected rows can end up selecting just the lead or trail of a
+    // double-byte character. Leave zero-width column carets empty.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto& range = sel.Range(i);
+        const auto start = range.Start().Position();
+        const auto end = range.End().Position();
+        if (start == end) continue;
+        if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
+        if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
+    }
 }
 
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {
@@ -88,7 +99,7 @@ bool EditorControl::Core::ExtendNativeRectangle(bool right) {
     sel.selType = core::Selection::SelTypes::rectangle;
     sel.Rectangular() = core::SelectionRange(core::SelectionPosition(to), base.anchor);
     SetRectangularRange();
-    RestoreNativeRectangleCorners();
+    RestoreNativeRectangleRanges();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();
     SetLastXChosen();

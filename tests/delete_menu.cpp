@@ -730,6 +730,49 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
                 "Redo saves all three rows without either half of the GBK character");
     }
+    TestEditor::UseFixedWidthFont(editor);
+    const std::string outer = "0123456789";
+    const std::string projected = outer + "\n\x81]!\n" + outer;
+    const auto middle = static_cast<intptr_t>(outer.size() + 1);
+    const NativeByteRanges marked{{middle, middle + 2}};
+    editor->Send(ClearSelections);
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(projected, marked);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    const auto bottom = editor->Send(PositionFromLine, 2);
+    for (const bool reverse : {false, true}) {
+        // Grow the rectangle until it first covers the glyph on the middle row.
+        intptr_t column = 1;
+        for (; column < middle; ++column) {
+            editor->Send(SetRectangularSelectionAnchor, reverse ? bottom + column : 0);
+            editor->Send(SetRectangularSelectionCaret, reverse ? 0 : bottom + column);
+            if (editor->Send(GetSelectionNEnd, 1) > middle) break;
+        }
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNStart, 1) == middle &&
+                    editor->Send(GetSelectionNEnd, 1) == middle + 2,
+                "a rectangle projected across a GBK character includes its trail");
+        if (!reverse) {
+            editor->Send(CharLeftRectExtend);
+            editor->Send(CharRightRectExtend);
+            Require(editor->Send(GetSelectionNEnd, 1) == middle + 2,
+                    "keyboard extension from an ASCII row also selects the entire GBK character");
+        }
+        editor->Send(Clear);
+        const auto remaining = outer.substr(column);
+        Require(TestEditor::Text(editor) == remaining + "\n!\n" + remaining && editor->RawNativeBytes()->empty(),
+                "a projected rectangle removes the GBK pair but keeps adjacent punctuation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == projected && *editor->RawNativeBytes() == marked &&
+                    editor->Send(GetSelectionNEnd, 1) == middle + 2 && !editor->Send(CanUndo),
+                "Undo restores the native pair and the full selected range on the middle row");
+        editor->Send(SetRectangularSelectionAnchor, reverse ? bottom + column : column);
+        editor->Send(SetRectangularSelectionCaret, reverse ? column : bottom + column);
+        Require(editor->Send(GetSelectionEmpty), "a zero-width rectangle stays empty across a native pair");
+        editor->Send(SetRectangularSelectionCaret, reverse ? middle - 1 : bottom + middle - 1);
+        Require(editor->Send(GetSelectionNStart, 1) != middle + 1,
+                "a selection starting inside the GBK character cannot leave its lead behind");
+    }
     Require(frame->NewDocument(), "close native word fixture");
 }
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {

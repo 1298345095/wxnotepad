@@ -621,7 +621,7 @@ intptr_t EditorControl::Send(Message message, uintptr_t wParam, intptr_t lParam)
     if (message == Message::SetZoom || message == Message::ZoomIn || message == Message::ZoomOut) {
         ApplyStylePixelSettings();
         // Margin and font measurements can each reproject the selection.
-        core_->RestoreNativeRectangleCorners(true);
+        core_->RestoreNativeRectangleRanges(true);
     }
     core_->SelectionRevision();
     return result;
