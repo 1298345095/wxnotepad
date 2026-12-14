@@ -699,11 +699,14 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         const auto replacement = ReplacementBytes();
         if (!replacement) return {false, std::nullopt, true};
         // An ungrouped replacement records Redo at the old match start.
-        // That position can end up inside a new CRLF or native pair.
+        // That position can end up inside a new CRLF, native pair or
+        // UTF-8 character completed by joining previously isolated bytes.
         DeferredUndoAction undo(editor_);
-        const bool mayJoin = start > 0 && (editor_.Send(GetCharAt, start - 1) == '\r' ||
-                                           (editor_.UsesNativeWordBoundaries() &&
-                                            NativeByteRuns::Intersects(*editor_.RawNativeBytes(), start - 1, start)));
+        const auto previous = start ? static_cast<unsigned char>(editor_.Send(GetCharAt, start - 1)) : 0;
+        const bool mayJoin = previous == '\r' ||
+                             (previous >= 0x80 && editor_.Send(PositionBefore, start) == start - 1) ||
+                             (start > 0 && editor_.UsesNativeWordBoundaries() &&
+                              NativeByteRuns::Intersects(*editor_.RawNativeBytes(), start - 1, start));
         const auto result =
             ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex(), mayJoin ? &undo : nullptr);
         if (!result)
