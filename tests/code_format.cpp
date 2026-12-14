@@ -57,13 +57,21 @@ State ReadState(std::istringstream& row) {
 }
 void Check(EditorControl* editor, State state) {
     auto expected = Unhex(state.bytes);
-    // The captured formatter turns this media condition into an and() function.
-    // Pretty also splits the nested :not() pseudo-class. Keep captures frozen.
-    if (expected.starts_with("@media screen and(min-width:")) {
-        const auto gap = expected.find('(');
+    const auto insertSpace = [&](size_t gap) {
         expected.insert(gap, 1, ' ');
         if (state.anchor > static_cast<intptr_t>(gap)) ++state.anchor;
         if (state.caret > static_cast<intptr_t>(gap)) ++state.caret;
+    };
+    // The original compressor joins binary signs to prefix operators.
+    // Keep the independent capture and account for the two required spaces.
+    if (expected.starts_with("a++ +++b;a-- ---b;")) {
+        insertSpace(expected.find("+++") + 1);
+        insertSpace(expected.find("---") + 1);
+    }
+    // The captured formatter turns this media condition into an and() function.
+    // Pretty also splits the nested :not() pseudo-class. Keep captures frozen.
+    if (expected.starts_with("@media screen and(min-width:")) {
+        insertSpace(expected.find('('));
         if (const auto selector = expected.find("a: not([class]):hover"); selector != std::string::npos) {
             const auto space = selector + 2;
             expected.erase(space, 1);
@@ -665,6 +673,10 @@ public:
                     Compression{"a---b/* gap */ - c;", "a-- -b-c;"},
                     Compression{"a+++b;   x = 1;", "a++ +b;x=1;"},
                     Compression{"  a+++b/* gap */ + c;", "a++ +b+c;"},
+                    Compression{"total = a + ++b;", "total=a+ ++b;"},
+                    Compression{"total = a - --b;", "total=a- --b;"},
+                    Compression{"a++ + /**/++b; a-- - /**/--b;", "a++ + ++b;a-- - --b;"},
+                    Compression{"total = a+/**/++b;", "total=a+ ++b;"},
                     Compression{"const s = 1 .toString();", "const s=1 .toString();"},
                     Compression{"const s = 42/**/.toFixed(1);", "const s=42 .toFixed(1);"},
                     Compression{"const n = a / /b/.test(s);", "const n=a/ /b/.test(s);"},
