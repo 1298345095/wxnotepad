@@ -59,6 +59,12 @@ void PartialNativeDuplicate(EditorFrame* frame) {
             editor->Send(Undo);
             Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
                     "one Undo removes only the duplicated pair");
+            Require(
+                editor->Send(GetSelections) == (split ? 2 : 1) && editor->Send(GetSelectionNAnchor, 0) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == edge &&
+                    (!split || (editor->Send(GetMainSelection) == 1 && editor->Send(GetAnchor) == (edge == 1 ? 3 : 1) &&
+                                editor->Send(GetCurrentPos) == 2)),
+                "Undo restores both directions and any ranges merged for the duplicate");
             editor->Send(Redo);
             check();
         }

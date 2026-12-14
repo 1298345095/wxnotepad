@@ -168,26 +168,12 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 }
 } // namespace
 
-bool EditorControl::Core::PrepareStreamEdit(StreamEdit edit) {
-    // Delete and overtype consume the character at a caret. Insertion
-    // instead needs a boundary even if another range contains text.
-    if (sel.Empty()) {
-        if ((edit == StreamEdit::Insert || edit == StreamEdit::InsertEach) && !pdoc->IsReadOnly())
-            AlignStreamRanges(false);
-        return true;
-    }
-    AdjustedRanges adjusted;
-    if (!CollectStreamRanges(edit, adjusted)) return false;
-    ApplyStreamRanges(adjusted);
-    return true;
-}
-
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
     const bool inserting = edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = FiltersStreamRanges(edit);
+    const bool mainOnly = FiltersStreamRanges(edit) && !(inserting && sel.Empty());
     const bool deleting = edit == StreamEdit::Overtype || (edit == StreamEdit::Backspace && BackspaceAtCarets());
     auto& ranges = adjusted.ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
@@ -201,7 +187,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             if (fixed == pos) continue;
             if (window_.IsNativeTrailByte(pos) && RangeContainsProtected(pos - 1, pos + 1)) continue;
             range = core::SelectionRange(fixed);
-            adjusted.alignedDeletionCarets = true;
+            adjusted.removeDuplicates = true;
         } else {
             if (!range.Length() && !(inserting && range.Empty())) continue;
             // Mappings preserve a selection of an individual CR or LF.
@@ -220,7 +206,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
     if (ranges.size() > 1) {
         adjusted.main = mainOnly || sel.Empty() ? sel.Main()
                                                 : MergeExpandedRanges(ranges, sel.Main(), edit == StreamEdit::Overtype);
-        adjusted.removeDuplicates = (inserting && !mainOnly) || adjusted.alignedDeletionCarets;
+        if (inserting && !mainOnly) adjusted.removeDuplicates = true;
     }
     return true;
 }

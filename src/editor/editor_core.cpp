@@ -219,9 +219,7 @@ private:
 
 void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     AdjustedRanges adjusted;
-    // Preserve all empty carets until the command filters them.
-    const auto ranges = mode == StreamEdit::Insert && sel.Empty() ? StreamEdit::InsertEach : mode;
-    if (!CollectStreamRanges(ranges, adjusted)) return;
+    if (!CollectStreamRanges(mode, adjusted)) return;
     // Widening, merging and FilterSelections can all change the byte
     // selection before the first edit. Avoid copying ordinary carets.
     const bool filtered = FiltersStreamRanges(mode) && sel.Count() > 1;
@@ -231,7 +229,7 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     }
     RunSelectionEdit([&] {
         std::optional<CommandUndoGroup> group;
-        if (adjusted.alignedDeletionCarets) group.emplace(*this);
+        if (!adjusted.ranges.empty()) group.emplace(*this);
         ApplyStreamRanges(adjusted);
         edit();
     });
@@ -1931,28 +1929,34 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
     if (!text && selectFrom && EditorClipboard::HasText()) return false;
     // Applying a protected style does not change the document revision.
     if (!IsCurrent(target) || (!target.readOnly && ClipboardSelectionProtected(multiPasteMode))) return false;
+    AdjustedRanges adjusted;
     if (text) {
         const auto edit = multiPasteMode == Scintilla::MultiPaste::Each ? StreamEdit::InsertEach : StreamEdit::Insert;
-        if (!PrepareStreamEdit(text->lineCopy ? StreamEdit::Selection : edit)) return false;
+        if (!CollectStreamRanges(text->lineCopy ? StreamEdit::Selection : edit, adjusted)) return false;
     }
     // A single stream insertion can move a byte caret to the next character
     // boundary. Measure its actual span before Paste repairs a joined CRLF.
-    const bool simpleSwap = selectFrom && text && !text->lineCopy && !text->rectangular && !target.readOnly &&
-                            sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 &&
-                            !sel.RangeMain().caret.VirtualSpace();
-    const auto start = simpleSwap ? sel.MainCaret() : 0;
-    const auto before = simpleSwap ? pdoc->LengthNoExcept() : 0;
+    std::optional<Sci::Position> start;
+    const auto before = pdoc->LengthNoExcept();
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
-    const core::UndoGroup group(pdoc, selectFrom && text);
+    std::optional<CommandUndoGroup> aligned;
+    if (!adjusted.ranges.empty()) aligned.emplace(*this);
+    const core::UndoGroup group(pdoc, selectFrom && text && !aligned);
     if (text) {
-        const auto paste = [&] { PasteText(*text, nativeCodePage, PastePlacement::Selection); };
-        // Even a single caret can move during PrepareStreamEdit. Reuse
-        // the validated pre-read selection to recover a rejected paste.
+        const auto paste = [&] {
+            ApplyStreamRanges(adjusted);
+            if (selectFrom && !text->lineCopy && !text->rectangular && !target.readOnly &&
+                sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 &&
+                !sel.RangeMain().caret.VirtualSpace())
+                start = sel.MainCaret();
+            PasteText(*text, nativeCodePage, PastePlacement::Selection);
+        };
+        // Reuse the validated pre-read selection to recover a rejected paste.
         if (!RunSelectionEdit(std::move(target.selection), paste)) return false;
     }
-    if (simpleSwap) {
-        SetSelectionAfterEdit(window_, start, start + (pdoc->LengthNoExcept() - before));
+    if (start) {
+        SetSelectionAfterEdit(window_, *start, *start + (pdoc->LengthNoExcept() - before));
     } else if (selectFrom) {
         const auto anchor = SnapToCharacterBoundary(window_, *selectFrom, BoundaryDirection::Backward);
         const auto caret =

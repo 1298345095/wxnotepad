@@ -719,6 +719,8 @@ void PartialCharacterEdits(EditorControl* editor) {
                     Require(Text(editor) == after, "editing from a byte offset cannot split a UTF-8 character or CRLF");
                     editor->Send(Undo);
                     Require(Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the full character");
+                    Require(editor->Send(GetAnchor) == pos && editor->Send(GetCurrentPos) == edge,
+                            "Undo restores the original byte selection before character alignment");
                     editor->Send(Redo);
                     Require(Text(editor) == after, "Redo uses the same complete character boundaries");
                 }
