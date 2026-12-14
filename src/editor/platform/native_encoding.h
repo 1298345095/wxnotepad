@@ -29,7 +29,8 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, unsigned page);
 // corresponding UTF-8 offsets for mapping literal fields back to source bytes.
 std::string DecodeNativeSpans(std::string_view text, const NativeByteRanges& raw, unsigned page,
                               NativeByteRanges* decoded = nullptr);
-// Original EditConvertText(cpSource, CP_UTF8) boundary after an accepted encoding change.
+// Leave the native buffer without re-encoding Unicode edits through the old page.
+std::optional<std::string> NativeBufferToUnicode(std::string_view text, const NativeByteRanges& raw, unsigned page);
 std::string NativeDefaultEncodingUnicode(std::string_view bytes, std::optional<unsigned> codePage = {});
 // Convert UTF-8 through the target buffer code page after an accepted ANSI warning.
 std::optional<std::string> NativeDefaultEncodingRoundTrip(std::string_view text, unsigned page);

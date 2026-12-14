@@ -211,6 +211,53 @@ std::string DecodeNativeSpans(std::string_view text, const NativeByteRanges& raw
     return result;
 }
 
+std::optional<std::string> NativeBufferToUnicode(std::string_view text, [[maybe_unused]] const NativeByteRanges& raw,
+                                                 [[maybe_unused]] unsigned page) {
+#ifdef __WXMSW__
+    using namespace Scintilla::Internal;
+    std::string result;
+    result.reserve(text.size());
+    auto range = raw.begin();
+    size_t copied = 0;
+    for (size_t pos = 0; pos < text.size();) {
+        const auto start = pos;
+        // Decode marked bytes and unmarked binary edits together. Limit
+        // UTF-8 lookahead to the unmarked span even when the bytes line up.
+        while (pos < text.size()) {
+            const auto limit = range == raw.end() ? text.size() : static_cast<size_t>(range->start);
+            if (pos == limit) {
+                pos = static_cast<size_t>(range->end);
+                ++range;
+                continue;
+            }
+            // Native characters can include ASCII trails, including the
+            // digits at positions two and four of a GB18030 sequence.
+            constexpr unsigned gb18030 = 54936;
+            if (pos > start && UTF8IsAscii(text[pos]) && !UTF8IsAscii(text[pos - 1]) &&
+                (page == gb18030 || StartsWithDbcsPair(text.substr(pos - 1, 2), page))) {
+                ++pos;
+                continue;
+            }
+            if (!NativeByteRuns::IsMalformedByte(UTF8Classify(text.substr(pos, limit - pos)))) break;
+            ++pos;
+        }
+        if (pos == start) {
+            pos += UTF8BytesOfLead(static_cast<unsigned char>(text[pos]));
+            continue;
+        }
+        result += text.substr(copied, start - copied);
+        const auto decoded = Convert(text.substr(start, pos - start), page, CP_UTF8, 0);
+        if (!decoded) return std::nullopt;
+        result += *decoded;
+        copied = pos;
+    }
+    result += text.substr(copied);
+    return result;
+#else
+    return std::string(text);
+#endif
+}
+
 std::string NativeDefaultEncodingUnicode(std::string_view bytes, [[maybe_unused]] std::optional<unsigned> codePage) {
 #ifdef __WXMSW__
     if (const auto page = codePage.value_or(GetACP()); page != CP_UTF8) {

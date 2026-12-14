@@ -300,6 +300,28 @@ void DocumentEncodingChanges(EditorControl& editor) {
                 editor.RawNativeBytes()->empty(),
             "raw bytes spelling UTF-8 are decoded individually with the previous single-byte page");
 
+    Load(editor, "");
+    Require(document.SelectEncoding(western), "select ANSI for mixed Unicode and byte escape replacements");
+    Load(editor, "X");
+    SearchSession search(editor);
+    search.Configure({"X", R"(\u4E2D\xE9\uD83D\uDE00)", {.transformBackslashes = true}, false});
+    Require(search.ReplaceAll().count == 1 && Text(editor) == "中\x{e9}😀" &&
+                *editor.RawNativeBytes() == NativeByteRanges{{3, 4}},
+            "replacement inserts Unicode around a marked Windows-1252 byte");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "中é😀" && editor.RawNativeBytes()->empty(),
+            "leaving ANSI preserves the Unicode text next to a marked byte");
+    Load(editor, "");
+    Require(document.SelectEncoding(gbk), "select GBK for mixed Unicode and unmarked binary edits");
+    Load(editor, "😀\x{d6}\x{d0} \x{81}@😀");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "😀中 丂😀",
+            "unmarked native pairs decode without converting surrounding Unicode through GBK");
+    Load(editor, "");
+    Require(document.SelectEncoding(EncodingChoice(FileEncoding::Gb18030, false, true)),
+            "select GB18030 for a binary edit");
+    Load(editor, "中\x{94}9\x{fc}6中");
+    Require(document.SelectEncoding(utf8) && Text(editor) == "中😀中",
+            "unmarked four-byte native characters keep both digit bytes");
+
     Load(editor, "中");
     editor.Send(InsertText, 3, reinterpret_cast<intptr_t>("!"));
     editor.Send(SetSel, 0, 3);
