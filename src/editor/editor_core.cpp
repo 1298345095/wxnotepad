@@ -1190,8 +1190,14 @@ int EditorControl::Core::KeyCommand(Message message) {
         }
     }
     if ((message == Tab || message == BackTab) && sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream &&
-        !ac.Active() && !pdoc->IsReadOnly())
-        return TabAtStreamRanges(message);
+        !ac.Active()) {
+        if (!pdoc->IsReadOnly()) return TabAtStreamRanges(message);
+        // Even a rejected indent can move carets to the same stop. Do not
+        // let the first edit after unlocking run twice at that position.
+        const auto result = ApplyKeyCommand(message);
+        sel.RemoveDuplicates();
+        return result;
+    }
     // Single-line Tab replaces the selection, multi-line Tab indents a block.
     if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream &&
         !sel.Empty() && !nativeBytes_.Snapshot()->empty() &&

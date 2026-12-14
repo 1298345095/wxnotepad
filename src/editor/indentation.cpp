@@ -190,6 +190,10 @@ int EditorControl::Core::TabAtStreamRanges(Message message) {
 }
 
 int EditorControl::Core::IndentCaretLines(Message message) {
+    // For an existing stream selection the original read-only command
+    // still selects the affected lines. A lone caret must stay in place.
+    if (pdoc->IsReadOnly() && sel.selType == core::Selection::SelTypes::stream && sel.Count() == 1 && !sel.Empty())
+        return ScintillaBase::KeyCommand(message);
     const auto blocks = IndentBlocks(sel, *pdoc, message);
     const CommandUndoGroup group(*this);
     auto original = sel;

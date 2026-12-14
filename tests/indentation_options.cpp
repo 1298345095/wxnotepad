@@ -265,6 +265,21 @@ void CoincidentBackTab(EditorControl* editor) {
         Require(NativeSearch::Text(editor) == (dedent ? "    bcdef\nYZ" : "abcdfghi\nYZ"),
                 "Delete after BackTab removes only one character at a shared stop");
     }
+    for (const auto command : {Tab, BackTab}) {
+        const bool back = command == BackTab;
+        const auto original = back ? "abcdefghi" : "    abc";
+        const int first = back ? 5 : 1;
+        Reset(editor, original, first, first);
+        editor->Send(AddSelection, first + 2, first + 2);
+        editor->Send(SetReadOnly, 1);
+        editor->Send(command);
+        Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (back ? 4 : 0),
+                "read-only Tab and BackTab retain one caret at the shared stop");
+        editor->Send(SetReadOnly, 0);
+        Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "read-only Tab only moves the carets");
+        editor->Send(Clear);
+        History(editor, back ? "abcdfghi" : "   abc", original);
+    }
 }
 void MixedEndingIndent(EditorControl* editor) {
     using enum Scintilla::Message;
