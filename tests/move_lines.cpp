@@ -1,6 +1,7 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include <print>
 #include <array>
 #include <cstring>
@@ -139,6 +140,33 @@ void Fixtures(EditorFrame* frame) {
                 "Redo restores the directed selection after moving lines");
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
     }
+}
+void ProtectedMoves(EditorControl* editor) {
+    using enum Scintilla::Message;
+    TestEditor::ProtectedStyle style(editor);
+    const auto check = [&](const char* text, intptr_t anchor, intptr_t caret, intptr_t position, auto move) {
+        TestEditor::ResetStream(editor, text, anchor, caret);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, anchor, caret);
+        style.Protect(position);
+        move();
+        Require(TestEditor::Text(editor) == text && !editor->Send(CanUndo) && editor->Send(CanRedo) &&
+                    !editor->Send(GetModify),
+                "reordering protected rows must leave text, history and save point intact");
+        TestEditor::RequireSelection(editor, anchor, caret, "a blocked move keeps the original selection");
+    };
+    check("AA\nBB\nC", 1, 0, 4, [&] { editor->MoveLines(false); });
+    check("AA\nBB\nC", 6, 4, 3, [&] { editor->MoveLines(true); });
+    check("A\rB\n\nC", 2, 4, 2, [&] { editor->Send(MoveSelectedLinesDown); });
+    check("A\r\nBC", 4, 4, 2, [&] { editor->Send(MoveSelectedLinesUp); });
+    check("p\rA\n\nq", 4, 4, 2, [&] { editor->Send(LineTranspose); });
+    check("p\rA\nB\n\nq", 7, 2, 2, [&] { editor->Send(LineReverse); });
+
+    TestEditor::ResetStream(editor, "A\nB\nC", 2, 2);
+    style.Protect(4);
+    editor->MoveLines(true);
+    Require(TestEditor::Text(editor) == "B\nA\nC", "a protected row outside the swap does not block movement");
 }
 void ReverseMixedLines(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -522,6 +550,7 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                ProtectedMoves(editor);
                 MultipleSelections(frame);
                 DirectLineMoves(frame->Editor());
                 HiddenLineMoves(frame->Editor());
