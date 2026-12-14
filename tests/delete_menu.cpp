@@ -232,6 +232,31 @@ void DeleteColumnLineFragments(EditorControl* editor) {
         Require(TestEditor::Text(editor) == "\n\n" && editor->Send(GetSelections) == 3 &&
                     editor->Send(GetSelectionNCaretVirtualSpace, 1) == 0,
                 "Delete Line Left from thin carets removes the real text on each row");
+        for (const bool fromLeft : {false, true}) {
+            TestEditor::ResetStream(editor, "abcXY\nx\nabcUV");
+            const int column = fromLeft ? 3 : 4;
+            const auto anchor = (reverse ? 8 : 0) + (fromLeft ? 4 : 3);
+            const auto caret = (reverse ? 0 : 8) + column;
+            editor->Send(SetRectangularSelectionAnchor, anchor);
+            editor->Send(SetRectangularSelectionCaret, caret);
+            const auto gap = editor->Send(GetSelectionNCaretVirtualSpace, 1);
+            Require(gap > 0 && !editor->Send(GetSelectionEmpty), "a nonempty rectangle spans a short row");
+            editor->Send(DelLineRight);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == (fromLeft ? "abc\nx\nabc" : "abcX\nx\nabcU") &&
+                            editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 1) == gap,
+                        "Delete Line Right does not pad a short row inside a nonempty rectangle");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "abcXY\nx\nabcUV" && !editor->Send(CanUndo) &&
+                        editor->Send(GetRectangularSelectionAnchor) == anchor &&
+                        editor->Send(GetRectangularSelectionCaret) == caret,
+                    "Undo restores the original rectangle across a short row");
+            editor->Send(Redo);
+            check();
+        }
     }
 }
 void RepeatedColumnDeletion(EditorControl* editor) {
