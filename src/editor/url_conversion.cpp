@@ -50,7 +50,8 @@ bool StartsFileFragment(std::string_view path) {
 }
 bool NormalizeSeparators(std::string_view scheme) {
     return scheme == "http" || scheme == "https" || scheme == "ftp" || scheme == "file" || scheme == "news" ||
-           scheme == "snews" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet";
+           scheme == "snews" || scheme == "nntp" || scheme == "gopher" || scheme == "telnet" || scheme == "search" ||
+           scheme == "search-ms";
 }
 struct UrlParts {
     std::string scheme;
@@ -67,7 +68,7 @@ UrlParts SplitUrl(std::string_view text) {
     const auto rest = text.substr(prefixLength);
     parts.path = rest;
     if (scheme == "mailto" || scheme == "about" || scheme == "javascript" || scheme == "vbscript" ||
-        scheme == "shell") {
+        scheme == "shell" || scheme == "knownfolder") {
         parts.opaque = true;
         return parts;
     }
