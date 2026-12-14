@@ -114,6 +114,25 @@ std::string Text(EditorControl& editor) {
     text.pop_back();
     return text;
 }
+void CheckNativeUtf8Signature(EditorControl& editor, const std::filesystem::path& directory) {
+    const auto path = directory / "native-signature.txt";
+    const std::string bytes = "\x{ef}\x{bb}\x{bf}text";
+    TestFiles::WriteBytes(path, bytes);
+    for (const bool ansi : {true, false}) {
+        const EncodingChoice native(FileEncoding::Utf8, false, ansi, !ansi);
+        DocumentSession document(editor);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), native}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == native && Text(editor) == bytes,
+                "native ANSI and OEM UTF-8 treat a leading signature as document bytes");
+        Require(document.Load(DocumentLoad::ReloadLargeFileMode{}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == native && Text(editor) == bytes &&
+                    document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == bytes,
+                "current-format large reload and save retain the native UTF-8 prefix and identity");
+        Require(document.Load(DocumentLoad::ReloadAsUtf8{}).status == OpenStatus::Opened &&
+                    document.CurrentEncoding() == EncodingChoice(FileEncoding::Utf8, true) && Text(editor) == "text",
+                "explicit UTF-8 still consumes the signature after native reload");
+    }
+}
 #ifdef __WXMSW__
 void CheckAnsiBufferPage(EditorControl& editor, const std::filesystem::path& directory) {
     const auto path = directory / "document-ansi.txt";
@@ -527,6 +546,7 @@ public:
                 std::filesystem::create_directory(directory);
                 CheckAutomaticDetection(editor, directory);
                 CheckQuickReloadWithUtf8SystemAnsi();
+                CheckNativeUtf8Signature(*editor, directory);
 #ifdef __WXMSW__
                 CheckNativeBlockBoundaries();
                 CheckAnsiBufferPage(*editor, directory);

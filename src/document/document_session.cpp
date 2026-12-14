@@ -220,9 +220,10 @@ ReadDocument(const wxFileName& path, const DocumentLoad::SourceDecoding& decodin
             wxString::Format(_("The selected encoding (code page %u) is not migrated. The document was not changed."),
                              *detected.unsupportedCodePage));
     loaded.encoding = *detected.encoding;
-    loaded.bom = detected.bom;
     loaded.systemDefault = sourceEncoding ? sourceEncoding->systemDefault : detected.systemDefault;
     loaded.systemOem = sourceEncoding ? sourceEncoding->systemOem : detected.systemOem;
+    // ANSI and OEM treat EF BB BF as content even when their code page is UTF-8.
+    loaded.bom = detected.bom && !loaded.systemDefault && !loaded.systemOem;
     const auto error = DecodeLoadedDocument(
         loaded, options, currentNativeCodePage.has_value() ? currentNativeCodePage : detected.nativeAnsiCodePage,
         detected.utf8Validated);
