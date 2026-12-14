@@ -857,6 +857,40 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
                 "Undo restores an overwritten GBK character");
     }
 
+    for (const bool overwrite : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes("a\x81]!?", {{1, 3}});
+            editor->Send(SetSelection, reverse ? 2 : 1, reverse ? 2 : 1);
+            editor->Send(AddSelection, reverse ? 1 : 2, reverse ? 1 : 2);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            if (overwrite) {
+                editor->Send(SetOvertype, 1);
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'x';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+                editor->Send(SetOvertype, 0);
+            } else {
+                editor->Send(Clear);
+            }
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == (overwrite ? "ax!?" : "a!?") && editor->RawNativeBytes()->empty() &&
+                            editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (overwrite ? 2 : 1),
+                        "two carets on the same GBK pair cannot delete or overwrite its neighbor");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a\x81]!?" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == (reverse ? 1 : 2) &&
+                        !editor->Send(CanUndo),
+                    "Undo restores both original native carets and the primary position");
+            editor->Send(Redo);
+            check();
+        }
+    }
+
     const std::string before = "\x81]!\n\x81[!";
     const NativeByteRanges raw{{0, 2}, {4, 6}};
     editor->Send(TargetWholeDocument);
