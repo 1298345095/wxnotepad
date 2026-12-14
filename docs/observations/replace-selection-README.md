@@ -28,10 +28,12 @@ captures, noncapturing groups, atomic groups and branch reset groups.
 Capture numbers stay unchanged. The anchor can also follow a lookahead.
 The adapter skips quoted spans, character classes and inline comments.
 It recognizes common inline modifiers such as `(?i)` and `(?i:...)`.
-The adapter leaves the rest of the pattern unchanged when a modifier
-disables multiline mode, enables extended syntax or introduces an
-unrecognized group prefix. Anchors in that suffix use the original
-engine's interpretation of the current search range.
+In extended mode (`(?x)`), it ignores spacing and skips comments through
+the end of the pattern line. Closing a group restores the enclosing mode.
+An escaped `#` or a `#` inside a character class still matches a literal hash.
+The adapter leaves the remaining pattern unchanged when a modifier disables
+multiline mode or the scanner encounters an unrecognized group prefix.
+Anchors in that suffix use the engine's original search range rules.
 
 For Boost patterns with alternatives, skipping to the next line would miss
 other matches on the same line. After a consuming match exposes a line start
