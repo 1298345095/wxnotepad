@@ -28,6 +28,7 @@ std::optional<std::string> Convert(std::string_view input, UINT source, UINT tar
 
 // GB18030 is the widest supported legacy encoding.
 constexpr size_t maxLegacyCharacterBytes = 4;
+constexpr size_t nativeDecodeBlockBytes = 4096;
 
 std::optional<std::string> DecodeRoundTrip(std::string_view bytes, UINT page) {
     auto text = Convert(bytes, page, CP_UTF8, MB_ERR_INVALID_CHARS);
@@ -60,13 +61,15 @@ size_t AppendNativeCharacter(std::string_view bytes, UINT page, std::string& res
 }
 
 size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result, NativeByteRanges& raw) {
-    constexpr size_t blockBytes = 4096;
-    const auto length = std::min(blockBytes, bytes.size());
+    const auto length = std::min(nativeDecodeBlockBytes, bytes.size());
     // The next character may straddle the boundary by up to three bytes.
     for (size_t trim = 0; trim < std::min(length, maxLegacyCharacterBytes); ++trim) {
         const auto prefix = bytes.substr(0, length - trim);
-        if (const auto text = DecodeRoundTrip(prefix, page)) {
-            result += *text;
+        if (auto text = DecodeRoundTrip(prefix, page)) {
+            if (result.empty() && prefix.size() == bytes.size())
+                result = std::move(*text);
+            else
+                result += *text;
             return prefix.size();
         }
     }
@@ -115,8 +118,10 @@ std::string NativeDefaultEncodingBuffer(std::string_view bytes, NativeByteRanges
     raw.clear();
 #ifdef __WXMSW__
     if (const auto native = codePage.value_or(GetACP()); native != CP_UTF8) {
-        if (auto text = DecodeRoundTrip(bytes, native)) return std::move(*text);
+        // Validate round trips per block. A whole-file preflight would
+        // allocate both a UTF-16 copy and a second encoded document.
         std::string result;
+        if (bytes.size() > nativeDecodeBlockBytes) result.reserve(bytes.size());
         while (!bytes.empty())
             bytes.remove_prefix(AppendNativeBlock(bytes, native, result, raw));
         return result;

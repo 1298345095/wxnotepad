@@ -1040,6 +1040,13 @@ void CheckNativeEncodingBlocks() {
         }
         Require(encoded == prefix + "\x94\x39\xfc\x36" + suffix,
                 "native encoding keeps a four-byte character across bounded UTF-8 blocks");
+        NativeByteRanges raw;
+        std::string decoded;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(allocation);
+            decoded = NativeDefaultEncodingBuffer(encoded, raw, 54936);
+        }
+        Require(decoded == text && raw.empty(), "native decoding needs no full-document UTF-16 buffer");
     }
 }
 
