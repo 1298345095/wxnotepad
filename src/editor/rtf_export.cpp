@@ -307,7 +307,7 @@ private:
     unsigned highlight_ = 0;
     const RtfStyle* previous_ = nullptr;
 };
-std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
+std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Position selectionStart) {
     const std::string_view packed = range.packed;
     const auto length = range.length;
     const bool unicode = range.codePage == Scintilla::CpUtf8;
@@ -337,7 +337,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         paragraphs.Apply(output, styleAt(offset));
         const auto character = text[offset];
         ++column;
-        if (character == '\t') {
+        if (!unicode && offset == 0 && editor.IsNativeTrailByte(selectionStart)) {
+            // A clipped trail byte may itself look like a lead byte or a backslash.
+            AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+        } else if (character == '\t') {
             if (useTabs) {
                 output += R"(\tab )";
             } else {
@@ -352,9 +355,14 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         } else if (character == '\0') {
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
-        } else if (!unicode && StartsWithDbcsPair(text.substr(offset), codePage)) {
-            AppendAnsiPair(output, text.substr(offset));
-            ++offset;
+        } else if (!unicode && IsDbcsLeadByte(static_cast<unsigned char>(character), codePage)) {
+            if (StartsWithDbcsPair(text.substr(offset), codePage)) {
+                AppendAnsiPair(output, text.substr(offset));
+                ++offset;
+            } else {
+                // Otherwise a dangling lead can consume the next RTF control.
+                AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+            }
         } else if (unicode && static_cast<unsigned char>(character) >= 0x80) {
             // Decode only the selected bytes. A partial or malformed scalar
             // must not borrow the next character or emit an unpaired surrogate.
@@ -388,5 +396,5 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
-    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range));
+    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
 }

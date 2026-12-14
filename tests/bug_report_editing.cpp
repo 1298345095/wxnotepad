@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/custom_case.h"
 #include "editor_test_helpers.h"
+#include "encoded_file_helpers.h"
 #include "file_helpers.h"
 #include "native_key_helpers.h"
 #include "native_fixture.h"
@@ -121,6 +122,32 @@ void PasteRtf(wxTextCtrl& rich) {
     const auto format = ::RegisterClipboardFormatW(L"Rich Text Format");
     Require(::SendMessageW(hwnd, EM_CANPASTE, format, 0), "native RichEdit accepts the RTF format");
     ::SendMessageW(hwnd, EM_PASTESPECIAL, format, 0);
+}
+void RtfNativeEdges(EditorFrame& frame) {
+    TestFiles::OpenEmptyAnsi(&frame, TestFiles::TemporaryDirectory("rtf-edges.txt"), FileEncoding::Gbk);
+    auto& editor = *frame.Editor();
+    constexpr unsigned gbk = 936;
+    const std::string text = "A\xd6\xd0"
+                             "B\x81\\C";
+    const NativeByteRanges raw{{1, 3}, {4, 6}};
+    editor.Send(TargetWholeDocument);
+    editor.ReplaceTargetWithNativeBytes(text, raw);
+    editor.Send(SetLexer, SCLEX_CONTAINER);
+    editor.Send(StyleClearAll);
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSavePoint);
+    const auto check = [&](intptr_t anchor, intptr_t caret, std::string_view expected) {
+        editor.Send(SetSel, anchor, caret);
+        Require(RichText(editor, gbk).contains(expected), "clipped GBK characters cannot absorb text or RTF controls");
+        TestEditor::RequireSelection(&editor, anchor, caret, "RTF retains the clipped byte range");
+        Require(TestEditor::Text(&editor) == text && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
+                    !editor.Send(GetModify),
+                "exporting a partial character leaves the original native bytes intact");
+    };
+    check(0, 2, R"(A\u-3?\par)");
+    check(4, 2, R"(\u-3?B\par)");
+    check(5, 7, R"(\u-3?C\par)");
+    check(4, 6, R"(\'81\'5c\par)");
 }
 #endif
 
@@ -336,6 +363,9 @@ private:
                 RtfText(*frame.Editor());
                 RtfEscaping(*frame.Editor());
                 RtfCharsets(*frame.Editor());
+#ifdef __WXMSW__
+                RtfNativeEdges(frame);
+#endif
             } else if (mode == "rtf-tabs")
                 RtfTabs(*frame.Editor());
             else if (mode == "rtf-background")
