@@ -1165,7 +1165,8 @@ int EditorControl::Core::KeyCommand(Message message) {
         keyInsertion_ = KeyInsertion::None;
     if (message == Message::LineIndent || message == Message::LineDedent) return IndentCaretLines(message);
     if (message == Message::BackTab) return ApplyIndent(message);
-    if (message == Message::Tab && sel.IsRectangular() && !ac.Active()) return TabAtCarets(message);
+    if (message == Message::Tab && !ac.Active() && (sel.IsRectangular() || (pdoc->tabIndents && !sel.Empty())))
+        return TabAtCarets(message);
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
