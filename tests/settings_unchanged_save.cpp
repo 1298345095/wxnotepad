@@ -910,6 +910,7 @@ void ConcurrentFullHistory(const std::filesystem::path& directory) {
     const auto add = [&](SettingsStore& settings, const wxString& name) {
         settings.AddRecentFile(TestFiles::Filename(directory / (name.ToStdString() + ".txt")));
         for (auto list : {&settings.values.recentFind, &settings.values.recentReplace}) {
+            std::erase(*list, name);
             list->insert(list->begin(), name);
             if (list->size() > SearchLimits::HistoryEntries) list->pop_back();
         }
@@ -929,6 +930,23 @@ void ConcurrentFullHistory(const std::filesystem::path& directory) {
     Require(merged.values.recentFind == first.values.recentFind &&
                 merged.values.recentReplace == first.values.recentReplace,
             "full search histories evict the oldest shared items before either window's new text");
+
+    SettingsStore promotion(path);
+    SettingsStore writer(path);
+    add(writer, "new");
+    add(promotion, "old20");
+    Require(writer.Save(false) && promotion.Save(false), "promote an older item after a peer fills the list");
+    SettingsStore next(path);
+    add(next, "next");
+    Require(next.Save(false), "save the next addition after concurrent promotion");
+    add(writer, "old20");
+    add(writer, "next");
+    const SettingsStore restarted(path);
+    Require(restarted.values.recentFiles == writer.values.recentFiles,
+            "a stale promotion must not push a peer's new file into the next eviction slot");
+    Require(restarted.values.recentFind == writer.values.recentFind &&
+                restarted.values.recentReplace == writer.values.recentReplace,
+            "a stale promotion must not evict a peer's new query or replacement on the next addition");
 }
 
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
