@@ -435,7 +435,9 @@ void EditorControl::DeleteWord(bool left) {
     using enum Scintilla::Message;
     // Notepad4 CMD_CTRLBACK/CMD_CTRLDEL precede the core key map. Share these
     // host overrides with the menu, including selection collapse in read-only mode.
-    if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor)) {
+    // A secondary selection must also trigger collapse. Otherwise the main
+    // caret's deletion command can erase text outside the selected range.
+    if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor) || !Send(GetSelectionEmpty)) {
         Send(SetSel, caret, caret);
     } else {
         if (Send(GetSelections) > 1) {
