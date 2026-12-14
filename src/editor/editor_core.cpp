@@ -1071,13 +1071,15 @@ bool EditorControl::Core::DeleteColumn(Message message) {
 }
 
 bool EditorControl::Core::DeleteSelectedCaretLine() {
-    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1) return false;
     const auto caretLine = pdoc->SciLineFromPosition(sel.MainCaret());
-    const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
     const auto start = pdoc->LineStart(caretLine);
     const auto end = pdoc->LineStart(caretLine + 1);
-    if (start == end || RangeContainsProtected(start, end)) return true;
+    // Editor::LineDelete deletes the entire caret row without checking styles.
+    if (RangeContainsProtected(start, end)) return true;
+    if (sel.selType != core::Selection::SelTypes::lines || sel.Count() != 1) return false;
+    if (start == end) return true;
 
+    const auto anchorLine = pdoc->SciLineFromPosition(sel.RangeMain().anchor.Position());
     const core::UndoGroup group(pdoc);
     if (!pdoc->DeleteChars(start, LineDeletionEnd(window_, start, end) - start)) return true;
     // LineDelete removes just the caret row. The previous exclusive end

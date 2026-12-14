@@ -523,6 +523,29 @@ void SelectedLineDeletion(EditorControl* editor) {
     };
     const auto lexer = editor->Send(GetLexer);
     editor->Send(SetLexer, SCLEX_CONTAINER);
+    constexpr int protectedStyle = 60;
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    for (const bool blank : {false, true}) {
+        const auto input = blank ? "a\n\r\nq" : "a\nBC\r\nq";
+        TestEditor::ResetStream(editor, input, 2, 2);
+        // Protect the second byte of the row, away from the caret.
+        editor->Send(StartStyling, 3);
+        editor->Send(SetStyling, 1, protectedStyle);
+        Require(editor->Send(GetStyleIndexAt, 3) == protectedStyle, "apply protection to the caret row");
+        if (blank)
+            editor->DeleteWord(false);
+        else
+            editor->DeleteLine();
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetCurrentPos) == 2 && editor->Send(GetAnchor) == 2,
+                "Delete Line and forward word deletion on a blank line respect protected bytes");
+        editor->Send(SetSel, 0, 0);
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == input + 2 && editor->Send(CanUndo),
+                "a protected row does not block deletion of its writable neighbor");
+    }
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
     for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "a\nB\nC\nnext", reverse ? 5 : 2, reverse ? 2 : 5);
         editor->Send(SetSelectionMode, lines);
@@ -589,7 +612,6 @@ void SelectedLineDeletion(EditorControl* editor) {
                     editor->Send(GetSelectionMode) == lines,
                 "read-only deletion retains the empty line selection");
 
-        constexpr int protectedStyle = 60;
         TestEditor::ResetStream(editor, "a\r\nq");
         editor->Send(SetSelectionMode, lines);
         editor->Send(StyleSetChangeable, protectedStyle, 0);
