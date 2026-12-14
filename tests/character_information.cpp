@@ -4,6 +4,7 @@
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "character_information_fixtures.h"
+#include "editor/character_information.h"
 #include "encoded_file_helpers.h"
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
@@ -211,6 +212,16 @@ void Reset(EditorControl* editor, std::string_view text, intptr_t anchor, intptr
 void HexSamples(EditorFrame* frame) {
     const int id = frame->GetMenuBar()->FindMenuItem("Edit", "Show Hex Code");
     auto* editor = frame->Editor();
+    for (const auto edge : {1, 4}) {
+        Reset(editor, "x中y", 2, edge);
+        NativeSearch::Command(frame, id);
+        Require(TestEditor::Text(editor) == "x中[E4 B8 AD]y", "Show Hex appends after the complete selected character");
+        TestEditor::RequireSelection(editor, 4, 14, "Show Hex selects only the complete byte annotation");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "x中y" && !editor->Send(CanUndo), "Undo restores the original character");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "x中[E4 B8 AD]y", "Redo inserts after the final UTF-8 byte");
+    }
     for (const auto& fixture : ShowHexFixtures) {
         Reset(editor, fixture.before, fixture.anchor, fixture.caret);
         NativeSearch::Command(frame, id);
@@ -487,6 +498,18 @@ public:
             try {
                 Require(presented, "native frame presentation completed");
                 Progress("Show Hex fixtures");
+                auto* editor = frame->Editor();
+                Reset(editor, "x中y", 3, 2);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+4E2D\n"),
+                        "Character Info reads the character containing the selection start");
+                TestEditor::RequireSelection(editor, 3, 2, "Character Info leaves split byte offsets unchanged");
+                Reset(editor, "x😀y", 3, 3);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+01F600\n"),
+                        "Character Info resolves a caret inside a supplementary character");
+                TestEditor::RequireSelection(editor, 3, 3, "reading the scalar leaves the caret unchanged");
+                Reset(editor, "\r\n", 1, 2);
+                Require(CharacterInformation(*editor).starts_with("Unicode: U+000A\n"),
+                        "Character Info distinguishes the LF in a CRLF");
                 ShowHex(frame);
                 HexSamples(frame);
                 Progress("accept native rectangle warning");
