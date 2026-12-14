@@ -126,6 +126,7 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
     std::vector<size_t> order;
     for (size_t i = 0; i < ranges.size(); ++i)
         if (ranges[i].Length()) order.push_back(i);
+    if (order.size() < 2) return main;
     std::ranges::stable_sort(order, {}, [&](size_t i) { return ranges[i].Start(); });
     size_t previous = order.front();
     for (size_t i = 1; i < order.size(); ++i) {
@@ -149,17 +150,24 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
 }
 } // namespace
 
-bool EditorControl::Core::PrepareNativeSelectionEdit(bool retainMultiple) {
+bool EditorControl::Core::PrepareNativeSelectionEdit(NativeEdit edit) {
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries())
         return true;
+    // Delete and overtype consume the character at a caret. Insertion
+    // instead needs a boundary even if another range contains text.
+    const bool inserting = edit != NativeEdit::Selection;
+    if (sel.Empty()) {
+        if (inserting) AlignNativeStreamRanges(false);
+        return true;
+    }
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !additionalSelectionTyping && !retainMultiple;
+    const bool mainOnly = !additionalSelectionTyping && edit != NativeEdit::InsertEach;
     std::vector<core::SelectionRange> ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
         auto range = sel.Range(i);
-        if (!range.Length()) continue;
+        if (!range.Length() && !(inserting && range.Empty())) continue;
         AlignNativeRange(range);
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.
@@ -181,6 +189,7 @@ bool EditorControl::Core::PrepareNativeSelectionEdit(bool retainMultiple) {
     InvalidateWholeSelection();
     sel.SetRanges(ranges);
     sel.SetMain(main);
+    if (inserting && !mainOnly) sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, previous, false, caretPolicies);
     InvalidateWholeSelection();
     return true;
