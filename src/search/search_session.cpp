@@ -154,6 +154,15 @@ size_t LineAnchorGroupPrefix(std::string_view group, LineAnchorModes& active) {
         group.starts_with("(?|"))
         return 3;
     if (group.starts_with("(?<=") || group.starts_with("(?<!")) return 4;
+    // In a conditional, scan the assertion as a nested group. A group
+    // number or name is metadata, even if the name contains a caret.
+    if (group.starts_with("(?(?")) return 2;
+    const auto digit = [&](size_t index) { return index < group.size() && group[index] >= '0' && group[index] <= '9'; };
+    if (group.starts_with("(?(") || group.starts_with("(?&") || group.starts_with("(?P>") ||
+        group.starts_with("(?R)") || digit(2) || ((group.starts_with("(?+") || group.starts_with("(?-")) && digit(3))) {
+        const auto end = group.find(')', 3);
+        return end == group.npos ? 0 : end + 1;
+    }
     // Skip capture names and inline comments, including any literal |^.
     if (group.starts_with("(?<") || group.starts_with("(?'") || group.starts_with("(?#")) {
         const auto closing = group[2] == '<' ? '>' : group[2] == '\'' ? '\'' : ')';
@@ -259,8 +268,9 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
                 if (!prefix) break;
                 i += prefix - 1;
             }
-            // Comments and unscoped modifiers include the closing parenthesis.
-            if (trackModes && query[i] != ')') outerModes.push_back(outer);
+            // A condition closes before its branches. Calls, comments and
+            // unscoped modifiers instead end at their closing parenthesis.
+            if (trackModes && (query[i] != ')' || rest.starts_with("(?("))) outerModes.push_back(outer);
         } else if (ch == ')' && !outerModes.empty()) {
             active = outerModes.back();
             outerModes.pop_back();

@@ -125,6 +125,12 @@ public:
                 example("x\nx\nx\nend", "(?'part'^x)\\n", "[$1]", "[x][x][x]end", "3 replacements");
                 example("x\nx\nx\nend", "(?>^x\\n)", "Y", "YYYend", "3 replacements");
                 example("x\ny\nx\nend", "(?|^(x)|^(y))\\n", "[$1]", "[x][y][x]end", "3 replacements");
+                example("xy\na\na\nend", "(x)?(?(1)y|z)\\n|^a\\n", "Y", "YYYend", "3 replacements");
+                example("x\na\na\nend", "(?(?=x)x|z)\\n|^a\\n", "Y", "YYYend", "3 replacements");
+                example("xx\na\na\nend", "(x)(?1)\\n|^a\\n", "Y", "YYYend", "3 replacements");
+                example("xx\na\na\nend", "(x)(?-1)\\n|^a\\n", "Y", "YYYend", "3 replacements");
+                example("xx\na\na\nend", "(?<x^>x)(?&x^)\\n|^a\\n", "Y", "YYYend", "3 replacements");
+                example("xy\na\na\nend", "(?<x^>x)?(?(<x^>)y|z)\\n|^a\\n", "Y", "YYYend", "3 replacements");
                 example("x\nx\nx\nend", "(?#skip |^ here)^x\\n", "Y", "YYYend", "3 replacements");
                 example("x\nx\nx\nend", "(?=x)^x\\n", "Y", "YYYend", "3 replacements");
                 example("a\nb\nc\nend", "((^.)\\n)", "[$2]", "[a][b][c]end", "3 replacements");
