@@ -226,7 +226,7 @@ public:
         eolWidth = (eolWidth == SC_EOL_CRLF) ? 2 : 1;
     }
 
-    void Run(FormattingEdges edges) {
+    void Run(FormattingEdges edges, const auto& nativePair) {
         // A partial selection can start or end in the only gap separating
         // two tokens. Either or both tokens can be outside the range.
         const std::string_view styles(styledText, textLength);
@@ -288,6 +288,13 @@ public:
             }
             EmitBefore(spaceOption);
             EmitCharacter(style, ch, offset, operatorLen, spaceOption);
+            // Keep the lead byte as the previous token. A trail byte can
+            // look like a brace, an operator or an unstyled backslash.
+            if (nativePair(offset, ch)) {
+                ++offset;
+                copied.Copy(offset, output.size() + fmtlen);
+                fmtbuf[fmtlen++] = textBuffer[offset];
+            }
             EmitAfter(style, spaceOption);
             stylePrev = style;
             styleBefore = style;
@@ -295,7 +302,8 @@ public:
         if (fmtlen != 0) output += std::string_view{fmtbuf.data(), fmtlen};
         if (edges.after >= 0 && (syntax.lexer == SCLEX_JAVASCRIPT ||
                                  KeepCssSpace(chPrevNonWhite, stylePrev, edges.after, edges.afterStyle))) {
-            const auto last = styles.find_last_not_of('\0');
+            auto last = styles.find_last_not_of('\0');
+            if (last != styles.npos && nativePair(last, textBuffer[last])) ++last;
             size_t start = last == std::string_view::npos ? 0 : last + 1;
             // A semicolon or closing brace already emitted a newline. Keep
             // the original indentation without doubling that line break.
@@ -734,7 +742,7 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
 
 std::string_view CompressCode(std::string& output, const char* styledText, size_t textLength,
                               const SyntaxDefinition& syntax, FormattingEdges edges,
-                              NativeByteRuns::OrderedCopy& copied) {
+                              NativeByteRuns::OrderedCopy& copied, const auto& nativePair) {
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
     const auto [first, limit] = CompressionBounds(text, {styledText, textLength}, syntax.lexer, edges);
@@ -810,6 +818,11 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         copied.Copy(offset, output.size());
         chPrev = ch;
         output += static_cast<char>(ch);
+        if (nativePair(offset, ch)) {
+            ++offset;
+            copied.Copy(offset, output.size());
+            output += textBuffer[offset];
+        }
         if (spaceOption & SpaceOption_SpaceAfter) {
             chPrev = ' ';
             output += ' ';
@@ -872,6 +885,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         const auto textLength = static_cast<size_t>(Send(GetStyledTextFull, 0, reinterpret_cast<intptr_t>(&range)));
         const auto raw = RawNativeBytes();
         NativeByteRuns::OrderedCopy copied(*raw, start);
+        const auto nativePair = [&](size_t offset, uint8_t ch) {
+            return ch >= 0x80 && !raw->empty() && offset + 1 < textLength &&
+                   IsNativeTrailByte(start + static_cast<intptr_t>(offset) + 1);
+        };
         std::string output;
         std::string_view result;
         bool changed = false;
@@ -888,14 +905,14 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         }
         if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
         if (command == CodeFormatting::Compress) {
-            result = CompressCode(output, packed.data(), textLength, syntax, edges, copied);
+            result = CompressCode(output, packed.data(), textLength, syntax, edges, copied, nativePair);
             changed = result.size() < textLength;
         } else {
             if (syntax.lexer == SCLEX_JAVASCRIPT && !wholeDocument) {
                 if (start > 0) RestoreJavaScriptEdgeEscape(*this, start, end, start, packed);
                 if (hasSuffix) RestoreJavaScriptEdgeEscape(*this, start, end, end, packed);
             }
-            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges);
+            PrettyFormatter(output, syntax, packed.data(), textLength, *this, copied).Run(edges, nativePair);
             changed = output.size() != textLength;
             result = output;
         }

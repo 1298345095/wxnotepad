@@ -308,6 +308,40 @@ FileEncoding Encoding(const std::string& name) {
 void NativeTransforms(EditorFrame* frame) {
     const auto directory = TestFiles::TemporaryDirectory("native-code-format");
     std::filesystem::create_directory(directory);
+    const auto path = directory / "identifiers.js";
+    EditorControl editor(frame);
+    DocumentSession document(editor);
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
+            "open a native GBK script");
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    bool correct = true;
+    for (const auto command : {CodeFormatting::Compress, CodeFormatting::Pretty}) {
+        for (const auto pair : {"\x81\\", "\x81{", "\x81|"}) {
+            const std::string input = std::string("x   =   ") + pair + ";";
+            const bool pretty = command == CodeFormatting::Pretty;
+            const std::string expected = std::string(pretty ? "x = " : "x=") + pair + (pretty ? ";\n" : ";");
+            EditorCoreObservation::SetNativeText(editor, input, {{8, 10}});
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, 0, 0);
+            editor.FormatCode(command, SyntaxFor(SyntaxLanguage::JavaScript));
+            const intptr_t start = pretty ? 4 : 2;
+            if (TestEditor::Text(&editor) != expected ||
+                *editor.RawNativeBytes() != NativeByteRanges{{start, start + 2}}) {
+                std::println(stderr, "GBK formatter pretty={} trail={} output={}", pretty, pair[1],
+                             TestEditor::Text(&editor));
+                correct = false;
+                continue;
+            }
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == input && !editor.Send(CanUndo), "undo restores the native identifier");
+            editor.Send(Redo);
+            Require(document.Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                    "redo saves the complete GBK pair");
+        }
+    }
+    Require(correct, "formatting keeps GBK identifiers intact even when a trail byte resembles punctuation");
     TestFiles::CheckNativeTransform(
         frame, directory / "native.js", "x   =   \"\xc2\x81\";", "x=\"\xc2\x81\";", [](EditorControl& editor) {
             editor.FormatCode(CodeFormatting::Compress, SyntaxFor(SyntaxLanguage::JavaScript));
