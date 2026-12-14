@@ -86,7 +86,7 @@ bool EditorControl::UsesNativeCharacterBoundaries() const {
 
 intptr_t EditorControl::NativeCharacterBoundary(intptr_t position, int direction) {
     if (nativeBufferCodePage_ == Gb18030CodePage) return core_->Gb18030Boundary(position, direction);
-    return IsNativeTrailByte(position) ? position + direction : position;
+    return core_->IsNativeTrailByte(position) ? position + direction : position;
 }
 
 intptr_t EditorControl::Core::Gb18030Boundary(intptr_t position, int direction) {
@@ -237,7 +237,10 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             const auto pos = range.caret.Position();
             const auto fixed = CharacterBoundary(pos, edit == StreamEdit::Backspace ? 1 : -1);
             if (fixed == pos) continue;
-            if (window_.IsNativeTrailByte(pos) && RangeContainsProtected(pos - 1, pos + 1)) continue;
+            if (vs.ProtectionActive() && window_.IsNativeTrailByte(pos) &&
+                RangeContainsProtected(window_.NativeCharacterBoundary(pos, -1),
+                                       window_.NativeCharacterBoundary(pos, 1)))
+                continue;
             range = core::SelectionRange(fixed);
             adjusted.removeDuplicates = true;
         } else {

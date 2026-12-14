@@ -2286,9 +2286,10 @@ void EditorControl::Core::CopyConversionMarks(NativeTextCopy& text, ConversionIn
     for (; range != raw->end() && range->start < end; ++range) {
         auto first = std::max(start, range->start);
         const auto last = std::min(end, range->end);
-        if (first == start && window_.IsNativeTrailByte(first)) {
-            text.raw.push_back({offset, offset + 1});
-            ++first;
+        if (first == start) {
+            const auto next = std::min(last, window_.NativeCharacterBoundary(first, 1));
+            if (next > first) text.raw.push_back({offset, offset + (next - first)});
+            first = next;
         }
         if (first == last) continue;
         const auto destination = offset + (first - start);
