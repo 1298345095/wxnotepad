@@ -29,6 +29,41 @@ void FirstSlice(EditorFrame* frame) {
     Require(TestEditor::Text(frame) == "AAB\nC", "Duplicate Selection inserts selected bytes at selection end");
     TestEditor::RequireSelection(frame->Editor(), 0, 1, "Duplicate Selection retains original selection");
 }
+void PartialNativeDuplicate(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    editor->Send(SetSavePoint);
+    const auto path = TestFiles::TemporaryDirectory("native-duplicate.txt");
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open native GBK duplication fixture");
+    const std::string before = "a\x81]b";
+    const NativeByteRanges raw{{1, 3}};
+    for (const int edge : {1, 3}) {
+        for (const bool split : {false, true}) {
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(before, raw);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(SetSavePoint);
+            editor->Send(SetSel, 2, edge);
+            if (split) editor->Send(AddSelection, 2, edge == 1 ? 3 : 1);
+            Menu(frame, "Duplicate");
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "a\x81]\x81]b" &&
+                            *editor->RawNativeBytes() == NativeByteRanges{{1, 5}} && editor->Send(GetSelections) == 1 &&
+                            editor->Send(GetSelectionStart) == 1 && editor->Send(GetSelectionEnd) == 3,
+                        "Duplicate copies a native pair once and selects the entire original character");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
+                    "one Undo removes only the duplicated pair");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
 void LineCommands(EditorFrame* frame) {
     auto* editor = frame->Editor();
     TestEditor::ResetStream(editor, "AB\nC", 0, 1, Scintilla::EndOfLine::Lf);
@@ -601,6 +636,7 @@ public:
                 WrappedLines(frame);
                 SavedBytes(frame);
                 Shortcuts(frame);
+                PartialNativeDuplicate(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

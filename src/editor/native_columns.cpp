@@ -155,14 +155,14 @@ bool EditorControl::Core::PrepareNativeSelectionEdit(NativeEdit edit) {
         return true;
     // Delete and overtype consume the character at a caret. Insertion
     // instead needs a boundary even if another range contains text.
-    const bool inserting = edit != NativeEdit::Selection;
+    const bool inserting = edit == NativeEdit::Insert || edit == NativeEdit::InsertEach;
     if (sel.Empty()) {
         if (inserting) AlignNativeStreamRanges(false);
         return true;
     }
     // The editor filters secondary ranges before most edits. Never merge
     // their text into the main range when they will be discarded.
-    const bool mainOnly = !additionalSelectionTyping && edit != NativeEdit::InsertEach;
+    const bool mainOnly = !additionalSelectionTyping && (edit == NativeEdit::Selection || edit == NativeEdit::Insert);
     std::vector<core::SelectionRange> ranges;
     for (size_t i = 0; i < sel.Count(); ++i) {
         if (mainOnly && i != sel.Main()) continue;
