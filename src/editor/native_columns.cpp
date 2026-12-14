@@ -213,11 +213,12 @@ int EditorControl::Core::TabAtCarets(Message message) {
     const bool nativeStops = back && window_.nativeBufferCodePage_ &&
                              *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !RawNativeBytes()->empty();
     // Editor::Indent dedents blocks and leading whitespace but only moves
-    // inline carets. Keep their target columns as earlier rows may shrink.
+    // inline carets. The suffix after each inline caret survives even if
+    // another caret removes indentation from the same line.
     struct Stop {
         size_t index;
         Sci::Line line;
-        intptr_t column;
+        Sci::Position bytesAfterCaret;
     };
     std::vector<Stop> stops;
     for (size_t i = 0; nativeStops && i < sel.Count(); ++i) {
@@ -228,8 +229,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
             !NativeByteRuns::Intersects(*RawNativeBytes(), pdoc->LineStart(line), pos) ||
             (pdoc->tabIndents && pos <= pdoc->GetLineIndentPosition(line)))
             continue;
-        const auto column = NativeColumn(Message::GetColumn, pos, line);
-        if (column > 0) stops.push_back({i, line, (column - 1) / pdoc->tabInChars * pdoc->tabInChars});
+        stops.push_back({i, line, pdoc->LineEnd(line) - pos});
     }
     // Deleting a full row of text between CR and LF temporarily combines
     // the separators. SetLineIndentation would then edit the following row.
@@ -274,8 +274,12 @@ int EditorControl::Core::TabAtCarets(Message message) {
         // With indentation in place the original CR and LF can stand alone again.
         for (const auto line : mixedRows)
             pdoc->DeleteChars(pdoc->LineStart(line) - 1, 1);
-        for (const auto& stop : stops)
-            sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, stop.column));
+        for (const auto& stop : stops) {
+            const auto pos = pdoc->LineEnd(stop.line) - stop.bytesAfterCaret;
+            const auto column = NativeColumn(Message::GetColumn, pos, stop.line);
+            const auto target = column > 0 ? (column - 1) / pdoc->tabInChars * pdoc->tabInChars : 0;
+            sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, target));
+        }
     }
     if (sel.IsRectangular()) SyncColumnCarets();
     InvalidateWholeSelection();

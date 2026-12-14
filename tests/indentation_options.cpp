@@ -441,6 +441,25 @@ void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
     editor->Send(BackTab);
     NativeSearch::Selection(editor, 0, 0, "BackTab from exactly column four returns to the line start");
     Require(!editor->Send(CanUndo), "inline BackTab only moves the caret");
+    for (const bool native : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            const int inlinePos = native ? 10 : 9;
+            const auto before = native ? "    \x81Zabcdefgh" : "    xabcdefgh";
+            const int first = reverse ? inlinePos : 2;
+            reset(before, native ? NativeByteRanges{{4, 6}} : NativeByteRanges{}, first, first);
+            const int other = reverse ? 2 : inlinePos;
+            editor->Send(AddSelection, other, other);
+            editor->Send(BackTab);
+            History(editor, before + 2, before);
+            Require(editor->Send(GetSelectionNCaret, reverse ? 0 : 1) == (native ? 5 : 4) &&
+                        editor->Send(GetSelectionNCaret, reverse ? 1 : 0) == 2 && editor->Send(GetMainSelection) == 1,
+                    "inline BackTab uses the live column after dedenting the same line");
+            if (native) Require(*editor->RawNativeBytes() == NativeByteRanges{{2, 4}}, "dedent retains the GBK pair");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNCaret, 0) == first && editor->Send(GetSelectionNCaret, 1) == other,
+                    "Undo keeps the original caret order across a dedent");
+        }
+    }
     reset("  a\n\x81Zabcd!", {{4, 6}}, 2, 2);
     editor->Send(AddSelection, 10, 8);
     editor->Send(BackTab);

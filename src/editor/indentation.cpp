@@ -139,10 +139,11 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
 
 int EditorControl::Core::TabAtStreamRanges(Message message) {
     const auto blocks = IndentBlocks(sel, *pdoc, message);
-    // Spaces must reach a tab stop after all insertions to their left.
+    // Tab stops depend on earlier insertions and leading dedents.
     // Keep the user's selection order separately for the final carets.
     const auto start = [&](const IndentBlock& block) { return sel.Range(block.index).Start(); };
-    const bool reorder = message == Message::Tab && !pdoc->useTabs && !std::ranges::is_sorted(blocks, {}, start);
+    const bool columnDependent = message == Message::Tab ? !pdoc->useTabs : pdoc->tabIndents;
+    const bool reorder = columnDependent && !std::ranges::is_sorted(blocks, {}, start);
     if (!reorder && blocks.size() == sel.Count()) return ApplyKeyCommand(message);
     std::vector<size_t> order;
     if (reorder) {
