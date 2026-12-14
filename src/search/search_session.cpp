@@ -125,6 +125,14 @@ struct MatchRange {
     intptr_t end;
 };
 
+bool ProtectedMatch(EditorControl& editor, intptr_t start, intptr_t end) {
+    if (start != end) return editor.RangeContainsProtected(start, end);
+    // Scintilla's MovePositionOutsideChar allows the two edges of a
+    // protected span, but skips insertion points between protected bytes.
+    return start > 0 && editor.RangeContainsProtected(start - 1, start) &&
+           start < editor.Send(Scintilla::Message::GetLength) && editor.RangeContainsProtected(start, start + 1);
+}
+
 size_t CharacterClassEnd(std::string_view query, size_t start) {
     auto i = start + 1;
     if (i < query.size() && query[i] == '^') ++i;
@@ -696,7 +704,8 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
     }
     bool changesBytes = false;
     auto after = end;
-    if (applyReplacement && !editor_.RangeContainsProtected(start, end)) {
+    const bool skip = applyReplacement && ProtectedMatch(editor_, start, end);
+    if (applyReplacement && !skip) {
         const auto revision = editor_.DocumentRevision();
         const auto replacement = ReplacementBytes();
         if (!replacement) return {false, std::nullopt, true};
@@ -718,6 +727,7 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         if (changesBytes) after = editor_.Send(GetTargetEnd);
         SetSelectionAfterEdit(editor_, after, after);
     } else {
+        if (skip && start == end) after = editor_.Send(PositionAfter, end);
         editor_.Send(SetSel, after, after);
     }
     return {changesBytes, Find(SearchDirection::Forward)};
@@ -784,9 +794,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
             // ReplaceTarget bypasses style protection. Skip the entire match
             // without counting it or reusing the previous edit's anchor rules.
-            if (editor_.RangeContainsProtected(match.start, match.end)) {
-                cursor.position = match.end;
-                if (cursor.position == cursor.limit) break;
+            if (ProtectedMatch(editor_, match.start, match.end)) {
+                if (match.end == cursor.limit) break;
+                cursor.position = match.start == match.end ? editor_.Send(PositionAfter, match.end) : match.end;
                 pattern = *query;
                 suppressLineStart = false;
                 continue;

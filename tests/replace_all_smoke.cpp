@@ -44,6 +44,28 @@ void CheckProtectedMatches(EditorFrame* frame) {
     EditorControl editor(frame);
     SearchSession search(editor);
     TestEditor::ProtectedStyle protection(&editor);
+    for (const bool inSelection : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc abc"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        for (intptr_t pos = 0; pos < 3; ++pos)
+            protection.Protect(pos);
+        search.Configure({"(?=b)", "X", {.regularExpression = true}, false});
+        Require(search.FindAll().count == 2, "zero-width searches can inspect protected text");
+        editor.Send(SetSel, 1, 1);
+        const auto single = search.ReplaceOne();
+        Require(!single.changed && !single.editFailed && single.next && single.next->start == 5 &&
+                    Text(&editor) == "abc abc" && !editor.Send(CanUndo),
+                "Replace skips a zero-width insertion inside a protected span");
+        search.Configure({"(?=a|b|c| )", "X", {.regularExpression = true}, false});
+        editor.Send(SetSel, 7, 0);
+        const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(all.status == ReplaceAllStatus::Completed && all.count == 5 && Text(&editor) == "XabcX XaXbXc",
+                "empty replacements are allowed at both protected edges but never inside");
+        editor.Send(Undo);
+        Require(Text(&editor) == "abc abc" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "one Undo restores the editable zero-width insertions");
+    }
     for (const bool regex : {false, true}) {
         for (const bool inSelection : {false, true}) {
             editor.Send(SetText, 0, reinterpret_cast<intptr_t>("one one one"));
