@@ -1,4 +1,5 @@
 #include "app/file_favorites.h"
+#include "document/document_file.h"
 #include "settings/environment_expansion.h"
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
@@ -44,10 +45,10 @@ wxString FileFavorites::DisplayName(const wxString& entry) {
 }
 
 wxString FileFavorites::Add(const wxString& directory, const wxString& name, const wxString& target) {
-    if (name.empty() || name == "." || name == ".." || name.Contains('/') || name.Contains('\\') || name.Contains('\0'))
+    if (name.empty() || name == "." || name == ".." || name.Contains('/') || name.Contains('\0'))
         return _("Enter a valid name for the favorite.");
 #ifdef __WXMSW__
-    if (name.find_first_of("<>:\"|?*") != wxString::npos || name.EndsWith(".") || name.EndsWith(" "))
+    if (name.find_first_of("<>:\"|?*\\") != wxString::npos || name.EndsWith(".") || name.EndsWith(" "))
         return _("Enter a valid name for the favorite.");
     const auto destination = wxFileName(directory, name + ".lnk").GetFullPath();
     // Reserve the destination atomically: IPersistFile::Save normally overwrites.
@@ -63,6 +64,16 @@ wxString FileFavorites::Add(const wxString& directory, const wxString& name, con
     DeleteFileW(destination.wc_str());
 #else
     const auto destination = wxFileName(directory, name).GetFullPath();
+    // A deleted document can still be open. Do not occupy its save location
+    // with a symlink back to itself, even through an existing directory alias.
+    if (!wxFileExists(target)) {
+        const auto entry = DocumentFiles::ReadEntryVersion(destination);
+        if (entry && !entry->exists) {
+            const auto location = DocumentFiles::ResolveSaveDestination(target);
+            if (location && location == DocumentFiles::ResolveSaveDestination(destination))
+                return _("Enter a valid name for the favorite.");
+        }
+    }
     if (symlink(target.utf8_str(), destination.utf8_str()) == 0) return {};
     if (errno == EEXIST) return _("A favorite with this name already exists.");
 #endif
