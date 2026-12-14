@@ -57,7 +57,9 @@ selection offsets without changing the capture.
 
 The menu regressions also check partial CSS selections. Compress keeps
 adjacent values separate when removing the only gap or comment between
-them. Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
+them. For example, `0/**/.5em` stays two values and `and/**/(` becomes
+`and (`. A selector such as `h1/**/.card` remains `h1.card`.
+Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
 even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.

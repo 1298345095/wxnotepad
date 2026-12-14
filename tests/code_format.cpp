@@ -610,6 +610,7 @@ public:
                 }
                 for (const auto& [input, expected] : {
                          std::pair{"a/**/.b { color:red; }", "a.b{"},
+                         std::pair{"h1/**/.b { color:red; }", "h1.b{"},
                          std::pair{"a /**/.b { color:red; }", "a .b{"},
                          std::pair{"a/**/\n.b { color:red; }", "a .b{"},
                          std::pair{"a > .b { color:red; }", "a>.b{"},
@@ -618,21 +619,33 @@ public:
                     NativeSearch::Command(frame, command);
                     Require(TestEditor::Text(frame).starts_with(expected), "CSS comments alone do not imply descent");
                 }
-                for (const auto* value : {"border:1px/**/solid", "margin:10px/**/-2px", "padding:0/**/12px"}) {
-                    const auto input = std::string("a { ") + value + "; }";
+                bool commentsCorrect = true;
+                for (const auto& [source, separated] : {
+                         std::pair{"a { border:1px/**/solid; }", "border:1px solid"},
+                         std::pair{"a { margin:10px/**/-2px; }", "margin:10px -2px"},
+                         std::pair{"a { padding:0/**/12px; }", "padding:0 12px"},
+                         std::pair{"a { margin:0/**/.5em; }", "margin:0 .5em"},
+                         std::pair{"@media screen and/**/(width:40em) { a { color:red; } }", "and ("},
+                         std::pair{"@supports not/**/(display:grid) { a { color:red; } }", "not ("},
+                         std::pair{"@container card/**/(width:40em) { a { color:red; } }", "card ("},
+                     }) {
+                    const std::string input(source);
                     const auto gap = input.find("/**/");
-                    auto separated = std::string(value);
-                    separated.replace(separated.find("/**/"), 4, " ");
-                    for (const auto& [first, last] :
-                         {std::pair{gap, gap + 4}, std::pair{size_t{0}, gap + 4}, std::pair{gap, input.size()}}) {
+                    for (const auto& [first, last] : {std::pair{gap, gap + 4}, std::pair{size_t{0}, gap + 4},
+                                                      std::pair{gap, input.size()}, std::pair{size_t{0}, size_t{0}}}) {
                         TestEditor::ResetStream(frame->Editor(), input.c_str(), last, first);
                         NativeSearch::Command(frame, command);
-                        Require(TestEditor::Text(frame).contains(separated),
-                                "removing a selected CSS comment keeps adjacent values separate");
+                        const auto actual = TestEditor::Text(frame);
+                        if (!actual.contains(separated)) {
+                            std::println(stderr, "CSS comment {}..{} in <{}> produced <{}>", first, last, input,
+                                         actual);
+                            commentsCorrect = false;
+                        }
                         frame->Editor()->Send(Undo);
                         Require(TestEditor::Text(frame) == input, "Undo restores the selected CSS comment");
                     }
                 }
+                Require(commentsCorrect, "removing CSS comments preserves separate values and conditions");
                 for (const auto* suffix : {".card", ":hover", "[hidden]", "span"}) {
                     const auto rule = std::string("div   ") + suffix + " { color : red; }";
                     const auto ruleEnd = static_cast<intptr_t>(rule.size());
