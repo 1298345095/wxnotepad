@@ -119,18 +119,18 @@ void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     }
     editor->Send(SetSel, start, start);
 }
-void SplitNativePairs(EditorFrame* frame) {
+void SplitNativeCharacters(EditorFrame* frame, FileEncoding encoding, std::string_view character) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     const TestFiles::TemporaryRoot directory;
     const auto path = directory.Path() / "split-native.txt";
     TestFiles::WriteBytes(path, "seed");
-    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
-    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
-            "open a GBK file for measured splits");
+    const EncodingChoice choice(encoding, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), choice, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a native file for measured splits");
     std::string source;
     for (int i = 0; i < 20; ++i)
-        source += "\x81]";
+        source += character;
     const NativeByteRanges raw{{0, static_cast<intptr_t>(source.size())}};
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes(source, raw);
@@ -151,7 +151,8 @@ void SplitNativePairs(EditorFrame* frame) {
         for (intptr_t line = 0; line < editor->Send(GetLineCount); ++line) {
             const auto start = editor->Send(PositionFromLine, line);
             const auto end = editor->Send(GetLineEndPosition, line);
-            Require(end > start && (end - start) % 2 == 0, "each line contains complete GBK characters");
+            Require(end > start && (end - start) % character.size() == 0,
+                    "each line contains complete native characters");
             joined.append(split, start, end - start);
             if (end < editor->Send(GetLength))
                 Require(split.substr(end, eol.size()) == eol, "splitting uses the requested line ending");
@@ -163,7 +164,7 @@ void SplitNativePairs(EditorFrame* frame) {
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == split && frame->Save().status == SaveStatus::Saved &&
                     TestFiles::Bytes(path) == split,
-                "Redo saves the same native pairs and line endings");
+                "Redo saves the same native characters and line endings");
         editor->Send(Undo);
     }
     editor->Send(SetSavePoint);
@@ -1083,7 +1084,8 @@ public:
                     "PASS: batched edits moving a selection and returning its endpoints refresh selected contents");
                 NativeColumns(frame);
                 editor->Send(Message::SetSavePoint);
-                SplitNativePairs(frame);
+                SplitNativeCharacters(frame, FileEncoding::Gbk, "\x81]");
+                SplitNativeCharacters(frame, FileEncoding::Gb18030, "\x94\x39\xfc\x36");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
