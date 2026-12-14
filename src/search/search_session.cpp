@@ -145,8 +145,16 @@ size_t CharacterClassEnd(std::string_view query, size_t start) {
 // Zero stops the scan at groups that change the meaning of ^ or how
 // the remaining pattern is tokenized (e.g. extended-mode comments).
 size_t LineAnchorGroupPrefix(std::string_view group) {
-    if (group.starts_with("(?:") || group.starts_with("(?=") || group.starts_with("(?!")) return 3;
+    if (group.starts_with("(?:") || group.starts_with("(?=") || group.starts_with("(?!") || group.starts_with("(?>") ||
+        group.starts_with("(?|"))
+        return 3;
     if (group.starts_with("(?<=") || group.starts_with("(?<!")) return 4;
+    // Skip capture names and inline comments, including any literal |^.
+    if (group.starts_with("(?<") || group.starts_with("(?'") || group.starts_with("(?#")) {
+        const auto closing = group[2] == '<' ? '>' : group[2] == '\'' ? '\'' : ')';
+        const auto end = group.find(closing, 3);
+        return end == std::string_view::npos ? 0 : end + 1;
+    }
     const auto end = group.find_first_not_of("ims-", 2);
     if (end == std::string_view::npos || end == 2 || (group[end] != ':' && group[end] != ')')) return 0;
     const auto modes = group.substr(2, end - 2);
@@ -160,10 +168,10 @@ size_t LineAnchorGroupPrefix(std::string_view group) {
 std::string JoinedLinePattern(std::string_view query) {
     std::string pattern;
     size_t copied = 0;
-    bool branchStart = true;
+    bool canAnchor = true;
     for (size_t i = 0; i < query.size(); ++i) {
         const char ch = query[i];
-        if (branchStart && ch == '^') {
+        if (canAnchor && ch == '^') {
             pattern.append(query.substr(copied, i - copied));
             pattern += R"((?:^|\G))";
             copied = i + 1;
@@ -184,7 +192,8 @@ std::string JoinedLinePattern(std::string_view query) {
             if (!prefix) break;
             i += prefix - 1;
         }
-        branchStart = ch == '(' || ch == '|';
+        // A zero-width group such as a lookahead may precede the anchor.
+        canAnchor = ch == '(' || ch == '|' || ch == ')';
     }
     if (copied) pattern.append(query.substr(copied));
     return pattern;
