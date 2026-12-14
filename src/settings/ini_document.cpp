@@ -5,7 +5,6 @@
 #include <wx/convauto.h>
 #include <wx/ffile.h>
 #include <wx/filefn.h>
-#include <wx/tokenzr.h>
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
@@ -48,13 +47,18 @@ bool IniDocument::Load(const wxString& defaultText) {
         if (!decoded || !IsValidIniText(*decoded)) return false;
         text = wxString(*decoded);
     }
-    wxStringTokenizer lines(text, "\n", wxTOKEN_RET_EMPTY_ALL);
-    while (lines.HasMoreTokens()) {
-        wxString line = lines.GetNextToken();
-        if (line.EndsWith("\r")) line.RemoveLast();
-        lines_.push_back(line);
+    // Treat CR, LF and CRLF as line endings, including in mixed files.
+    // Otherwise rewriting a key can remove the next CR-separated field.
+    auto first = text.cbegin();
+    const auto end = text.cend();
+    while (first != end) {
+        auto next = std::find_if(first, end, [](wxUniChar ch) { return ch == '\r' || ch == '\n'; });
+        lines_.emplace_back(first, next);
+        if (next == end) break;
+        const auto separator = *next++;
+        if (separator == '\r' && next != end && *next == '\n') ++next;
+        first = next;
     }
-    if (!lines_.empty() && lines_.back().empty()) lines_.pop_back();
     return true;
 }
 
