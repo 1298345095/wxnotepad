@@ -1182,6 +1182,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     if (reverse) ReverseSelectedLines();
     if (duplicateRows) DuplicateSelectedLines();
     const bool handled = reverse || duplicateRows ||
+                         (duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && DuplicateSharedCaretLines()) ||
                          (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||

@@ -261,6 +261,36 @@ void WholeLineDuplication(EditorFrame* frame) {
 void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const auto label : {"Duplicate", "Duplicate Line"}) {
+        for (const bool backwards : {false, true}) {
+            constexpr auto before = "ABCD\nEF\nTAIL";
+            constexpr auto after = "ABCD\nABCD\nEF\nEF\nTAIL";
+            const auto first = backwards ? 6 : 1;
+            const auto last = backwards ? 1 : 6;
+            TestEditor::ResetStream(editor, before, first, first, Scintilla::EndOfLine::Lf);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(AddSelection, 3, 3);
+            editor->Send(AddSelection, last, last);
+            editor->Send(SetMainSelection, 1);
+            Menu(frame, label);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == after, "two carets on one line produce one copy of that line");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetMainSelection) == 1 &&
+                            editor->Send(GetSelectionNCaret, 0) == (backwards ? 11 : 1) &&
+                            editor->Send(GetSelectionNCaret, 1) == 3 &&
+                            editor->Send(GetSelectionNCaret, 2) == (backwards ? 1 : 11),
+                        "duplicating distinct rows keeps all carets on their originals");
+            };
+            check();
+            History(editor, before, after);
+            check();
+        }
+    }
+    TestEditor::ResetStream(editor, "ABCD\nTAIL", 0, 1, Scintilla::EndOfLine::Lf);
+    editor->Send(AddSelection, 4, 3);
+    Menu(frame, "Duplicate");
+    Require(TestEditor::Text(editor) == "AABCDD\nTAIL", "separate text selections still duplicate independently");
+    History(editor, "ABCD\nTAIL", "AABCDD\nTAIL");
     TestEditor::ResetStream(editor, "A\r\rB", 2, 2, Scintilla::EndOfLine::Lf);
     editor->Send(SetMultipleSelection, 1);
     editor->Send(AddSelection, 4, 4);
