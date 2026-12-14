@@ -322,9 +322,26 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
-        if (message == Message::LinesSplit && window_.UsesNativeCharacterBoundaries()) {
-            SplitNativeLines(static_cast<int>(wParam));
-            return 0;
+        if (message == Message::LinesSplit) {
+            // The core checks the target, but lays out both boundary rows
+            // in full, including the row starting at the target end.
+            if (vs.ProtectionActive()) {
+                const auto start = targetRange.start.Position();
+                const auto end = targetRange.end.Position();
+                if (RangeContainsProtected(pdoc->LineStart(pdoc->SciLineFromPosition(start)), start) ||
+                    RangeContainsProtected(end, pdoc->LineEnd(pdoc->SciLineFromPosition(end))))
+                    return 0;
+            }
+            if (window_.UsesNativeCharacterBoundaries()) {
+                SplitNativeLines(static_cast<int>(wParam));
+                return 0;
+            }
+        }
+        if (message == Message::LinesJoin && vs.ProtectionActive()) {
+            // LinesJoin removes a complete CRLF even for a partial selection.
+            for (const auto pos : {targetRange.start.Position(), targetRange.end.Position()}) {
+                if (pos > 0 && pdoc->IsCrLf(pos - 1) && RangeContainsProtected(pos - 1, pos + 1)) return 0;
+            }
         }
         if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {
             const bool upwards = message == Message::MoveSelectedLinesUp;

@@ -2,6 +2,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "native_key_helpers.h"
+#include "protected_style.h"
 #include "file_helpers.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
@@ -175,6 +176,16 @@ void Protection(EditorFrame* frame) {
     auto* editor = frame->Editor();
     const int lineId = frame->GetMenuBar()->FindMenuItem("Edit", "Join Lines");
     const int paragraphId = frame->GetMenuBar()->FindMenuItem("Edit", "Join Paragraphs");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const bool startInside : {false, true}) {
+            Set(editor, "A\r\nB", startInside ? 4 : 0, 2);
+            style.Protect(startInside ? 1 : 2);
+            editor->JoinLines();
+            Require(TestEditor::Text(editor) == "A\r\nB" && !editor->Send(CanUndo),
+                    "Join Lines cannot consume the protected half of a partially selected CRLF");
+        }
+    }
     Set(editor, "A\nB", 1, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
     Require(!frame->GetMenuBar()->IsEnabled(lineId) && !frame->GetMenuBar()->IsEnabled(paragraphId),
