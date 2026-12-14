@@ -82,6 +82,7 @@ bool ContinuesJavaScriptOperator(char left, int right) {
 }
 
 bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_view left);
+bool LineCommentStyle(int lexer, int style);
 
 constexpr auto HexDigits = std::string_view("0123456789abcdefABCDEF");
 
@@ -594,7 +595,8 @@ private:
     }
 
     void RemoveTrailingNewline(uint8_t ch, int spaceOption) {
-        if (chPrev != '\n') return;
+        // Joining punctuation to a line comment would comment it out.
+        if (chPrev != '\n' || LineCommentStyle(syntax.lexer, stylePrev)) return;
         if (ch == ',' || ch == ')' || ch == ';' || ch == '=' || ch == ':' || (ch == '.' && syntax.lexer != SCLEX_CSS) ||
             ((ch == ']' || ch == '}') && chPrevNonWhite == ch - 2)) {
             // JavaScript punctuation following {}, [], or an empty pair.

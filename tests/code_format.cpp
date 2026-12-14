@@ -151,6 +151,42 @@ void CssEscapedCharacters(EditorFrame* frame) {
     }
     Require(correct, "CSS escaped characters remain part of the selector");
 }
+void PrettyAfterLineComment(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const auto& [language, source] : {
+             std::pair{SyntaxLanguage::JavaScript, "const x=value // note\n.toString();"},
+             std::pair{SyntaxLanguage::JavaScript, "fn(x // note\n, y);"},
+             std::pair{SyntaxLanguage::JavaScript, "fn(x // note\n);"},
+             std::pair{SyntaxLanguage::JavaScript, "const x=1 // note\n;run();"},
+             std::pair{SyntaxLanguage::JavaScript, "let    x // note\n= 1;"},
+             std::pair{SyntaxLanguage::JavaScript, "const x={a // note\n:1};"},
+             std::pair{SyntaxLanguage::Json, "{\"x\":1 // note\n,\"y\":2}"},
+             std::pair{SyntaxLanguage::Scss, "a {color:red // note\n;display:block;}"},
+         }) {
+        Choose(frame, language);
+        using enum Scintilla::EndOfLine;
+        for (const auto& [mode, eol] : {std::pair{Lf, "\n"}, std::pair{CrLf, "\r\n"}, std::pair{Cr, "\r"}}) {
+            std::string input(source);
+            const auto lineEnd = input.find('\n');
+            const auto punctuation = input[lineEnd + 1];
+            input.replace(lineEnd, 1, eol);
+            TestEditor::ResetStream(editor, input.c_str(), 0, 0, mode);
+            NativeSearch::Command(frame, Command(frame, true));
+            const auto actual = TestEditor::Text(frame);
+            const auto comment = std::string("// note") + eol;
+            const auto pos = actual.find(comment);
+            const auto next = pos == actual.npos ? actual.npos : actual.find_first_not_of(" \t", pos + comment.size());
+            if (next == actual.npos || actual[next] != punctuation) {
+                std::println(stderr, "Pretty swallowed punctuation after a line comment: <{}>", actual);
+                correct = false;
+            }
+            if (actual != input) editor->Send(Undo);
+            Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "Undo restores the line comment");
+        }
+    }
+    Require(correct, "Pretty retains the newline before punctuation after a line comment");
+}
 void Availability(EditorFrame* frame) {
     auto* bar = frame->GetMenuBar();
     const int parent = bar->FindMenuItem("Tools", "Web Tools");
@@ -522,6 +558,7 @@ public:
                 ScriptHeader(frame);
                 TemplateContinuations(frame);
                 PartialComments(frame);
+                PrettyAfterLineComment(frame);
                 CssEscapedCharacters(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);

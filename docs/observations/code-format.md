@@ -21,8 +21,10 @@ selection ends inside a JavaScript comment, Compress keeps a preceding
 division operator separate from the comment's opening slash.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
-comment-line and statement rules. It preserves the original string, template,
-regular-expression and comment handling. It uses the current EOL mode and
+comment-line and statement rules. In the original `Bridge.cpp`, punctuation
+such as a comma or a property access dot can remove the newline after a
+line comment. Pretty keeps this newline so that the punctuation and the
+rest of its line stay outside the comment. It uses the current EOL mode and
 tab width/use-tabs settings. It performs no syntax validation. Compress replaces
 only when the output is shorter; Pretty replaces only when the byte lengths
 differ. Thus equal-length Pretty output is intentionally discarded, even when
