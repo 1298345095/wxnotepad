@@ -1361,7 +1361,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     int result = 0;
     if ((message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-        (pdoc->backspaceUnindents & smartBackspace) && sel.Empty() && window_.UsesNativeWordBoundaries()) {
+        (pdoc->backspaceUnindents & smartBackspace) && BackspaceAtCarets() && window_.UsesNativeWordBoundaries()) {
         // Leave leading indentation, protected text, virtual space and
         // selection iteration to the core. Only defer the smart space run.
         wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);

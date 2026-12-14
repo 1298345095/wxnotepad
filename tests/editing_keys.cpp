@@ -727,6 +727,41 @@ void PartialCharacterEdits(EditorControl* editor) {
     }
     editor->Send(SetEOLMode, eol);
 }
+void BackspaceWithFilteredSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "bc";
+        const auto end = static_cast<intptr_t>(unit.size() + 1);
+        for (intptr_t pos = 2; pos < end; ++pos) {
+            for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+                Reset(editor, before.c_str(), 0);
+                editor->Send(SetSel, end + 2, end + 1);
+                editor->Send(AddSelection, pos, pos);
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == pos,
+                        "an empty main caret and a nonempty secondary range");
+                editor->Send(command);
+                const bool keepLine = command == DeleteBackNotLine && unit == "\r\n";
+                Require(Text(editor) == (keepLine ? before : "abc"),
+                        "filtered Backspace acts on a complete character at the main caret");
+                if (keepLine) {
+                    Require(!editor->Send(CanUndo), "Backspace without line joining preserves CRLF");
+                    continue;
+                }
+                editor->Send(Undo);
+                Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores the complete character");
+                editor->Send(Redo);
+                Require(Text(editor) == "abc" && editor->Send(GetCurrentPos) == 1,
+                        "Redo leaves the caret at the deletion boundary");
+            }
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void ProtectedReplacements(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -908,6 +943,7 @@ public:
                 ProtectedReplacements(frame->Editor());
                 VirtualTyping(frame->Editor());
                 PartialCharacterEdits(frame->Editor());
+                BackspaceWithFilteredSelection(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
