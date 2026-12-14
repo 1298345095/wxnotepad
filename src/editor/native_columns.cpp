@@ -70,18 +70,20 @@ void EditorControl::Core::RestoreNativeRectangleRanges(bool refreshStyles) {
     if (!core::IsDBCSCodePage(static_cast<int>(*window_.nativeBufferCodePage_))) return;
     // Projected rows can end up selecting just the lead or trail of a
     // double-byte character. Leave zero-width column carets empty.
-    for (size_t i = 0; i < sel.Count(); ++i) {
-        auto& range = sel.Range(i);
-        const auto start = range.Start().Position();
-        const auto end = range.End().Position();
-        if (start == end) {
-            // An insertion at the projected byte would split the pair.
-            if (window_.IsNativeTrailByte(start)) range = core::SelectionRange(start + 1);
-            continue;
-        }
-        if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
-        if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
+    for (size_t i = 0; i < sel.Count(); ++i)
+        AlignNativeRange(sel.Range(i));
+}
+
+void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
+    const auto start = range.Start().Position();
+    const auto end = range.End().Position();
+    if (start == end) {
+        // An insertion at the projected byte would split the pair.
+        if (window_.IsNativeTrailByte(start)) range = core::SelectionRange(start + 1);
+        return;
     }
+    if (window_.IsNativeTrailByte(start)) range.StartSet(core::SelectionPosition(start - 1));
+    if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
 }
 
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {

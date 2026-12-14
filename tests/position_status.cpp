@@ -61,6 +61,7 @@ void Status(EditorFrame* frame, const wxString& expected) {
     Require(actual == expected, "status must describe the active logical caret");
 }
 void PressRight(EditorControl* editor, bool shift = false);
+void Mouse(EditorControl* editor, intptr_t position, bool shift = false);
 void NativeRectangleSteps(EditorControl* editor, intptr_t start, intptr_t end) {
     using enum Scintilla::Message;
     const auto original = TestEditor::Text(editor);
@@ -197,6 +198,33 @@ void NativeWordParts(EditorControl* editor) {
     editor->Send(WordPartLeft);
     TestEditor::RequireSelection(editor, 2, 2, "backward word part consumes the entire pair");
 }
+void NativeMouseBoundaries(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const std::string text = "x\x81]y\nx\x81]y\nx\x81]y";
+    const NativeByteRanges raw{{1, 3}, {6, 8}, {11, 13}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    NativeFold::Paint(editor);
+    Mouse(editor, 2);
+    TestEditor::RequireSelection(editor, 3, 3, "click inside a GBK character places the caret after it");
+    editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("!"));
+    Require(TestEditor::Text(editor) == "x\x81]!y\nx\x81]y\nx\x81]y", "insertion after a click preserves the pair");
+    editor->Send(Undo);
+    for (const bool backwards : {false, true}) {
+        const auto start = backwards ? 13 : 6;
+        const auto end = backwards ? 11 : 8;
+        editor->Send(SetSel, start, start);
+        Mouse(editor, backwards ? 12 : 7, true);
+        TestEditor::RequireSelection(editor, start, end, "Shift+click selects the entire GBK character");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == (backwards ? "x\x81]y\nx\x81]y\nxy" : "x\x81]y\nxy\nx\x81]y"),
+                "deleting a mouse selection removes the complete pair");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
+    }
+}
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -279,6 +307,7 @@ void NativeColumns(EditorFrame* frame) {
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
     NativeWordParts(editor);
+    NativeMouseBoundaries(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
     editor->Send(SetSel, 3, 3);
@@ -364,7 +393,7 @@ void PressRight(EditorControl* editor, bool shift) {
 #endif
     wxYield();
 }
-void Mouse(EditorControl* editor, intptr_t position, bool shift = false) {
+void Mouse(EditorControl* editor, intptr_t position, bool shift) {
     const int x = static_cast<int>(editor->Send(Message::PointXFromPosition, 0, position)) + 2;
     const int y = static_cast<int>(editor->Send(Message::PointYFromPosition, 0, position) +
                                    editor->Send(Message::TextHeight, 0) / 2);
