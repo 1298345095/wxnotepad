@@ -246,6 +246,11 @@ Last Replace Empty flag and suppresses replacement-history fallback. MRUs merge
 on application exit when SaveFindReplace is enabled, independently of SaveSettings;
 Save Settings Now writes flags/options but leaves MRU saving to that exit path.
 
+Literal multiline entries use a wxnotepad extension to the numbered key, for
+example `01.multiline="a\nb"`. Only these keys decode `\r`, `\n` and `\\` on
+load. Ordinary numbered entries keep literal backslashes, so an existing
+single-line query can coexist with a query containing an actual line break.
+
 The dialog's native history selectors use those same lists. Clear History affects
 only the chosen list and keeps the current query/replacement text. With
 SaveFindReplace enabled it also immediately clears that stored history section;
