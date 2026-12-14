@@ -207,6 +207,27 @@ void CheckFindAllBookmarkLifetime(EditorFrame* frame) {
         std::println(stderr, "Find All bookmarks: repeat={} replaced={} switched={}", restored, replaced, switched);
     Require(restored, "repeating a bookmarked Find All after Clear All restores the missing markers");
     Require(replaced && switched, "the first bookmarked search of a new document retains its manual bookmarks");
+
+    SearchSession search(editor);
+    SearchRequest request;
+    request.options.regularExpression = true;
+    request.bookmarkMatchedLines = true;
+    bool retained = true;
+    for (const auto* pattern : {"absent", "(?=hit)", "^", "$", "("}) {
+        load();
+        find();
+        request.query = pattern;
+        search.Configure(request);
+        const auto result = search.FindAll();
+        Require(result.status == (request.query == "(" ? FindStatus::InvalidPattern : FindStatus::Found) &&
+                    editor.Send(MarkerNext, 0, EditorMarker::BookmarkMask) == -1,
+                "a search with no bookmarkable ranges removes the previous search's markers");
+        if (!checkManual()) {
+            std::println(stderr, "Lost manual bookmark after {}", pattern);
+            retained = false;
+        }
+    }
+    Require(retained, "a search that placed no bookmarks cannot own later manual bookmarks");
 }
 
 void CheckBatchChanges(EditorFrame* frame) {
