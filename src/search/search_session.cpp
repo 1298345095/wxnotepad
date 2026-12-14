@@ -188,31 +188,42 @@ size_t RegexEscapeEnd(std::string_view query, size_t start) {
 
 // Boost regex_traits_defaults.hpp::is_separator also recognizes form
 // feed, NEL, line separator and paragraph separator in a Scintilla line.
+bool EndsWithBoostSeparator(std::string_view bytes) {
+    if (static_cast<unsigned char>(bytes.back()) < 0x80) return bytes.back() == '\f';
+    return bytes.ends_with("\u0085") || bytes.ends_with("\u2028") || bytes.ends_with("\u2029");
+}
+
 size_t FirstRegexLineEnd(std::string_view text) {
     for (size_t i = 0; i < text.size(); ++i) {
-        const auto rest = text.substr(i);
-        switch (text[i]) {
-        case '\r':
-            return i + (rest.starts_with("\r\n") ? 2 : 1);
-        case '\n':
-        case '\f':
-            return i + 1;
-        case '\xc2':
-            if (rest.starts_with("\u0085")) return i + 2;
-            break;
-        case '\xe2':
-            if (rest.starts_with("\u2028") || rest.starts_with("\u2029")) return i + 3;
-            break;
-        }
+        if (text[i] == '\r') return i + (text.substr(i).starts_with("\r\n") ? 2 : 1);
+        if (text[i] == '\n' || EndsWithBoostSeparator(text.substr(0, i + 1))) return i + 1;
     }
     return text.size();
 }
 
+enum class LineStart { None, Editor, BoostOnly };
+
+LineStart LineStartAt(EditorControl& editor, intptr_t position, bool boostAnchors) {
+    using enum Scintilla::Message;
+    if (!position || editor.Send(PositionFromLine, editor.Send(LineFromPosition, position)) == position)
+        return LineStart::Editor;
+    if (!boostAnchors) return LineStart::None;
+    constexpr intptr_t maxSeparatorBytes = std::string_view("\u2029").size();
+    const auto length = std::min(position, maxSeparatorBytes);
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, position - length, length));
+    return EndsWithBoostSeparator({bytes, static_cast<size_t>(length)}) ? LineStart::BoostOnly : LineStart::None;
+}
+
+struct LineAnchorPatterns {
+    std::string joined;
+    std::string suppressed;
+};
+
 // A replacement may join the next original line to the current one.
-// Boost's \G also accepts the target start. Keep ^ for later lines and
-// preserve capture numbers with a noncapturing group.
-std::string JoinedLinePattern(std::string_view query) {
-    std::string pattern;
+// Boost's \G includes or excludes the target start without changing
+// later line anchors or capture numbers.
+LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
+    LineAnchorPatterns patterns;
     size_t copied = 0;
     LineAnchorModes active;
     const bool trackModes = query.contains("(?") && query.find_first_of("xm") != std::string_view::npos;
@@ -226,8 +237,11 @@ std::string JoinedLinePattern(std::string_view query) {
         // Even a non-leading anchor can match the target start when the
         // preceding expression matches zero characters (e.g. a?^).
         if (active.multiline && ch == '^') {
-            pattern.append(query.substr(copied, i - copied));
-            pattern += R"((?:^|\G))";
+            const auto prefix = query.substr(copied, i - copied);
+            patterns.joined.append(prefix).append(R"((?:^|\G))");
+            // match_not_bol cannot override a separator seen through
+            // match_prev_avail in the middle of an editor line.
+            patterns.suppressed.append(prefix).append(R"((?!\G)^)");
             copied = i + 1;
         }
         // Skip quoted text and classes so a literal |^ stays literal.
@@ -252,8 +266,11 @@ std::string JoinedLinePattern(std::string_view query) {
             outerModes.pop_back();
         }
     }
-    if (copied) pattern.append(query.substr(copied));
-    return pattern;
+    if (copied) {
+        patterns.joined.append(query.substr(copied));
+        patterns.suppressed.append(query.substr(copied));
+    }
+    return patterns;
 }
 
 bool AdvanceReplacement(EditorControl& editor, ReplacementCursor& cursor, MatchRange match, bool advanceByLine,
@@ -714,22 +731,19 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     const auto flags = SearchFlags();
     const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
-    std::optional<std::string> joinedQuery;
+    std::optional<LineAnchorPatterns> anchors;
     if (boostAnchors) {
-        joinedQuery = PrepareSearchText(editor_, [&] { return JoinedLinePattern(*query); });
-        if (!joinedQuery) return {ReplaceAllStatus::EditFailed};
-        if (joinedQuery->empty()) joinedQuery.reset();
+        anchors = PrepareSearchText(editor_, [&] { return PrepareLineAnchors(*query); });
+        if (!anchors) return {ReplaceAllStatus::EditFailed};
+        if (anchors->joined.empty()) anchors.reset();
     }
-    const auto atLineStart = [this](intptr_t position) {
-        return editor_.Send(PositionFromLine, editor_.Send(LineFromPosition, position)) == position;
-    };
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
     bool changed = false;
     editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
     bool suppressLineStart = false;
-    bool joinedLineStart = false;
+    std::string_view pattern = *query;
     {
         DeferredUndoAction undo(editor_);
         // An initial empty document is eligible; original EditReplaceAll stops
@@ -738,7 +752,6 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
             if (suppressLineStart)
                 editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
-            const auto& pattern = joinedLineStart ? *joinedQuery : *query;
             const bool found = SearchTarget(editor_, pattern, cursor.position, cursor.limit, flags);
             if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
             if (!found) {
@@ -754,7 +767,8 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             const auto matchLength = match.end - match.start;
             // Record the original boundary before the edit moves it. A match
             // consuming the line ending already advances to the next line.
-            const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength && atLineStart(match.end);
+            const bool consumedLineEnd = (regexStartOfLine || boostAnchors) && matchLength &&
+                                         LineStartAt(editor_, match.end, boostAnchors) != LineStart::None;
             const auto result = ReplaceTargetIfChanged(editor_, matchLength, *replacement, regex, &undo);
             if (!result) return {result.error(), count, editor_.DocumentRevision() != revision};
             cursor.limit += result->length - matchLength;
@@ -763,8 +777,14 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             replacementEnd = cursor.position;
             // Deleting a prefix exposes a new line start. Suppress only that
             // anchor so other branches such as the y in ^x|y can still match.
-            suppressLineStart = boostAnchors && matchLength && !consumedLineEnd && atLineStart(cursor.position);
-            joinedLineStart = joinedQuery && consumedLineEnd && !atLineStart(cursor.position);
+            pattern = *query;
+            suppressLineStart = false;
+            if (boostAnchors && matchLength) {
+                const auto start = LineStartAt(editor_, cursor.position, true);
+                suppressLineStart = !consumedLineEnd && start == LineStart::Editor;
+                if (anchors && consumedLineEnd && start == LineStart::None) pattern = anchors->joined;
+                if (anchors && !consumedLineEnd && start == LineStart::BoostOnly) pattern = anchors->suppressed;
+            }
             // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =
                 regexStartOfLine && !consumedLineEnd && (matchLength ? !boostAnchors : !mayHaveAlternatives);

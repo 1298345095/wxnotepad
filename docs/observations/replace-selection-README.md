@@ -51,6 +51,11 @@ that position only. For example, deleting `^x|y` from `xxyy` leaves `x` after
 three replacements. A following original line start remains eligible, and
 ordinary Find commands do not inherit the temporary option.
 
+After a Boost-only separator within an editor line, the matcher can still
+see the previous character. Here `match_not_bol` has no effect, so `(?!\G)^`
+excludes only the current target start. Matches consuming one of these
+separators use the same joined-line rules as CR, LF and CRLF.
+
 Selection endpoints follow the original core: insertion at the beginning of a
 still-nonempty selection moves that endpoint past inserted bytes. After replacing
 an entire selection or inserting at its end, final repair extends the correct

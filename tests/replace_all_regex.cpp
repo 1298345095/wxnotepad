@@ -165,6 +165,13 @@ public:
                 example("x\r\nx\r\nend", "^x\\r\\n", "y\\r\\n", "y\r\ny\r\nend", "2 replacements");
                 example("x\rx\rend", "^x\\r", "", "end", "2 replacements");
                 example("xx\nxx", "^x", "", "x\nx", "2 replacements");
+                example("xx\fxx", "^x", "", "x\fx", "2 replacements");
+                example("xx\u2028xx", "^x", "", "x\u2028x", "2 replacements");
+                example("xx\u0085xyyx\u2029xx", "^x|y", "", "x\u0085x\u2029x", "5 replacements");
+                example("xx\nxx", "^x", "\f", "\fx\n\fx", "2 replacements");
+                example("x\fx\fx\fend", "^x\\f", "Y", "YYYend", "3 replacements");
+                example("x\u2028x\u2028x\u2028end", "^x\u2028", "Y", "YYYend", "3 replacements");
+                example("x\u0085x\u2029x\nend", "^(x)\\R", "[$1]", "[x][x][x]end", "3 replacements");
                 example("xxyy\nxyy", "^x|y", "", "x\n", "6 replacements");
                 example("yyz\nyxz", "^x|y", "", "z\nxz", "3 replacements");
                 example("xyy\nxyy", "^x|^y", "", "yy\nyy", "2 replacements");
