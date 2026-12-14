@@ -172,19 +172,21 @@ bool FindAnchor(EditorControl& editor, const wxString& target) {
     }
     return false;
 }
-wxString TrimTarget(wxString text) {
-    constexpr std::string_view trim = " \t\r\n'`\"<>|:*,;";
-    const auto isTrim = [trim](wxUniChar ch) {
-        return ch.GetValue() < 128 && trim.find(static_cast<char>(ch.GetValue())) != std::string_view::npos;
-    };
-    while (!text.empty() && isTrim(text.Last()))
-        text.RemoveLast();
-    while (!text.empty() && isTrim(text[0]))
-        text.Remove(0, 1);
+wxString TrimTarget(const wxString& text, const wxString& delimiters) {
+    const auto start = text.find_first_not_of(delimiters);
+    if (start == wxString::npos) return {};
+    return text.Mid(start, text.find_last_not_of(delimiters) - start + 1);
+}
+wxString UnquoteTarget(const wxString& text) {
+    if (text.size() < 2) return text;
+    const auto first = text[0];
+    if ((first == '<' && text.Last() == '>') ||
+        ((first == '\'' || first == '"' || first == '`') && text.Last() == first))
+        return text.Mid(1, text.size() - 2);
     return text;
 }
 std::optional<wxString> ExistingPath(const wxString& target, const wxString& document) {
-    if (target.StartsWith("//")) return {};
+    if (target.empty() || target.StartsWith("//")) return {};
     const auto existing = [](const wxString& candidate) -> std::optional<wxString> {
 #ifdef __WXMSW__
         // Original EditOpenSelectionCheckFile checks the raw name first.
@@ -372,28 +374,29 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
     }
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
-    auto target = wxString::FromUTF8(SelectedTarget(*editor_));
-    const auto trimmed = TrimTarget(target);
-    if (trimmed.empty() || trimmed == ".") return true;
-    // Prefer a literal file or fragment before stripping punctuation that
-    // could turn it into a different target. Keep location suffixes intact.
-    auto resolved = ResolvePath(target, document_.Path());
-    if (!resolved.path && trimmed != target) {
-        if (FindAnchor(*editor_, target)) return true;
-        target = trimmed;
+    const auto selected = wxString::FromUTF8(SelectedTarget(*editor_));
+    const auto spaced = TrimTarget(selected, " \t\r\n");
+    if (spaced.empty() || spaced == ".") return true;
+    // Check literal names and fragments inside a matching pair of delimiters
+    // before treating punctuation in the name as surrounding prose.
+    wxString target;
+    ResolvedPath resolved;
+    for (const auto& candidate : {selected, spaced, UnquoteTarget(spaced), TrimTarget(spaced, " \t\r\n'`\"<>|:*,;")}) {
+        if (candidate.empty() || candidate == ".") return true;
+        if (candidate == target) continue;
+        target = candidate;
         resolved = ResolvePath(target, document_.Path());
+        if (resolved.path) break;
+        if (FindAnchor(*editor_, target)) return true;
     }
     if (!resolved.path && target.EndsWith(".")) {
-        if (FindAnchor(*editor_, target)) return true;
         target.RemoveLast();
         resolved = ResolvePath(target, document_.Path());
+        if (!resolved.path && FindAnchor(*editor_, target)) return true;
     }
     if (!resolved.path) {
         // A local fragment can contain URI punctuation, including ':' and '@'.
-        if (target.StartsWith("#")) {
-            FindAnchor(*editor_, target);
-            return true;
-        }
+        if (target.StartsWith("#")) return true;
         const auto normalized = TrimSchemePrefix(target);
         if (normalized != target) {
             // A location colon cannot introduce a scheme after discarding
@@ -407,9 +410,7 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
     const auto& location = resolved.location;
     if (containingFolder) {
         if (path) return ShowContainingFolder(*path);
-        // The original can still navigate a local anchor, but never hands
-        // an unresolved folder request to a browser or mail handler.
-        FindAnchor(*editor_, target);
+        // Never hand an unresolved folder request to a browser or mail handler.
         return true;
     }
     if (path && !wxDirExists(*path)) {
@@ -436,7 +437,6 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         wxString error;
         return LaunchDesktopTarget(*this, external, path ? wxFileName(*path).GetPath() : wxGetCwd(), error);
     }
-    FindAnchor(*editor_, target);
     return true;
 }
 bool EditorFrame::OpenContainingFolder() {

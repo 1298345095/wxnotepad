@@ -225,6 +225,10 @@ void FileTarget(EditorFrame* frame) {
         run(wxString::FromUTF8(filename), 0, filename.size(), filename, 0);
         run(wxString::FromUTF8(filename + ":2"), 0, filename.size() + 2, filename, 6);
     }
+    run("\"log42;\"", 0, 8, "log42;", 0);
+    run("  ',log42:2'  ", 0, 14, ",log42", 6);
+    std::ofstream(folder / ";", std::ios::binary) << contents;
+    run(";", 0, 1, ";", 0);
     FavoriteTargets(folder);
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
@@ -321,6 +325,15 @@ void Anchor(EditorFrame* frame) {
             TestEditor::RequireSelection(editor, start, static_cast<intptr_t>(fragment.size() - 1),
                                          "URI punctuation is part of the local anchor");
         }
+    }
+    for (const std::string link : {"  '#part;'  ", "<#part;>", " #part; "}) {
+        const auto source = link + "\n<i id='part'>\n<i id='part;'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(source.c_str()));
+        editor->Send(Message::SetSel, 0, static_cast<intptr_t>(link.size()));
+        NativeSearch::Command(frame, open);
+        TestEditor::RequireSelection(editor, static_cast<intptr_t>(source.rfind("id=")),
+                                     static_cast<intptr_t>(source.size() - 1),
+                                     "outer delimiters preserve punctuation inside a local fragment");
     }
     const std::string markdown = "[one](#first)[two](#part(2))\n<i id='part(2)'>";
     editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(markdown.c_str()));
