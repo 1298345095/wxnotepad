@@ -190,6 +190,11 @@ void NewlineBoundaries(EditorFrame* frame) {
         {Scintilla::EndOfLine::CrLf, "abcdef", 2, 4, "ab\r\n#cs\r\ncd\r\n#ce\r\nef", 9, 11},
         {Scintilla::EndOfLine::Lf, "", 0, 0, "#cs\n#ce\n", 4, 4},
         {Scintilla::EndOfLine::Lf, "alpha", 2, 2, "al\n#cs\n\n#ce\npha", 7, 7},
+        {Scintilla::EndOfLine::Lf, "中xy", 1, 3, "#cs\n中\n#ce\nxy", 4, 7},
+        {Scintilla::EndOfLine::Lf, "alpha\r\nnext", 6, 0, "#cs\nalpha\r\n#ce\nnext", 11, 4},
+        {Scintilla::EndOfLine::Lf, "alpha\r\nnext", 6, 6, "alpha\r\n#cs\n#ce\nnext", 11, 11},
+        {Scintilla::EndOfLine::Cr, "\nalpha\n\nnext", 0, 7, "#cs\r\n\nalpha\n#ce\r\n\nnext", 5, 12},
+        {Scintilla::EndOfLine::Cr, "\nnext", 0, 0, "#cs\r#ce\r\n\nnext", 4, 4},
     };
     for (const auto& fixture : fixtures) {
         TestEditor::ResetStream(editor, fixture.text, fixture.anchor, fixture.caret, fixture.eol);
