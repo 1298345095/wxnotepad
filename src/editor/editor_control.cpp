@@ -438,6 +438,10 @@ void EditorControl::DeleteWord(bool left) {
     if (const auto caret = Send(GetCurrentPos); caret != Send(GetAnchor)) {
         Send(SetSel, caret, caret);
     } else {
+        if (Send(GetSelections) > 1) {
+            bool handled = false;
+            if (!core_->RunNativeOperation([&] { handled = core_->DeleteWordsAtCarets(left); }) || handled) return;
+        }
         const auto line = Send(LineFromPosition, caret);
         const auto start = Send(PositionFromLine, line);
         if (left) {

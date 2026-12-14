@@ -81,6 +81,7 @@ public:
     void CutLines(bool lineCopy, std::optional<intptr_t> column = std::nullopt);
     void StripBlanks(bool leading, bool wholeDocument = false);
     bool MoveStreamBlock(bool upwards);
+    bool DeleteWordsAtCarets(bool left);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();

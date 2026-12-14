@@ -1,6 +1,9 @@
 #include "editor/editor_core.h"
 #include "editor/character_boundary.h"
 #include "editor/native_byte_runs.h"
+#include "editor/target_edit.h"
+#include <algorithm>
+#include <vector>
 
 namespace core = Scintilla::Internal;
 using Scintilla::CharacterClass;
@@ -184,6 +187,62 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
         range = extend ? core::SelectionRange(caret, range.anchor) : core::SelectionRange(caret);
         if (extend) sel.TrimOtherSelections(index, range);
     }
+    sel.RemoveDuplicates();
+    MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
+    InvalidateWholeSelection();
+    SetLastXChosen();
+    return true;
+}
+
+bool EditorControl::Core::DeleteWordsAtCarets(bool left) {
+    if (!additionalSelectionTyping || !sel.Empty() || sel.selType != core::Selection::SelTypes::stream ||
+        pdoc->IsReadOnly())
+        return false;
+    // Apply the host's Ctrl+Backspace / Ctrl+Delete rules to each caret
+    // before any deletion can expose a different word to the next caret.
+    const auto raw = RawNativeBytes();
+    const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
+    const bool native = core::IsDBCSCodePage(page) && !raw->empty();
+    std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
+    ranges.reserve(sel.Count());
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto caret = sel.Range(i).caret;
+        if (caret.VirtualSpace()) return false;
+        auto pos = caret.Position();
+        if (native && window_.IsNativeTrailByte(pos)) pos += left ? 1 : -1;
+        const auto line = pdoc->SciLineFromPosition(pos);
+        const auto start = pdoc->LineStart(line);
+        auto boundary = pos;
+        if (left && pos == start) {
+            if (line) boundary = pdoc->LineEnd(line - 1);
+        } else if (left && pos <= pdoc->GetLineIndentPosition(line)) {
+            boundary = start;
+        } else if (!left && start == pdoc->LineEnd(line)) {
+            boundary = pdoc->LineStart(line + 1);
+        } else {
+            boundary = native ? WordBoundary(*pdoc, *raw, NativeWordClasses(page), pos, left, WordScan::NextStart)
+                              : pdoc->NextWordStart(pos, left ? -1 : 1);
+        }
+        const auto [from, to] = std::minmax(pos, boundary);
+        if (from < to && !RangeContainsProtected(from, to)) ranges.emplace_back(from, to);
+    }
+    if (ac.Active()) AutoCompleteCancel();
+    if (ct.inCallTipMode) ct.CallTipCancel();
+    std::ranges::sort(ranges);
+    size_t count = 0;
+    for (const auto& range : ranges) {
+        if (count && ranges[count - 1].second >= range.first)
+            ranges[count - 1].second = std::max(ranges[count - 1].second, range.second);
+        else
+            ranges[count++] = range;
+    }
+    const core::UndoGroup group(pdoc);
+    const auto lines = pdoc->LinesTotal();
+    while (count) {
+        const auto [start, end] = ranges[--count];
+        if (!pdoc->DeleteChars(start, end - start)) break;
+    }
+    RepairJoinedCharacters(window_, lines);
     sel.RemoveDuplicates();
     MovedCaret(sel.RangeMain().caret, core::SelectionPosition(Sci::invalidPosition), true, caretPolicies);
     InvalidateWholeSelection();

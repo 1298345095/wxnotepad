@@ -387,6 +387,39 @@ void RepeatedColumnDeletion(EditorControl* editor) {
         check();
     }
 }
+void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        const char* before;
+        intptr_t first;
+        intptr_t second;
+        bool left;
+        const char* after;
+    };
+    for (const auto& [before, first, second, left, after] :
+         {Fixture{"keep word\n  text", 9, 12, true, "keep \ntext"},
+          Fixture{"keep word\r\ntext", 9, 11, true, "keep text"}, Fixture{"one two\n\ntext", 0, 8, false, "two\ntext"},
+          Fixture{"keep words", 7, 10, true, "keep "}, Fixture{"words keep", 0, 2, false, "keep"}}) {
+        for (const bool reverse : {false, true}) {
+            const auto a = reverse ? second : first;
+            const auto b = reverse ? first : second;
+            TestEditor::ResetStream(editor, before, a, a);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, b, b);
+            NativeSearch::Command(frame, commands[left ? 2 : 3]);
+            Require(TestEditor::Text(editor) == after,
+                    "word deletion respects each caret's original word or line boundary");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == a && editor->Send(GetSelectionNCaret, 1) == b,
+                    "one Undo restores both word deletion carets");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores only the requested word deletions");
+        }
+    }
+}
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -984,6 +1017,7 @@ private:
         try {
             Require(ready, "owned native frame is presented");
             const auto commands = MenuCommands(frame, language);
+            WordDeletionAtCarets(frame, commands);
             NativeWordDeletion(frame, commands);
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
