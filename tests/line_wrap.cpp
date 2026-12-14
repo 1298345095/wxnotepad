@@ -2,6 +2,7 @@
 #include "app/editor_frame.h"
 #include <array>
 #include "editor_test_helpers.h"
+#include "protected_style.h"
 #include "native_search_helpers.h"
 #include "native_key_helpers.h"
 #include "encoded_file_helpers.h"
@@ -415,6 +416,18 @@ void SplitCases(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "one two \r\nthree",
             "split expands partial target to measured logical line using CRLF");
     TestEditor::RequireSelection(editor, 5, 1, "break beyond partial selection leaves reversed endpoints");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const auto& [anchor, caret] : {std::pair{5, 1}, std::pair{10, 13}}) {
+            TestEditor::ResetStream(editor, "one two three", anchor, caret);
+            style.Protect(7);
+            style.Protect(8);
+            Split(frame);
+            Require(TestEditor::Text(editor) == "one two three" && !editor->Send(CanUndo),
+                    "Split Lines cannot insert inside protected text beyond the selected portion of a row");
+            TestEditor::RequireSelection(editor, anchor, caret, "a blocked split keeps the partial selection");
+        }
+    }
     TestEditor::ResetStream(editor, "one two three\none two three", 0, 14, Scintilla::EndOfLine::Cr);
     Split(frame);
     Require(TestEditor::Text(editor) == "one two \rthree\none two \rthree",
