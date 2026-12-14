@@ -812,7 +812,12 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         }
         const uint8_t ch = textBuffer[offset];
         constexpr uint8_t backslash = 0x5c;
-        if (ch == backslash && style != syntax.original.escapeCharacterStyle) {
+        // Template tags can observe raw source through strings.raw.
+        // JSX text and quoted attributes also treat the slash as data.
+        const bool literal =
+            syntax.lexer == SCLEX_JAVASCRIPT && (style == SCE_JS_TEMPLATELITERAL || style == SCE_JSX_TEXT ||
+                                                 style == SCE_JSX_STRING_SQ || style == SCE_JSX_STRING_DQ);
+        if (ch == backslash && !literal && style != syntax.original.escapeCharacterStyle) {
             const uint8_t next = textBuffer[offset + 1];
             if (next == '\n' || next == '\r') {
                 offset += (next == '\r' && textBuffer[offset + 2] == '\n') ? 2 : 1;

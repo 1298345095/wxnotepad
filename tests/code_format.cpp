@@ -179,6 +179,34 @@ void PartialCharacters(EditorFrame* frame) {
     }
 }
 
+void TemplateContinuations(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const auto language : {SyntaxLanguage::JavaScript, SyntaxLanguage::Jsx}) {
+        Choose(frame, language);
+        for (const auto eol : {"\n", "\r", "\r\n"}) {
+            const std::string line = std::string("one\\") + eol + "two";
+            for (const auto& literal : {"String.raw`" + line + "`", "tag`" + line + "${x}`", "<p>" + line + "</p>",
+                                        "<p title='" + line + "'/>", "<p title=\"" + line + "\"/>"}) {
+                if (literal.starts_with('<') && language != SyntaxLanguage::Jsx) continue;
+                const std::string input = "const result   =   " + literal + ";";
+                TestEditor::ResetStream(editor, input.c_str());
+                NativeSearch::Command(frame, Command(frame, false));
+                const auto result = TestEditor::Text(editor);
+                if (!result.contains(line) || result == input) {
+                    std::println(stderr, "Compressed literal <{}> to <{}>", literal, result);
+                    correct = false;
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == input, "undo restores the original literal");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == result, "redo preserves literal line endings");
+            }
+        }
+    }
+    Require(correct, "compression must keep raw template and JSX backslashes and line endings");
+}
+
 void PartialComments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
@@ -421,6 +449,7 @@ public:
                 Require(presented, "private compositor presents the owned application");
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
+                TemplateContinuations(frame);
                 PartialComments(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
