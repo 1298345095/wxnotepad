@@ -98,7 +98,8 @@ void TypingAssistance::IndentNewLine() {
     std::string previous(static_cast<size_t>(length) + 1, '\0');
     editor_.Send(Message::GetLine, line - 1, reinterpret_cast<intptr_t>(previous.data()));
     const auto contentLength = static_cast<size_t>(previousEnd - previousStart);
-    const char last = contentLength ? previous[contentLength - 1] : '\0';
+    // A native trail byte can look like an opening bracket or brace.
+    const char last = contentLength && !editor_.IsNativeTrailByte(previousEnd - 1) ? previous[contentLength - 1] : '\0';
     const bool delimiter = last == '{' || last == '[' || last == '(';
     const bool comment = (last == '*' || last == '!') && contentLength >= 3 && previous[contentLength - 3] == '/' &&
                          previous[contentLength - 2] == '*';
