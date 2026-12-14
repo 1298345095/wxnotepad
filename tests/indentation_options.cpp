@@ -120,6 +120,37 @@ void SelectedLineIndent(EditorControl* editor) {
     Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 2) == 5,
             "Undo restores two disjoint selections and a line-start caret");
 }
+void OverlappingBlocks(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetTabIndents, 1);
+    for (const auto command : {Tab, BackTab}) {
+        constexpr auto original = "  A\n    BC\n  D\nend";
+        const auto expected = command == Tab ? "    A\n      BC\n    D\nend" : "A\n  BC\nD\nend";
+        for (const bool reverse : {false, true}) {
+            Reset(editor, original, 0, 6);
+            editor->Send(AddSelection, reverse ? 8 : 14, reverse ? 14 : 8);
+            editor->Send(command);
+            History(editor, expected, original);
+            const auto end = editor->Send(PositionFromLine, 3);
+            Require(editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (reverse ? 0 : end) &&
+                        editor->Send(GetAnchor) == (reverse ? end : 0),
+                    "the merged block follows the primary selection direction");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, 0) == 6 && editor->Send(GetCurrentPos) == (reverse ? 8 : 14),
+                    "Undo restores both disjoint ranges");
+        }
+    }
+    Reset(editor, "A\nBCDE\nF\nend", 0, 3);
+    editor->Send(AddSelection, 10, 10);
+    editor->Send(AddSelection, 8, 5);
+    editor->Send(Tab);
+    History(editor, "  A\n  BCDE\n  F\ne   nd", "A\nBCDE\nF\nend");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+            "merging blocks preserves independent inline Tab insertions");
+}
 void WholeLineIndent(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -610,6 +641,7 @@ public:
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
                 CurrentLineIndent(editor);
                 SelectedLineIndent(editor);
+                OverlappingBlocks(editor);
                 WholeLineIndent(editor);
                 RectangleLineIndent(editor);
                 MixedEndingIndent(editor);

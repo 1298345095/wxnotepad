@@ -29,7 +29,6 @@
 #include <chrono>
 #include <cmath>
 #include <tuple>
-#include <unordered_map>
 
 using Scintilla::Message;
 namespace core = Scintilla::Internal;
@@ -1166,28 +1165,6 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
     }
 }
 
-namespace {
-// Editor::Indent rewrites the entire leading whitespace for each caret
-// inside it. Keep the first such caret per row, preserving inline stops.
-bool MergeIndentCarets(const core::Document& doc, const core::Selection& selection, bool back,
-                       std::vector<core::SelectionRange>& ranges, size_t& main) {
-    std::unordered_map<Sci::Line, size_t> leading;
-    for (size_t i = 0; i < selection.Count(); ++i) {
-        const auto& range = selection.Range(i);
-        const auto pos = range.caret.Position();
-        const auto line = doc.SciLineFromPosition(pos);
-        auto index = ranges.size();
-        if (!range.caret.VirtualSpace() &&
-            (range.Empty() || (back && doc.SciLineFromPosition(range.anchor.Position()) == line)) &&
-            pos <= doc.GetLineIndentPosition(line))
-            index = leading.try_emplace(line, index).first->second;
-        if (i == selection.Main()) main = index;
-        if (index == ranges.size()) ranges.push_back(range);
-    }
-    return ranges.size() != selection.Count();
-}
-} // namespace
-
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
     if ((message == Tab || message == NewLine) && vs.ProtectionActive() && !ac.Active() && !pdoc->IsReadOnly()) {
@@ -1213,21 +1190,8 @@ int EditorControl::Core::KeyCommand(Message message) {
         }
     }
     if ((message == Tab || message == BackTab) && sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream &&
-        pdoc->tabIndents && !ac.Active() && !pdoc->IsReadOnly()) {
-        std::vector<core::SelectionRange> ranges;
-        size_t main = 0;
-        if (MergeIndentCarets(*pdoc, sel, message == BackTab, ranges, main)) {
-            const CommandUndoGroup group(*this);
-            int result = 0;
-            RunSelectionEdit([&] {
-                InvalidateWholeSelection();
-                sel.SetRanges(ranges);
-                sel.SetMain(main);
-                result = ApplyKeyCommand(message);
-            });
-            return result;
-        }
-    }
+        !ac.Active() && !pdoc->IsReadOnly())
+        return TabAtStreamRanges(message);
     // Single-line Tab replaces the selection, multi-line Tab indents a block.
     if (message == Tab && !ac.Active() && sel.Count() == 1 && sel.selType == core::Selection::SelTypes::stream &&
         !sel.Empty() && !nativeBytes_.Snapshot()->empty() &&
