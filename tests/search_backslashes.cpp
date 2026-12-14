@@ -198,6 +198,19 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     search.Configure({wxString::FromUTF8(R"(\x81zaß\x81z)"), "X", {.transformBackslashes = true}, false});
     Require(search.ReplaceAll().count == 1 && Text(editor) == "\x81zAss\x81Z X",
             "fold standalone ASCII and expanded Unicode between two native pairs");
+
+    constexpr intptr_t wordLength = 16000;
+    const std::string longWord = "\x81@ " + std::string(wordLength, 'a') + " ab!!";
+    EditorCoreObservation::SetNativeText(editor, longWord, {{0, 2}});
+    editor.Send(SetSel, 4, 4);
+    search.Configure({"a", "", {.wordStart = true}, false});
+    const auto result = search.Find(SearchDirection::Forward);
+    Require(result.status == FindStatus::Found && result.start == wordLength + 4,
+            "Word Start skips repeated letters inside a long word and accepts the next prefix");
+    search.Configure({"!", "", {.wordStart = true}, false});
+    Require(search.FindAll().count == 1, "Word Start accepts only the first punctuation character in a run");
+    search.Configure({" ", "", {.wordStart = true}, false});
+    Require(!search.FindAll().count, "a change to whitespace is not a word start");
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {

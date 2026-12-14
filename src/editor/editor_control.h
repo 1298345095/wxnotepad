@@ -109,6 +109,7 @@ public:
     NativeByteSnapshot RawNativeBytes() const;
     bool IsNativeTrailByte(intptr_t position);
     bool UsesNativeWordBoundaries() const;
+    bool IsNativeWordStart(intptr_t position);
     // Decode only literal native spans. Offsets remain core byte positions.
     std::string RangeUtf8(intptr_t start, intptr_t end);
     // Check any size limit in the original document's buffer encoding.

@@ -99,10 +99,17 @@ bool EditorControl::UsesNativeWordBoundaries() const {
     return core::IsDBCSCodePage(static_cast<int>(nativeBufferCodePage_.value_or(0))) && !RawNativeBytes()->empty();
 }
 
-bool EditorControl::Core::IsNativeWordRange(intptr_t start, intptr_t end) {
-    if (start < 0 || start >= end || end > pdoc->LengthNoExcept() || window_.IsNativeTrailByte(start) ||
-        window_.IsNativeTrailByte(end))
-        return false;
+bool EditorControl::IsNativeWordStart(intptr_t position) {
+    bool result = false;
+    if (UsesNativeWordBoundaries())
+        core_->RunNativeOperation([&] { result = core_->IsNativeWordRange(position, std::nullopt); });
+    return result;
+}
+
+bool EditorControl::Core::IsNativeWordRange(intptr_t start, std::optional<intptr_t> end) {
+    const auto length = pdoc->LengthNoExcept();
+    if (start < 0 || start >= length || window_.IsNativeTrailByte(start)) return false;
+    if (end && (start >= *end || *end > length || window_.IsNativeTrailByte(*end))) return false;
     const auto raw = RawNativeBytes();
     const auto& dbcs = NativeWordClasses(static_cast<int>(*window_.nativeBufferCodePage_));
     // Document::IsWordAt tests the two edges independently, including punctuation.
@@ -110,12 +117,11 @@ bool EditorControl::Core::IsNativeWordRange(intptr_t start, intptr_t end) {
         auto chainStart = position;
         const auto before = position == 0 ? CharacterClass::space
                                           : ReadWordCharacter(*pdoc, *raw, dbcs, position, true, chainStart).type;
-        const auto after = position == pdoc->LengthNoExcept()
-                               ? CharacterClass::space
-                               : ReadWordCharacter(*pdoc, *raw, dbcs, position, false, chainStart).type;
+        const auto after = position == length ? CharacterClass::space
+                                              : ReadWordCharacter(*pdoc, *raw, dbcs, position, false, chainStart).type;
         return before != after && (ending ? before : after) >= CharacterClass::punctuation;
     };
-    return edge(start, false) && edge(end, true);
+    return edge(start, false) && (!end || edge(*end, true));
 }
 
 const core::DBCSCharClassify& EditorControl::Core::NativeWordClasses(int page) {
