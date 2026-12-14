@@ -128,6 +128,9 @@ bool CssValuesWouldMerge(int previous, int previousStyle, int next) {
 }
 
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // In SCSS and Less, joining the font or grid separator to a line
+    // comment would move the start of the comment one slash to the left.
+    if (previous == '/' && next == '/') return true;
     // A gap following an escaped space or punctuation can be a combinator.
     if (previousStyle == SCE_CSS_ESCAPECHAR) return true;
     // A comment can hide the other selector just outside the selection.
