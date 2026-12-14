@@ -70,22 +70,52 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     return true;
 }
 
-bool EditorControl::Core::PrepareLineReverse() {
+void EditorControl::Core::ReverseSelectedLines() {
     // Editor::LineReverse swaps the contents, leaving separators at their
     // original rows. An empty incoming row must not join a CR to an LF.
-    const auto& range = sel.RangeMain();
-    if (range.Empty()) return true;
+    const auto range = sel.RangeMain();
+    if (range.Empty()) return;
+    const bool whole = sel.selType == Scintilla::Internal::Selection::SelTypes::lines;
     const auto first = pdoc->SciLineFromPosition(range.Start().Position());
-    const auto last = pdoc->SciLineFromPosition(range.End().Position() - 1);
+    const auto last = pdoc->SciLineFromPosition(range.End().Position() - (whole ? 0 : 1));
+    if (first >= last) return;
+    const CommandUndoGroup group(*this);
     for (auto destination = last; destination > 0 && destination >= first; --destination) {
         const auto start = pdoc->LineStart(destination);
         if (pdoc->CharAt(start - 1) != '\r') continue;
         const auto end = pdoc->LineEnd(destination);
         if (pdoc->CharAt(end) != '\n') continue;
         const auto source = first + (last - destination);
-        if (pdoc->LineStart(source) == pdoc->LineEnd(source) && !pdoc->InsertString(end, "\r")) return false;
+        if (pdoc->LineStart(source) == pdoc->LineEnd(source) && !pdoc->InsertString(end, "\r")) return;
     }
-    return true;
+    if (!whole) {
+        ScintillaBase::KeyCommand(Message::LineReverse);
+        return;
+    }
+    // LineReverse treats the end as exclusive. An empty EOF row has no
+    // separator to include, so swap the outer pair before reversing the rest.
+    auto begin = first;
+    auto limit = last + 1;
+    const auto start = pdoc->LineStart(first);
+    if (pdoc->LineStart(last) == pdoc->LengthNoExcept()) {
+        const auto length = pdoc->LineEnd(first) - start;
+        if (length) {
+            auto copy = CopyDocumentRange(start, start + length);
+            if (InsertDocumentCopy(pdoc->LengthNoExcept(), std::move(copy)) != length) return;
+            if (!pdoc->DeleteChars(start, length)) return;
+        }
+        ++begin;
+        --limit;
+    }
+    if (limit - begin > 1) {
+        sel.RangeMain() = Scintilla::Internal::SelectionRange(pdoc->LineStart(limit), pdoc->LineStart(begin));
+        ScintillaBase::KeyCommand(Message::LineReverse);
+    }
+    const auto end = pdoc->LineEnd(last);
+    if (range.caret < range.anchor)
+        SetSelection(start, end);
+    else
+        SetSelection(end, start);
 }
 
 bool EditorControl::Core::MoveStreamBlock(bool upwards) {
