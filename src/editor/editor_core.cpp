@@ -1359,7 +1359,15 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     const bool vertical = (message >= Message::LineDown && message <= Message::LineUpExtend) ||
                           (message >= Message::PageUp && message <= Message::PageDownExtend) ||
                           (message >= Message::StutteredPageUp && message <= Message::StutteredPageDownExtend);
-    if (vertical) AlignNativeStreamRanges(true);
+    // Home/End and paragraph jumps can retain a byte-oriented anchor,
+    // including when selection extension is enabled by the selection mode.
+    const bool boundary = (message >= Message::Home && message <= Message::DocumentEndExtend) ||
+                          message == Message::VCHome || message == Message::VCHomeExtend ||
+                          (message >= Message::HomeDisplay && message <= Message::HomeWrap) ||
+                          (message >= Message::HomeWrapExtend && message <= Message::VCHomeWrapExtend) ||
+                          message == Message::VCHomeDisplay || message == Message::VCHomeDisplayExtend ||
+                          (message >= Message::ParaDown && message <= Message::ParaUpExtend);
+    if (vertical || (boundary && !handled)) AlignNativeStreamRanges(true);
     // LineScroll calls MoveCaretInsideView(false). Preserve the requested
     // viewport even when the caret now sits at its top or bottom edge.
     if (message == Message::LineScrollUp || message == Message::LineScrollDown) AlignNativeStreamRanges(false);
