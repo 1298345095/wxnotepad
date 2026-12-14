@@ -107,14 +107,14 @@ std::string CaretTarget(EditorControl& editor) {
     if (start == end) return {};
     const auto style = editor.Send(Message::GetStyleIndexAt, caret);
     if (editor.Send(Message::StyleGetHotSpot, style)) {
-        start = caret;
-        while (start > 0 && editor.Send(Message::GetStyleIndexAt, start - 1) == style)
-            --start;
-        end = caret;
-        const auto length = editor.Send(Message::GetLength);
-        while (end < length && editor.Send(Message::GetStyleIndexAt, end) == style)
+        // Adjacent lines can share the hotspot style, including the newline.
+        auto first = std::min(caret, lineEnd);
+        end = first;
+        while (first > start && editor.Send(Message::GetStyleIndexAt, first - 1) == style)
+            --first;
+        while (end < lineEnd && editor.Send(Message::GetStyleIndexAt, end) == style)
             ++end;
-        return editor.RangeUtf8(start, end);
+        return editor.RangeUtf8(first, end);
     }
     if (auto target = InlineMarkdownDestination(editor, caret, start, end)) return std::move(*target);
     constexpr auto flags = static_cast<uintptr_t>(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix);
@@ -274,12 +274,16 @@ struct ResolvedPath {
     Location location;
 };
 ResolvedPath ResolvePath(const wxString& target, const wxString& document) {
-    auto path = ExistingPath(target, document);
+    if (auto path = ExistingPath(target, document)) return {std::move(path), {}};
     auto location = FileLocation(target);
-    if (!path && location.present)
-        path = ExistingPath(location.file, document);
-    else
-        location.present = false;
+    if (!location.present) return {};
+    auto path = ExistingPath(location.file, document);
+    if (!path) {
+        // Diagnostic output can quote just the filename, leaving :line:column
+        // or (line,column) outside. Literal quotes in a filename still win.
+        const auto unquoted = UnquoteTarget(location.file);
+        if (unquoted != location.file && unquoted != ".") path = ExistingPath(unquoted, document);
+    }
     return {std::move(path), std::move(location)};
 }
 bool IsBareWebAddress(const wxString& target) {

@@ -196,6 +196,7 @@ void FileTarget(EditorFrame* frame) {
     };
     run("target.txt:2:4", 0, 14, "target.txt", 9);
     run("target.txt(2,4)", 0, 15, "target.txt", 9);
+    run("\"target.txt\"(2,4)", 0, 17, "target.txt", 9);
     run("target.txt:2", 0, 12, "target.txt", 6);
     run("log42:2", 0, 7, "log42", 6);
     run("target.txt(2)", 0, 13, "target.txt", 6);
@@ -229,6 +230,7 @@ void FileTarget(EditorFrame* frame) {
     run("  ',log42:2'  ", 0, 14, ",log42", 6);
     std::ofstream(folder / ";", std::ios::binary) << contents;
     run(";", 0, 1, ";", 0);
+    run("',log42':2:4", 0, 12, ",log42", 9);
     FavoriteTargets(folder);
 #ifndef __WXMSW__
     std::ofstream(folder / "note", std::ios::binary) << contents;
@@ -257,6 +259,7 @@ void FileTarget(EditorFrame* frame) {
     const auto quoted = "  '" + TestFiles::Filename(folder / NativePath(wxString::FromUTF8("目标 file.txt"))) + "'  ";
     run(quoted, 0, static_cast<intptr_t>(quoted.utf8_string().size()), "目标 file.txt", 0);
     run(wxString::FromUTF8("目标 file.txt"), 3, 3, "目标 file.txt", 0, true);
+    run("log42\ntarget.txt\nlo", 8, 8, "target.txt", 0, true);
     wxSetEnv("WXNOTEPAD_OPEN_DIR", TestFiles::Filename(folder));
 #ifdef __WXMSW__
     const wxString variable = "%WXNOTEPAD_OPEN_DIR%/target.txt";
