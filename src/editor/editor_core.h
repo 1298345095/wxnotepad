@@ -102,7 +102,7 @@ public:
         }
         return false;
     }
-    bool DeleteAtCarets(Scintilla::Message message);
+    bool DeleteAtCarets(Scintilla::Message message, bool wordShortcut = false);
     void SwapSelection(const std::string& text, intptr_t replacementLength);
     StartupClipboardResult ImportStartupClipboard(bool pasteBoard = false);
     void TickCaret();
@@ -138,7 +138,7 @@ private:
     void MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
-    void DeleteCaretRanges(bool left, bool toLineEdge);
+    void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;

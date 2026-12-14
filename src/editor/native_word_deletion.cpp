@@ -195,20 +195,23 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
     return true;
 }
 
-bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message) {
+bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordShortcut) {
     using enum Scintilla::Message;
     const bool toLineEdge = message == DelLineLeft || message == DelLineRight;
-    const bool left = message == DelLineLeft || message == DelWordLeft;
     if (!additionalSelectionTyping || sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly())
         return false;
     // For line deletion, disjoint rows retain the core's original selection
     // and Undo behavior. Only carets on the same row can overlap here.
-    if (toLineEdge ? DistinctCaretLines().size() == sel.Count() : !sel.Empty()) return false;
-    RunSelectionEdit([&] { DeleteCaretRanges(left, toLineEdge); });
+    if (toLineEdge && DistinctCaretLines().size() == sel.Count()) return false;
+    RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
     return true;
 }
 
-void EditorControl::Core::DeleteCaretRanges(bool left, bool toLineEdge) {
+void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wordShortcut) {
+    using enum Scintilla::Message;
+    const bool left = message == DelLineLeft || message == DelWordLeft;
+    const bool toLineEdge = message == DelLineLeft || message == DelLineRight;
+    const bool toWordEnd = message == DelWordRightEnd;
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
@@ -220,7 +223,7 @@ void EditorControl::Core::DeleteCaretRanges(bool left, bool toLineEdge) {
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
             if (!range.caret.VirtualSpace() && range.Empty()) continue;
-            if (!toLineEdge && pdoc->IsLineStartPosition(range.caret.Position()))
+            if (wordShortcut && pdoc->IsLineStartPosition(range.caret.Position()))
                 range.ClearVirtualSpace();
             else
                 range = core::SelectionRange(RealizeVirtualSpace(range.caret));
@@ -234,7 +237,7 @@ void EditorControl::Core::DeleteCaretRanges(bool left, bool toLineEdge) {
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto caret = sel.Range(i).caret;
         if (left) {
-            if (!toLineEdge && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
+            if (wordShortcut && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
                 caret.SetVirtualSpace(caret.VirtualSpace() - 1);
                 sel.Range(i) = core::SelectionRange(caret);
                 continue;
@@ -248,15 +251,17 @@ void EditorControl::Core::DeleteCaretRanges(bool left, bool toLineEdge) {
         auto boundary = pos;
         if (toLineEdge) {
             boundary = left ? start : pdoc->LineEnd(line);
-        } else if (left && pos == start) {
+        } else if (wordShortcut && left && pos == start) {
             if (line) boundary = pdoc->LineEnd(line - 1);
-        } else if (left && pos <= pdoc->GetLineIndentPosition(line)) {
+        } else if (wordShortcut && left && pos <= pdoc->GetLineIndentPosition(line)) {
             boundary = start;
-        } else if (!left && start == pdoc->LineEnd(line)) {
+        } else if (wordShortcut && !left && start == pdoc->LineEnd(line)) {
             boundary = pdoc->LineStart(line + 1);
+        } else if (native) {
+            boundary = WordBoundary(*pdoc, *raw, NativeWordClasses(page), pos, left,
+                                    toWordEnd ? WordScan::NextEnd : WordScan::NextStart);
         } else {
-            boundary = native ? WordBoundary(*pdoc, *raw, NativeWordClasses(page), pos, left, WordScan::NextStart)
-                              : pdoc->NextWordStart(pos, left ? -1 : 1);
+            boundary = toWordEnd ? pdoc->NextWordEnd(pos, 1) : pdoc->NextWordStart(pos, left ? -1 : 1);
         }
         const auto [from, to] = std::minmax(pos, boundary);
         if (from < to && !RangeContainsProtected(from, to)) ranges.emplace_back(from, to);

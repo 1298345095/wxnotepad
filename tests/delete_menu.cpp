@@ -390,6 +390,29 @@ void RepeatedColumnDeletion(EditorControl* editor) {
 void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelWordLeft;
+        const auto before = left ? "keep words" : "words keep";
+        const auto after = left ? "keep " : command == DelWordRightEnd ? " keep" : "keep";
+        for (const bool reverse : {false, true}) {
+            const auto first = left ? 7 : 0;
+            const auto second = left ? 10 : 2;
+            const auto a = reverse ? second : first;
+            const auto b = reverse ? first : second;
+            TestEditor::ResetStream(editor, before, a, a);
+            editor->Send(SetMultipleSelection, 1);
+            editor->Send(SetAdditionalSelectionTyping, 1);
+            editor->Send(AddSelection, b, b);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == after, "overlapping word messages cannot delete the neighboring word");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionNCaret, 0) == a && editor->Send(GetSelectionNCaret, 1) == b,
+                    "Undo restores both overlapping word carets in their original order");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo preserves the neighboring word");
+        }
+    }
     struct Fixture {
         const char* before;
         intptr_t first;
@@ -818,6 +841,22 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "  \x81]!x" && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}},
             "undo restores spaces and the native pair");
+    for (const auto command : {DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelWordLeft;
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes("!\x81] !", {{1, 3}});
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSel, 2, 2);
+        editor->Send(AddSelection, left ? 3 : 1, left ? 3 : 1);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == (command == DelWordRight ? "!!" : "! !") &&
+                    editor->RawNativeBytes()->empty(),
+                "two word carets on the same GBK pair remove it once and respect the trailing space boundary");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "!\x81] !" && *editor->RawNativeBytes() == NativeByteRanges{{1, 3}} &&
+                    editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                "one Undo restores both native word carets and the full pair");
+    }
 
     for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelWordLeft, DelWordRight, DelWordRightEnd,
                                DelLineLeft, DelLineRight}) {
