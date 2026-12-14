@@ -45,6 +45,33 @@ void CheckProtectedMatches(EditorFrame* frame) {
     SearchSession search(editor);
     TestEditor::ProtectedStyle protection(&editor);
     for (const bool inSelection : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aaa"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        protection.Protect(0);
+        search.Configure({"aa", "X", {}, false});
+        editor.Send(SetSel, 0, 2);
+        const auto single = search.ReplaceOne();
+        Require(!single.changed && single.next && single.next->status == FindStatus::Found && single.next->start == 1 &&
+                    single.next->end == 3 && Text(&editor) == "aaa",
+                "skipping a protected match keeps an overlapping editable match available");
+        editor.Send(SetSel, 3, 0);
+        const auto all = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(all.status == ReplaceAllStatus::Completed && all.count == 1 && Text(&editor) == "aX",
+                "only an actual replacement consumes the whole match");
+        editor.Send(Undo);
+        Require(Text(&editor) == "aaa" && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                "Undo restores the editable suffix of a skipped match");
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc"));
+        editor.Send(EmptyUndoBuffer);
+        protection.Protect(2);
+        search.Configure({"a.*|b", "X", {.regularExpression = true}, false});
+        editor.Send(SetSel, 0, 3);
+        const auto alternative = inSelection ? search.ReplaceInSelection() : search.ReplaceAll();
+        Require(alternative.count == 1 && Text(&editor) == "aXc",
+                "a protected match reaching EOF does not hide an editable regex alternative");
+    }
+    for (const bool inSelection : {false, true}) {
         editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc abc"));
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
