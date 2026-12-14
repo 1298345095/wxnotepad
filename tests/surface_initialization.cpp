@@ -22,6 +22,15 @@
 
 // Observe the production paint state without adding an application test API.
 struct EditorCoreObservation {
+    static bool MoveToStart(EditorControl& editor) {
+        auto& core = *editor.core_;
+        core.dragSource_ = core.CaptureEditTarget();
+        core.inDragDrop = decltype(core.inDragDrop)::dragging;
+        const bool accepted = core.DropTextAt({editor.DocumentRevision(), 0, 0}, "offer", true);
+        core.inDragDrop = decltype(core.inDragDrop)::none;
+        core.dragSource_.reset();
+        return accepted;
+    }
     static bool Paste(EditorControl& editor, EditorClipboard::ReadResult& text, bool append) {
         using Placement = EditorControl::Core::PastePlacement;
         return editor.core_->RunNativeOperation([&] {
@@ -735,6 +744,49 @@ void CheckPasteAllocation(EditorFrame* frame) {
     Require(preserved, "failed paste preparation retains text, selection, history and indentation");
 }
 
+void CheckMoveAllocation(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const std::string original = "é é é é é é tail";
+    const NativeByteRanges raw{{0, 2}, {3, 5}, {6, 8}, {9, 11}, {12, 14}, {15, 17}};
+    const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize((raw.size() + 1) * sizeof(NativeByteRange));
+    bool preserved = true;
+    for (const bool marked : {false, true}) {
+        EditorControl editor(frame);
+        const auto start = marked ? 15 : 18;
+        const auto end = marked ? 17 : 22;
+        TestEditor::ResetStream(&editor, original.c_str(), end, start);
+        EditorCoreObservation::SetRaw(editor, std::make_shared<const NativeByteRanges>(raw));
+        editor.Send(SetStatus, Ok);
+        bool rejected;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes);
+            rejected = !EditorCoreObservation::MoveToStart(editor) && failure.Injected();
+        }
+        if (!rejected || editor.Send(GetStatus) != BadAlloc || TestEditor::Text(&editor) != original ||
+            *editor.RawNativeBytes() != raw || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetAnchor) != end || editor.Send(GetCurrentPos) != start) {
+            std::println(stderr, "Drop marked={} rejected={} length={} selection={}..{}", marked, rejected,
+                         editor.Send(GetLength), editor.Send(GetAnchor), editor.Send(GetCurrentPos));
+            preserved = false;
+            continue;
+        }
+        editor.Send(SetStatus, Ok);
+        Require(EditorCoreObservation::MoveToStart(editor), "retry the rejected native move");
+        const auto expected = original.substr(start, end - start) + original.substr(0, start) + original.substr(end);
+        const auto ranges = marked ? NativeByteRanges{{0, 4}, {5, 7}, {8, 10}, {11, 13}, {14, 16}}
+                                   : NativeByteRanges{{4, 6}, {7, 9}, {10, 12}, {13, 15}, {16, 18}, {19, 21}};
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == ranges,
+                "retry moves exactly the original selected bytes and native ranges");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo restores the retried move and provenance");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == ranges,
+                "Redo replays the successful move and native ranges");
+    }
+    Require(preserved, "failed drag insertion preparation preserves selected text and native ranges");
+}
+
 void CheckLineCutAllocation(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -924,6 +976,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckLineCutAllocation(frame);
     CheckPasteBoundaries(frame);
     CheckPasteAllocation(frame);
+    CheckMoveAllocation(frame);
     CheckAppendFailure(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);

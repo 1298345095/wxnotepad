@@ -2446,6 +2446,9 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
     bool accepted = false;
     return RunNativeOperation([&] {
                if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
+               wxON_BLOCK_EXIT_SET(movingDrop_, movingDrop_);
+               wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+               movingDrop_ = move && inDragDrop == DragDrop::dragging;
                // DropAt selects the inserted bytes. Keep both endpoints outside
                // newly joined CRLF and native pairs before recording Redo.
                const core::UndoGroup group(pdoc);
@@ -2463,9 +2466,15 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
     // Only a single stream can start a drag. Its plain-text offer replaces
     // NULs with spaces and may repair UTF-8. Read the verified source before
     // DropAt deletes it, converting line endings without stopping at NUL.
-    auto source = CopyDocumentRange(SelectionStart().Position(), SelectionEnd().Position());
+    const auto first = SelectionStart().Position();
+    const auto last = SelectionEnd().Position();
+    const auto prepare = [&](NativeTextCopy copy) {
+        if (movingDrop_) nativeBytes_.ReserveReplacement(first, last, pdoc->IsCollectingUndo(), &copy);
+        return copy;
+    };
+    auto source = CopyDocumentRange(first, last);
     value = source.bytes;
-    if (value.find_first_of("\r\n") == std::string_view::npos) return source;
+    if (value.find_first_of("\r\n") == std::string_view::npos) return prepare(std::move(source));
 
     NativeByteRuns::OrderedCopy ranges(source.raw);
     std::string text;
@@ -2482,8 +2491,8 @@ NativeTextCopy EditorControl::Core::PrepareDrop(std::string_view value) {
         text.append(pdoc->EOLString());
         start = end + (value.substr(end).starts_with("\r\n") ? 2 : 1);
     }
-    if (text == value) return source;
-    return {std::move(text), std::move(ranges.output)};
+    if (text == value) return prepare(std::move(source));
+    return prepare({std::move(text), std::move(ranges.output)});
 }
 
 std::string_view EditorControl::Core::DragOffer(std::string& repaired) {
