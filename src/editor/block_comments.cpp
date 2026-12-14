@@ -3,6 +3,7 @@
 #include <ScintillaTypes.h>
 #include <ScintillaStructures.h>
 #include <SciLexer.h>
+#include <algorithm>
 #include <cstring>
 #include <string>
 
@@ -138,9 +139,24 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
             opening.chrgText.cpMax = Send(Message::PositionFromLine, firstLine + 1);
             closing.chrgText.cpMax = Send(Message::PositionFromLine, lastLine + 1);
         }
+        const auto [alignedStart, alignedEnd] = EnclosureRange(*this);
+        const bool reversed = Send(Message::GetCurrentPos) < Send(Message::GetAnchor);
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);
-        if (DeleteTextRange(*this, end, closing.chrgText.cpMax)) DeleteTextRange(*this, start, opening.chrgText.cpMax);
+        if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
+        // The first deletion records the original selection for Undo. Apply
+        // only pre-existing splits here, before repairing newly joined pairs.
+        if ((alignedStart != selectionStart || alignedEnd != selectionEnd) &&
+            Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+            const auto main = Send(Message::GetMainSelection);
+            if (alignedStart != selectionStart)
+                Send(reversed ? Message::SetSelectionNCaret : Message::SetSelectionNAnchor, main, alignedStart);
+            if (alignedEnd != selectionEnd) {
+                const auto removed = std::clamp<intptr_t>(alignedEnd - end, 0, closing.chrgText.cpMax - end);
+                Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
+            }
+        }
+        DeleteTextRange(*this, start, opening.chrgText.cpMax);
         RepairJoinedCharacters(*this, lines);
         return true;
     }
