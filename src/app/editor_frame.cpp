@@ -1253,6 +1253,8 @@ bool EditorFrame::SelectEncoding(EncodingChoice choice) {
         UpdateDocumentState();
         UpdateWindowUI(wxUPDATE_UI_RECURSE);
     }
+    if (accepted && !changed && document_.CurrentEncoding() != choice)
+        wxMessageBox(_("Could not apply the requested document encoding."), GetTitle(), wxOK | wxICON_ERROR, this);
     return changed;
 }
 
