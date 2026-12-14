@@ -63,6 +63,8 @@ Pretty preserves the difference between `&[hidden]` and `& [hidden]`,
 even when the selection ends immediately after `&`. To distinguish a nested
 pseudo-class from a declaration, both commands check the next rule boundary
 across line breaks and ignore punctuation in comments and strings.
+Both commands preserve escaped spaces and punctuation in CSS selectors,
+including when a selection starts just before or after the escaped byte.
 
 Pretty keeps CSS range comparisons and attribute matches intact, including
 when a selection ends between the two characters of `>=` or `~=`. The JavaScript

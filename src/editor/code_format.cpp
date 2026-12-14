@@ -127,6 +127,8 @@ bool CssValuesWouldMerge(int previous, int previousStyle, int next) {
 }
 
 bool KeepCssSpace(int previous, int previousStyle, int next, int style) {
+    // A gap following an escaped space or punctuation can be a combinator.
+    if (previousStyle == SCE_CSS_ESCAPECHAR) return true;
     // A comment can hide the other selector just outside the selection.
     // Retain an existing gap without adding one to div/**/.card.
     const auto blockComment = [](int token) {
@@ -153,6 +155,35 @@ struct FormattingEdges {
     int after = -1;
     int afterStyle = 0;
 };
+
+// Outside strings the CSS lexer styles escaped whitespace and punctuation
+// as trivia or operators. Restore those bytes before either formatter runs.
+void RestoreCssEscapes(EditorControl& editor, intptr_t start, std::string& packed, size_t length,
+                       FormattingEdges& edges) {
+    using enum Scintilla::Message;
+    const std::string_view text(packed.data() + length + 1, length);
+    const auto escapable = [](int ch, int style) {
+        return style == SCE_CSS_OPERATOR || style == SCE_CSS_OPERATOR2 ||
+               (style == SCE_CSS_DEFAULT && (ch == ' ' || ch == '\t'));
+    };
+    // A cut can fall before the escaped byte or just after it. Count
+    // preceding backslashes so that a doubled backslash ends the escape.
+    if (start > 1 && escapable(edges.before, edges.beforeStyle)) {
+        auto pos = start - 1;
+        while (pos > 0 && editor.Send(GetCharAt, pos - 1) == '\\' &&
+               editor.Send(GetStyleIndexAt, pos - 1) == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(pos - 1))
+            --pos;
+        if ((start - 1 - pos) % 2) edges.beforeStyle = SCE_CSS_ESCAPECHAR;
+    }
+    bool escaped =
+        edges.before == '\\' && edges.beforeStyle == SCE_CSS_OPERATOR && !editor.IsNativeTrailByte(start - 1);
+    if (!escaped && !text.contains('\\')) return;
+    for (size_t i = 0; i < length; ++i) {
+        if (escaped && escapable(text[i], packed[i])) packed[i] = SCE_CSS_ESCAPECHAR;
+        escaped = text[i] == '\\' && packed[i] == SCE_CSS_OPERATOR &&
+                  !editor.IsNativeTrailByte(start + static_cast<intptr_t>(i));
+    }
+}
 
 // A nested selector can continue across lines. Look only as far as the
 // first rule boundary, ignoring punctuation inside comments and strings.
@@ -584,7 +615,7 @@ private:
     }
 
     void EmitBefore(int spaceOption) {
-        if (chPrev > ' ') {
+        if (chPrev > ' ' || (syntax.lexer == SCLEX_CSS && stylePrev == SCE_CSS_ESCAPECHAR)) {
             if (spaceOption & SpaceOption_NewLineBefore) {
                 chPrev = '\n';
                 memcpy(&fmtbuf[fmtlen], &eol, 2);
@@ -929,7 +960,10 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
                 edges.afterStyle = FormattingEdgeStyle(*this, syntax.lexer, end);
             }
         }
-        if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
+        if (syntax.lexer == SCLEX_CSS) {
+            RestoreCssEscapes(*this, start, packed, textLength, edges);
+            RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
+        }
         if (command == CodeFormatting::Compress) {
             result = CompressCode(output, packed.data(), textLength, syntax, edges, copied, nativePair);
             changed = result.size() < textLength;
