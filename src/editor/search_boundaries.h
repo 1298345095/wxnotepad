@@ -24,7 +24,7 @@ public:
             checkEnd_ = !UTF8IsAscii(pattern.back()) && !UTF8IsValid(pattern);
         }
         middle_ = pattern;
-        if (editor.IsNativePair(middle_.substr(0, 2)) && (UTF8Classify(middle_) & UTF8MaskInvalid)) {
+        if (editor.IsNativePair(middle_.substr(0, 2)) && NativeByteRuns::IsMalformedByte(UTF8Classify(middle_))) {
             leading_ = middle_.substr(0, 2);
             middle_.remove_prefix(2);
         }
@@ -106,12 +106,12 @@ private:
         using namespace Scintilla::Internal;
         size_t pos = 0;
         while (pos < offset) {
-            const auto width = UTF8Classify(text.substr(pos));
-            if (width & UTF8MaskInvalid) {
+            const auto status = UTF8Classify(text.substr(pos));
+            if (NativeByteRuns::IsMalformedByte(status)) {
                 if (!editor_.IsNativePair(text.substr(pos, 2))) return false;
                 pos += 2;
             } else {
-                pos += width;
+                pos += status & UTF8MaskWidth;
             }
         }
         return pos == offset;
