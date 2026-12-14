@@ -189,6 +189,15 @@ void RtfCharsets(EditorControl& editor) {
 #endif
     Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
             "RTF represents both character sets of a shared font family");
+    for (const auto styledBytes : {1U, 2U}) {
+        editor.Send(StartStyling, 1);
+        editor.Send(SetStyling, styledBytes, 1);
+        editor.Send(SetStyling, 3 - styledBytes, 0);
+        Require(editor.Send(GetStyleIndexAt, 1) == 1 && editor.Send(GetStyleIndexAt, 3) == 0,
+                "the style changes inside the three UTF-8 bytes of the same character");
+        Require(RichText(editor, shiftJis) == rtf,
+                "a style change on a continuation byte preserves the first byte's font and the complete character");
+    }
 }
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);

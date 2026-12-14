@@ -64,15 +64,21 @@ void ConvertAnsi(StyledRange& range, Sci_Position start, unsigned codePage, cons
             const bool inRaw = raw != rawBytes.end() && raw->start <= position;
             if (raw != rawBytes.end())
                 end = std::min(end, static_cast<size_t>((inRaw ? raw->end : raw->start) - start));
-            const auto next = styles.substr(offset, end - offset).find_first_not_of(styles[offset], 1);
-            if (next != std::string_view::npos) end = offset + next;
-            const auto bytes = text.substr(offset, end - offset);
-            const auto before = converted.size();
-            if (inRaw)
-                converted += bytes;
-            else
-                converted += NativeBytesFromRanges(bytes, 0, {}, codePage);
-            convertedStyles.append(converted.size() - before, styles[offset]);
+            if (inRaw) {
+                converted += text.substr(offset, end - offset);
+                convertedStyles += styles.substr(offset, end - offset);
+            } else {
+                // Styles are byte-indexed. Like the Unicode writer, use
+                // the first byte's style for each complete UTF-8 scalar.
+                const auto limit = end;
+                end = offset;
+                do {
+                    end += WindowsUtf8::ReadScalar(text.substr(end, limit - end)).consumed;
+                } while (end < limit && styles[end] == styles[offset]);
+                const auto before = converted.size();
+                converted += NativeBytesFromRanges(text.substr(offset, end - offset), 0, {}, codePage);
+                convertedStyles.append(converted.size() - before, styles[offset]);
+            }
             offset = end;
         }
     };
