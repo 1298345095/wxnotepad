@@ -21,6 +21,13 @@ consumes a complete line ending. The next original line remains eligible,
 even when deleting the match or replacing it with the same text. Deleting
 only a prefix still visits each original line start once.
 
+For a zero-width leading `^`, the Boost matcher recognizes form feed,
+NEL (U+0085), line separator (U+2028) and paragraph separator (U+2029)
+within an editor line. A line skip stops at the first such separator.
+If an insertion ends at a new Boost line start inside an editor line,
+the search advances past one original character to avoid matching the
+insertion again. Extended-mode comments end at these separators too.
+
 When a replacement joins two lines, the next Boost search also accepts the
 original line start at the beginning of the remaining range. For that search,
 `(?:^|\G)` replaces a multiline `^` in ordinary branches, named and numbered
