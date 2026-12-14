@@ -925,10 +925,11 @@ void EditorControl::Core::Character(std::string_view text) {
             InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
-    } else if ((inOverstrike || !sel.RangeMain().Empty()) && !nativeBytes_.Snapshot()->empty()) {
-        wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+    } else if (!nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
+        NativeByteRanges enclosed;
+        wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        keyInsertion_ = KeyInsertion::Character;
+        typedEnclosure_ = &enclosed;
         RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
     } else {
         RunFilteredEdit([&] { InsertCharacter(text, Scintilla::CharacterSource::DirectInput); });
@@ -1963,9 +1964,16 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
         }
         // Overtype can delete a whole native pair even when the caret is
         // inside it. Use the actual deletion after selection filtering.
-        if (keyInsertion_ == KeyInsertion::Character && has(BeforeDelete))
+        if (typedEnclosure_ && has(BeforeDelete)) {
+            if (!typedEnclosure_->empty()) {
+                // The core surrounds the copied bytes with two ASCII delimiters.
+                constexpr intptr_t delimiterBytes = 2;
+                nativeBytes_.ExpectInsertion(modification.position, modification.length + delimiterBytes,
+                                             std::exchange(*typedEnclosure_, {}));
+            }
             nativeBytes_.ReserveReplacement(modification.position, modification.position + modification.length,
                                             pdoc->IsCollectingUndo());
+        }
         if (has(BeforeInsert | BeforeDelete))
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length);
@@ -2102,6 +2110,15 @@ std::string EditorControl::Core::NativeBytesAfter(intptr_t position, std::option
 NativeTextCopy EditorControl::Core::CopyDocumentRange(Sci::Position start, Sci::Position end) const {
     NativeTextCopy copy{RangeText(start, end), {}};
     NativeByteRuns::CopyRanges(copy.raw, *nativeBytes_.Snapshot(), start, end, 0);
+    // InsertCharacter copies before clearing only when enclosing a selection.
+    // Prepare the shifted origins before the original range can be lost.
+    if (typedEnclosure_) {
+        *typedEnclosure_ = copy.raw;
+        for (auto& range : *typedEnclosure_) {
+            ++range.start;
+            ++range.end;
+        }
+    }
     return copy;
 }
 

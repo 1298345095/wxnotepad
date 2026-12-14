@@ -281,9 +281,9 @@ void CheckRejectedReplacements(EditorControl& editor) {
             "one Undo restores the interrupted batch and its byte origins");
 }
 
-void TypeX(EditorControl& editor) {
+void TypeCharacter(EditorControl& editor, int ch) {
     wxKeyEvent event(wxEVT_CHAR);
-    event.m_keyCode = event.m_uniChar = 'X';
+    event.m_keyCode = event.m_uniChar = ch;
     event.SetEventObject(&editor);
     editor.GetEventHandler()->ProcessEvent(event);
 }
@@ -334,7 +334,7 @@ void CheckReplacementInsertionFailure(EditorControl& editor) {
             else if (operation == "selection")
                 editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("X"));
             else if (overwrite || operation == "typing")
-                TypeX(editor);
+                TypeCharacter(editor, 'X');
             else if (operation == "enter")
                 editor.Send(NewLine);
             else if (operation == "tab")
@@ -493,9 +493,50 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     };
     checkSelection("clear", [&] { editor.Send(Clear); });
     checkSelection("replace", [&] { editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("x")); });
-    checkSelection("typing", [&] { TypeX(editor); });
+    checkSelection("typing", [&] { TypeCharacter(editor, 'X'); });
     editor.Send(SetAdditionalSelectionTyping, additional);
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
+}
+
+void CheckRejectedTypedEnclosure(EditorControl& editor) {
+    std::string original;
+    const auto raw = AppendRawRuns(original);
+    bool retained = true;
+    for (const bool reverse : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const auto anchor = reverse ? 5 : 0;
+        const auto caret = reverse ? 0 : 5;
+        editor.Send(SetSel, anchor, caret);
+        const auto type = [&] { TypeCharacter(editor, reverse ? '(' : '['); };
+        RejectAllocation(&editor, raw.size() + 1, type);
+        if (TestEditor::Text(&editor) != original || editor.Send(CanUndo) || editor.Send(GetModify) ||
+            editor.Send(GetUndoSequence) || *editor.RawNativeBytes() != raw || editor.Send(GetAnchor) != anchor ||
+            editor.Send(GetCurrentPos) != caret) {
+            std::fprintf(stderr, "Rejected typed enclosure (reverse=%d) left %lld bytes\n", reverse,
+                         static_cast<long long>(editor.Send(GetLength)));
+            retained = false;
+            continue;
+        }
+        type();
+        const auto expected = (reverse ? "(é é)" : "[é é]") + original.substr(5);
+        auto enclosed = raw;
+        for (auto& range : enclosed) {
+            const auto shift = range.start < 5 ? 1 : 2;
+            range.start += shift;
+            range.end += shift;
+        }
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed,
+                "retry wraps both native runs without changing their provenance");
+        editor.Send(Undo);
+        Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo),
+                "one Undo removes the typed enclosure");
+        editor.Send(Redo);
+        Require(TestEditor::Text(&editor) == expected && *editor.RawNativeBytes() == enclosed,
+                "Redo restores the enclosed native runs");
+    }
+    Require(retained, "failed typed enclosure keeps the original selection intact");
 }
 
 void CheckRejectedClipboardEdits(EditorControl& editor) {
@@ -950,6 +991,7 @@ public:
                 CheckRejectedMultiCaretKeys(*frame->Editor());
                 CheckRejectedLineDeletion(*frame->Editor());
                 CheckRejectedClipboardEdits(*frame->Editor());
+                CheckRejectedTypedEnclosure(*frame->Editor());
                 CheckRejectedCommands(*frame->Editor());
                 CheckRejectedLineCopies(*frame->Editor());
                 CheckRejectedCaretDeletion(*frame->Editor());

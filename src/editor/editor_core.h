@@ -199,8 +199,9 @@ private:
         intptr_t first;
         intptr_t last;
     } pairChain_{};
-    enum class KeyInsertion { None, Character, NewLine, DuplicateLine, TabSpaces };
+    enum class KeyInsertion { None, NewLine, DuplicateLine, TabSpaces };
     KeyInsertion keyInsertion_ = KeyInsertion::None;
+    NativeByteRanges* typedEnclosure_ = nullptr;
     bool nativeSmartBackspace_ = false;
     std::optional<EditTarget> dragSource_;
     bool DragSourceUnchanged() const;
