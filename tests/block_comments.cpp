@@ -43,7 +43,12 @@ void Cases(EditorFrame* frame) {
         intptr_t newAnchor;
         intptr_t newCaret;
     };
-    const std::array<Case, 17> cases = {{
+    const std::array<Case, 22> cases = {{
+        {"/*中文*/", 3, 3, "中文", 3, 3},
+        {"/*中文*/", 4, 6, "中文", 0, 6},
+        {"/*中文*/", 6, 4, "中文", 6, 0},
+        {"/*a\r\nb*/", 4, 4, "a\r\nb", 3, 3},
+        {"/*a\r\nb*/", 4, 2, "a\r\nb", 3, 0},
         {"a\r/**/\nb", 4, 4, "a\r\nb", 3, 3},
         {"a\r/*\nx\r*/\nb", 7, 4, "a\r\nx\r\nb", 4, 3},
         {"", 0, 0, "/**/", 2, 2},
@@ -74,6 +79,7 @@ void Cases(EditorFrame* frame) {
             Require(editor->Send(CanUndo) && editor->Send(GetModify), "comment edit creates history");
             editor->Send(Undo);
             Text(editor, item.before, "one Undo restores whole original comment operation");
+            TestEditor::RequireSelection(editor, item.anchor, item.caret, "Undo restores original comment endpoints");
             Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "Undo restores save point");
             editor->Send(Redo);
             Text(editor, item.after, "one Redo restores whole comment operation");
@@ -168,6 +174,12 @@ void Protection(EditorFrame* frame) {
     Text(editor, "/*alpha*/", "core protects read-only removal bytes");
     TestEditor::RequireSelection(editor, 4, 4, "read-only removal retains core selection");
     Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "read-only removal preserves history");
+    TestEditor::ResetStream(editor, "/*中文*/", 3, 3);
+    editor->Send(Colourise, 0, -1);
+    editor->Send(SetReadOnly, 1);
+    Toggle(frame);
+    Text(editor, "/*中文*/", "read-only removal retains complete characters");
+    TestEditor::RequireSelection(editor, 3, 3, "rejected removal preserves the original byte offset");
     TestEditor::ResetStream(editor, "alpha\nbeta", 0, 5);
     Toggle(frame);
     editor->Send(Undo);
@@ -214,6 +226,15 @@ void MultipleSelections(EditorFrame* frame) {
                 editor->Send(GetSelectionNCaret, 1) == 10,
             "original deletion preserves and adjusts additional selections");
     TestEditor::RequireSelection(editor, 2, 2, "uncomment main caret adjustment");
+    TestEditor::ResetStream(editor, "a /*中文*/", 0, 1);
+    editor->Send(AddSelection, 5, 8);
+    editor->Send(Colourise, 0, -1);
+    Toggle(frame);
+    Text(editor, "a 中文", "removal keeps the text of both ranges");
+    TestEditor::RequireSelection(editor, 8, 2, "reversed main range expands to complete characters");
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                editor->Send(GetSelectionNAnchor, 0) == 0 && editor->Send(GetSelectionNCaret, 0) == 1,
+            "adjusting the main range preserves the secondary selection");
     std::puts("PASS: original operation-specific multiple-selection behavior");
 }
 void SavedBytes(EditorFrame* frame) {
