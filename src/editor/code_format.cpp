@@ -851,19 +851,20 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
         }
         stylePrev = style;
     }
-    if (limit < textLength) {
+    // A retained comment starts at the compression boundary even if it
+    // falls inside the selection. Keep its slash separate from division.
+    const int next = limit < textLength ? static_cast<uint8_t>(text[limit]) : edges.after;
+    if (next >= 0) {
         if (!pendingBreak.empty())
             emitBreak();
-        else if (needsCssSpace(text[limit], edges.afterStyle))
+        else if (needsCssSpace(next, edges.afterStyle) ||
+                 (syntax.lexer == SCLEX_JAVASCRIPT && stylePrev <= syntax.original.commentStyleMarker &&
+                  needsSeparator(next)))
             output += ' ';
+    }
+    if (limit < textLength) {
         copied.Copy(limit, output.size(), textLength - limit);
         output += text.substr(limit);
-    } else if (edges.after >= 0 && !pendingBreak.empty()) {
-        emitBreak();
-    } else if (edges.after >= 0 && (needsCssSpace(edges.after, edges.afterStyle) ||
-                                    (syntax.lexer == SCLEX_JAVASCRIPT &&
-                                     stylePrev <= syntax.original.commentStyleMarker && needsSeparator(edges.after)))) {
-        output += ' ';
     }
     return output;
 }

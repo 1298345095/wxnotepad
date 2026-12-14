@@ -16,7 +16,9 @@ operators and spaces around CSS math operators. JavaScript compression keeps
 line terminators that may affect automatic semicolon insertion, including
 line breaks inside removed block comments. If deleting a selection inside
 a block comment would join an unselected `*` and `/` into a closing
-delimiter, Compress leaves the text and Undo history unchanged.
+delimiter, Compress leaves the text and Undo history unchanged. When a
+selection ends inside a JavaScript comment, Compress keeps a preceding
+division operator separate from the comment's opening slash.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
 comment-line and statement rules. It preserves the original string, template,
