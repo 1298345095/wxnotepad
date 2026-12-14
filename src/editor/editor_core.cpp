@@ -1209,6 +1209,8 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
+    // Duplicate copies every selected range, regardless of the typing mode.
+    if (message == SelectionDuplicate && !PrepareNativeSelectionEdit(NativeEdit::SelectionEach)) return 0;
     if (!ac.Active()) {
         if ((message == DeleteBack || message == DeleteBackNotLine) && !PrepareNativeSelectionEdit()) return 0;
         if (message == Tab && !PrepareNativeSelectionEdit(NativeEdit::InsertEach)) return 0;

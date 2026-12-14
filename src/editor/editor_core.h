@@ -145,7 +145,7 @@ private:
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     void AlignNativeRange(Scintilla::Internal::SelectionRange& range);
-    enum class NativeEdit { Selection, Insert, InsertEach };
+    enum class NativeEdit { Selection, SelectionEach, Insert, InsertEach };
     bool PrepareNativeSelectionEdit(NativeEdit edit = NativeEdit::Selection);
     void AlignNativeStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
