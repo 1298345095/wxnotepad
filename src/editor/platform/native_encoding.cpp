@@ -60,8 +60,9 @@ size_t AppendNativeCharacter(std::string_view bytes, UINT page, std::string& res
     return rawWidth;
 }
 
-size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result, NativeByteRanges& raw) {
-    const auto length = std::min(nativeDecodeBlockBytes, bytes.size());
+size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result, NativeByteRanges& raw,
+                         size_t limit = nativeDecodeBlockBytes) {
+    const auto length = std::min(limit, bytes.size());
     // The next character may straddle the boundary by up to three bytes.
     for (size_t trim = 0; trim < std::min(length, maxLegacyCharacterBytes); ++trim) {
         const auto prefix = bytes.substr(0, length - trim);
@@ -73,9 +74,15 @@ size_t AppendNativeBlock(std::string_view bytes, UINT page, std::string& result,
             return prefix.size();
         }
     }
+    // An alias or malformed byte should only force per-character conversion
+    // in its immediate vicinity. Keep lookahead across each smaller block.
+    constexpr size_t retryBlockBytes = 128;
     size_t offset = 0;
-    while (offset < length)
-        offset += AppendNativeCharacter(bytes.substr(offset), page, result, raw);
+    while (offset < length) {
+        const auto rest = bytes.substr(offset);
+        offset += length > retryBlockBytes ? AppendNativeBlock(rest, page, result, raw, retryBlockBytes)
+                                           : AppendNativeCharacter(rest, page, result, raw);
+    }
     return offset;
 }
 #endif

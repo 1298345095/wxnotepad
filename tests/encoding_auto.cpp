@@ -68,7 +68,19 @@ void CheckNativeBlockBoundaries() {
     const auto prefix = aliases + std::string(blockBytes - 1 - aliases.size(), 'a');
     Require(NativeDefaultEncodingBuffer(prefix + "\x{82}\x{a0}", raw, 932) == prefix + "あ" &&
                 raw == NativeByteRanges{{0, 4}},
-            "adjacent aliases stay raw while character-wise fallback consumes a character across the block boundary");
+            "adjacent aliases stay raw while decoding a character across the block boundary");
+
+    constexpr size_t retryBytes = 128;
+    for (size_t split = 1; split <= 3; ++split) {
+        const auto head = "\x{81}" + std::string(retryBytes - split - 1, ' ');
+        const auto tail = std::string(blockBytes, 'b') + "\x{81}";
+        const auto source = head + "\x{94}\x{39}\x{fc}\x{36}" + tail;
+        const auto decoded = NativeDefaultEncodingBuffer(source, raw, 54936);
+        const auto end = static_cast<intptr_t>(decoded.size());
+        Require(decoded == head + "😀" + tail && raw == NativeByteRanges{{0, 1}, {end - 1, end}} &&
+                    NativeBytesFromRanges(decoded, 0, raw, 54936) == source,
+                "sparse malformed bytes preserve four-byte characters across smaller retry blocks");
+    }
 }
 #endif
 void CheckJapaneseKoreanNativeCodePages() {
