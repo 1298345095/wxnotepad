@@ -143,7 +143,7 @@ private:
     HistorySection recentFiles_{"Recent Files", &OriginalSettings::recentFiles};
     HistorySection recentFind_{"Recent Find", &OriginalSettings::recentFind};
     HistorySection recentReplace_{"Recent Replace", &OriginalSettings::recentReplace};
-    HistoryEntries ReadHistory(const HistorySection& section) const;
+    HistoryEntries ReadHistory(const HistorySection& section, bool* truncated = nullptr) const;
     void WriteHistory(const HistorySection& section, const HistoryEntries& items);
     void RemoveStoredHistory(HistorySection& section, const wxString* singleFile = nullptr);
     void ConfirmHistoryRemovals(HistorySection& section);

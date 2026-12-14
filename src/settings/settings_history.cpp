@@ -93,9 +93,15 @@ void SettingsStore::HistorySection::EraseRemoved(HistoryEntries& items) const {
     std::erase_if(items, [this](const auto& item) { return removed.contains(item); });
 }
 
-SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section) const {
+SettingsStore::HistoryEntries SettingsStore::ReadHistory(const HistorySection& section, bool* truncated) const {
+    if (truncated) *truncated = false;
     if (!section.IsFileHistory()) return document_.ReadHistory(section.name, SearchLimits::HistoryEntries);
-    auto items = document_.ReadHistory(section.name, StoredCapacity(document_), true);
+    const size_t capacity = StoredCapacity(document_);
+    auto items = document_.ReadHistory(section.name, capacity + (truncated ? 1 : 0), true);
+    if (truncated && items.size() > capacity) {
+        *truncated = true;
+        items.resize(capacity);
+    }
     for (auto& path : items)
         path = RecentFiles::ExpandPath(path);
     return items;
@@ -184,13 +190,19 @@ std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const H
                                                                          size_t promoted) {
     const auto& local = values.*section.entries;
     if (section.removed.empty() && (!enabled || local.empty())) return std::nullopt;
-    auto merged = ReadHistory(section);
+    bool truncated = false;
+    auto merged = ReadHistory(section, &truncated);
     section.EraseRemoved(merged);
     if (enabled) {
         const HistoryEntries empty;
         const auto& previous = savedValues_ ? (*savedValues_).*section.entries : empty;
         promoted = std::min(promoted, local.size());
-        if (!promoted && section.removed.empty() && local == previous && merged != local) return merged;
+        if (!promoted && section.removed.empty() && local == previous && merged != local) {
+            // A smaller limit can hide old paths without changing the local
+            // list. Commit the peer's current prefix so they stay evicted.
+            if (truncated) WriteHistory(section, merged);
+            return merged;
+        }
         const int capacity =
             section.IsFileHistory() ? StoredCapacity(document_) : static_cast<int>(SearchLimits::HistoryEntries);
         const auto equal = [&](const wxString& left, const wxString& right) {
