@@ -320,7 +320,17 @@ void NativeAnsiBytes(EditorFrame* frame) {
     const auto mixed = EncodeDocument("éé\x{ff}中é", EncodingChoice(FileEncoding::Windows1252, false, true), {{2, 4}});
     Require(mixed && mixed->loss && mixed->bytes == "\x{e9}\x{c3}\x{a9}\x{ff}?\x{e9}",
             "native save preserves marked and malformed bytes and reports loss in unmarked text");
+    const EncodingChoice western(FileEncoding::Windows1252, false, true);
+    const std::string noncharacters = "\uFDD0\uFFFE\U0001FFFF";
+    const auto plain = EncodeDocument(noncharacters, western, {});
+    const auto retained = EncodeDocument("\x{81}" + noncharacters + "\x{ff}", western, {{0, 1}});
+    Require(plain && plain->loss && plain->bytes == "????" && retained && retained->loss &&
+                retained->bytes == "\x{81}" + plain->bytes + "\x{ff}",
+            "native byte ranges must not suppress encoding loss for adjacent Unicode noncharacters");
 #ifdef __WXMSW__
+    const auto gb = NativeBytesFromRanges(noncharacters, 0, {}, 54936);
+    Require(NativeDefaultEncodingUnicode(gb, 54936) == noncharacters,
+            "GB18030 round trips Unicode noncharacters using native bytes");
     DiagnosticPrint::Print(stderr, "Base64 native ANSI code page: {}\n", GetACP());
 #endif
     auto* editor = frame->Editor();
