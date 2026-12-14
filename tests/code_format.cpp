@@ -661,6 +661,10 @@ public:
                     const char* expected;
                 };
                 const std::array boundaries = {
+                    Compression{"a+++b/* gap */ + c;", "a++ +b+c;"},
+                    Compression{"a---b/* gap */ - c;", "a-- -b-c;"},
+                    Compression{"a+++b;   x = 1;", "a++ +b;x=1;"},
+                    Compression{"  a+++b/* gap */ + c;", "a++ +b+c;"},
                     Compression{"const s = 1 .toString();", "const s=1 .toString();"},
                     Compression{"const s = 42/**/.toFixed(1);", "const s=42 .toFixed(1);"},
                     Compression{"const n = a / /b/.test(s);", "const n=a/ /b/.test(s);"},
