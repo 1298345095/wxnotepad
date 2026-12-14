@@ -507,6 +507,16 @@ public:
                 Require(CharacterInformation(*editor).starts_with("Unicode: U+01F600\n"),
                         "Character Info resolves a caret inside a supplementary character");
                 TestEditor::RequireSelection(editor, 3, 3, "reading the scalar leaves the caret unchanged");
+#ifdef __WXMSW__
+                constexpr unsigned gb18030 = 54936;
+                Reset(editor, "x中😀y", 1, 1);
+                Require(CharacterInformation(*editor, gb18030).starts_with("Unicode: U+4E2D\n"),
+                        "native GB18030 Character Info reads both bytes of a Chinese character");
+                editor->Send(SetSel, 4, 4);
+                Require(CharacterInformation(*editor, gb18030).starts_with("Unicode: U+01F600\nUTF-16: D83D DE00\n"),
+                        "native GB18030 Character Info reads a four-byte supplementary character");
+                TestEditor::RequireSelection(editor, 4, 4, "native character inspection leaves the caret unchanged");
+#endif
                 Reset(editor, "\r\n", 1, 2);
                 Require(CharacterInformation(*editor).starts_with("Unicode: U+000A\n"),
                         "Character Info distinguishes the LF in a CRLF");

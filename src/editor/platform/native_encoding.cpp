@@ -9,15 +9,18 @@
 #include <utility>
 
 namespace {
+constexpr unsigned gb18030 = 54936;
+
+bool Gb18030DigitPair(std::string_view bytes) {
+    return bytes.size() >= 2 && IsDbcsLeadByte(static_cast<unsigned char>(bytes[0]), Scintilla::Internal::cp936) &&
+           bytes[1] >= '0' && bytes[1] <= '9';
+}
+
 bool StartsNativeBytePair(std::string_view bytes, unsigned page) {
-    constexpr unsigned gb18030 = 54936;
     if (page != gb18030) return StartsWithDbcsPair(bytes, page);
     // GB18030 uses GBK pairs and four-byte sequences made of two
     // lead/digit pairs. Each digit may be typed outside a hex escape.
-    constexpr auto gbk = Scintilla::Internal::cp936;
-    return StartsWithDbcsPair(bytes, gbk) ||
-           (bytes.size() >= 2 && IsDbcsLeadByte(static_cast<unsigned char>(bytes[0]), gbk) && bytes[1] >= '0' &&
-            bytes[1] <= '9');
+    return StartsWithDbcsPair(bytes, Scintilla::Internal::cp936) || Gb18030DigitPair(bytes);
 }
 
 #ifdef __WXMSW__
@@ -189,11 +192,9 @@ uint32_t NativeDefaultEncodingCharacter(std::string_view bytes, [[maybe_unused]]
     if (first <= 0x7f) return first;
 #ifdef __WXMSW__
     if (page != CP_UTF8) {
-        // Same character-width rule as the pinned Document::GetCharacterAndWidth.
-        const int width = bytes.size() > 1 && Scintilla::Internal::DBCSIsLeadByte(page, first) &&
-                                  Scintilla::Internal::DBCSIsTrailByte(page, static_cast<unsigned char>(bytes[1]))
-                              ? 2
-                              : 1;
+        // GB18030 extends the pinned DBCS width rule with four-byte characters.
+        int width = StartsNativeBytePair(bytes, page) ? 2 : 1;
+        if (page == gb18030 && Gb18030DigitPair(bytes)) width = Gb18030DigitPair(bytes.substr(2)) ? 4 : 1;
         wchar_t wide[2]{};
         MultiByteToWideChar(page, 0, bytes.data(), width, wide, 2);
         if (wide[0] >= 0xd800 && wide[0] <= 0xdbff && wide[1] >= 0xdc00 && wide[1] <= 0xdfff)
