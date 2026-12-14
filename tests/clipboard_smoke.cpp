@@ -1718,6 +1718,38 @@ void SwapNow(EditorControl* editor) {
 
 void SwapCharacterBoundaries(EditorControl* editor, Peer& peer) {
     using enum Scintilla::Message;
+    for (const auto* unit : {"中", "😀", "\r\n"}) {
+        const std::string original = std::string("a") + unit + "b";
+        const auto start = static_cast<intptr_t>(original.size() - 1);
+        TestEditor::ResetStream(editor, original.c_str(), 2, 2);
+        peer.OfferText("Q");
+        SwapNow(editor);
+        Require(Text(editor) == std::string("a") + unit + "Qb", "caret Swap pastes after the complete character");
+        TestEditor::RequireSelection(editor, start, start + 1, "caret Swap selects only the inserted text");
+        editor->Send(Undo);
+        Require(Text(editor) == original && !editor->Send(CanUndo), "one Undo removes the pasted text");
+        editor->Send(Redo);
+        TestEditor::RequireSelection(editor, start, start + 1, "Redo excludes the original character from Swap");
+        editor->Send(Clear);
+        Require(Text(editor) == original, "deleting the swapped text preserves the adjacent character");
+    }
+    for (const bool empty : {false, true}) {
+        TestEditor::ResetStream(editor, empty ? "a\rb" : "a\roldb", empty ? 2 : 5, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(SetPasteConvertEndings, 1);
+        peer.OfferText("\nQ");
+        SwapNow(editor);
+        Require(Text(editor) == "a\r\nQb", "the inserted LF joins the original CR");
+        TestEditor::RequireSelection(editor, empty ? 3 : 4, empty ? 4 : 3, "Swap excludes the original CR");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "deleting the swapped text preserves the joined line break");
+        TestEditor::ResetStream(editor, empty ? "a\nb" : "aold\nb", 1, empty ? 1 : 4, Scintilla::EndOfLine::Cr);
+        peer.OfferText("Q\r");
+        SwapNow(editor);
+        Require(Text(editor) == "aQ\r\nb", "the inserted CR joins the original LF");
+        TestEditor::RequireSelection(editor, 1, 2, "Swap excludes the original LF");
+        editor->Send(Clear);
+        Require(Text(editor) == "a\r\nb", "clearing a swapped suffix preserves the joined line break");
+    }
     TestEditor::ResetStream(editor, "Aold中", 4, 1);
     editor->Send(SetReadOnly, 1);
     peer.OfferText("1234");
