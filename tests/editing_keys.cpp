@@ -534,6 +534,55 @@ void NativeClipboardKeys(EditorFrame* frame) {
     editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
+void VirtualTyping(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabWidth, 4);
+    for (const bool protect : {true, false}) {
+        Reset(editor, "  \nnext", 2);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+        if (protect) {
+            editor->Send(StartStyling, 1);
+            editor->Send(SetStyling, 1, protectedStyle);
+            editor->Send(DeleteBack);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                        editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 2 && !editor->Send(CanUndo),
+                    "virtual Backspace retreats one column beyond protected text");
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+        }
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'X';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+        const auto after = protect ? "     X\nnext" : "\t X\nnext";
+        Require(Text(editor) == after && (!protect || editor->Send(GetStyleIndexAt, 1) == protectedStyle),
+                "typing beyond a blank row preserves protected indentation");
+        editor->Send(Undo);
+        Require(Text(editor) == "  \nnext" && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+                "one Undo removes both the typed character and virtual padding");
+        editor->Send(Redo);
+        Require(Text(editor) == after && editor->Send(GetCurrentPos) == (protect ? 6 : 3),
+                "Redo places the caret after the typed character");
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
+    editor->Send(SetTabWidth, width);
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
 void ProtectedReplacements(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -708,6 +757,7 @@ public:
                 EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
                 ProtectedReplacements(frame->Editor());
+                VirtualTyping(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

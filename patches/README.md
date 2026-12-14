@@ -110,6 +110,10 @@ The patch has these narrowly scoped purposes:
 - `Editor::Indent` uses the host's column queries for BackTab and retains
   virtual space beyond the line end. Check short rectangular rows, blank
   lines and retained GBK pairs with `indentation_options` on upgrades.
+- `Editor::RealizeVirtualSpace` appends spaces after protected indentation.
+  `InsertCharacter` groups virtual padding with typing, and `DelCharBack`
+  moves one virtual column even next to protected text. Check these cases
+  with `original_editing_keys` on upgrades.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
   ANSI range and returns its start for overtype. Ordinary text still uses
