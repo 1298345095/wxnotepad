@@ -270,6 +270,35 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     search.Configure({R"(\xE4\xB8)", "X", {.matchCase = true, .transformBackslashes = true}, false});
     Require(search.ReplaceAll().count == 1 && Text(editor) == "X 中" && !search.FindAll().count,
             "removing the last native pair must not expose a partial Unicode match");
+
+    const std::string mixed = "K\xe4\xb8\xadZABC k中Zabc K\xe4\xb8\xadZABC";
+    const NativeByteRanges mixedMarks{{3, 7}, {23, 27}};
+    for (const bool prefix : {true, false}) {
+        EditorCoreObservation::SetNativeText(editor, mixed, mixedMarks);
+        editor.Send(EmptyUndoBuffer);
+        const auto query = prefix ? R"(k\xE4\xB8)" : R"(\xADZabc)";
+        search.Configure({query, "X", {.matchCase = true, .transformBackslashes = true}, false});
+        Require(!search.FindAll().count && !search.ReplaceAll().count && !editor.Send(CanUndo),
+                "Match Case rejects different surrounding letters and partial Unicode matches");
+        search.Configure({query, "X", {.transformBackslashes = true}, false});
+        for (const auto direction : {SearchDirection::Forward, SearchDirection::Backward}) {
+            const bool forward = direction == SearchDirection::Forward;
+            const auto start = forward ? 0 : editor.Send(GetLength);
+            editor.Send(SetSel, start, start);
+            const auto found = search.Find(direction);
+            const auto expected = (forward ? 0 : 20) + (prefix ? 0 : 5);
+            Require(found.status == FindStatus::Found && found.start == expected && found.end == expected + 5,
+                    "mixed literal matches across a native boundary and folds surrounding text");
+            TestEditor::RequireSelection(&editor, expected, expected + 5, "select the complete mixed literal");
+        }
+        Require(search.FindAll().count == 2, "count mixed literals without splitting Unicode text");
+        const auto part = prefix ? "X\xadZABC" : "K\xe4\xb8X";
+        Require(search.ReplaceAll().count == 2 && Text(editor) == std::string(part) + " k中Zabc " + part,
+                "replace mixed literals at both native boundaries");
+        editor.Send(Undo);
+        Require(Text(editor) == mixed && *editor.RawNativeBytes() == mixedMarks && !editor.Send(CanUndo),
+                "Undo restores both mixed matches");
+    }
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
