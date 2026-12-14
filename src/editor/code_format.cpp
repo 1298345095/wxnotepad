@@ -656,22 +656,68 @@ bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_
     return previousStyle == SCE_JS_REGEX && word(next);
 }
 
+bool BlockCommentStyle(int lexer, int style) {
+    if (lexer == SCLEX_JSON) return style == SCE_JSON_BLOCKCOMMENT;
+    if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTBLOCK || style == SCE_CSS_COMMENTBLOCKDOC;
+    return style == SCE_JS_COMMENTBLOCK || style == SCE_JS_COMMENTBLOCKDOC ||
+           (style >= SCE_JS_COMMENTTAGAT && style <= SCE_JS_TASKMARKER);
+}
+
+// A block comment crossing a selection edge must keep its delimiter.
+// Adjacent comments can have the same style on both sides of the cut.
+std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_view styles, int lexer,
+                                            FormattingEdges edges) {
+    size_t first = 0;
+    size_t limit = text.size();
+    if (text.empty()) return {first, limit};
+    const auto block = [lexer](int style) { return BlockCommentStyle(lexer, style); };
+    const bool left =
+        block(edges.beforeStyle) && block(styles.front()) && !(edges.before == '/' && text.starts_with("/*"));
+    const bool right = block(edges.afterStyle) && block(styles.back()) && !(edges.after == '/' && text.ends_with("*/"));
+    if (left) {
+        if (edges.before == '*' && text.front() == '/') {
+            first = 1;
+        } else if (const auto close = text.find("*/"); close != text.npos) {
+            first = close + 2;
+        } else {
+            // A selection wholly inside the comment can still remove body
+            // text, unless it also touches half of either delimiter.
+            if ((edges.before == '/' && text.front() == '*') || (text.back() == '*' && edges.after == '/'))
+                return {0, 0};
+            return {0, limit};
+        }
+    }
+    if (right) {
+        while (limit > first && block(styles[limit - 1])) {
+            --limit;
+            if (limit >= 2 && text.substr(limit - 2, 2) == "*/") break;
+        }
+    }
+    return {first, limit};
+}
+
 std::string_view CompressCode(std::string& packed, size_t textLength, const SyntaxDefinition& syntax,
                               FormattingEdges edges, NativeByteRuns::OrderedCopy& copied) {
     auto* styledText = packed.data();
     const auto* textBuffer = styledText + textLength + 1;
     const std::string_view text(textBuffer, textLength);
+    const auto [first, limit] = CompressionBounds(text, {styledText, textLength}, syntax.lexer, edges);
+    if (first == limit) return text;
+    if (first) {
+        copied.Copy(0, 0, first);
+        text.copy(styledText, first);
+    }
     std::string_view pendingBreak;
     bool cssSpace = false;
-    size_t index = 0;
+    size_t index = first;
     const auto emitBreak = [&] {
         copied.Copy(pendingBreak.data() - text.data(), index, pendingBreak.size());
         pendingBreak.copy(styledText + index, pendingBreak.size());
         index += pendingBreak.size();
         pendingBreak = {};
     };
-    int chPrev = 0;
-    int stylePrev = static_cast<uint8_t>(styledText[0]);
+    int chPrev = first ? text[first - 1] : 0;
+    int stylePrev = static_cast<uint8_t>(styledText[first]);
     int tokenStyle = SCE_JS_DEFAULT;
     const auto needsCssSpace = [&](int next, int style) {
         if (syntax.lexer != SCLEX_CSS || stylePrev > syntax.original.commentStyleMarker) return false;
@@ -690,7 +736,7 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         if (atEdge && previous == next && (next == '+' || next == '-')) return true;
         return KeepJavaScriptSpace(index ? tokenStyle : edges.beforeStyle, previous, next, {styledText, index});
     };
-    for (size_t offset = 0; offset < textLength; ++offset) {
+    for (size_t offset = first; offset < limit; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
             // Removing a line terminator (even in a block comment) can change
@@ -731,7 +777,11 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
         }
         stylePrev = style;
     }
-    if (edges.after >= 0 && !pendingBreak.empty()) {
+    if (limit < textLength) {
+        if (!pendingBreak.empty()) emitBreak();
+        copied.Copy(limit, index, textLength - limit);
+        index += text.copy(styledText + index, textLength - limit, limit);
+    } else if (edges.after >= 0 && !pendingBreak.empty()) {
         emitBreak();
     } else if (edges.after >= 0 &&
                (needsCssSpace(edges.after, edges.afterStyle) ||
@@ -787,7 +837,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         std::string_view result;
         bool changed = false;
         FormattingEdges edges;
-        if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS) {
+        if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS || command == CodeFormatting::Compress) {
             if (start > 0) {
                 edges.before = static_cast<int>(Send(GetCharAt, start - 1));
                 edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));

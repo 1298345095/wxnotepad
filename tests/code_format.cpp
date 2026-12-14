@@ -151,6 +151,36 @@ void PartialCharacters(EditorFrame* frame) {
     }
 }
 
+void PartialBlockComments(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const auto& [language, marked, expected] : {
+             std::tuple{SyntaxLanguage::JavaScript, "/* no[te */const  x = 1;]", "/* note */const x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "[const  x = 1;/* no]te */", "const x=1;/* note */"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* a *[/let  x = 1;/]* b */", "/* a */let x=1;/* b */"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* a */[/* b */let  x = 1;]", "/* a */let x=1;"},
+             std::tuple{SyntaxLanguage::Css, "/* a[bc */a { color: red; }]", "/* abc */a{color:red;}"},
+             std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }/* a]bc */", "{\"x\":1}/* abc */"},
+         }) {
+        Choose(frame, language);
+        std::string input(marked);
+        const auto start = input.find('[');
+        input.erase(start, 1);
+        const auto end = input.find(']');
+        input.erase(end, 1);
+        TestEditor::ResetStream(editor, input.c_str(), end, start);
+        NativeSearch::Command(frame, Command(frame, false));
+        const auto actual = TestEditor::Text(editor);
+        if (actual != expected) {
+            std::println(stderr, "Compressed <{}> to <{}>, expected <{}>", marked, actual, expected);
+            correct = false;
+        }
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial block comments");
+    }
+    Require(correct, "compression retains both delimiters of a partially selected block comment");
+}
+
 void CapturedCommands(EditorFrame* frame) {
     std::ifstream source{std::filesystem::path(CODE_FORMAT_REFERENCE)};
     Require(source.is_open(), "open independent original formatter observations");
@@ -311,6 +341,7 @@ public:
             try {
                 Require(presented, "private compositor presents the owned application");
                 PartialCharacters(frame);
+                PartialBlockComments(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
 #endif
