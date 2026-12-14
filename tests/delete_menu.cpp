@@ -466,6 +466,38 @@ void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands)
         }
     }
 }
+void ProtectedCharacterDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    for (const std::string_view input : {"a\r\nb", "a中b"}) {
+        const auto end = static_cast<intptr_t>(input.size() - 1);
+        for (const bool back : {false, true}) {
+            const auto caret = back ? end : 1;
+            TestEditor::ResetStream(editor, input.data(), caret, caret);
+            const auto protectedByte = back ? 1 : end - 1;
+            editor->Send(StartStyling, protectedByte);
+            editor->Send(SetStyling, 1, protectedStyle);
+            Require(editor->Send(GetStyleIndexAt, protectedByte) == protectedStyle, "protect the far byte");
+            const auto command = back ? DeleteBack : Clear;
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetAnchor) == caret,
+                    "Delete and Backspace preserve a partially protected CRLF or UTF-8 character");
+            editor->Send(StartStyling, protectedByte);
+            editor->Send(SetStyling, 1, 0);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "ab" && editor->Send(CanUndo),
+                    "removing protection allows deletion of the complete character");
+        }
+    }
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
+
 void SelectedLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
@@ -1131,6 +1163,7 @@ private:
             OriginalEditing(frame, commands);
             FilePolicy(frame, commands);
             SelectedLineDeletion(frame->Editor());
+            ProtectedCharacterDeletion(frame->Editor());
             RepeatedColumnDeletion(frame->Editor());
             std::puts("PASS: original deletion menu, shortcuts and file policy");
             result_ = 0;
