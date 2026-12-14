@@ -105,53 +105,50 @@ void AppendLevels(Levels& target, const Levels& source) {
         target[4] += source[4].substr(2);
     }
 }
-std::vector<Levels> CharacterLevels(std::wstring_view text) {
+void AppendNumericLevels(Levels& result, const std::vector<Levels>& digits) {
+    size_t significant = 0;
+    while (significant < digits.size() && Decimal(digits[significant]) == 0)
+        ++significant;
+    const auto length = digits.size() - significant;
+    result[0] += "\x{0d}\x{02}";
+    result[0].push_back(static_cast<char>(length + 2));
+    size_t digit = significant;
+    if (length % 2 != 0) result[0].push_back(static_cast<char>(0x22 + Decimal(digits[digit++])));
+    while (digit < digits.size()) {
+        result[0].push_back(static_cast<char>(((Decimal(digits[digit]) + 2) << 4) + Decimal(digits[digit + 1]) + 2));
+        digit += 2;
+    }
+    result[0].push_back(static_cast<char>(254 - significant));
+    for (const auto& levels : digits)
+        AppendLevels(result, levels);
+}
+std::string LogicalKey(std::wstring_view text) {
     static const SortData data;
-    std::vector<Levels> characters;
+    // Only one NLS numeric element needs lookahead. Do not retain five
+    // strings per character for the entire line.
+    constexpr size_t maxNumericDigits = 19;
+    std::vector<Levels> digits;
+    Levels result;
     for (size_t i = 0; i < text.size(); ++i) {
         uint32_t codepoint = static_cast<uint16_t>(text[i]);
         if (codepoint >= 0xd800 && codepoint <= 0xdbff && i + 1 < text.size() && text[i + 1] >= 0xdc00 &&
             text[i + 1] <= 0xdfff)
             codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (text[++i] - 0xdc00);
-        characters.push_back(SplitKey(data.Key(codepoint)));
-    }
-    return characters;
-}
-void AppendNumericLevels(Levels& result, const std::vector<Levels>& characters, size_t& i) {
-    // NLS numeric collation consumes at most 19 decimal digits per element.
-    const size_t start = i;
-    while (i < characters.size() && i - start < 19 && Decimal(characters[i]) >= 0 &&
-           characters[i][1] == characters[start][1] && characters[i][2] == characters[start][2] &&
-           characters[i][3] == characters[start][3])
-        ++i;
-    size_t significant = start;
-    while (significant < i && Decimal(characters[significant]) == 0)
-        ++significant;
-    result[0] += "\x{0d}\x{02}";
-    result[0].push_back(static_cast<char>(i - significant + 2));
-    size_t digit = significant;
-    if ((i - significant) % 2 != 0) result[0].push_back(static_cast<char>(0x22 + Decimal(characters[digit++])));
-    while (digit < i) {
-        result[0].push_back(
-            static_cast<char>(((Decimal(characters[digit]) + 2) << 4) + Decimal(characters[digit + 1]) + 2));
-        digit += 2;
-    }
-    result[0].push_back(static_cast<char>(254 - (significant - start)));
-    for (size_t index = start; index < i; ++index)
-        AppendLevels(result, characters[index]);
-}
-std::string LogicalKey(std::wstring_view text) {
-    const auto characters = CharacterLevels(text);
-    Levels result;
-    for (size_t i = 0; i < characters.size();) {
-        if (Decimal(characters[i]) >= 0) {
-            AppendNumericLevels(result, characters, i);
+        auto levels = SplitKey(data.Key(codepoint));
+        const bool numeric = Decimal(levels) >= 0;
+        if (!digits.empty() && (!numeric || digits.size() == maxNumericDigits || levels[1] != digits.front()[1] ||
+                                levels[2] != digits.front()[2] || levels[3] != digits.front()[3])) {
+            AppendNumericLevels(result, digits);
+            digits.clear();
+        }
+        if (numeric) {
+            digits.push_back(std::move(levels));
         } else {
-            AppendLevels(result, characters[i]);
-            result[0] += characters[i][0];
-            ++i;
+            AppendLevels(result, levels);
+            result[0] += levels[0];
         }
     }
+    if (!digits.empty()) AppendNumericLevels(result, digits);
     std::string key = std::move(result[0]);
     for (size_t i = 1; i < result.size(); ++i) {
         while (!result[i].empty() && result[i].back() == '\2')
