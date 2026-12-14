@@ -86,6 +86,25 @@ void EditorControl::Core::AlignNativeRange(core::SelectionRange& range) {
     if (window_.IsNativeTrailByte(end)) range.EndSet(core::SelectionPosition(end + 1));
 }
 
+void EditorControl::Core::AlignNativeStreamRanges(bool ensureVisible) {
+    if (sel.selType != core::Selection::SelTypes::stream || !window_.UsesNativeWordBoundaries()) return;
+    const auto previous = sel.RangeMain().caret;
+    bool changed = false;
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        auto range = sel.Range(i);
+        AlignNativeRange(range);
+        if (range == sel.Range(i)) continue;
+        if (!changed) InvalidateWholeSelection();
+        sel.Range(i) = range;
+        changed = true;
+    }
+    if (changed) {
+        sel.RemoveDuplicates();
+        MovedCaret(sel.RangeMain().caret, previous, ensureVisible, caretPolicies);
+        InvalidateWholeSelection();
+    }
+}
+
 bool EditorControl::Core::ExtendNativeRectangle(bool right) {
     const auto base = sel.IsRectangular() ? sel.RectangularCopy() : sel.RangeMain();
     const auto from = base.caret.Position();
