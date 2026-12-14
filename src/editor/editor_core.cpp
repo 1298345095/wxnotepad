@@ -360,6 +360,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
         }
         if (message == Message::Clear && DeletionMayJoinCharacters(message)) {
             const auto lines = pdoc->LinesTotal();
+            std::optional<CommandUndoGroup> overwrite;
+            MergeNativeOverwriteCarets(overwrite);
             const core::UndoGroup group(pdoc);
             RunFilteredEdit([&] {
                 ScintillaBase::WndProc(message, wParam, lParam);
@@ -945,6 +947,24 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
     return position;
 }
 
+void EditorControl::Core::MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group) {
+    if (sel.Count() < 2 || sel.selType != core::Selection::SelTypes::stream || !additionalSelectionTyping ||
+        pdoc->IsReadOnly() || !window_.UsesNativeWordBoundaries() || !sel.Empty())
+        return;
+    // Delete and overtype consume the entire pair at either byte. Normalize
+    // before the first edit can expose the next character to a second caret.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto pos = sel.Range(i).caret.Position();
+        if (!IsNativeTrailByte(pos) || RangeContainsProtected(pos - 1, pos + 1)) continue;
+        if (!group) {
+            group.emplace(*this);
+            InvalidateWholeSelection();
+        }
+        sel.Range(i) = core::SelectionRange(pos - 1);
+    }
+    if (group) sel.RemoveDuplicates();
+}
+
 void EditorControl::Core::Character(std::string_view text) {
     // Overtype deliberately replaces the pair containing the caret.
     if (!inOverstrike && !pdoc->IsReadOnly() && !nativeBytes_.Snapshot()->empty() && sel.Empty())
@@ -966,6 +986,8 @@ void EditorControl::Core::Character(std::string_view text) {
         }
         if (window_.DocumentRevision() != revision) SyncColumnCarets();
     } else if (!nativeBytes_.Snapshot()->empty() && (inOverstrike || !sel.Empty())) {
+        std::optional<CommandUndoGroup> overwrite;
+        if (inOverstrike) MergeNativeOverwriteCarets(overwrite);
         NativeByteRanges enclosed;
         wxON_BLOCK_EXIT_SET(typedEnclosure_, typedEnclosure_);
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);

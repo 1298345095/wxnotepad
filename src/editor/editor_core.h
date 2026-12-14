@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 #include <vector>
+class CommandUndoGroup;
 namespace EditorClipboard {
 struct ReadResult;
 }
@@ -134,6 +135,7 @@ private:
     bool InsertLineCopy(Sci::Position start, Sci::Position end, std::string_view separator);
     bool DeleteSelectedCaretLine();
     bool DeleteColumn(Scintilla::Message message);
+    void MergeNativeOverwriteCarets(std::optional<CommandUndoGroup>& group);
     bool DeletionMayJoinCharacters(Scintilla::Message message);
     bool DeleteNativeWordOrLine(Scintilla::Message message);
     void DeleteCaretRanges(bool left, bool toLineEdge);
