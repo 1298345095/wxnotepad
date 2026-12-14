@@ -2,6 +2,7 @@
 #include "syntax/syntax_scheme.h"
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
+#include "file_helpers.h"
 #include <wx/wx.h>
 #include <cstdio>
 #include <print>
@@ -81,6 +82,41 @@ void MultipleCarets(EditorControl* editor) {
             "an unindented first caret leaves the closing brace and indentation for the second");
     Require(editor->Send(GetTargetStart) == 1 && editor->Send(GetTargetEnd) == 0,
             "multi-caret indentation retains the original search target");
+}
+void NativeDelimiters(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    const TestFiles::TemporaryRoot directory;
+    const auto path = directory.Path() / "indent.txt";
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a GBK document for Enter");
+    auto* editor = frame->Editor();
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    editor->Send(SetUseTabs, 1);
+    editor->Send(SetTabIndents, 1);
+    for (const auto* pair : {"{}", "[]"}) {
+        const std::string prefix = std::string("  \x81") + pair[0];
+        for (const bool extra : {false, true}) {
+            const auto before = prefix + (extra ? pair : pair + 1);
+            const auto after = prefix + (extra ? std::string(1, pair[0]) + "\n  \t\n  " : "\n  ") + pair[1];
+            const auto pos = before.size() - 1;
+            editor->Send(TargetWholeDocument);
+            editor->ReplaceTargetWithNativeBytes(before, {{2, 4}});
+            editor->Send(SetSel, pos, pos);
+            editor->Send(EmptyUndoBuffer);
+            editor->Send(NewLine);
+            Require(NativeSearch::Text(editor) == after && *editor->RawNativeBytes() == NativeByteRanges{{2, 4}},
+                    "only a standalone opening delimiter triggers extra indentation and a closing line");
+            const auto caret = extra ? 9 : 7;
+            NativeSearch::Selection(editor, caret, caret, "Enter stops after the actual indentation");
+            editor->Send(Undo);
+            Require(NativeSearch::Text(editor) == before && !editor->Send(CanUndo),
+                    "one Undo restores native delimiters");
+            editor->Send(Redo);
+            Require(NativeSearch::Text(editor) == after, "Redo preserves native indentation");
+        }
+    }
 }
 void KeywordIndentBeforePaint(EditorControl* editor) {
     using enum Scintilla::Message;
@@ -180,6 +216,7 @@ public:
                 std::puts("PASS: JSON defaults, CRLF/LF/CR, independent widths and enabled/disabled options");
                 MultipleCarets(editor);
                 KeywordIndentBeforePaint(editor);
+                NativeDelimiters(frame);
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
                 result_ = 1;
