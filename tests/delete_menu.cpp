@@ -731,6 +731,31 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
                 "Redo saves all three rows without either half of the GBK character");
     }
     TestEditor::UseFixedWidthFont(editor);
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+        const std::string source = "\x81X\x81\n\x81X\x81";
+        const NativeByteRanges marks{{0, 1}, {2, 3}, {4, 5}, {6, 7}};
+        editor->Send(ClearSelections);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, marks);
+        const auto column = command == Clear ? 1 : 2;
+        editor->Send(SetRectangularSelectionAnchor, column);
+        editor->Send(SetRectangularSelectionCaret, column + 4);
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(command);
+        const auto checkJoined = [&] {
+            Require(TestEditor::Text(editor) == "\x81\x81\n\x81\x81" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetSelectionEmpty),
+                    "column deletion joins two pairs of isolated GBK bytes");
+            Require(editor->Send(GetSelectionNCaret, 0) == 2 && editor->Send(GetSelectionNCaret, 1) == 5,
+                    "both column carets follow the newly joined native characters");
+        };
+        checkJoined();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == marks && !editor->Send(CanUndo),
+                "one Undo separates the native pairs on both rows");
+        editor->Send(Redo);
+        checkJoined();
+    }
     const std::string outer = "0123456789";
     const std::string projected = outer + "\n\x81]!\n" + outer;
     const auto middle = static_cast<intptr_t>(outer.size() + 1);
