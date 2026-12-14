@@ -1300,6 +1300,26 @@ void ClearedWindowHistory(const std::filesystem::path& directory) {
             "clearing window history leaves unrelated preference changes pending");
 }
 
+void ManyWindowPositions(const std::filesystem::path& directory) {
+    const auto file = directory / "many-positions.ini";
+    const auto path = TestFiles::Filename(file);
+    constexpr int Count = 1200;
+    std::string ini;
+    for (int i = 0; i < Count; ++i)
+        ini += "[Window Position " + std::to_string(800 + i) + "x600]\nWindowSizeX=640\n";
+    ini += "RunDlgSizeX=420\n[Window Position Backup]\nKeep=custom\n";
+    TestFiles::WriteBytes(file, ini);
+    SettingsStore settings(path);
+    Require(settings.SuppressMessage("Notice"), "update settings before reading the original Run width");
+    Require(settings.OriginalRunCommandWidth(2560, 1440) == 420, "find the last imported Run width after a write");
+    Require(settings.ClearWindowPositionHistory(), "clear a large set of window positions");
+    IniDocument stored(path);
+    Require(stored.Load() && stored.SectionNames().size() == 2 &&
+                stored.FindValue("Keep", "Window Position Backup") == "custom" &&
+                stored.FindValue("Notice", "Suppressed Messages") == "1",
+            "clearing many position records keeps unrelated sections");
+}
+
 void LoadOnlyPreference(const std::filesystem::path& directory) {
     const auto file = directory / "load-only.ini";
     const auto path = TestFiles::Filename(file);
@@ -1360,6 +1380,7 @@ public:
             ViewNormalization(file.parent_path());
             PreferenceGroups(file.parent_path());
             ClearedWindowHistory(file.parent_path());
+            ManyWindowPositions(file.parent_path());
             LoadOnlyPreference(file.parent_path());
             std::puts("PASS: unchanged settings skip INI reads and writes; real changes and explicit saves remain");
             return 0;

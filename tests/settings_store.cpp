@@ -544,6 +544,21 @@ void CheckBulkFields(const wxString& path) {
             "bulk and sequential writes preserve identical section order, duplicate handling and unknown lines");
 }
 
+void CheckRepeatedKeys(const wxString& path) {
+    constexpr int Count = 16000;
+    wxString original = "[Settings]\nKeep=before\n";
+    for (int i = 0; i < Count; ++i)
+        original += "Repeated=old\n";
+    original += "repeated=lower\n[SETTINGS]\nRepeated=duplicate\nKeep=after\n[Other]\nRepeated=other\n";
+    WriteSettings(path, original);
+    IniDocument document(path);
+    Require(document.Update([&] { document.WriteString("Repeated", "new", {}); }), "replace many duplicate keys");
+    const auto saved = ReadSettings(path);
+    Require(saved.EndsWith("[Settings]\r\nRepeated=new\r\nKeep=before\r\nrepeated=lower\r\n"
+                           "[SETTINGS]\r\nKeep=after\r\n[Other]\r\nRepeated=other\r\n"),
+            "one new key replaces all matching keys without moving unrelated lines");
+}
+
 void CheckSharedStyleDestination() {
     namespace fs = std::filesystem;
     const auto folder = TestFiles::TemporaryDirectory("shared-theme");
@@ -706,6 +721,7 @@ public:
             CheckHistorySections(path);
             CheckLiteralPaths();
             CheckBulkFields(path);
+            CheckRepeatedKeys(path);
             CheckSharedStyleDestination();
             CheckStyleBounds();
             CheckStyleFileIsolation(path);
