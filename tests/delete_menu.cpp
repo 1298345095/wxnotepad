@@ -697,6 +697,39 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == before && *editor->RawNativeBytes() == raw && !editor->Send(CanUndo),
             "one Undo restores both deleted characters");
+    for (const auto command : {DelLineLeft, DelLineRight, Clear, DeleteBack, DeleteBackNotLine}) {
+        const bool right = command == DelLineRight || command == Clear;
+        constexpr auto source = "aA\r\x81]\nbB";
+        const auto expected = right ? "a\r\n\nb" : "A\r\n\nB";
+        editor->Send(ClearSelections);
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(source, {{3, 5}});
+        editor->Send(SetRectangularSelectionAnchor, 1);
+        editor->Send(SetRectangularSelectionCaret, 7);
+        // Pin the middle caret between the two marked bytes regardless of font metrics.
+        editor->Send(SetSelectionNAnchor, 1, 4);
+        editor->Send(SetSelectionNCaret, 1, 4);
+        Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                    editor->Send(GetSelectionNCaret, 1) == 4 && editor->IsNativeTrailByte(4),
+                "middle column caret lands on the GBK trail");
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(command);
+        const auto checkColumn = [&] {
+            Require(TestEditor::Text(editor) == expected && editor->RawNativeBytes()->empty() &&
+                        editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 3,
+                    "column deletion keeps GBK characters and adjacent line endings intact");
+        };
+        checkColumn();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == source && *editor->RawNativeBytes() == NativeByteRanges{{3, 5}} &&
+                    !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "Undo restores both marked bytes and the mixed line endings");
+        editor->Send(Redo);
+        checkColumn();
+        Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == expected,
+                "Redo saves all three rows without either half of the GBK character");
+    }
     Require(frame->NewDocument(), "close native word fixture");
 }
 void FilePolicy(EditorFrame* frame, const std::array<int, 4>& commands) {
