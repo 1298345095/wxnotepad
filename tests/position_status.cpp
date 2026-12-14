@@ -207,6 +207,14 @@ void NativeMouseBoundaries(EditorControl* editor) {
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSel, 0, 0);
     NativeFold::Paint(editor);
+    const auto x = editor->Send(PointXFromPosition, 0, 2) + 2;
+    const auto y = editor->Send(PointYFromPosition, 0, 2) + editor->Send(TextHeight, 0) / 2;
+    Require(editor->Send(PositionFromPoint, x, y) == 3 && editor->Send(PositionFromPointClose, x, y) == 3,
+            "context-menu insertion hit tests advance past the GBK pair");
+    Require(editor->Send(CharPositionFromPoint, x, y) == 1 && editor->Send(CharPositionFromPointClose, x, y) == 1,
+            "character hit tests identify the lead byte under the pointer");
+    Require(editor->Send(PositionFromPointClose, x, -1) == -1 && editor->Send(CharPositionFromPointClose, x, -1) == -1,
+            "strict hit tests retain the invalid result outside the view");
     Mouse(editor, 2);
     TestEditor::RequireSelection(editor, 3, 3, "click inside a GBK character places the caret after it");
     editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("!"));
