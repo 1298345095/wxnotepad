@@ -1,6 +1,7 @@
 // Adapted from Notepad4 89b8b36 Bridge.cpp: AddStyleSeparator, CodePretty and
 // EditFormatCode. Original BSD 3-Clause notice: licenses/Notepad4.txt.
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/default_word_character.h"
 #include "editor/native_byte_runs.h"
 #include "editor/selection_scope.h"
@@ -764,6 +765,11 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         start = 0;
         end = Send(GetLength);
         if (!end) return;
+    } else if (!Send(GetReadOnly) && Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream)) {
+        // Comments can be discarded byte by byte. Read styles and replace
+        // text over the same complete characters, retaining individual CR/LF.
+        if (Send(GetCharAt, start) != '\n') start = SnapToCharacterBoundary(*this, start, BoundaryDirection::Backward);
+        if (Send(GetCharAt, end) != '\n') end = SnapToCharacterBoundary(*this, end, BoundaryDirection::Forward);
     }
     try {
         // CSS needs the next token's style to distinguish a pseudo-class

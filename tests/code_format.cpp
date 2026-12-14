@@ -127,6 +127,30 @@ void Availability(EditorFrame* frame) {
                 "only original CodePretty-capable schemes enable the commands");
     }
 }
+void PartialCharacters(EditorFrame* frame) {
+    Choose(frame, SyntaxLanguage::JavaScript);
+    auto* editor = frame->Editor();
+    for (const bool pretty : {true, false}) {
+        const auto input = pretty ? "x; 中=文;" : "x/*中文*/;";
+        const auto end = pretty ? 10 : 9;
+        const auto command = Command(frame, pretty);
+        TestEditor::ResetStream(editor, input, end, 3);
+        NativeSearch::Command(frame, command);
+        const auto expected = TestEditor::Text(editor);
+        const auto anchor = editor->Send(GetAnchor);
+        const auto caret = editor->Send(GetCurrentPos);
+        Require(expected != input, "the complete UTF-8 formatting sample changes the document");
+        TestEditor::ResetStream(editor, input, end - 1, 4);
+        NativeSearch::Command(frame, command);
+        Require(TestEditor::Text(editor) == expected, "partial UTF-8 formatting matches the complete characters");
+        TestEditor::RequireSelection(editor, anchor, caret, "formatting keeps the complete result selected");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "one Undo restores the UTF-8 sample");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == expected, "Redo preserves complete UTF-8 characters");
+    }
+}
+
 void CapturedCommands(EditorFrame* frame) {
     std::ifstream source{std::filesystem::path(CODE_FORMAT_REFERENCE)};
     Require(source.is_open(), "open independent original formatter observations");
@@ -286,6 +310,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 Require(presented, "private compositor presents the owned application");
+                PartialCharacters(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
 #endif
