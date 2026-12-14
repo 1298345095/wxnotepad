@@ -1150,13 +1150,30 @@ int EditorControl::Core::KeyCommand(Message message) {
         ReserveSelectionReplacement();
         return ApplyKeyCommand(message);
     }
-    // These commands drop additional carets before attempting the first
-    // edit. Keep the original ranges if that edit is rejected.
-    const bool filter =
-        !additionalSelectionTyping && sel.Count() > 1 &&
-        (message == NewLine || message == DeleteBack || message == DeleteBackNotLine || message == DelLineLeft ||
-         message == DelLineRight || message == DelWordLeft || message == DelWordRight || message == DelWordRightEnd);
-    if (!filter && !(message == NewLine && sel.IsRectangular())) return ApplyKeyCommand(message);
+    // Save ranges only when the command can change them before its first
+    // edit. Keep ordinary typing and single-caret deletion allocation-free here.
+    switch (message) {
+    case NewLine:
+    case DelLineLeft:
+    case DelWordLeft:
+        // Enter and leftward deletion clear virtual space first.
+        if (sel.Count() == 1 && !(message == NewLine && sel.IsRectangular()) && !sel.RangeMain().caret.VirtualSpace() &&
+            !sel.RangeMain().anchor.VirtualSpace())
+            return ApplyKeyCommand(message);
+        break;
+    case DelLineRight:
+    case DelWordRight:
+    case DelWordRightEnd:
+        // Rightward deletion collapses each range to its caret.
+        if (sel.Count() == 1 && sel.Empty()) return ApplyKeyCommand(message);
+        break;
+    case DeleteBack:
+    case DeleteBackNotLine:
+        if (additionalSelectionTyping || sel.Count() == 1) return ApplyKeyCommand(message);
+        break;
+    default:
+        return ApplyKeyCommand(message);
+    }
     int result = 0;
     RunSelectionEdit([&] { result = ApplyKeyCommand(message); });
     return result;
