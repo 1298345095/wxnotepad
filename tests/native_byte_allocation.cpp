@@ -503,8 +503,10 @@ void CheckRejectedLineDeletion(EditorControl& editor) {
     const auto raw = AppendRawRuns(original);
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     bool retained = true;
-    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine}) {
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut, CutAllowLine, LineCut}) {
         for (const bool blank : {false, true}) {
+            // A blank selection has no text to offer through ordinary Cut.
+            if (blank && (command == Cut || command == CutAllowLine)) continue;
             EditorCoreObservation::SetNativeText(editor, original, raw);
             editor.Send(EmptyUndoBuffer);
             editor.Send(SetSavePoint);

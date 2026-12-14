@@ -388,6 +388,7 @@ void EditorControl::Cut() {
 
 void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column) {
     const auto mode = window_.GetLineSelectionMode();
+    auto original = sel;
     auto initial = CommandUndoGroup::Capture(*this);
     // Match Editor::WndProc(LineCut), including its inclusive last line
     // and reversed endpoints. Clipboard callbacks must run outside our undo group.
@@ -405,7 +406,9 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
     if (status == CutStatus::Stale) return;
 
     const CommandUndoGroup group(*this, std::move(initial));
-    if (status == CutStatus::Ready) ClearCutSelection(expandedRows);
+    // Restore only after publication has confirmed the target is still current.
+    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(expandedRows); }))
+        return;
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));
