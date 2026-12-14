@@ -136,6 +136,22 @@ void Fixtures(EditorFrame* frame) {
 }
 void DirectLineMoves(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const auto before : {"a\rB\n", "a\rB\r", "a\rB\r\n"}) {
+        TestEditor::ResetStream(editor, before, 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(MoveSelectedLinesUp);
+        Require(TestEditor::Text(editor) == "a\r\r\nB" && editor->Send(GetLineCount) == 3,
+                "moving the empty final row up keeps it separate from the preceding CR");
+        Require(editor->Send(GetSelectionStart) == 2 && editor->Send(GetSelectionEnd) == 4,
+                "the moved blank row spans its entire separator");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                "one Undo restores the empty final row and original separator");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a\r\r\nB" &&
+                    editor->Send(GetEOLMode) == std::to_underlying(Scintilla::EndOfLine::Lf),
+                "Redo preserves the moved blank row without changing the document EOL mode");
+    }
     for (const bool upwards : {true, false}) {
         const char* mixed = upwards ? "p\nB\rX\n\nY" : "a\rB\n\nC\nD";
         const char* moved = upwards ? "p\nX\nB\r\n\nY" : "a\r\r\nB\nC\nD";
