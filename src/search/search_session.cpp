@@ -3,6 +3,7 @@
 #include "search/find_text.h"
 #include "editor/editor_control.h"
 #include "editor/native_byte_runs.h"
+#include "editor/search_boundaries.h"
 #include "editor/selection_scope.h"
 #include "editor/target_edit.h"
 #include "editor/ascii_character.h"
@@ -241,17 +242,22 @@ FindStatus UnmatchedSearchStatus(EditorControl& editor) {
     return status == Scintilla::Status::Ok ? FindStatus::NotFound : FindStatus::Failed;
 }
 
-bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from, intptr_t to) {
+bool SearchTarget(EditorControl& editor, std::string_view pattern, intptr_t from, intptr_t to,
+                  Scintilla::FindOption options) {
     using enum Scintilla::Message;
     const bool forward = from <= to;
+    const auto flags = static_cast<unsigned>(std::to_underlying(options));
+    const SearchBoundaries boundaries(editor, flags);
+    const auto candidates = boundaries.CandidateFlags(flags);
     for (;;) {
         editor.Send(SetTargetStart, from);
         editor.Send(SetTargetEnd, to);
+        if (candidates != flags) editor.Send(SetSearchFlags, candidates);
         const auto start = editor.Send(SearchInTarget, pattern.size(), reinterpret_cast<intptr_t>(pattern.data()));
+        if (candidates != flags) editor.Send(SetSearchFlags, flags);
         if (start < 0) return false;
-        if (!editor.UsesNativeWordBoundaries()) return true;
         const auto end = editor.Send(GetTargetEnd);
-        if (!editor.IsNativeTrailByte(start) && !editor.IsNativeTrailByte(end)) return true;
+        if (boundaries.Accepts(start, end)) return true;
         // A trail byte can look like literal text. Skip the partial match
         // without consuming a possible overlapping match on either side.
         const auto next = forward ? editor.Send(PositionAfter, start) : editor.Send(PositionBefore, end);
@@ -504,7 +510,7 @@ FindResult SearchSession::FindTarget(intptr_t start, SearchDirection direction, 
         using enum Scintilla::Message;
         editor_.Send(SetSearchFlags, static_cast<uintptr_t>(std::to_underlying(flags)));
         editor_.Send(SetStatus, static_cast<uintptr_t>(std::to_underlying(Scintilla::Status::Ok)));
-        if (SearchTarget(editor_, query, from, to)) return FindStatus::Found;
+        if (SearchTarget(editor_, query, from, to, flags)) return FindStatus::Found;
         return UnmatchedSearchStatus(editor_);
     };
     bool wrapped = false;
@@ -647,7 +653,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             if (suppressLineStart)
                 editor_.Send(SetSearchFlags, std::to_underlying(flags | Scintilla::FindOption::RegexNotBol));
             const auto& pattern = joinedLineStart ? *joinedQuery : *query;
-            const bool found = SearchTarget(editor_, pattern, cursor.position, cursor.limit);
+            const bool found = SearchTarget(editor_, pattern, cursor.position, cursor.limit, flags);
             if (suppressLineStart) editor_.Send(SetSearchFlags, std::to_underlying(flags));
             if (!found) {
                 const auto status = UnmatchedSearchStatus(editor_);

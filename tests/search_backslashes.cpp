@@ -142,6 +142,33 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
     search.Configure({"@@", "X", {}, false});
     Require(search.ReplaceAll().count == 1 && Text(editor) == "\x81@X",
             "skipping a partial match preserves the next overlapping candidate");
+
+    const std::string words = "\x81Z\x81z \x81z \x81z\x81Z";
+    const NativeByteRanges marks{{0, 4}, {5, 7}, {8, 12}};
+    EditorCoreObservation::SetNativeText(editor, words, marks);
+    editor.Send(EmptyUndoBuffer);
+    for (const bool whole : {true, false}) {
+        search.Configure({R"(\x81z)",
+                          "X",
+                          {.matchCase = true, .wholeWord = whole, .transformBackslashes = true, .wordStart = !whole},
+                          false});
+        editor.Send(SetSel, 0, 0);
+        const auto first = search.Find(SearchDirection::Forward);
+        Require(first.status == FindStatus::Found && first.start == 5 && first.end == 7,
+                "word searches skip the suffix of a GBK word");
+        editor.Send(SetSel, words.size(), words.size());
+        const auto last = search.Find(SearchDirection::Backward);
+        Require(last.status == FindStatus::Found && last.start == (whole ? 5 : 8),
+                "only Word Start accepts a GBK prefix");
+        const size_t count = whole ? 1 : 2;
+        Require(search.FindAll().count == count, "Find All uses the same native word boundaries");
+        Require(search.ReplaceAll().count == count &&
+                    Text(editor) == (whole ? "\x81Z\x81z X \x81z\x81Z" : "\x81Z\x81z X X\x81Z"),
+                "replacement checks native word edges before editing");
+        editor.Send(Undo);
+        Require(Text(editor) == words && *editor.RawNativeBytes() == marks && !editor.Send(CanUndo),
+                "Undo restores the native words as one action");
+    }
 }
 
 void CheckNativeCaptureSave(EditorControl& editor, SearchSession& search) {
@@ -568,6 +595,7 @@ public:
                 dialog->Present(false, SelectOption_CopySelectionAsFindText);
                 Require(transform->GetValue(), "a newly seeded newline enables the draft transform");
                 NativeSearch::Click(dialog, wxID_CANCEL);
+                Require(!dialog->IsShown(), "cancel closes the seeded newline draft");
                 editor->Send(Message::SetSel, 0, 2);
                 nativeSearch.ReplaceNext();
                 Require(Text(*editor) == "\\t$1\n",

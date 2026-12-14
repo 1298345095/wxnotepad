@@ -2,7 +2,7 @@
 
 The Match case and Whole word controls start off, retain independent values in the
 current application session, and apply on the next command. Find and Replace share
-the retained dialog query and `SearchOptions`; `EditorFrame::SearchFlags()` maps the
+the retained dialog query and `SearchOptions`. `SearchSession::SearchFlags()` maps the
 options to the pinned original core's `MatchCase` and `WholeWord` flags.
 
 The adapter initializes the original `CharClassify` Unicode tables before creating
@@ -13,6 +13,12 @@ boundaries, while adjacent Chinese characters are in the same class. These are
 character-class boundaries, not linguistic word segmentation. Case-insensitive
 search keeps the original `CaseFolderUnicode`, including folding `Straße` to
 `STRASSE` with the actual matched UTF-8 byte length.
+
+In documents with retained double-byte spans, literal searches first match
+candidate bytes and then use the editor's native character classes to check
+word edges. Whole Word requires both edges. Word Start also permits prefixes.
+Find, Find All, automatic occurrence marking and replacement use the same
+checks, including when a GBK trail byte resembles an ASCII letter.
 
 `tests/search_options_smoke.cpp` drives native checkbox notifications, native menu
 and dialog commands, dialog F3, Enter, and the application's F3 event. The following
