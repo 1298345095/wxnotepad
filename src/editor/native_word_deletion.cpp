@@ -197,12 +197,26 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
 
 bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordShortcut) {
     using enum Scintilla::Message;
-    const bool toLineEdge = message == DelLineLeft || message == DelLineRight;
-    if (!additionalSelectionTyping || sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly())
+    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return false;
+    if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
+        const auto caret = sel.RangeMain().caret;
+        if (!sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
+        // A single Delete can join the following line, but never beyond EOF.
+        return message == DelLineRight ||
+               ((message == Clear || message == DelWordRight || message == DelWordRightEnd) &&
+                caret.Position() == pdoc->LengthNoExcept());
+    }
+    const auto hasVirtualCaret = [&] {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            if (sel.Range(i).caret.VirtualSpace()) return true;
         return false;
+    };
+    if (message == Clear && (!sel.Empty() || !hasVirtualCaret())) return false;
     // For line deletion, disjoint rows retain the core's original selection
-    // and Undo behavior. Only carets on the same row can overlap here.
-    if (toLineEdge && DistinctCaretLines().size() == sel.Count()) return false;
+    // and Undo behavior unless realizing a virtual caret would add padding.
+    if ((message == DelLineLeft || message == DelLineRight) && DistinctCaretLines().size() == sel.Count() &&
+        (message == DelLineLeft || !hasVirtualCaret()))
+        return false;
     RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
     return true;
 }
@@ -223,7 +237,10 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
             if (!range.caret.VirtualSpace() && range.Empty()) continue;
-            if (wordShortcut && pdoc->IsLineStartPosition(range.caret.Position()))
+            if (range.caret.VirtualSpace() &&
+                (message == Clear || message == DelLineRight || range.caret.Position() == pdoc->LengthNoExcept()))
+                range = core::SelectionRange(range.caret);
+            else if (wordShortcut && pdoc->IsLineStartPosition(range.caret.Position()))
                 range.ClearVirtualSpace();
             else
                 range = core::SelectionRange(RealizeVirtualSpace(range.caret));
@@ -236,6 +253,7 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     const bool native = core::IsDBCSCodePage(page) && !raw->empty();
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto caret = sel.Range(i).caret;
+        if (!left && caret.VirtualSpace()) continue;
         if (left) {
             if (wordShortcut && caret.VirtualSpace() && pdoc->IsLineStartPosition(caret.Position())) {
                 caret.SetVirtualSpace(caret.VirtualSpace() - 1);
@@ -249,7 +267,11 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
         const auto line = pdoc->SciLineFromPosition(pos);
         const auto start = pdoc->LineStart(line);
         auto boundary = pos;
-        if (toLineEdge) {
+        if (message == Clear) {
+            // Multiple Delete never removes a line ending.
+            if (pdoc->IsPositionInLineEnd(pos)) continue;
+            boundary = window_.Send(PositionAfter, pos);
+        } else if (toLineEdge) {
             boundary = left ? start : pdoc->LineEnd(line);
         } else if (wordShortcut && left && pos == start) {
             if (line) boundary = pdoc->LineEnd(line - 1);
