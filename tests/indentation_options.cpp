@@ -42,6 +42,41 @@ void History(EditorControl* editor, const std::string& edited, std::string_view 
     editor->Send(Redo);
     Require(NativeSearch::Text(editor) == edited, "one Redo must restore the indent edit");
 }
+void NativeTabStops(EditorFrame* frame, const std::filesystem::path& path) {
+    using enum Scintilla::Message;
+    TestFiles::WriteBytes(path, "seed");
+    const EncodingChoice gbk(FileEncoding::Gbk, false, true);
+    Require(frame->OpenRestartDocument(TestFiles::Filename(path), gbk, {}, false, 0, 0).status == OpenStatus::Opened,
+            "open a GBK document for tab stops");
+    auto* editor = frame->Editor();
+    editor->SetIndentationWidths(4, 2);
+    editor->Send(SetUseTabs, 0);
+    editor->Send(SetTabIndents, 1);
+    const auto reset = [&](std::string_view text, NativeByteRanges bytes, intptr_t anchor, intptr_t caret) {
+        editor->Send(TargetWholeDocument);
+        editor->ReplaceTargetWithNativeBytes(text, std::move(bytes));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        editor->Send(SetSel, anchor, caret);
+    };
+    reset("\x81Z!", {{0, 2}}, 2, 2);
+    editor->Send(Tab);
+    NativeSearch::Selection(editor, 5, 5, "Tab after a GBK pair advances three spaces to column four");
+    History(editor, "\x81Z   !", "\x81Z!");
+    reset("\x81Zxy\nx\x81Z!", {{0, 2}, {6, 8}}, 4, 2);
+    editor->Send(AddSelection, 8, 8);
+    editor->Send(Tab);
+    History(editor, "\x81Z   \nx\x81Z  !", "\x81Zxy\nx\x81Z!");
+    Require(*editor->RawNativeBytes() == NativeByteRanges{{0, 2}, {7, 9}},
+            "Tab preserves both native ranges across a reversed selection and another caret");
+    reset("\x81Z\x81!Z", {{0, 3}, {4, 5}}, 3, 4);
+    editor->Send(Tab);
+    History(editor, "\x81Z\x81  Z", "\x81Z\x81!Z");
+    editor->Send(SetUseTabs, 1);
+    reset("\x81Z!", {{0, 2}}, 2, 2);
+    editor->Send(Tab);
+    History(editor, "\x81Z\t!", "\x81Z!");
+}
 class IndentationApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -238,6 +273,7 @@ public:
                         "Save As applies the new filename scheme");
                 Check(editor, 9, 5, false);
                 std::puts("PASS: Tab, Shift+Tab, Backspace, block indent, independent widths, selection and Undo/Redo");
+                NativeTabStops(frame, directory / "native.txt");
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
                 result_ = 1;

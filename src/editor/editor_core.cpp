@@ -1125,7 +1125,7 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 }
 
 int EditorControl::Core::KeyCommand(Message message) {
-    wxON_BLOCK_EXIT_SET(lineBreakInsertion_, lineBreakInsertion_);
+    wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
     if (message == Message::NewLine) {
         std::optional<CommandUndoGroup> columnEnter;
         if (sel.IsRectangular()) {
@@ -1145,21 +1145,24 @@ int EditorControl::Core::KeyCommand(Message message) {
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
         StyleBeforeInput('\n');
-        lineBreakInsertion_ = LineBreakInsertion::NewLine;
+        keyInsertion_ = KeyInsertion::NewLine;
         const auto result = ScintillaBase::KeyCommand(message);
         RememberCurrentSelectionForRedoOntoStack();
         return result;
     }
     if (message == Message::LineDuplicate || (message == Message::SelectionDuplicate && sel.Empty()))
-        lineBreakInsertion_ = LineBreakInsertion::DuplicateLine;
+        keyInsertion_ = KeyInsertion::DuplicateLine;
+    else if (message == Message::Tab && !pdoc->useTabs && !ac.Active() && window_.nativeBufferCodePage_ &&
+             *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 && !RawNativeBytes()->empty())
+        keyInsertion_ = KeyInsertion::TabSpaces;
     else
-        lineBreakInsertion_ = LineBreakInsertion::None;
+        keyInsertion_ = KeyInsertion::None;
     const bool deleting = DeletionMayJoinCharacters(message);
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
-    const bool duplicateColumn = duplicate && lineBreakInsertion_ == LineBreakInsertion::DuplicateLine &&
-                                 sel.selType == core::Selection::SelTypes::thin;
+    const bool duplicateColumn =
+        duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.selType == core::Selection::SelTypes::thin;
     const auto before = duplicateColumn ? pdoc->LengthNoExcept() : 0;
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
@@ -1858,15 +1861,28 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
     const auto flags = std::to_underlying(modification.modificationType);
     const auto has = [flags](Scintilla::ModificationFlags mask) { return (flags & std::to_underlying(mask)) != 0; };
     if (document == pdoc) {
+        if (keyInsertion_ == KeyInsertion::TabSpaces && has(InsertCheck)) {
+            // Editor::Indent has already removed this caret's selection. Leave
+            // leading indentation alone and measure the live prefix for inline Tab.
+            const auto pos = modification.position;
+            const auto line = pdoc->SciLineFromPosition(pos);
+            if (NativeByteRuns::Intersects(*RawNativeBytes(), pdoc->LineStart(line), pos)) {
+                // A temporary pair spanning the gap will split again on insertion.
+                const auto column = NativeColumn(Message::GetColumn, pos, line) + IsNativeTrailByte(pos);
+                const auto count = pdoc->tabInChars - column % pdoc->tabInChars;
+                if (count != modification.length) pdoc->ChangeInsertion(std::string(count, ' ').data(), count);
+            }
+        }
         // Keep Enter and Duplicate Line from consuming an adjacent line break.
         // Duplicate inserts the copied content after the new separator, so
         // only an empty duplicate leaves it touching the following LF.
-        if (lineBreakInsertion_ != LineBreakInsertion::None && has(InsertCheck) && modification.length == 1) {
+        if ((keyInsertion_ == KeyInsertion::NewLine || keyInsertion_ == KeyInsertion::DuplicateLine) &&
+            has(InsertCheck) && modification.length == 1) {
             const auto pos = modification.position;
             const auto ch = modification.text[0];
             if ((ch == '\n' && pos > 0 && pdoc->CharAt(pos - 1) == '\r') ||
                 (ch == '\r' && pdoc->CharAt(pos) == '\n' &&
-                 (lineBreakInsertion_ == LineBreakInsertion::NewLine || pdoc->IsLineStartPosition(pos))))
+                 (keyInsertion_ == KeyInsertion::NewLine || pdoc->IsLineStartPosition(pos))))
                 pdoc->ChangeInsertion("\r\n", 2);
         }
         if (has(BeforeInsert | BeforeDelete))
