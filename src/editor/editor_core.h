@@ -168,12 +168,10 @@ private:
         std::vector<Scintilla::Internal::SelectionRange> ranges;
         size_t main = 0;
         bool removeDuplicates = false;
-        bool alignedDeletionCarets = false;
     };
     bool CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const;
     void ApplyStreamRanges(const AdjustedRanges& adjusted);
     void RunStreamEdit(StreamEdit mode, const auto& edit);
-    bool PrepareStreamEdit(StreamEdit edit = StreamEdit::Selection);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
