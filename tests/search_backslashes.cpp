@@ -355,6 +355,31 @@ void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, Do
         Require(Text(editor) == mixed && *editor.RawNativeBytes() == mixedMarks && !editor.Send(CanUndo),
                 "Undo restores both mixed matches");
     }
+    for (const bool matchCase : {false, true}) {
+        const std::string sequence = "\xe4\xb8\xadZ\x81@\xe4\xb8\xadZ";
+        const NativeByteRanges marks{{0, 10}};
+        EditorCoreObservation::SetNativeText(editor, sequence, marks);
+        editor.Send(EmptyUndoBuffer);
+        search.Configure({R"(\xADZ\x81@\xE4\xB8)", "X", {.matchCase = matchCase, .transformBackslashes = true}, false});
+        Require(search.FindAll().count == 1, "find three native pairs crossing apparent UTF-8 at both ends");
+        editor.Send(GotoPos, sequence.size());
+        const auto previous = search.Find(SearchDirection::Backward);
+        Require(previous.status == FindStatus::Found && previous.start == 2 && previous.end == 8,
+                "find the complete native sequence backwards");
+        Require(search.ReplaceAll().count == 1 && Text(editor) == "\xe4\xb8X\xadZ",
+                "keep the surrounding GBK characters during multi-pair replacement");
+        editor.Send(Undo);
+        Require(Text(editor) == sequence && *editor.RawNativeBytes() == marks && !editor.Send(CanUndo),
+                "Undo restores the continuous native sequence");
+        for (const auto* suffix : {"中", "🐉"}) {
+            EditorCoreObservation::SetNativeText(editor, std::string("\xadZ\x81@") + suffix, {{0, 4}});
+            search.Configure({wxString::FromUTF8(std::string(R"(\xADZ\x81@)") + suffix),
+                              "X",
+                              {.matchCase = matchCase, .transformBackslashes = true},
+                              false});
+            Require(search.FindAll().count == 1, "a Unicode suffix remains whole after multiple native pairs");
+        }
+    }
     for (const bool adjacent : {true, false}) {
         const std::string twoEnds = adjacent ? "\xe4\xb8\xadZ\xe4\xb8\xadZ" : "\xe4\xb8\xadZK\xe4\xb8\xadZ";
         const NativeByteRanges marks = adjacent ? NativeByteRanges{{0, 8}} : NativeByteRanges{{0, 4}, {7, 11}};

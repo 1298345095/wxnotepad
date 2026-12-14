@@ -25,7 +25,7 @@ public:
             const auto last = middle_.size() - 2;
             const auto pair = middle_.substr(last);
             // A Unicode scalar can end in bytes that also form a DBCS pair.
-            if (editor.IsNativePair(pair) && !UTF8IsValid(pair) && UTF8IsValid(middle_.substr(0, last))) {
+            if (editor.IsNativePair(pair) && !UTF8IsValid(pair) && StartsAtBoundary(middle_, last)) {
                 trailing_ = pair;
                 middle_.remove_suffix(2);
             }
@@ -91,6 +91,23 @@ public:
     }
 
 private:
+    // A prefix may mix Unicode with several retained byte pairs. Consume
+    // complete characters so the final pair cannot steal a Unicode suffix.
+    bool StartsAtBoundary(std::string_view text, size_t offset) const {
+        using namespace Scintilla::Internal;
+        size_t pos = 0;
+        while (pos < offset) {
+            const auto width = UTF8Classify(text.substr(pos));
+            if (width & UTF8MaskInvalid) {
+                if (!editor_.IsNativePair(text.substr(pos, 2))) return false;
+                pos += 2;
+            } else {
+                pos += width;
+            }
+        }
+        return pos == offset;
+    }
+
     // Ask the same literal matcher for the text immediately beside the
     // pair. Each folded byte can account for at most one UTF-8 scalar.
     bool MatchAdjacent(std::string_view text, intptr_t& edge, intptr_t limit, bool before) const {
