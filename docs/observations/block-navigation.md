@@ -10,7 +10,10 @@ sibling block, and selection of lines in the current block. Their shortcuts
 are Alt+[, Alt+], Alt+Comma, Alt+Period, Ctrl+Alt+Comma, Ctrl+Alt+Period,
 and Alt+Shift+] respectively. Extra modifiers retain the original routing;
 Ctrl+Shift+Comma/Period activate the selection's start/end without changing
-the selected text.
+the selected text. The wx adapter swaps the endpoints of the main selection
+in place, preserving virtual columns, secondary ranges and line mode. It
+reveals the active endpoint and leaves rectangles and thin columns alone.
+Both menu items are disabled when the selection is empty.
 
 Commands traverse the active lexer's fold tree. Navigation retains the
 visual column and unfolds and reveals the destination. Block selection uses

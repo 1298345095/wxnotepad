@@ -226,6 +226,49 @@ void KeyboardCases(EditorFrame* frame, const int* commands) {
             "Ctrl+Shift+Period changes the caret endpoint while retaining selected text");
     std::puts("PASS: owned native OEM/punctuation shortcuts, exact added modifiers and selection-boundary routing");
 }
+void SelectionBoundaryCases(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto start = frame->GetMenuBar()->FindMenuItem("Search", "Goto Selection Start");
+    const auto end = frame->GetMenuBar()->FindMenuItem("Search", "Goto Selection End");
+    Require(start != wxNOT_FOUND && end != wxNOT_FOUND, "selection boundary commands are available");
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("abc\nxyz\nlast"));
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSavePoint);
+    editor->Send(SetSel, 0, 2);
+    editor->Send(AddSelection, 7, 4);
+    editor->Send(SetSelectionNCaretVirtualSpace, 1, 3);
+    editor->Send(HideLines, 1, 2);
+    NativeSearch::Command(frame, start);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                editor->Send(GetSelectionNAnchor, 0) == 0 && editor->Send(GetSelectionNCaret, 0) == 2 &&
+                editor->Send(GetAnchor) == 7 && editor->Send(GetCurrentPos) == 4 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 1) == 3,
+            "Goto Selection Start preserves secondary ranges and the primary virtual endpoint");
+    Require(editor->Send(GetLineVisible, 1) && !editor->Send(GetLineVisible, 2),
+            "the activated selection boundary is visible");
+    NativeSearch::Command(frame, end);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetAnchor) == 4 && editor->Send(GetCurrentPos) == 7 &&
+                editor->Send(GetSelectionNCaretVirtualSpace, 1) == 3,
+            "Goto Selection End restores the primary caret and virtual column");
+    editor->Send(SetSel, 3, 3);
+    editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+    editor->Send(SetSelectionNCaretVirtualSpace, 0, 5);
+    NativeSearch::Command(frame, start);
+    Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 5,
+            "selection boundary navigation distinguishes two virtual columns at the same byte");
+    NativeSearch::Command(frame, end);
+    Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 5 &&
+                editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 2,
+            "virtual boundary navigation works in both directions");
+    editor->Send(ShowLines, 1, 2);
+    editor->Send(SetSel, 0, 0);
+    frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
+    Require(!frame->GetMenuBar()->IsEnabled(start) && !frame->GetMenuBar()->IsEnabled(end),
+            "empty selections disable both navigation commands");
+    Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "boundary navigation never edits text");
+}
 void FilePolicyCases(EditorFrame* frame, const int* commands) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -304,6 +347,7 @@ public:
                 ReferenceCases(frame, commands.data());
                 PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
+                SelectionBoundaryCases(frame);
                 FilePolicyCases(frame, commands.data());
                 result_ = 0;
             } catch (const std::exception& error) {
