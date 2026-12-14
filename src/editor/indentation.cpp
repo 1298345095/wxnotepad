@@ -1,5 +1,6 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
+#include "editor/character_boundary.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -103,7 +104,7 @@ int EditorControl::Core::IndentCaretLines(Message message) {
                 if (sel.Range(i).caret.Position() == mainEnd) sel.SetMain(i);
         }
     }
-    const auto result = ScintillaBase::KeyCommand(message);
+    const auto result = ApplyIndent(message);
     if (revision == window_.DocumentRevision() || rectangle) {
         InvalidateWholeSelection();
         if (revision == window_.DocumentRevision()) {
@@ -118,6 +119,37 @@ int EditorControl::Core::IndentCaretLines(Message message) {
         EnsureCaretVisible();
     }
     return result;
+}
+
+int EditorControl::Core::ApplyIndent(Message message) {
+    if (message == Message::LineIndent) return ScintillaBase::KeyCommand(message);
+    const Scintilla::Internal::UndoGroup group(pdoc);
+    // Removing the last indentation between a lone CR and an LF would
+    // collapse two logical lines. Complete the CR before dedenting the row.
+    bool widened = false;
+    for (size_t i = 0; !pdoc->IsReadOnly() && i < sel.Count(); ++i) {
+        const auto range = sel.Range(i);
+        const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+        auto last = pdoc->SciLineFromPosition(range.End().Position());
+        if (first == last && message == Message::BackTab) {
+            if (!pdoc->tabIndents) continue;
+        } else if (range.End().Position() == pdoc->LineStart(last)) {
+            --last;
+        }
+        for (auto line = last; line >= first; --line) {
+            const auto start = pdoc->LineStart(line);
+            if (!start || pdoc->CharAt(start - 1) != '\r') continue;
+            const auto end = pdoc->LineEnd(line);
+            if (start == end || pdoc->CharAt(end) != '\n' || pdoc->GetLineIndentPosition(line) != end ||
+                pdoc->GetLineIndentation(line) > pdoc->IndentSize())
+                continue;
+            if (!pdoc->InsertString(start, "\n")) return 0;
+            widened = true;
+        }
+    }
+    if (widened) FixSelectionBoundaries(window_);
+    if (message == Message::BackTab && NativeBackTab()) return 0;
+    return ScintillaBase::KeyCommand(message);
 }
 
 // Adapted from Notepad4 EditAutoC.cpp::EditAutoIndent, pinned 89b8b36.

@@ -152,6 +152,7 @@ private:
     void StyleBeforeInput(int ch);
     int KeyCommand(Scintilla::Message message) override;
     int IndentCaretLines(Scintilla::Message message);
+    int ApplyIndent(Scintilla::Message message);
 
     EditorControl& window_;
     NativeByteHistory nativeBytes_;
