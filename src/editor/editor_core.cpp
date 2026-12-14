@@ -644,6 +644,36 @@ EditorControl::Core::~Core() {
     Finalise();
 }
 
+bool EditorControl::Core::ConvertEditableLineEndings(Scintilla::EndOfLine mode) {
+    using enum Scintilla::EndOfLine;
+    BeginBatchUpdate();
+    wxON_BLOCK_EXIT0([this] { EndBatchUpdate(); });
+    // Visit the neighbour that could form a CRLF first. A locked CR before
+    // a new LF (or a locked LF after a new CR) would swallow an empty row.
+    const auto separators = pdoc->LinesTotal() - 1;
+    for (Sci::Line index = 0; index < separators; ++index) {
+        const auto line = mode == Cr ? separators - index - 1 : index;
+        const auto start = pdoc->LineEnd(line);
+        const auto end = pdoc->LineStart(line + 1);
+        const auto ch = pdoc->CharAt(start);
+        if ((ch != '\r' && ch != '\n') || RangeContainsProtected(start, end)) continue;
+        if ((mode == Lf && start && pdoc->CharAt(start - 1) == '\r') || (mode == Cr && pdoc->CharAt(end) == '\n'))
+            continue;
+
+        // Use the same single-byte edits as Document::ConvertLineEnds so
+        // selections and line markers follow the surviving separator.
+        if (end - start == 2) {
+            if (mode != CrLf && !pdoc->DeleteChars(mode == Cr ? start + 1 : start, 1)) return false;
+        } else if (mode == CrLf) {
+            if (!pdoc->InsertString(ch == '\r' ? end : start, ch == '\r' ? "\n" : "\r")) return false;
+        } else if (ch != (mode == Cr ? '\r' : '\n')) {
+            if (!pdoc->InsertString(start, mode == Cr ? "\r" : "\n") || !pdoc->DeleteChars(start + 1, 1)) return false;
+        }
+    }
+    SetSelection(sel.MainCaret(), sel.MainAnchor());
+    return true;
+}
+
 void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
     // Inserting at the start of a selection moves that endpoint past the
     // insertion. A selected newline must still start at the same line end.
@@ -676,7 +706,12 @@ void EditorControl::Core::ConvertLineEndings(uintptr_t mode) {
         }
     }
     const core::UndoGroup group(pdoc);
-    ScintillaBase::WndProc(Message::ConvertEOLs, mode, 0);
+    if (vs.ProtectionActive()) {
+        if (!ConvertEditableLineEndings(static_cast<Scintilla::EndOfLine>(mode)))
+            errorStatus = Scintilla::Status::Failure;
+    } else {
+        ScintillaBase::WndProc(Message::ConvertEOLs, mode, 0);
+    }
     if (errorStatus != Scintilla::Status::Ok) return;
     bool changed = false;
     for (const auto& end : endpoints) {
