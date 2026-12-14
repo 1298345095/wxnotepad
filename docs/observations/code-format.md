@@ -71,6 +71,8 @@ After a hexadecimal escape, the first space terminates the escape.
 In `.\31  .child`, the second space selects a descendant and must remain.
 The terminator can also be a tab, form feed or line break. CRLF counts
 as a single terminator even when the selection starts between CR and LF.
+In SCSS and Less, both commands keep a slash between values separate
+from a following `//` comment, including at either selection boundary.
 
 Pretty keeps CSS range comparisons and attribute matches intact, including
 when a selection ends between the two characters of `>=` or `~=`. The JavaScript

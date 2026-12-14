@@ -187,6 +187,36 @@ void PrettyAfterLineComment(EditorFrame* frame) {
     }
     Require(correct, "Pretty retains the newline before punctuation after a line comment");
 }
+void CssSlashBeforeLineComment(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    bool correct = true;
+    for (const auto language : {SyntaxLanguage::Scss, SyntaxLanguage::Less}) {
+        Choose(frame, language);
+        const std::string input = "a { font: 16px /   // note\n1.5 sans-serif; }";
+        const auto gap = input.find("   ");
+        const auto comment = input.find("//");
+        for (const auto start : {size_t{0}, gap}) {
+            for (const auto end : {comment, comment + 4, input.size()}) {
+                for (const bool pretty : {false, true}) {
+                    TestEditor::ResetStream(editor, input.c_str(), end, start, Scintilla::EndOfLine::Lf);
+                    NativeSearch::Command(frame, Command(frame, pretty));
+                    const auto actual = TestEditor::Text(frame);
+                    const bool keepComment = pretty || end < input.size();
+                    const bool separated = keepComment ? actual.contains("/ // note") || actual.contains("/   // note")
+                                                       : actual.contains("/1.5");
+                    if (!separated || !actual.contains("1.5 sans-serif")) {
+                        std::println(stderr, "CSS {} {}..{} merged a slash with a comment in <{}>",
+                                     pretty ? "Pretty" : "Compress", start, end, actual);
+                        correct = false;
+                    }
+                    if (actual != input) editor->Send(Undo);
+                    Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "Undo restores the CSS slash");
+                }
+            }
+        }
+    }
+    Require(correct, "a slash separating CSS values stays outside a line comment");
+}
 void Availability(EditorFrame* frame) {
     auto* bar = frame->GetMenuBar();
     const int parent = bar->FindMenuItem("Tools", "Web Tools");
@@ -559,6 +589,7 @@ public:
                 TemplateContinuations(frame);
                 PartialComments(frame);
                 PrettyAfterLineComment(frame);
+                CssSlashBeforeLineComment(frame);
                 CssEscapedCharacters(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
