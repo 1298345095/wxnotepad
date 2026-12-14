@@ -118,6 +118,26 @@ void EditorControl::Core::ReverseSelectedLines() {
         SetSelection(end, start);
 }
 
+void EditorControl::Core::DuplicateSelectedLines() {
+    // Line mode excludes the final separator. Insert it before the copy,
+    // keeping the original endpoints and any following row in place.
+    const auto& range = sel.RangeMain();
+    const auto start = range.Start().Position();
+    const auto end = range.End().Position();
+    const auto next = LineSelectionRange(range.caret, range.anchor, true).End().Position();
+    auto separator = next == end ? std::string(pdoc->EOLString()) : RangeText(end, next);
+    auto copy = CopyDocumentRange(start, end);
+    if ((separator == "\n" && end > 0 && pdoc->CharAt(end - 1) == '\r') ||
+        (separator == "\r" && copy.bytes.starts_with('\n')))
+        separator = "\r\n";
+    copy.bytes.insert(0, separator);
+    for (auto& span : copy.raw) {
+        span.start += static_cast<intptr_t>(separator.size());
+        span.end += static_cast<intptr_t>(separator.size());
+    }
+    InsertDocumentCopy(end, std::move(copy));
+}
+
 bool EditorControl::Core::MoveStreamBlock(bool upwards) {
     const auto first = pdoc->SciLineFromPosition(SelectionStart().Position());
     const auto end = SelectionEnd().Position();

@@ -134,6 +134,7 @@ void CheckCopiedBytes(EditorFrame* frame) {
         const char* menu;
         intptr_t anchor, caret;
         std::string after;
+        bool wholeLines = false;
     };
     const Fixture fixtures[] = {
         {"Duplicate", 2, 4, "A\n" + raw + lineOnDisk + "\nB\nC"},
@@ -142,9 +143,11 @@ void CheckCopiedBytes(EditorFrame* frame) {
         {"Move Up", 9, 2, lineOnDisk + "\nB\nA\nC"},
         {"Move Down", 2, 9, "A\nC\n" + lineOnDisk + "\nB"},
         {nullptr, 0, 10, "C\nB\n" + lineOnDisk + "\nA"},
+        {"Duplicate", 7, 2, "A\n" + lineOnDisk + "\nB\n" + lineOnDisk + "\nB\nC", true},
     };
     for (const auto& fixture : fixtures) {
         editor->Send(SetSel, fixture.anchor, fixture.caret);
+        if (fixture.wholeLines) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
         if (fixture.menu)
             NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Edit", fixture.menu));
         else

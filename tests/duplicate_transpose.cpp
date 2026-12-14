@@ -223,6 +223,41 @@ void ThinDuplication(EditorFrame* frame) {
         }
     }
 }
+void WholeLineDuplication(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    auto* editor = frame->Editor();
+    struct Fixture {
+        const char* before;
+        intptr_t last;
+        Scintilla::EndOfLine mode;
+        const char* after;
+    };
+    for (const auto& [before, last, mode, after] :
+         {Fixture{"p\nAB\nq", 1, CrLf, "p\nAB\nAB\nq"}, Fixture{"p\nAB\r\nC\nq", 2, Cr, "p\nAB\r\nC\nAB\r\nC\nq"},
+          Fixture{"p\nAB\n\nq", 2, Lf, "p\nAB\n\nAB\n\nq"}, Fixture{"p\nAB\nC", 2, CrLf, "p\nAB\nC\r\nAB\nC"},
+          Fixture{"p\nAB\r", 2, Lf, "p\nAB\r\r\nAB\r"}, Fixture{"p\n\nAB\rq", 2, Cr, "p\n\nAB\r\n\nAB\rq"}}) {
+        for (const bool reverse : {false, true}) {
+            TestEditor::ResetStream(editor, before, 0, 0, mode);
+            const auto bottom = editor->Send(PositionFromLine, last);
+            editor->Send(SetSel, reverse ? bottom : 2, reverse ? 2 : bottom);
+            editor->Send(SetSelectionMode, lines);
+            const auto anchor = editor->Send(GetAnchor);
+            const auto caret = editor->Send(GetCurrentPos);
+            Menu(frame, "Duplicate");
+            Require(TestEditor::Text(editor) == after, "Duplicate keeps whole rows separate from their copies");
+            const auto check = [&] {
+                Require(editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == anchor &&
+                            editor->Send(GetCurrentPos) == caret,
+                        "whole-line duplication retains the original rows and direction");
+            };
+            check();
+            History(editor, before, after);
+            check();
+        }
+    }
+}
 void MultipleSelectionDuplication(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -334,6 +369,7 @@ void VirtualSpaceDuplication(EditorFrame* frame) {
 void ShapedSelections(EditorFrame* frame) {
     RectangleDuplication(frame);
     ThinDuplication(frame);
+    WholeLineDuplication(frame);
     MultipleSelectionDuplication(frame);
     VirtualSpaceDuplication(frame);
     std::puts("PASS: rectangle/multiple/virtual selections, exact endpoints and grouped history");
