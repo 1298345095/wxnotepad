@@ -466,6 +466,15 @@ void MixedWordSelections(EditorFrame* frame, const std::array<int, 4>& commands)
         }
     }
 }
+void OvertypeX(EditorControl* editor) {
+    using enum Scintilla::Message;
+    editor->Send(SetOvertype, 1);
+    wxKeyEvent event(wxEVT_CHAR);
+    event.m_keyCode = event.m_uniChar = 'x';
+    event.SetEventObject(editor);
+    editor->GetEventHandler()->ProcessEvent(event);
+    editor->Send(SetOvertype, 0);
+}
 void ProtectedCharacterDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -488,6 +497,21 @@ void ProtectedCharacterDeletion(EditorControl* editor) {
     }
     editor->Send(SetIndent, indent);
     editor->Send(SetBackSpaceUnIndents, policy);
+    for (const bool multiple : {false, true}) {
+        TestEditor::ResetStream(editor, "a中b!", 1, 1);
+        if (multiple) editor->Send(AddSelection, 4, 4);
+        editor->Send(StartStyling, 3);
+        editor->Send(SetStyling, 1, protectedStyle);
+        OvertypeX(editor);
+        Require(TestEditor::Text(editor) == (multiple ? "a中x!" : "a中b!") &&
+                    editor->Send(GetSelectionNCaret, 0) == 1 && bool(editor->Send(CanUndo)) == multiple,
+                "overtype skips a protected UTF-8 character without inserting beside it");
+        if (multiple) {
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "a中b!" && !editor->Send(CanUndo),
+                    "Undo restores the writable overtype without touching protected text");
+        }
+    }
     for (const std::string_view input : {"a\r\nb", "a中b"}) {
         const auto end = static_cast<intptr_t>(input.size() - 1);
         for (const bool back : {false, true}) {
@@ -842,12 +866,20 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
         editor->ReplaceTargetWithNativeBytes("\x81]!", {{0, 2}});
         editor->Send(SetSel, position, position);
         editor->Send(EmptyUndoBuffer);
-        editor->Send(SetOvertype, 1);
-        wxKeyEvent event(wxEVT_CHAR);
-        event.m_keyCode = event.m_uniChar = 'x';
-        event.SetEventObject(editor);
-        editor->GetEventHandler()->ProcessEvent(event);
-        editor->Send(SetOvertype, 0);
+        constexpr int protectedStyle = 60;
+        const auto lexer = editor->Send(GetLexer);
+        editor->Send(SetLexer, SCLEX_CONTAINER);
+        editor->Send(StyleSetChangeable, protectedStyle, 0);
+        editor->Send(TextHeight);
+        editor->Send(StartStyling, 1 - position);
+        editor->Send(SetStyling, 1, protectedStyle);
+        OvertypeX(editor);
+        Require(TestEditor::Text(editor) == "\x81]!" && *editor->RawNativeBytes() == NativeByteRanges{{0, 2}} &&
+                    !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == position,
+                "overtype skips a GBK pair if either byte is protected");
+        editor->Send(StyleSetChangeable, protectedStyle, 1);
+        editor->Send(SetLexer, lexer);
+        OvertypeX(editor);
         Require(TestEditor::Text(editor) == "x!" && editor->RawNativeBytes()->empty(),
                 "overtype replaces the complete GBK pair at its start");
         TestEditor::RequireSelection(editor, 1, 1, "overtype keeps the caret after the new character");
@@ -865,16 +897,10 @@ void NativeWordDeletion(EditorFrame* frame, const std::array<int, 4>& commands) 
             editor->Send(AddSelection, reverse ? 1 : 2, reverse ? 1 : 2);
             editor->Send(EmptyUndoBuffer);
             editor->Send(SetSavePoint);
-            if (overwrite) {
-                editor->Send(SetOvertype, 1);
-                wxKeyEvent event(wxEVT_CHAR);
-                event.m_keyCode = event.m_uniChar = 'x';
-                event.SetEventObject(editor);
-                editor->GetEventHandler()->ProcessEvent(event);
-                editor->Send(SetOvertype, 0);
-            } else {
+            if (overwrite)
+                OvertypeX(editor);
+            else
                 editor->Send(Clear);
-            }
             const auto check = [&] {
                 Require(TestEditor::Text(editor) == (overwrite ? "ax!?" : "a!?") && editor->RawNativeBytes()->empty() &&
                             editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (overwrite ? 2 : 1),
