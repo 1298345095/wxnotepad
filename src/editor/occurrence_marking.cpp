@@ -226,6 +226,9 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     if (same && !(flags & SelectMatches) && !restoreBookmarks) return;
     // Reapply selections or missing bookmarks without discarding manual ones.
     Reset(flags, std::move(text), same ? KeepMarks::All : KeepMarks::None);
+    // Only a scan that actually bookmarks a line can own the shared markers.
+    // Count-only anchors, empty results and invalid patterns place none.
+    if (!same) bookmarkForFindAll_ = false;
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() == 1 &&
         (text_[0] == '^' || text_[0] == '$')) {
         matchCount_ = static_cast<size_t>(editor_.Send(Message::GetLineCount) - (text_[0] == '^' ? 1 : 0));
@@ -235,7 +238,6 @@ void OccurrenceMarking::Start(bool changed, unsigned flags, std::string text) {
     if ((flags & static_cast<unsigned>(std::to_underlying(Scintilla::FindOption::RegExp))) && text_.size() > 1 &&
         text_.back() == '$' && text_[text_.size() - 2] != '\\')
         flags_ |= SearchForLineEnd;
-    bookmarkForFindAll_ = (flags & Bookmark) && (flags & FromFindAll);
     Continue();
 }
 
@@ -299,6 +301,7 @@ void OccurrenceMarking::Continue() {
     editor_.Send(Message::SetIndicatorCurrent, EditorIndicator::Occurrence);
     const auto mark = [this, &ranges, &index] {
         MarkRanges(editor_, ranges, index, flags_, firstSelection_, bookmarkLine_);
+        if (bookmarkLine_ >= 0 && (flags_ & FromFindAll)) bookmarkForFindAll_ = true;
         if (index && (flags_ & SelectMatches)) IgnoreCurrentSelectionUpdate();
         index = 0;
     };
