@@ -269,8 +269,9 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     editor.Send(SetTabWidth, 4);
     editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
     // C3 A9 represents two Windows-1252 letters and just one UTF-8 scalar.
-    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation) {
-        const NativeByteRanges raw{{rawStart, rawStart + 2}};
+    const auto check = [&](const char* input, intptr_t rawStart, const char* expected, auto operation,
+                           intptr_t width = 2) {
+        const NativeByteRanges raw{{rawStart, rawStart + width}};
         EditorCoreObservation::SetNativeText(editor, input, raw);
         editor.Send(EmptyUndoBuffer);
         editor.Send(SetSavePoint);
@@ -304,6 +305,19 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     const bool invalidTrail = check("\x81\xff\tX", 0, "\x81\xff  X", [&] { editor.TabsToSpaces(); });
     Require(isolated && isolatedTabs && punctuation && invalidTrail,
             "an isolated GBK lead cannot consume punctuation or another invalid byte");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a native GB18030 document");
+    editor.Send(SetTabWidth, 4);
+    editor.Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    const bool pair = check("\x81@\tX", 0, "\x81@   X", [&] { editor.TabsToSpaces(); });
+    const bool bmp = check("\x81\x35\xf4\x37\tX", 0, "\x81\x35\xf4\x37   X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool supplementary =
+        check("\x94\x39\xfc\x36\tX", 0, "\x94\x39\xfc\x36  X", [&] { editor.TabsToSpaces(); }, 4);
+    const bool collapse = check("\x94\x39\xfc\x36  X", 0, "\x94\x39\xfc\x36\tX", [&] { editor.SpacesToTabs(); }, 4);
+    const bool reflow = check("\x94\x39\xfc\x36 X", 0, "\x94\x39\xfc\x36 X", [&] { editor.WrapToColumn(4); }, 4);
+    Require(pair && bmp && supplementary && collapse && reflow,
+            "tab conversion and wrapping use the UTF-16 width of retained GB18030 text");
 }
 
 #ifdef __WXMSW__
