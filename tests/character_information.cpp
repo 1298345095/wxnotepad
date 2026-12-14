@@ -425,6 +425,38 @@ void NativeCharacterInfo(EditorFrame* frame) {
     const TestFiles::TemporaryRoot directory;
     const auto path = directory.Path() / "native-info.txt";
     TestFiles::WriteBytes(path, "seed");
+    struct NativeCase {
+        FileEncoding encoding;
+        std::string_view bytes;
+        std::string_view expected;
+    };
+    constexpr NativeCase cases[]{
+        {FileEncoding::Windows1252, "\xc3\xa9", "Unicode: U+00C3\n"},
+        {FileEncoding::Windows1252, "\x80", "Unicode: U+20AC\n"},
+        {FileEncoding::Dos437, "\x82", "Unicode: U+00E9\n"},
+        {FileEncoding::Gbk, "\xa1@", "Unicode: U+E4C6\n"},
+        {FileEncoding::Big5, "\xa4\xa4", "Unicode: U+4E2D\n"},
+        {FileEncoding::Windows932, "\x82\xa0", "Unicode: U+3042\n"},
+        {FileEncoding::Windows949, "\xb0\xa1", "Unicode: U+AC00\n"},
+        {FileEncoding::Johab, "\x88\x61", "Unicode: U+AC00\n"},
+    };
+    bool correct = true;
+    for (const auto& item : cases) {
+        const EncodingChoice choice(item.encoding, false, true);
+        Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), choice}).status == OpenStatus::Opened,
+                "open a native document for character inspection");
+        editor.Send(TargetWholeDocument);
+        editor.ReplaceTargetWithNativeBytes(item.bytes, {{0, static_cast<intptr_t>(item.bytes.size())}});
+        editor.Send(SetSavePoint);
+        editor.Send(GotoPos, 0);
+        const auto actual = CharacterInformation(editor, document.NativeBufferCodePage());
+        if (!actual.starts_with(item.expected)) {
+            std::println(stderr, "CP{} got {} expected {}", *document.NativeBufferCodePage(),
+                         actual.substr(0, actual.find('\n')), item.expected);
+            correct = false;
+        }
+    }
+    Require(correct, "Character Info interprets the first marked character using the native document page");
     for (const auto encoding : {FileEncoding::Gbk, FileEncoding::Gb18030}) {
         const EncodingChoice choice(encoding, false, true);
         Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), choice}).status == OpenStatus::Opened,
