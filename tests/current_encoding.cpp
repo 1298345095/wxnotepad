@@ -429,6 +429,20 @@ void EmptyRules(EditorFrame* frame) {
     }
     Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\x{ff}\x{fe}",
             "empty named Save writes the BOM alone");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Be, true));
+    Require(frame->DocumentIsModified() && frame->GetMenuBar()->IsEnabled(wxID_SAVE),
+            "a different byte order changes the saved BOM even with no text");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le, true));
+    Require(!frame->DocumentIsModified(), "returning to the saved BOM restores the clean state");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Le));
+    Require(frame->DocumentIsModified(), "removing the only bytes in a file needs saving");
+    TestSyntax::SelectScheme(frame, "Python");
+    Require(frame->DocumentIsModified() && !frame->DocumentHasBom() && TestFiles::Bytes(path) == "\x{ff}\x{fe}",
+            "switching schemes cannot acknowledge an unsaved BOM removal");
+    frame->SelectEncoding(EncodingChoice(FileEncoding::Utf16Be, true));
+    Require(frame->Save().status == SaveStatus::Saved && TestFiles::Bytes(path) == "\x{fe}\x{ff}" &&
+                !frame->DocumentIsModified(),
+            "saving the empty document commits the new BOM bytes");
     TestEditor::Append(frame, "x");
     frame->Editor()->Send(Message::SelectAll);
     frame->Editor()->Send(Message::Clear);

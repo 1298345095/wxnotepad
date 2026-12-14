@@ -44,8 +44,10 @@ An encoding-only change participates in the title, Save, lifecycle prompts and
 file-watching decisions independently of the original core's text save point.
 Non-ANSI changes retain text, selection, language, EOL bytes and Undo/Redo;
 returning to the original format clears encoding-only modification. Empty
-Untitled documents adopt a choice without becoming modified. Named empty files
-compare BOM presence. Clearing a named document keeps the saved encoding as
+Untitled documents adopt a choice without becoming modified. For a named file
+with no text, adding, removing or changing the BOM counts as a modification.
+Switching between BOM-less formats leaves a saved empty file clean.
+Clearing a named document keeps the saved encoding as
 the reference for Undo. A native code page conversion that resets Undo still
 leaves the deletion pending until the file is saved.
 Save, first Save, Save As and Save with Original Time write the selected codec
@@ -84,8 +86,8 @@ documents with no edit history apply the original scheme defaults: Shell Script
 uses UTF-8/LF; other delivered schemes use the configured EOL. A manual switch
 to a different scheme also applies the separate ASCII-as-UTF-8 gate. New/Open
 retain the initially selected format for those schemes. An existing BOM survives these adjustments. Empty buffers
-with Undo or Redo history retain their format. Automatic format adjustments
-establish the original clean identity without adding edits. Detection preferences
+with Undo or Redo history retain their format. Switching schemes preserves
+any pending change to the saved BOM. Detection preferences
 take effect on the next Open/reload through the decision order below.
 
 ## Automatic source detection
