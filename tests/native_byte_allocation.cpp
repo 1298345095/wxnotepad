@@ -453,6 +453,38 @@ void CheckRejectedCaretDeletion(EditorControl& editor) {
     }
 }
 
+void CheckRejectedCaretKeys(EditorControl& editor) {
+    std::string original = "first word\nnext\n";
+    const auto raw = AppendRawRuns(original);
+    const auto spaces = editor.Send(GetVirtualSpaceOptions);
+    editor.Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    bool retained = true;
+    for (const auto command : {NewLine, DelWordLeft, DelLineLeft, DelWordRight, DelWordRightEnd, DelLineRight}) {
+        EditorCoreObservation::SetNativeText(editor, original, raw);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSavePoint);
+        const bool right = command == DelWordRight || command == DelWordRightEnd || command == DelLineRight;
+        const auto anchor = right ? 4 : 10;
+        const auto caret = right ? 1 : 10;
+        const auto virtualSpace = right ? 0 : 3;
+        editor.Send(SetSel, anchor, caret);
+        editor.Send(SetSelectionNAnchorVirtualSpace, 0, virtualSpace);
+        editor.Send(SetSelectionNCaretVirtualSpace, 0, virtualSpace);
+        RejectAllocation(&editor, raw.size() + 1, [&] { editor.Send(command); });
+        Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo) && !editor.Send(GetModify) &&
+                    !editor.Send(GetUndoSequence) && *editor.RawNativeBytes() == raw,
+                "rejected key leaves the document and history intact");
+        if (editor.Send(GetAnchor) != anchor || editor.Send(GetCurrentPos) != caret ||
+            editor.Send(GetSelectionNAnchorVirtualSpace, 0) != virtualSpace ||
+            editor.Send(GetSelectionNCaretVirtualSpace, 0) != virtualSpace) {
+            std::fprintf(stderr, "Rejected message %u changed the primary selection\n", static_cast<unsigned>(command));
+            retained = false;
+        }
+    }
+    editor.Send(SetVirtualSpaceOptions, spaces);
+    Require(retained, "rejected keys preserve virtual columns and selected text");
+}
+
 void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     std::string original = "first\nsecond\n";
     const auto raw = AppendRawRuns(original);
@@ -989,6 +1021,7 @@ public:
                 CheckRejectedReplacements(*frame->Editor());
                 CheckReplacementInsertionFailure(*frame->Editor());
                 CheckRejectedMultiCaretKeys(*frame->Editor());
+                CheckRejectedCaretKeys(*frame->Editor());
                 CheckRejectedLineDeletion(*frame->Editor());
                 CheckRejectedClipboardEdits(*frame->Editor());
                 CheckRejectedTypedEnclosure(*frame->Editor());
