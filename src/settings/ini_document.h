@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 class IniDirectoryUpdate;
@@ -16,6 +17,7 @@ class IniDocument final {
 public:
     explicit IniDocument(const wxString& path) : path_(path) {}
     const wxString& Path() const { return path_; }
+    static std::optional<std::string> ReadBytes(const wxString& path);
     // A missing file starts with defaultText; a read failure leaves no lines.
     bool Load(const wxString& defaultText = {});
     // Bulk readers can index the current snapshot. Mutations discard the index.

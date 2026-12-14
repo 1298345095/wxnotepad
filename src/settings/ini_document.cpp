@@ -46,18 +46,24 @@ std::optional<std::wstring> DecodeIni(std::string_view bytes) {
 }
 } // namespace
 
+std::optional<std::string> IniDocument::ReadBytes(const wxString& path) {
+    wxFFile input(path, "rb");
+    if (!input.IsOpened()) return std::nullopt;
+    const auto length = input.Length();
+    if (length < 0 || !std::in_range<size_t>(length)) return std::nullopt;
+    std::string bytes(static_cast<size_t>(length), '\0');
+    if (input.Read(bytes.data(), bytes.size()) != bytes.size() || input.Error() || !input.Close()) return std::nullopt;
+    return bytes;
+}
+
 bool IniDocument::Load(const wxString& defaultText) {
     index_.reset();
     lines_.clear();
     wxString text = defaultText;
     if (wxFileExists(path_)) {
-        wxFFile input(path_, "rb");
-        if (!input.IsOpened()) return false;
-        const auto length = input.Length();
-        if (length < 0) return false;
-        std::string bytes(static_cast<size_t>(length), '\0');
-        if (input.Read(bytes.data(), bytes.size()) != bytes.size() || input.Error() || !input.Close()) return false;
-        const auto decoded = DecodeIni(bytes);
+        const auto bytes = ReadBytes(path_);
+        if (!bytes) return false;
+        const auto decoded = DecodeIni(*bytes);
         if (!decoded || !IsValidIniText(*decoded)) return false;
         text = wxString(*decoded);
     }
