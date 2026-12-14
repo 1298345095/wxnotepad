@@ -1174,8 +1174,8 @@ int EditorControl::Core::KeyCommand(Message message) {
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
-    const bool duplicateColumn =
-        duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.selType == core::Selection::SelTypes::thin;
+    const bool duplicateColumn = duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.IsRectangular() &&
+                                 (sel.selType == core::Selection::SelTypes::thin || !RawNativeBytes()->empty());
     const auto before = duplicateColumn ? pdoc->LengthNoExcept() : 0;
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
@@ -1185,7 +1185,7 @@ int EditorControl::Core::KeyCommand(Message message) {
     if (reverse) ReverseSelectedLines();
     if (duplicateRows) DuplicateSelectedLines();
     const bool handled = reverse || duplicateRows ||
-                         (duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && DuplicateSharedCaretLines()) ||
+                         (duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && DuplicateCaretLines()) ||
                          (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
