@@ -235,6 +235,29 @@ void MixedEndingIndent(EditorControl* editor) {
     editor->IndentLines(false);
     History(editor, "A\r\n\nB", "A\r  \nB");
     Require(editor->Send(GetSelections) == 3, "rectangle unindent retains the intermediate blank row");
+    for (const bool reverse : {false, true}) {
+        for (const bool tabIndents : {true, false}) {
+            editor->Send(SetTabIndents, tabIndents);
+            Reset(editor, "A\rX\n  B", reverse ? 3 : 2, reverse ? 2 : 3);
+            editor->Send(Tab);
+            History(editor, tabIndents ? "A\r  \n  B" : "A\r    \n  B", "A\rX\n  B");
+            const auto pos = tabIndents ? 4 : 6;
+            NativeSearch::Selection(editor, pos, pos, "Tab replacement stays on the selected mixed-ending row");
+        }
+    }
+    editor->Send(SetTabIndents, 1);
+    Reset(editor, "A\rX\nB\rY\nC", 3, 2);
+    editor->Send(AddSelection, 7, 6);
+    editor->Send(Tab);
+    History(editor, "A\r  \nB\r  \nC", "A\rX\nB\rY\nC");
+    Require(editor->Send(GetSelectionNCaret, 0) == 4 && editor->Send(GetSelectionNCaret, 1) == 9,
+            "Tab restores both lone CR separators and follows each insertion");
+    Reset(editor, "AB\rXY\nCD", 0, 0);
+    editor->Send(SetRectangularSelectionAnchor, 0);
+    editor->Send(SetRectangularSelectionCaret, 8);
+    editor->Send(Tab);
+    History(editor, "  \r  \n  ", "AB\rXY\nCD");
+    Require(editor->Send(GetSelections) == 3, "Tab replaces every rectangular row in place");
 }
 void RectangleTab(EditorControl* editor) {
     using enum Scintilla::Message;

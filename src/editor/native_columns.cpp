@@ -231,7 +231,20 @@ int EditorControl::Core::TabAtCarets(Message message) {
         const auto column = NativeColumn(Message::GetColumn, pos, line);
         if (column > 0) stops.push_back({i, line, (column - 1) / pdoc->tabInChars * pdoc->tabInChars});
     }
-    if (stops.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
+    // Deleting a full row of text between CR and LF temporarily combines
+    // the separators. SetLineIndentation would then edit the following row.
+    std::vector<Sci::Line> mixedRows;
+    if (!back && pdoc->tabIndents) {
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            const auto& range = sel.Range(i);
+            const auto start = range.Start().Position();
+            const auto end = range.End().Position();
+            if (!start || start == end || pdoc->CharAt(start - 1) != '\r' || pdoc->CharAt(end) != '\n') continue;
+            const auto line = pdoc->SciLineFromPosition(start);
+            if (end == pdoc->LineEnd(line)) mixedRows.push_back(line);
+        }
+    }
+    if (stops.empty() && mixedRows.empty() && !sel.IsRectangular()) return ScintillaBase::KeyCommand(message);
     if (!back && pdoc->IsReadOnly()) {
         pdoc->CheckReadOnly();
         return 0;
@@ -250,12 +263,17 @@ int EditorControl::Core::TabAtCarets(Message message) {
             // itself must not be expanded as a native Tab insertion.
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::None;
+            for (const auto line : mixedRows)
+                if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return 0;
             for (size_t i = 0; i < sel.Count(); ++i) {
                 const auto start = sel.Range(i).Start();
                 if (start.VirtualSpace()) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));
             }
         }
         ScintillaBase::KeyCommand(message);
+        // With indentation in place the original CR and LF can stand alone again.
+        for (const auto line : mixedRows)
+            pdoc->DeleteChars(pdoc->LineStart(line) - 1, 1);
         for (const auto& stop : stops)
             sel.Range(stop.index) = core::SelectionRange(NativeColumn(Message::FindColumn, stop.line, stop.column));
     }
