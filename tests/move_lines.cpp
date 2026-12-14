@@ -3,6 +3,7 @@
 #include "native_search_helpers.h"
 #include <print>
 #include <array>
+#include <cstring>
 #include "file_helpers.h"
 #include <wx/ffile.h>
 #include "steady_stopwatch.h"
@@ -132,6 +133,29 @@ void Fixtures(EditorFrame* frame) {
         Require(editor->Send(GetAnchor) == fixture.movedAnchor && editor->Send(GetCurrentPos) == fixture.movedCaret,
                 "Redo restores the directed selection after moving lines");
         std::println("PASS: {}, anchor/caret, one-step Undo/Redo, mode preservation", fixture.name);
+    }
+}
+void ReverseMixedLines(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto& [before, after] :
+         {std::pair{"p\rA\nB\n\nq", "p\r\r\nB\nA\nq"}, std::pair{"p\n\nB\rA\nq", "p\nA\nB\r\r\nq"},
+          std::pair{"p\rA\nB\rC\n\nD\n\nq", "p\r\r\nD\r\r\nC\nB\nA\nq"}}) {
+        for (const bool reverse : {false, true}) {
+            const auto end = static_cast<intptr_t>(std::strlen(before)) - 1;
+            TestEditor::ResetStream(editor, before, reverse ? end : 2, reverse ? 2 : end, Scintilla::EndOfLine::Lf);
+            const auto count = editor->Send(GetLineCount);
+            editor->Send(LineReverse);
+            Require(TestEditor::Text(editor) == after && editor->Send(GetLineCount) == count,
+                    "reversing a block keeps empty rows between CR and LF without moving outside text");
+            Require(editor->Send(GetSelectionStart) == 2 &&
+                        editor->Send(GetSelectionEnd) == editor->Send(GetLength) - 1,
+                    "only the reversed block remains selected");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo),
+                    "one Undo restores all original row separators");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == after, "Redo restores the reversed empty rows");
+        }
     }
 }
 void DirectLineMoves(EditorControl* editor) {
@@ -417,6 +441,7 @@ public:
                 Fixtures(frame);
                 MultipleSelections(frame);
                 DirectLineMoves(frame->Editor());
+                ReverseMixedLines(frame->Editor());
                 WholeLineSelection(frame);
                 RectangularSelection(frame);
                 MoveAtEnd(editor);
