@@ -97,6 +97,39 @@ void CheckNativeCaptures(EditorControl& editor, SearchSession& search) {
 void CheckNativeMatchBoundaries(EditorControl& editor, SearchSession& search, DocumentSession& document,
                                 const std::filesystem::path& path) {
     using enum Message;
+    for (const bool single : {true, false}) {
+        const std::string separated = "\x81X\x81";
+        const NativeByteRanges isolated{{0, 1}, {2, 3}};
+        EditorCoreObservation::SetNativeText(editor, separated, isolated);
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 2, 1);
+        search.Configure({"X", "", {}, false});
+        const auto changed = single ? search.ReplaceOne().changed : search.ReplaceAll().changed;
+        Require(changed && Text(editor) == "\x81\x81" && editor.IsNativeTrailByte(1),
+                "removing the separator joins two raw bytes into a GBK pair");
+        TestEditor::RequireSelection(&editor, 2, 2, "the caret follows the joined GBK pair");
+        editor.Send(Undo);
+        Require(Text(editor) == separated && *editor.RawNativeBytes() == isolated && !editor.Send(CanUndo),
+                "Undo restores both isolated native bytes");
+        TestEditor::RequireSelection(&editor, 2, 1, "Undo restores the reversed selection between native bytes");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, 2, 2, "Redo keeps the caret outside the joined GBK pair");
+    }
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, ReplaceSel}) {
+        const std::string separated = "\x81中\x81";
+        EditorCoreObservation::SetNativeText(editor, separated, {{0, 1}, {4, 5}});
+        editor.Send(EmptyUndoBuffer);
+        const auto caret = command == Clear ? 1 : 4;
+        editor.Send(SetSel, caret, command == ReplaceSel ? 1 : caret);
+        editor.Send(command, 0, command == ReplaceSel ? reinterpret_cast<intptr_t>("") : 0);
+        Require(Text(editor) == "\x81\x81" && editor.IsNativeTrailByte(1),
+                "deleting one character joins the surrounding native bytes");
+        TestEditor::RequireSelection(&editor, 2, 2, "deletion leaves the caret after a new native pair");
+        editor.Send(Undo);
+        Require(Text(editor) == separated && !editor.Send(CanUndo), "Undo restores the separating character");
+        editor.Send(Redo);
+        TestEditor::RequireSelection(&editor, 2, 2, "Redo restores the deletion caret after a new native pair");
+    }
     const std::string text = "\x81@ @ \x81@";
     const NativeByteRanges raw{{0, 2}, {5, 7}};
     EditorCoreObservation::SetNativeText(editor, text, raw);

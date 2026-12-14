@@ -45,7 +45,7 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
         if (editor.DocumentRevision() == revision) {
-            RepairJoinedLineEndings(editor, lines);
+            RepairJoinedCharacters(editor, lines);
             editor.Send(EndUndoAction);
             return;
         }
@@ -59,7 +59,7 @@ void StripSelectedBlanks(EditorControl& editor, bool leading) {
         if (find.chrg.cpMin == find.chrg.cpMax) break;
     }
     if (editing) {
-        RepairJoinedLineEndings(editor, lines);
+        RepairJoinedCharacters(editor, lines);
         editor.Send(EndUndoAction);
         // The old deletion target may now be between the joined CR and LF.
         const auto end = SnapToCharacterBoundary(editor, editor.Send(GetTargetEnd), BoundaryDirection::Backward);
@@ -99,7 +99,7 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
             break;
         }
     }
-    RepairJoinedLineEndings(editor, lines);
+    RepairJoinedCharacters(editor, lines);
     if (sel.selType == Scintilla::Internal::Selection::SelTypes::thin && editor.DocumentRevision() != revision)
         RunNativeOperation([this] { SyncColumnCarets(); });
     editor.Send(EndUndoAction);
@@ -141,7 +141,7 @@ bool EditorControl::RemoveBlankLines(bool merge) {
             lastLine -= blanks;
         }
     }
-    RepairJoinedLineEndings(*this, lines);
+    RepairJoinedCharacters(*this, lines);
     Send(Message::EndUndoAction);
     return true;
 }

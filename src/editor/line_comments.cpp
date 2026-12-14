@@ -121,7 +121,7 @@ bool EditorControl::ToggleLineComments(const char* prefix, bool spaceAfterCommen
                               requireBoundary, action);
             if (Send(Message::GetStatus) != ok) return true;
         }
-        RepairJoinedLineEndings(*this, lines);
+        RepairJoinedCharacters(*this, lines);
     }
     if (selectionStart != selectionEnd) {
         const auto start = Send(Message::PositionFromLine, firstLine);

@@ -219,7 +219,7 @@ public:
     DeferredUndoAction& operator=(const DeferredUndoAction&) = delete;
     ~DeferredUndoAction() {
         if (started_) {
-            RepairJoinedLineEndings(editor_);
+            RepairJoinedCharacters(editor_);
             editor_.Send(Scintilla::Message::EndUndoAction);
         }
     }
@@ -591,11 +591,13 @@ ReplaceOneResult SearchSession::ReplaceOne(bool applyReplacement) {
         const auto replacement = ReplacementBytes();
         if (!replacement) return {false, std::nullopt, true};
         // An ungrouped replacement records Redo at the old match start.
-        // After a CR that position can become the middle of a new CRLF.
+        // That position can end up inside a new CRLF or native pair.
         DeferredUndoAction undo(editor_);
-        const bool afterCR = start > 0 && editor_.Send(GetCharAt, start - 1) == '\r';
+        const bool mayJoin = start > 0 && (editor_.Send(GetCharAt, start - 1) == '\r' ||
+                                           (editor_.UsesNativeWordBoundaries() &&
+                                            NativeByteRuns::Intersects(*editor_.RawNativeBytes(), start - 1, start)));
         const auto result =
-            ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex(), afterCR ? &undo : nullptr);
+            ReplaceTargetIfChanged(editor_, end - start, *replacement, UsesRegex(), mayJoin ? &undo : nullptr);
         if (!result)
             return {editor_.DocumentRevision() != revision, std::nullopt,
                     result.error() == ReplaceAllStatus::EditFailed};

@@ -142,7 +142,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         const TargetEditGroup group(*this);
         const auto lines = Send(Message::GetLineCount);
         if (DeleteTextRange(*this, end, closing.chrgText.cpMax)) DeleteTextRange(*this, start, opening.chrgText.cpMax);
-        RepairJoinedLineEndings(*this, lines);
+        RepairJoinedCharacters(*this, lines);
         return true;
     }
     return enclose();
