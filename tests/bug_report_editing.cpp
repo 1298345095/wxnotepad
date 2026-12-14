@@ -102,6 +102,10 @@ void RtfText(EditorControl& editor) {
                     !editor.Send(GetModify),
                 "RTF serialization leaves the selected source bytes unchanged");
     }
+    TestEditor::ResetStream(&editor, "😀tail", 8, 1);
+    const auto clipped = RichText(editor);
+    Require(clipped.contains(R"(\u-3?tail\par)") && !clipped.contains(R"(\u-3?\u-3?)"),
+            "RTF emits one replacement for a clipped prefix, independent of its remaining byte count");
     TestEditor::ResetStream(&editor, "e😀tail", 0, 3);
     Require(editor.Send(GetSelectionEnd) == 3, "the selected byte range ends inside the emoji");
     const auto partial = RichText(editor);
@@ -148,6 +152,16 @@ void RtfNativeEdges(EditorFrame& frame) {
     check(4, 2, R"(\u-3?B\par)");
     check(5, 7, R"(\u-3?C\par)");
     check(4, 6, R"(\'81\'5c\par)");
+    TestEditor::ResetStream(&editor, "A中B😀C", 0, 3);
+    Require(RichText(editor, gbk).contains(R"(A\u-3?\par)"),
+            "a partial UTF-8 selection cannot turn into an unrelated GBK character");
+    editor.Send(SetSel, 7, 2);
+    Require(RichText(editor, gbk).contains(R"(\u-3?B\u-3?\par)"),
+            "ANSI export keeps text between two clipped Unicode characters");
+    TestEditor::RequireSelection(&editor, 7, 2, "ANSI export leaves split selection endpoints unchanged");
+    editor.Send(SetSel, 6, 8);
+    Require(RichText(editor, gbk).contains(R"(\u-3?\par)"),
+            "a range inside one Unicode character emits a single replacement");
 }
 #endif
 

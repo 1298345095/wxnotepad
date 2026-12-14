@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include "editor/platform/clipboard.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
@@ -28,6 +29,8 @@ struct StyledRange {
     std::string packed;
     size_t length;
     unsigned codePage;
+    size_t clippedStart = 0;
+    size_t clippedEnd = 0;
 };
 
 StyledRange ReadRange(EditorControl& editor, Sci_Position start, Sci_Position end) {
@@ -307,7 +310,7 @@ private:
     unsigned highlight_ = 0;
     const RtfStyle* previous_ = nullptr;
 };
-std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Position selectionStart) {
+std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const std::string_view packed = range.packed;
     const auto length = range.length;
     const bool unicode = range.codePage == Scintilla::CpUtf8;
@@ -337,9 +340,9 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
         paragraphs.Apply(output, styleAt(offset));
         const auto character = text[offset];
         ++column;
-        if (!unicode && offset == 0 && editor.IsNativeTrailByte(selectionStart)) {
-            // A clipped trail byte may itself look like a lead byte or a backslash.
+        if (offset < range.clippedStart || offset >= length - range.clippedEnd) {
             AppendUnicode(output, Scintilla::Internal::unicodeReplacementChar);
+            offset = (offset < range.clippedStart ? range.clippedStart : length) - 1;
         } else if (character == '\t') {
             if (useTabs) {
                 output += R"(\tab )";
@@ -356,7 +359,7 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range, Sci_Po
             // Native readers can stop at a literal NUL in the clipboard format.
             AppendUnicode(output, 0);
         } else if (!unicode && static_cast<unsigned char>(character) >= 0x80) {
-            const auto bytes = text.substr(offset);
+            const auto bytes = text.substr(offset, length - range.clippedEnd - offset);
             const auto width = NativeLegacyCharacterWidth(bytes, codePage);
             if (!width) {
                 // Otherwise a dangling lead can consume the next RTF control.
@@ -397,9 +400,16 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (end == start) return;
     Send(Colourise, 0, end);
     auto range = ReadRange(*this, start, end);
+    // A clipped UTF-8 fragment survives ANSI conversion verbatim and can
+    // look like a different, complete DBCS character. Measure both fragments
+    // in the source buffer, keeping CR and LF independently selectable.
+    if (Send(GetCharAt, start) != '\n')
+        range.clippedStart = std::min(end, SnapToCharacterBoundary(*this, start, BoundaryDirection::Forward)) - start;
+    if (range.clippedStart < range.length && Send(GetCharAt, end) != '\n')
+        range.clippedEnd = end - SnapToCharacterBoundary(*this, end, BoundaryDirection::Backward);
 #ifdef __WXMSW__
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
-    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
+    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range));
 }
