@@ -299,8 +299,23 @@ void Rectangles(EditorFrame* frame) {
     Command(frame, true);
     Require(TestEditor::Text(editor) == "A" && editor->Send(SelectionIsRectangle) &&
                 editor->Send(GetRectangularSelectionAnchor) == 0 && editor->Send(GetRectangularSelectionCaret) == 1,
-            "unterminated result retains original EOL subtraction and single-line rectangle extent");
+            "an unterminated result retains its single-line rectangle extent");
     History(editor, "A\nA", "A");
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "prefix\nA\nA", 0, 0, Scintilla::EndOfLine::CrLf);
+        Rectangle(editor, reverse ? 10 : 7, reverse ? 7 : 10);
+        Command(frame, true);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "prefix\nA" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 8 : 7) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 7 : 8),
+                    "merging at EOF cannot expand the rectangle onto the preceding unselected line");
+        };
+        check();
+        History(editor, "prefix\nA\nA", "prefix\nA");
+        check();
+    }
     std::puts("PASS: forward/reverse rectangle padding, full-line equality, skip-empty, virtual columns, original "
               "unterminated endpoint restoration, empty result and grouped history");
 }

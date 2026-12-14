@@ -414,6 +414,23 @@ void EmptyColumnCorners(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::UseFixedWidthFont(editor);
     for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "p\nb\na", 0, 0, Scintilla::EndOfLine::CrLf);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 5 : 2);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 2 : 5);
+        editor->SortLines(SortOption::Column);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "p\na\r\nb" && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? 6 : 2) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 2 : 6),
+                    "column sorting retains an unterminated last row shorter than CRLF");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "p\nb\na" && !editor->Send(CanUndo), "Undo restores both original rows");
+        editor->Send(Redo);
+        check();
+    }
+    for (const bool reverse : {false, true}) {
         TestEditor::ResetStream(editor, "\nbX1\naX2\n\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(SetRectangularSelectionAnchor, reverse ? 9 : 0);
         editor->Send(SetRectangularSelectionCaret, reverse ? 0 : 9);

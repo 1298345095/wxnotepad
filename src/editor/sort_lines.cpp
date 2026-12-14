@@ -195,8 +195,7 @@ void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode select
         SetSelectionAfterEdit(editor, targetStart, targetStart);
         return;
     }
-    // A regular rectangle retains the original endpoint subtraction. For
-    // Thin, the caller counts only a terminator actually written after the last row.
+    // Only step back over a terminator actually written after the last row.
     targetEnd -= static_cast<intptr_t>(eolLength);
     const auto firstLine = editor.Send(LineFromPosition, targetStart);
     const auto lastLine = editor.Send(LineFromPosition, targetEnd);
@@ -282,7 +281,7 @@ void EditorControl::SortLines(unsigned options) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);
     } else {
-        const auto trailingBytes = unterminated && selectionMode == Scintilla::SelectionMode::Thin ? 0 : eol.size();
+        const auto trailingBytes = unterminated ? 0 : eol.size();
         RestoreSortRectangle(*this, selectionMode, anchorLine > caretLine, columns, trailingBytes);
     }
 }
