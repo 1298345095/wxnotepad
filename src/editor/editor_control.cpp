@@ -673,6 +673,10 @@ bool EditorControl::IsNativeTrailByte(intptr_t position) {
     return core_->IsNativeTrailByte(position);
 }
 
+bool EditorControl::IsNativePair(std::string_view bytes) const {
+    return bytes.size() == 2 && nativeBufferCodePage_ && StartsWithDbcsPair(bytes, *nativeBufferCodePage_);
+}
+
 bool EditorControl::Core::IsNativeTrailByte(intptr_t position) {
     const auto raw = RawNativeBytes();
     const auto range = std::ranges::upper_bound(*raw, position, {}, &NativeByteRange::end);

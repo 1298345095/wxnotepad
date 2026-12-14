@@ -312,7 +312,13 @@ void OccurrenceMarking::Continue() {
     // Even an empty document needs one search to validate regexes and match empty assertions.
     for (;;) {
         Scintilla::TextToFindFull find{{position, limit}, text_.c_str(), static_cast<intptr_t>(text_.size()), {0, 0}};
-        const auto found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
+        intptr_t found;
+        if (const auto pair = boundaries.FindPair(position, limit)) {
+            found = *pair;
+            find.chrgText.cpMax = found + 2;
+        } else {
+            found = editor_.Send(Message::FindTextFull, searchFlags, reinterpret_cast<intptr_t>(&find));
+        }
         if (found < 0) {
             // A failed slice cannot establish a final count. Drop the
             // partial result instead of continuing at the next boundary.

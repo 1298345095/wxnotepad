@@ -4,8 +4,6 @@
 #include "editor/platform/utf8_scalar.h"
 #include "editor/selection_scope.h"
 #include "Scintilla.h"
-#include "ILexer.h"
-#include "CharClassify.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -133,12 +131,6 @@ std::string EncodeFont(const std::string& font, unsigned codePage) {
 
 bool IsRtfDelimiter(char ch) {
     return ch == '\\' || ch == '{' || ch == '}';
-}
-
-bool StartsWithDbcsPair(std::string_view bytes, unsigned page) {
-    using namespace Scintilla::Internal;
-    return bytes.size() >= 2 && IsDBCSCodePage(page) && DBCSIsLeadByte(page, static_cast<uint8_t>(bytes[0])) &&
-           DBCSIsTrailByte(page, static_cast<uint8_t>(bytes[1]));
 }
 
 void AppendAnsiPair(std::string& output, std::string_view bytes) {
