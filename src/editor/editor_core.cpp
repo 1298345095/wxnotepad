@@ -2446,7 +2446,11 @@ bool EditorControl::Core::DropTextAt(TextDropPosition target, std::string_view t
     bool accepted = false;
     return RunNativeOperation([&] {
                if (inDragDrop == DragDrop::dragging && !DragSourceUnchanged()) return;
+               // DropAt selects the inserted bytes. Keep both endpoints outside
+               // newly joined CRLF and native pairs before recording Redo.
+               const core::UndoGroup group(pdoc);
                DropAt(core::SelectionPosition(target.offset, target.virtualSpace), text, move, false);
+               if (window_.DocumentRevision() != target.revision) RepairJoinedCharacters(window_);
                accepted = true;
            }) &&
            accepted;
