@@ -4,6 +4,7 @@
 #include "editor/native_byte_runs.h"
 #include <algorithm>
 #include <limits>
+#include <utility>
 #include <vector>
 #include <wx/scopeguard.h>
 
@@ -131,17 +132,25 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 namespace {
 // Adjacent selections can share a character after expansion. Keep the
 // primary range's direction and the original order of unrelated ranges.
-size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main) {
+size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, bool overtype) {
     std::vector<size_t> order;
     for (size_t i = 0; i < ranges.size(); ++i)
-        if (ranges[i].Length()) order.push_back(i);
+        if (ranges[i].Length() || (overtype && ranges[i].Empty())) order.push_back(i);
     if (order.size() < 2) return main;
-    std::ranges::stable_sort(order, {}, [&](size_t i) { return ranges[i].Start(); });
+    // Process a selection before an overtype caret on its first character.
+    std::ranges::stable_sort(order, {}, [&](size_t i) { return std::pair{ranges[i].Start(), ranges[i].Empty()}; });
     size_t previous = order.front();
     for (size_t i = 1; i < order.size(); ++i) {
         const auto next = order[i];
         if (ranges[previous].End() <= ranges[next].Start()) {
             previous = next;
+            continue;
+        }
+        if (ranges[next].Empty()) {
+            // The selection already replaces this character. A second
+            // overwrite would leave an extra caret before the replacement.
+            if (main == next) main = previous;
+            ranges[next] = core::SelectionRange(Sci::invalidPosition);
             continue;
         }
         const auto start = ranges[previous].Start();
@@ -209,7 +218,8 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         ranges[i] = range;
     }
     if (ranges.size() > 1) {
-        adjusted.main = mainOnly ? sel.Main() : MergeExpandedRanges(ranges, sel.Main());
+        adjusted.main = mainOnly || sel.Empty() ? sel.Main()
+                                                : MergeExpandedRanges(ranges, sel.Main(), edit == StreamEdit::Overtype);
         adjusted.removeDuplicates = (inserting && !mainOnly) || adjusted.alignedDeletionCarets;
     }
     return true;
