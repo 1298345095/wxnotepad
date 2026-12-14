@@ -34,6 +34,7 @@ using Scintilla::Message;
 namespace core = Scintilla::Internal;
 
 namespace {
+constexpr uint8_t smartBackspace = 2;
 unsigned MouseTime() {
     return static_cast<unsigned>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -862,6 +863,24 @@ void EditorControl::Core::StyleBeforeInput(int ch) {
 
 Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, bool backspace) {
     const auto byte = backspace ? position - 1 : position;
+    // Editor::BackspaceUnindent uses the UTF-8 document's column. Use the
+    // same column as the status bar, independently at each live caret.
+    if (backspace && nativeSmartBackspace_ && byte >= 0 && pdoc->CharAt(byte) == ' ') {
+        const auto line = pdoc->SciLineFromPosition(position);
+        const auto column = NativeColumn(Message::GetColumn, position, line);
+        const auto step = pdoc->IndentSize();
+        const auto count = column % step ? column % step : step;
+        const auto start = position - count;
+        if (count > 1 && start >= pdoc->LineStart(line)) {
+            auto pos = byte;
+            while (pos >= start && pdoc->CharAt(pos) == ' ')
+                --pos;
+            if (pos < start && !RangeContainsProtected(start, position)) {
+                pdoc->DeleteChars(start, count);
+                return start;
+            }
+        }
+    }
     const auto raw = nativeBytes_.Snapshot();
     if (window_.nativeBufferCodePage_ && *window_.nativeBufferCodePage_ != Scintilla::CpUtf8 &&
         NativeByteRuns::Intersects(*raw, byte, byte + 1) && !pdoc->IsPositionInLineEnd(byte)) {
@@ -966,7 +985,6 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             // Match Editor::BackspaceUnindent. A tab can be wider than one
             // indent step, while several literal spaces can vanish together.
             constexpr int unindent = 1;
-            constexpr int smartBackspace = 2;
             if ((pdoc->backspaceUnindents & unindent) && end == pdoc->GetLineIndentPosition(line)) {
                 if (pdoc->GetLineIndentation(line) > pdoc->IndentSize()) continue;
             } else if (window_.Send(Message::PositionBefore, end) != start) {
@@ -1149,7 +1167,19 @@ int EditorControl::Core::KeyCommand(Message message) {
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
-    const auto result = handled ? 0 : ScintillaBase::KeyCommand(message);
+    int result = 0;
+    if ((message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
+        (pdoc->backspaceUnindents & smartBackspace) && sel.Empty() && window_.UsesNativeWordBoundaries()) {
+        // Leave leading indentation, protected text, virtual space and
+        // selection iteration to the core. Only defer the smart space run.
+        wxON_BLOCK_EXIT_SET(pdoc->backspaceUnindents, pdoc->backspaceUnindents);
+        wxON_BLOCK_EXIT_SET(nativeSmartBackspace_, nativeSmartBackspace_);
+        pdoc->backspaceUnindents &= ~smartBackspace;
+        nativeSmartBackspace_ = true;
+        result = ScintillaBase::KeyCommand(message);
+    } else if (!handled) {
+        result = ScintillaBase::KeyCommand(message);
+    }
     // An unmarked outer row can still project a column through native bytes.
     if (!handled && message >= Message::LineDownRectExtend && message <= Message::PageDownRectExtend)
         RestoreNativeRectangleRanges();
