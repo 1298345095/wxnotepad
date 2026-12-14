@@ -222,6 +222,22 @@ void CheckSchemeIndentation(const wxString& path) {
             "restoring scheme defaults removes only its overrides and preserves unrelated sections");
 }
 
+void CheckIniLineEndings(const wxString& path) {
+    const auto value = wxString::FromUTF8("中文😀");
+    WriteSettings(path,
+                  "[Settings]\r\nTabWidth=4\rKeep=" + value + "\n\r[Recent Find]\r01=\" query \"\r[Other]\rKey=last");
+    IniDocument document(path);
+    Require(document.Update([&] { document.WriteInt("TabWidth", 8, 4); }), "update a mixed-line-ending INI");
+    Require(document.Load() && document.ReadInt("TabWidth", 0) == 8 && document.ReadString("Keep", {}) == value &&
+                document.ReadHistory("Recent Find", 32) == std::vector<wxString>{" query "} &&
+                document.ReadString("Key", {}, "Other") == "last",
+            "editing an INI key retains unrelated fields and history separated by bare carriage returns");
+    document.IndexValues();
+    Require(document.FindValue("Keep", "Settings") == value &&
+                ReadSettings(path).Contains("Keep=" + value + "\r\n\r\n[Recent Find]\r\n"),
+            "indexed settings preserve the blank line and normalize mixed separators to CRLF");
+}
+
 void CheckIndexedValues(const wxString& path) {
     WriteSettings(path,
                   "[Styles]\nToken= first \n[styles]\nToken=duplicate\ntoken=lower\nEmpty=\n[broken\nOther=ignored\n");
@@ -586,6 +602,7 @@ public:
             CheckDamagedSettings();
             CheckUtf16Bounds(path);
             CheckScalarSettings(path);
+            CheckIniLineEndings(path);
             CheckIndexedValues(path);
             CheckSchemeIndentation(path);
             CheckHistoryCapacity(path);
