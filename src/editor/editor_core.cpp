@@ -1177,8 +1177,12 @@ int EditorControl::Core::KeyCommand(Message message) {
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
     const bool reverse = message == Message::LineReverse && !pdoc->IsReadOnly();
+    const bool duplicateRows = duplicate && message == Message::SelectionDuplicate && sel.Count() == 1 &&
+                               sel.selType == core::Selection::SelTypes::lines;
     if (reverse) ReverseSelectedLines();
-    const bool handled = reverse || (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
+    if (duplicateRows) DuplicateSelectedLines();
+    const bool handled = reverse || duplicateRows ||
+                         (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
                          (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
                          (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
