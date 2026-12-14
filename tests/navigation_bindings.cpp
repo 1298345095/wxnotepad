@@ -82,37 +82,39 @@ void Visible(EditorControl* editor) {
     Require(x >= 0 && x < editor->GetClientSize().x && y >= 0 && y < editor->GetClientSize().y,
             "navigation reveals the caret on both axes");
 }
-void CheckNativeRows(EditorControl* editor, char trail) {
+void CheckNativeRows(EditorControl* editor, std::string_view character) {
     using enum Scintilla::Message;
     std::string source;
-    for (int i = 0; i < 200; ++i) {
-        source += '\x81';
-        source += trail;
-    }
+    for (int i = 0; i < 200; ++i)
+        source += character;
+    const auto width = static_cast<intptr_t>(character.size());
     const auto length = static_cast<intptr_t>(source.size());
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes(source, {{0, length}});
     editor->Send(SetWrapMode, std::to_underlying(Scintilla::Wrap::Char));
     editor->Send(GotoPos, 0);
     Layout(editor);
-    Require(editor->Send(WrapCount, 0) > 3, "native pairs span multiple display rows");
+    Require(editor->Send(WrapCount, 0) > 3, "native characters span multiple display rows");
     const auto y = editor->Send(PointYFromPosition, 0, 0);
     intptr_t second = 0;
     while (second < length && editor->Send(PointYFromPosition, 0, second) == y)
         ++second;
-    Require(second > 4 && second + 4 < length, "locate a wrapped row inside the GBK run");
-    const auto inside = second + (second % 2) + 2;
+    Require(second > 2 * width && second + 2 * width < length, "locate a wrapped row inside the native run");
+    // A narrow row can have just two valid stops for a four-byte character.
+    // Start each command from the other stop to avoid the repeated-key action.
+    const auto first = (second + width - 1) / width * width;
     for (const bool home : {false, true}) {
+        const auto inside = home ? first + width : first;
         for (const bool extend : {false, true}) {
             editor->Send(GotoPos, inside);
             Key(editor, home ? WXK_HOME : WXK_END, false, extend);
             const auto target = editor->Send(GetCurrentPos);
-            if (target % 2)
+            if (target % width)
                 std::println(stderr, "Wrapped {} at byte {}, next row starts at {}", home ? "Home" : "End", target,
                              second);
-            Require((home ? target < inside : target > inside) && target % 2 == 0 &&
+            Require((home ? target < inside : target > inside) && target % width == 0 &&
                         editor->Send(PointYFromPosition, 0, target) == editor->Send(PointYFromPosition, 0, inside),
-                    "visual boundary keeps GBK pairs intact on the same display row");
+                    "visual boundary keeps native characters intact on the same display row");
             Selection(editor, extend ? inside : target, target, "wrapped movement respects the selection anchor");
             Key(editor, home ? WXK_HOME : WXK_END, false, extend);
             const auto logical = home ? 0 : length;
@@ -132,8 +134,12 @@ void NativeWrappedNavigation(EditorControl* editor) {
     const EncodingChoice gbk(FileEncoding::Gbk, false, true);
     Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gbk}).status == OpenStatus::Opened,
             "open a GBK document for wrapped navigation");
-    CheckNativeRows(editor, ']');
-    CheckNativeRows(editor, '\x81');
+    CheckNativeRows(editor, "\x81]");
+    CheckNativeRows(editor, "\x81\x81");
+    const EncodingChoice gb18030(FileEncoding::Gb18030, false, true);
+    Require(document.Load(DocumentLoad::Open{TestFiles::Filename(path), gb18030}).status == OpenStatus::Opened,
+            "open a GB18030 document for wrapped navigation");
+    CheckNativeRows(editor, "\x94\x39\xfc\x36");
 }
 class NavigationApp final : public wxApp {
 public:

@@ -322,7 +322,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             ConvertLineEndings(wParam);
             return 0;
         }
-        if (message == Message::LinesSplit && window_.UsesNativeWordBoundaries()) {
+        if (message == Message::LinesSplit && window_.UsesNativeCharacterBoundaries()) {
             SplitNativeLines(static_cast<int>(wParam));
             return 0;
         }

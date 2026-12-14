@@ -25,23 +25,20 @@ struct Measurements {
 
 // Keep the caret on the same visual row. At the adjusted stop a second
 // wrapped Home/End must still reach the logical line boundary.
-Sci::Position DisplayBoundary(const core::Document& doc, Message message, Sci::Position from, Sci::Position hit) {
+Sci::Position DisplayBoundary(const core::Document& doc, Message message, Sci::Position from, Sci::Position edge) {
     using enum Message;
     switch (message) {
     case HomeWrap:
     case HomeWrapExtend:
-        return hit + 1 == from ? doc.LineStartPosition(from) : hit + 1;
+        return edge == from ? doc.LineStartPosition(from) : edge;
     case VCHomeWrap:
     case VCHomeWrapExtend:
-        return hit + 1 == from ? doc.VCHomePosition(from) : hit + 1;
+        return edge == from ? doc.VCHomePosition(from) : edge;
     case LineEndWrap:
     case LineEndWrapExtend:
-        return hit - 1 == from ? doc.LineEndPosition(from) : hit - 1;
-    case LineEndDisplay:
-    case LineEndDisplayExtend:
-        return hit - 1;
+        return edge == from ? doc.LineEndPosition(from) : edge;
     default:
-        return hit + 1;
+        return edge;
     }
 }
 
@@ -337,7 +334,7 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
                          message == LineEndWrap || message == LineEndWrapExtend;
     if (!display && !right && message != CharLeft && message != CharLeftExtend && message != CharLeftRectExtend)
         return false;
-    if (display && (sel.IsRectangular() || !Wrapping() || !window_.UsesNativeWordBoundaries())) return false;
+    if (display && (sel.IsRectangular() || !Wrapping() || !window_.UsesNativeCharacterBoundaries())) return false;
     if (sel.selType == core::Selection::SelTypes::lines || !window_.nativeBufferCodePage_ ||
         *window_.nativeBufferCodePage_ == Scintilla::CpUtf8 || RawNativeBytes()->empty())
         return false;
@@ -368,7 +365,8 @@ bool EditorControl::Core::MoveNativeCharacter(Message message) {
         auto next = moved.Position();
         core::SelectionPosition caret;
         if (display) {
-            if (window_.IsNativeTrailByte(next)) next = DisplayBoundary(*pdoc, message, from, next);
+            const auto edge = window_.NativeCharacterBoundary(next, home ? 1 : -1);
+            if (edge != next) next = DisplayBoundary(*pdoc, message, from, edge);
             caret = MovePositionSoVisible(next, next < from ? -1 : 1);
         } else if (next == from || next <= 0 || next >= pdoc->LengthNoExcept() ||
                    !NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) || pdoc->IsPositionInLineEnd(next) ||
@@ -482,10 +480,11 @@ void EditorControl::Core::SplitNativeLines(int pixelWidth) {
         for (int row = 1; row < layout->lines; ++row) {
             Sci::Position offset = layout->LineStart(row);
             if (offset <= previous) continue;
-            if (window_.IsNativeTrailByte(start + inserted + offset)) {
-                // Wrap before a pair unless even one character exceeds the width.
-                offset += offset == previous + 1 ? 1 : -1;
-            }
+            // Wrap before a character unless it alone exceeds the width.
+            const auto base = start + inserted;
+            const auto hit = base + offset;
+            offset = window_.NativeCharacterBoundary(hit, -1) - base;
+            if (offset <= previous) offset = window_.NativeCharacterBoundary(hit, 1) - base;
             if (offset >= length) break;
             const auto added = pdoc->InsertString(start + inserted + offset, eol);
             targetRange.end.Add(added);
