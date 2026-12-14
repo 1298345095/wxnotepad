@@ -151,7 +151,7 @@ void PartialCharacters(EditorFrame* frame) {
     }
 }
 
-void PartialBlockComments(EditorFrame* frame) {
+void PartialComments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
     for (const auto& [language, marked, expected] : {
@@ -161,6 +161,17 @@ void PartialBlockComments(EditorFrame* frame) {
              std::tuple{SyntaxLanguage::JavaScript, "/* a */[/* b */let  x = 1;]", "/* a */let x=1;"},
              std::tuple{SyntaxLanguage::Css, "/* a[bc */a { color: red; }]", "/* abc */a{color:red;}"},
              std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }/* a]bc */", "{\"x\":1}/* abc */"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;// no]te\nrun();", "let x=1;// note\nrun();"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;/]/ note", "let x=1;// note"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;// TODO: re]view", "let x=1;// TODO: review"},
+             std::tuple{SyntaxLanguage::JavaScript, "[let  x = 1;// TO]DO: review", "let x=1;// TODO: review"},
+             std::tuple{SyntaxLanguage::JavaScript, "// TO[DO: review\nlet  x = 1;]", "// TODO: review\nlet x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "/* TO[DO: review */let  x = 1;]", "/* TODO: review */let x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "// n[ote\r\nlet  x = 1;]", "// note\r\nlet x=1;"},
+             std::tuple{SyntaxLanguage::JavaScript, "// one\n[// two\nlet  x = 1;]", "// one\nlet x=1;"},
+             std::tuple{SyntaxLanguage::Scss, "// no[te\na { color: red; }]", "// note\na{color:red;}"},
+             std::tuple{SyntaxLanguage::Json, "// n[ote\n{ \"x\": 1 }]", "// note\n{\"x\":1}"},
+             std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }// n]ote", "{\"x\":1}// note"},
          }) {
         Choose(frame, language);
         std::string input(marked);
@@ -176,9 +187,9 @@ void PartialBlockComments(EditorFrame* frame) {
             correct = false;
         }
         editor->Send(Undo);
-        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial block comments");
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial comments");
     }
-    Require(correct, "compression retains both delimiters of a partially selected block comment");
+    Require(correct, "compression retains delimiters and line endings of partially selected comments");
 }
 
 void CapturedCommands(EditorFrame* frame) {
@@ -341,7 +352,7 @@ public:
             try {
                 Require(presented, "private compositor presents the owned application");
                 PartialCharacters(frame);
-                PartialBlockComments(frame);
+                PartialComments(frame);
 #ifdef __WXMSW__
                 NativeTransforms(frame);
 #endif

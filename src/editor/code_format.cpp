@@ -656,14 +656,39 @@ bool KeepJavaScriptSpace(int previousStyle, int previous, int next, std::string_
     return previousStyle == SCE_JS_REGEX && word(next);
 }
 
+bool JavaScriptCommentTag(int style) {
+    return style >= SCE_JS_COMMENTTAGAT && style <= SCE_JS_TASKMARKER;
+}
+
+int FormattingEdgeStyle(EditorControl& editor, int lexer, intptr_t position) {
+    // TODO markers and documentation tags have the same styles inside
+    // both kinds of JavaScript comments. Find the enclosing comment.
+    using enum Scintilla::Message;
+    auto style = static_cast<int>(editor.Send(GetStyleIndexAt, position));
+    if (lexer == SCLEX_JAVASCRIPT) {
+        while (position > 0 && JavaScriptCommentTag(style))
+            style = static_cast<int>(editor.Send(GetStyleIndexAt, --position));
+    }
+    return style;
+}
+
 bool BlockCommentStyle(int lexer, int style) {
     if (lexer == SCLEX_JSON) return style == SCE_JSON_BLOCKCOMMENT;
     if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTBLOCK || style == SCE_CSS_COMMENTBLOCKDOC;
-    return style == SCE_JS_COMMENTBLOCK || style == SCE_JS_COMMENTBLOCKDOC ||
-           (style >= SCE_JS_COMMENTTAGAT && style <= SCE_JS_TASKMARKER);
+    return style == SCE_JS_COMMENTBLOCK || style == SCE_JS_COMMENTBLOCKDOC || JavaScriptCommentTag(style);
 }
 
-// A block comment crossing a selection edge must keep its delimiter.
+bool LineCommentStyle(int lexer, int style) {
+    if (lexer == SCLEX_JSON) return style == SCE_JSON_LINECOMMENT;
+    if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTLINE || style == SCE_CSS_COMMENTLINEDOC;
+    return style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC || JavaScriptCommentTag(style);
+}
+
+bool IsLineEnding(int ch) {
+    return ch == '\r' || ch == '\n';
+}
+
+// A comment crossing a selection edge must keep its delimiter.
 // Adjacent comments can have the same style on both sides of the cut.
 std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_view styles, int lexer,
                                             FormattingEdges edges) {
@@ -671,10 +696,16 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
     size_t limit = text.size();
     if (text.empty()) return {first, limit};
     const auto block = [lexer](int style) { return BlockCommentStyle(lexer, style); };
+    const auto line = [lexer](int style) { return LineCommentStyle(lexer, style); };
     const bool left =
         block(edges.beforeStyle) && block(styles.front()) && !(edges.before == '/' && text.starts_with("/*"));
     const bool right = block(edges.afterStyle) && block(styles.back()) && !(edges.after == '/' && text.ends_with("*/"));
-    if (left) {
+    if (line(edges.beforeStyle) && !IsLineEnding(edges.before)) {
+        // The next statement must stay outside the unselected // prefix.
+        const auto eol = text.find_first_of("\r\n");
+        if (eol == text.npos) return {0, 0};
+        first = eol + (text.substr(eol).starts_with("\r\n") ? 2 : 1);
+    } else if (left) {
         if (edges.before == '*' && text.front() == '/') {
             first = 1;
         } else if (const auto close = text.find("*/"); close != text.npos) {
@@ -687,7 +718,11 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
             return {0, limit};
         }
     }
-    if (right) {
+    if (line(edges.afterStyle) && !IsLineEnding(edges.after)) {
+        // Stop at a previous line even if it has the same comment style.
+        while (limit > first && !IsLineEnding(text[limit - 1]) && line(styles[limit - 1]))
+            --limit;
+    } else if (right) {
         while (limit > first && block(styles[limit - 1])) {
             --limit;
             if (limit >= 2 && text.substr(limit - 2, 2) == "*/") break;
@@ -742,8 +777,8 @@ std::string_view CompressCode(std::string& packed, size_t textLength, const Synt
             // Removing a line terminator (even in a block comment) can change
             // automatic semicolon insertion. Delimiters with an unfinished
             // expression or an explicit semicolon allow the line break to go.
-            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() && (index || edges.before >= 0) &&
-                (!index || CanEndJavaScriptStatement(chPrev)))
+            if (syntax.lexer == SCLEX_JAVASCRIPT && pendingBreak.empty() &&
+                (index ? CanEndJavaScriptStatement(chPrev) : edges.before >= 0 && !IsLineEnding(edges.before)))
                 pendingBreak = JavaScriptLineTerminator(text.substr(offset));
             if (syntax.lexer == SCLEX_CSS && style == SCE_CSS_DEFAULT) cssSpace = true;
             stylePrev = style;
@@ -840,11 +875,11 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         if (syntax.lexer == SCLEX_JAVASCRIPT || syntax.lexer == SCLEX_CSS || command == CodeFormatting::Compress) {
             if (start > 0) {
                 edges.before = static_cast<int>(Send(GetCharAt, start - 1));
-                edges.beforeStyle = static_cast<int>(Send(GetStyleIndexAt, start - 1));
+                edges.beforeStyle = FormattingEdgeStyle(*this, syntax.lexer, start - 1);
             }
             if (hasSuffix) {
                 edges.after = static_cast<int>(Send(GetCharAt, end));
-                edges.afterStyle = static_cast<int>(Send(GetStyleIndexAt, end));
+                edges.afterStyle = FormattingEdgeStyle(*this, syntax.lexer, end);
             }
         }
         if (syntax.lexer == SCLEX_CSS) RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
