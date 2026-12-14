@@ -1091,6 +1091,19 @@
  
  	case Message::SetModEventMask:
  		modEventMask = static_cast<ModificationFlags>(wParam);
+--- a/scintilla/src/Selection.cxx
++++ b/scintilla/src/Selection.cxx
+@@ -651,7 +651,9 @@
+ 			while (j < ranges.size()) {
+ 				if (ranges[i] == ranges[j]) {
+ 					ranges.erase(ranges.begin() + j);
+-					if (mainRange >= j)
++					if (mainRange == j)
++						mainRange = i;
++					else if (mainRange > j)
+ 						mainRange--;
+ 				} else {
+ 					j++;
 --- a/scintilla/src/SplitVector.h
 +++ b/scintilla/src/SplitVector.h
 @@ -151,12 +151,14 @@

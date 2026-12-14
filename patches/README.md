@@ -100,6 +100,9 @@ The patch has these narrowly scoped purposes:
   before calling `Core::PrepareDrop`. The host clears the virtual column
   when it includes the padding in the inserted bytes, so the core does
   not add it twice.
+- `Selection::RemoveDuplicates` transfers the primary selection to the
+  surviving caret when the two coincide. Check nonadjacent selection
+  indices with `original_navigation_bindings` and `indentation_options`.
 - `Editor::Clear`, `DelCharBack` and overtype in `InsertCharacter` call
   `Core::DeleteCharacterAt`. The host deletes one character from a retained
   ANSI range and returns its start for overtype. Ordinary text still uses
