@@ -519,11 +519,13 @@ void RelativeFontChooser(EditorFrame* frame) {
         Require(NativeDialogs::SelectTreeLabel(tree, "Default Text Style"), "global text font selectable");
         edit.SetValue("font:$(Text); size:14; fore:#345678");
         SelectStyle(tree, "Text File", "Default");
-        edit.SetValue("size:+2");
+        // A requested weight need not have its own installed face.
+        edit.SetValue("size:+2; weight:600");
         NativeFonts::Chooser text(frame, 16, DefaultStyleFont(frame->Editor()->Fonts(), true).GetFaceName(), true,
                                   wxColour(0x34, 0x56, 0x78), true);
         NativeSearch::Click(&dialog, wxWindow::FindWindowByName("Style font", &dialog)->GetId());
         text.Verify();
+        Require(edit.GetValue() == "size:+2; weight:600", "Cancel preserves the requested weight and relative size");
         NativeSearch::Click(&dialog, wxID_CANCEL);
     };
     NativeSearch::Command(frame, frame->GetMenuBar()->FindMenuItem("Scheme", "Customize Schemes..."));
