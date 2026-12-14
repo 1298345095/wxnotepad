@@ -41,7 +41,8 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal byte outcomes follow pinned EditCompressSpaces/EditReplaceRange,
     // including bytes immediately outside the selected range.
-    const std::array<Fixture, 21> fixtures = {{
+    const std::array<Fixture, 22> fixtures = {{
+        {"both edges inside UTF-8 characters", "xé  中y", 6, 2, "xé 中y", 7, 1, true, 1},
         {"whole document from caret", " \tA  B\tC \r\n\tD\t \r E \n \t", 4, 4, "A B C\r\nD\rE\n", 0, 11},
         {"whole unterminated document", "A  B \t", 2, 2, "A B", 0, 3},
         {"whole whitespace-only document", " \t  \r\n\t \n \t\r ", 1, 1, "\r\n\n\r", 0, 4},
