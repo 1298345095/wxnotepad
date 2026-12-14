@@ -50,6 +50,31 @@ WordCharacter ReadWordCharacter(const core::Document& doc, const NativeByteRange
     return {current, width};
 }
 
+// Document::WordPartLeft/Right groups adjacent non-ASCII characters. A
+// native trail byte can otherwise masquerade as a letter or underscore.
+intptr_t WordPartBoundary(EditorControl& editor, const core::Document& doc, const NativeByteRanges& raw,
+                          const core::DBCSCharClassify& dbcs, intptr_t position, bool left) {
+    auto chainStart = position;
+    bool nonAscii = false;
+    while (left ? position > 0 : position < doc.LengthNoExcept()) {
+        const auto width = ReadWordCharacter(doc, raw, dbcs, position, left, chainStart).width;
+        const auto lead = doc.UCharAt(left ? position - width : position);
+        if (lead >= 0x80) {
+            nonAscii = true;
+        } else if (nonAscii) {
+            break;
+        } else if (!doc.IsWordPartSeparator(lead)) {
+            // Keep the core's ASCII case, punctuation and digit rules. A
+            // backward scan may include the trail just before the ASCII run.
+            if (!left) return doc.WordPartRight(position);
+            const auto start = doc.WordPartLeft(position);
+            return start + editor.IsNativeTrailByte(start);
+        }
+        position += left ? -width : width;
+    }
+    return position;
+}
+
 // Document::NextWordStart, NextWordEnd and ExtendWordSelect at Notepad4 89b8b36, with the pinned DBCS
 // classifier for retained native characters inside the UTF-8 document.
 intptr_t WordBoundary(const core::Document& doc, const NativeByteRanges& raw, const core::DBCSCharClassify& dbcs,
@@ -113,9 +138,11 @@ intptr_t EditorControl::Core::NativeWordPosition(intptr_t position, bool left, b
 
 bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
     using enum Scintilla::Message;
-    const bool left =
-        message == WordLeft || message == WordLeftExtend || message == WordLeftEnd || message == WordLeftEndExtend;
-    if (!left && message != WordRight && message != WordRightExtend && message != WordRightEnd &&
+    const bool left = message == WordLeft || message == WordLeftExtend || message == WordLeftEnd ||
+                      message == WordLeftEndExtend || message == WordPartLeft || message == WordPartLeftExtend;
+    const bool part = message == WordPartLeft || message == WordPartLeftExtend || message == WordPartRight ||
+                      message == WordPartRightExtend;
+    if (!left && !part && message != WordRight && message != WordRightExtend && message != WordRightEnd &&
         message != WordRightEndExtend)
         return false;
     const auto page = static_cast<int>(window_.nativeBufferCodePage_.value_or(0));
@@ -125,7 +152,8 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
     if (ac.Active()) AutoCompleteCancel();
     if (ct.inCallTipMode) ct.CallTipCancel();
     const bool extend = sel.MoveExtends() || message == WordLeftExtend || message == WordRightExtend ||
-                        message == WordLeftEndExtend || message == WordRightEndExtend;
+                        message == WordLeftEndExtend || message == WordRightEndExtend ||
+                        message == WordPartLeftExtend || message == WordPartRightExtend;
     const bool toEnd = message == WordLeftEnd || message == WordRightEnd || message == WordLeftEndExtend ||
                        message == WordRightEndExtend;
     const auto& dbcs = NativeWordClasses(page);
@@ -135,8 +163,9 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
         auto& range = sel.Range(index);
         auto from = range.caret.Position();
         if (window_.IsNativeTrailByte(from)) from += left ? 1 : -1;
-        const auto next =
-            WordBoundary(*pdoc, *RawNativeBytes(), dbcs, from, left, toEnd ? WordScan::NextEnd : WordScan::NextStart);
+        const auto next = part ? WordPartBoundary(window_, *pdoc, *RawNativeBytes(), dbcs, from, left)
+                               : WordBoundary(*pdoc, *RawNativeBytes(), dbcs, from, left,
+                                              toEnd ? WordScan::NextEnd : WordScan::NextStart);
         auto caret = MovePositionSoVisible(next, left ? -1 : 1);
         // A valid native boundary may fall inside an accidental UTF-8 sequence.
         if (caret.Position() != next && NativeByteRuns::Intersects(*RawNativeBytes(), next, next + 1) &&

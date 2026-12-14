@@ -165,6 +165,38 @@ void SplitNativePairs(EditorFrame* frame) {
     }
     editor->Send(SetSavePoint);
 }
+void NativeWordParts(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // The two GBK trail bytes look like a separator and a lowercase letter.
+    const std::string text = "id_\x81_\x81z中fooBar";
+    const NativeByteRanges raw{{3, 7}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(text, raw);
+    editor->Send(EmptyUndoBuffer);
+    for (const bool left : {false, true}) {
+        const auto start = left ? 10 : 3;
+        const auto end = left ? 3 : 10;
+        editor->Send(SetSel, start, start);
+        editor->Send(left ? WordPartLeftExtend : WordPartRightExtend);
+        TestEditor::RequireSelection(editor, start, end, "word part includes both complete GBK pairs and Unicode");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "id_fooBar", "deleting a selected word part leaves both neighbors");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores native word part");
+    }
+    editor->Send(SetSel, 2, 2);
+    editor->Send(WordPartRight);
+    TestEditor::RequireSelection(editor, 10, 10, "word part skips the ASCII underscore before native text");
+    editor->Send(WordPartRight);
+    TestEditor::RequireSelection(editor, 13, 13, "ASCII camel case still separates word parts");
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes("id\x81zfoo", {{2, 4}});
+    editor->Send(SetSel, 7, 7);
+    editor->Send(WordPartLeft);
+    TestEditor::RequireSelection(editor, 4, 4, "ASCII word part excludes a lowercase GBK trail");
+    editor->Send(WordPartLeft);
+    TestEditor::RequireSelection(editor, 2, 2, "backward word part consumes the entire pair");
+}
 void NativeColumns(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -246,6 +278,7 @@ void NativeColumns(EditorFrame* frame) {
     Require(editor->Send(GetSelectionNCaret, 0) == 0 && editor->Send(GetSelectionNCaret, 1) == 6,
             "unshifted Left collapses the two ranges to their starts");
     editor->Send(SetMultipleSelection, multiple);
+    NativeWordParts(editor);
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
     editor->Send(SetSel, 3, 3);
