@@ -309,7 +309,8 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             return 0;
         }
         if (message == Message::LineDelete && DeleteSelectedCaretLine()) return 0;
-        if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
+        if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine ||
+             message == Message::DelLineLeft || message == Message::DelLineRight) &&
             DeleteColumn(message))
             return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
@@ -887,17 +888,24 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     if (!sel.IsRectangular() || sel.Count() <= 1 || pdoc->IsReadOnly()) return false;
     const bool carets = sel.Empty();
     if (message == Message::Cut && carets) return false;
+    const bool lineFragment = message == Message::DelLineLeft || message == Message::DelLineRight;
+    if (lineFragment && (!carets || !additionalSelectionTyping)) return false;
     const bool forward = carets && message == Message::Clear;
 
     const CommandUndoGroup group(*this);
     for (size_t i = 0; i < sel.Count(); ++i) {
+        if (message == Message::DelLineLeft) sel.Range(i).ClearVirtualSpace();
         const auto range = sel.Range(i);
         auto start = range.Start().Position();
         // Clear realizes virtual space before skipping the EOL. Only rows
         // with a real character at the column caret can change.
         if (carets && range.caret.VirtualSpace()) continue;
         auto end = range.End().Position();
-        if (forward) {
+        if (message == Message::DelLineLeft) {
+            start = pdoc->LineStartPosition(end);
+        } else if (message == Message::DelLineRight) {
+            end = pdoc->LineEndPosition(start);
+        } else if (forward) {
             if (pdoc->IsPositionInLineEnd(start)) continue;
             end = window_.Send(Message::PositionAfter, start);
         } else if (carets) {
@@ -927,11 +935,18 @@ bool EditorControl::Core::DeleteColumn(Message message) {
         // past the insertion automatically, empty carets stay before it.
         if (start > 0 && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n') {
             if (!pdoc->InsertString(start, "\n")) return true;
-            if (forward) sel.Range(i) = core::SelectionRange(++start);
+            if (forward || lineFragment) {
+                ++start;
+                ++end;
+                sel.Range(i) = core::SelectionRange(start);
+            }
         }
-        if (forward) DeleteCharacterAt(start, false);
+        if (lineFragment)
+            pdoc->DeleteChars(start, end - start);
+        else if (forward)
+            DeleteCharacterAt(start, false);
     }
-    if (!forward) {
+    if (!forward && !lineFragment) {
         {
             // Keep the actual start of each cleared range until we can
             // check whether a single column still represents every caret.
