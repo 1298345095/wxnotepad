@@ -87,7 +87,12 @@ void Fixtures(EditorFrame* frame) {
     };
     // Literal outcomes follow pinned EditMoveUp/EditMoveDown and the pinned
     // core's LineTranspose/MoveSelectedLines, including their EOL placement.
-    const std::array<Fixture, 19> fixtures = {{
+    const std::array<Fixture, 24> fixtures = {{
+        {"split caret follows its character down", "中x\ny", 1, 1, false, "y\n中x", 5, 5},
+        {"split reverse selection follows its characters up", "x\n中文", 6, 3, true, "中文\nx", 6, 0},
+        {"split forward selection follows emoji down", "😀x\ny", 1, 3, false, "y\n😀x", 2, 6},
+        {"split CRLF caret stays on the moved row", "a\r\n中\nb", 2, 2, false, "中\r\na\nb", 6, 6},
+        {"split CRLF selection excludes the new separator", "b\na\r\nc", 4, 2, true, "a\nb\r\nc", 1, 0},
         {"down past empty line stays before next content", "a\rB\n\nC\nD", 2, 4, false, "a\r\r\nB\nC\nD", 4, 6},
         {"up past empty line keeps the following line", "p\n\rB\n\nq", 5, 3, true, "p\nB\n\r\n\nq", 4, 2},
         {"moving an LF after a CR preserves both breaks", "p\n\nB\rq", 2, 3, false, "p\nB\r\n\nq", 5, 6},

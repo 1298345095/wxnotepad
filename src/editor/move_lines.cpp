@@ -1,3 +1,4 @@
+#include "editor/character_boundary.h"
 #include "editor/command_undo_group.h"
 #include "editor/editor_core.h"
 #include "editor/target_edit.h"
@@ -209,10 +210,21 @@ void EditorControl::MoveLines(bool upwards) {
         if (singleLine) {
             const auto destination = caretLine + (upwards ? -1 : 1);
             const auto start = Send(Message::PositionFromLine, caretLine);
+            const auto end = Send(Message::GetLineEndPosition, caretLine);
+            const bool align = !includeLastRow && !Send(Message::GetReadOnly);
+            const auto offset = [&](intptr_t position, intptr_t other) {
+                if (!align) return position - start;
+                // Transpose moves content only. A byte inside CRLF belongs
+                // at the end of this row even when the destination uses LF.
+                const auto direction = position < other ? BoundaryDirection::Backward : BoundaryDirection::Forward;
+                return std::min(end, SnapToCharacterBoundary(*this, position, direction)) - start;
+            };
+            const auto anchorOffset = offset(anchor, caret);
+            const auto caretOffset = offset(caret, anchor);
             if (!upwards) Send(Message::GotoLine, destination);
             Send(Message::LineTranspose);
             const auto target = Send(Message::PositionFromLine, destination);
-            SetSelectionAfterEdit(*this, target + anchor - start, target + caret - start);
+            SetSelectionAfterEdit(*this, target + anchorOffset, target + caretOffset);
             Send(Message::ChooseCaretX);
         } else {
             const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);
