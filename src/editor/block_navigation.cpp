@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/fold_levels.h"
+#include "editor/selection_scope.h"
 #include <utility>
 #include <algorithm>
 #include <ScintillaTypes.h>
@@ -56,15 +57,18 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
 } // namespace
 
 void EditorControl::FocusSelectionBoundary(bool start) {
-    using Scintilla::Message;
-    const auto anchor = Send(Message::GetAnchor);
-    const auto caret = Send(Message::GetCurrentPos);
-    if (!Send(Message::SelectionIsRectangle) && ((start && caret > anchor) || (!start && caret < anchor))) {
-        const auto mode = Send(Message::GetSelectionMode);
-        Send(Message::SetSel, caret, anchor);
-        Send(Message::SetSelectionMode, mode);
-        Send(Message::ChooseCaretX);
-    }
+    using enum Scintilla::Message;
+    if (IsRectangularSelection(*this)) return;
+    const auto main = Send(GetMainSelection);
+    const std::pair anchor{Send(GetAnchor), Send(GetSelectionNAnchorVirtualSpace, main)};
+    const std::pair caret{Send(GetCurrentPos), Send(GetSelectionNCaretVirtualSpace, main)};
+    if (anchor == caret) return;
+    // Swapping the existing range keeps secondary selections, line mode
+    // and both virtual columns intact.
+    if (start ? caret > anchor : caret < anchor) Send(SwapMainAnchorCaret);
+    Send(EnsureVisible, Send(LineFromPosition, Send(GetCurrentPos)));
+    Send(ScrollCaret);
+    Send(ChooseCaretX);
 }
 
 // Adapted from Notepad4 Edit.cpp::EditGotoBlock at 89b8b36; see licenses/Notepad4.txt.
