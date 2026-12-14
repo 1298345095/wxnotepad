@@ -383,9 +383,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             CopyToClipboard(text);
             return 0;
         }
-        if (message == Message::CustomCaseMapping && MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
-            RememberCurrentSelectionForRedoOntoStack();
-            return 0;
+        if (message == Message::CustomCaseMapping) {
+            // Resolve byte endpoints before either the native-span mapper or
+            // the core UTF-8 converter reads the selection.
+            if (!PrepareStreamEdit(StreamEdit::MapText)) return 0;
+            if (MapAroundNativeBytes(static_cast<CaseMapping>(wParam))) {
+                RememberCurrentSelectionForRedoOntoStack();
+                return 0;
+            }
         }
         if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
@@ -1208,8 +1213,9 @@ bool EditorControl::Core::DeletionMayJoinCharacters(Message message) {
 int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
     std::optional<CommandUndoGroup> backspace;
-    // Duplicate copies every selected range, regardless of the typing mode.
+    // These commands process every selected range, regardless of the typing mode.
     if (message == SelectionDuplicate && !PrepareStreamEdit(StreamEdit::SelectionEach)) return 0;
+    if ((message == UpperCase || message == LowerCase) && !PrepareStreamEdit(StreamEdit::MapText)) return 0;
     if (!ac.Active()) {
         if (message == DeleteBack || message == DeleteBackNotLine) {
             if (!PrepareStreamEdit()) return 0;
@@ -2462,9 +2468,6 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
     if (prepared.empty() && !letterCase && !encodeHex &&
         !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
         return false;
-    // Character to Hex replaces the native spans themselves. Complete
-    // split pairs before decoding either half or opening the undo group.
-    if (encodeHex && !PrepareStreamEdit(StreamEdit::SelectionEach)) return true;
 
     // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
     // bytes that spell a valid UTF-8 letter must survive mapping unchanged.

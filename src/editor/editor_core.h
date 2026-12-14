@@ -144,9 +144,9 @@ private:
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF() const;
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
-    Sci::Position CharacterBoundary(Sci::Position position, int direction) const;
-    void AlignCharacterRange(Scintilla::Internal::SelectionRange& range) const;
-    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach };
+    Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
+    void AlignCharacterRange(Scintilla::Internal::SelectionRange& range, bool checkLineEnd = true) const;
+    enum class StreamEdit { Selection, SelectionEach, Insert, InsertEach, MapText };
     bool PrepareStreamEdit(StreamEdit edit = StreamEdit::Selection);
     void AlignStreamRanges(bool ensureVisible);
     bool ExtendNativeRectangle(bool right);
