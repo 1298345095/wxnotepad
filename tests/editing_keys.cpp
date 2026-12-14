@@ -3,6 +3,7 @@
 #include "editor/editor_control.h"
 #include "editor/platform/clipboard.h"
 #include "native_trace_helpers.h"
+#include <SciLexer.h>
 #include <wx/wx.h>
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
@@ -533,6 +534,47 @@ void NativeClipboardKeys(EditorFrame* frame) {
     editor->Send(Message::SetEOLMode, mode);
     std::puts("PASS: native clipboard alternatives, line accelerators and single dispatch");
 }
+void ProtectedReplacements(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr int protectedStyle = 60;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    editor->Send(StyleSetChangeable, protectedStyle, 0);
+    editor->Send(TextHeight);
+    constexpr auto input = "aXXb\ncYYd";
+    for (const auto command : {Tab, NewLine}) {
+        for (const bool column : {false, true}) {
+            Reset(editor, input, 0);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 1);
+                editor->Send(SetRectangularSelectionCaret, 8);
+            } else {
+                editor->Send(SetSel, 6, 8);
+            }
+            editor->Send(SetSavePoint);
+            editor->Send(StartStyling, 6);
+            editor->Send(SetStyling, 1, protectedStyle);
+            Require(editor->Send(GetStyleIndexAt, 6) == protectedStyle, "protect the main selection");
+            editor->Send(command);
+            Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == (column ? 2 : 1) &&
+                        editor->Send(SelectionIsRectangle) == column &&
+                        editor->Send(GetSelectionNAnchor, column ? 1 : 0) == 6 &&
+                        editor->Send(GetSelectionNCaret, column ? 1 : 0) == 8,
+                    "Tab and Enter preserve a protected selection");
+        }
+    }
+    Reset(editor, input, 0);
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, 8);
+    editor->Send(StartStyling, 1);
+    editor->Send(SetStyling, 1, protectedStyle);
+    editor->Send(NewLine);
+    Require(Text(editor).starts_with("aXXb\nc") && editor->Send(GetLineCount) == 3 && editor->Send(CanUndo),
+            "Enter may still replace the writable main row when another row is protected");
+    editor->Send(StyleSetChangeable, protectedStyle, 1);
+    editor->Send(SetLexer, lexer);
+}
 void EnterInColumn(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto mode = editor->Send(GetEOLMode);
@@ -637,6 +679,7 @@ public:
                 NativeClipboardKeys(frame);
                 EnterInColumn(frame->Editor());
                 TabEscapeAndParagraphKeys(frame);
+                ProtectedReplacements(frame->Editor());
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
