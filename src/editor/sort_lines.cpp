@@ -209,6 +209,9 @@ void EditorControl::SortLines(unsigned options) {
     if (caret == anchor) return;
     const auto selectionMode = static_cast<Scintilla::SelectionMode>(Send(Message::GetSelectionMode));
     const bool rectangular = IsRectangularSelection(selectionMode);
+    // A rejected sort has no padded rows or new line endings to project
+    // the rectangle onto. Keep its original corners and virtual spaces.
+    if (rectangular && Send(Message::GetReadOnly)) return;
     const auto caretLine = Send(Message::LineFromPosition, caret);
     const auto anchorLine = Send(Message::LineFromPosition, anchor);
     const auto columns = GetSelectionColumns(*this, selectionMode, anchor, caret);
