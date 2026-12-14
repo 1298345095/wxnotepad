@@ -51,13 +51,18 @@ void BasicShebang(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == "#!/usr/bin/env A\nB",
             "unsupported syntax inserts the original generic prefix without an appended EOL");
     TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
-    for (const intptr_t anchor : {0, 1}) {
-        const auto before = anchor ? "X\nB" : "\nB";
+    struct HeaderInput {
+        const char* before;
+        intptr_t anchor;
+        const char* suffix;
+    };
+    for (const auto [before, anchor, suffix] : {HeaderInput{"\nB", 0, "\r\n\nB"}, HeaderInput{"X\nB", 1, "\r\n\nB"},
+                                                HeaderInput{"中\nB", 1, "\r\n\nB"}, HeaderInput{"X\r\nB", 2, "\rB"}}) {
         TestEditor::ResetStream(editor, before, anchor, 0, Scintilla::EndOfLine::Cr);
         NativeSearch::Command(frame, InsertId(frame, "Script Shebang Line"));
         const auto after = TestEditor::Text(editor);
-        Require(after.starts_with("#!") && after.ends_with("\r\n\nB"), "the header preserves the following LF");
-        const auto caret = static_cast<intptr_t>(after.size()) - 2;
+        Require(after.starts_with("#!") && after.ends_with(suffix), "the header preserves only the surviving LF");
+        const auto caret = static_cast<intptr_t>(after.size()) - (after.ends_with("\nB") ? 2 : 1);
         TestEditor::RequireSelection(editor, caret, caret, "caret follows the complete shebang separator");
         editor->Send(Message::Undo);
         Require(TestEditor::Text(editor) == before && !editor->Send(Message::CanUndo), "Undo restores header input");

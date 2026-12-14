@@ -1,4 +1,5 @@
 #include "editor/editor_control.h"
+#include "editor/character_boundary.h"
 #include <utility>
 #include "syntax/syntax_catalog.h"
 #include "ScintillaTypes.h"
@@ -54,7 +55,11 @@ void EditorControl::InsertScriptShebangLine(const SyntaxDefinition& syntax) {
             const auto mode = static_cast<Scintilla::EndOfLine>(Send(Message::GetEOLMode));
             // Keep the generated header on its own line even if a leading
             // LF survives the replacement of a backward selection.
-            const bool followedByLF = Send(Message::GetCharAt, Send(Message::GetSelectionEnd)) == '\n';
+            auto end = Send(Message::GetSelectionEnd);
+            if (mode == Scintilla::EndOfLine::Cr &&
+                Send(Message::GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream))
+                end = SnapToCharacterBoundary(*this, end, BoundaryDirection::Forward);
+            const bool followedByLF = Send(Message::GetCharAt, end) == '\n';
             text += mode == Scintilla::EndOfLine::Cr && !followedByLF ? "\r"
                     : mode == Scintilla::EndOfLine::Lf                ? "\n"
                                                                       : "\r\n";
