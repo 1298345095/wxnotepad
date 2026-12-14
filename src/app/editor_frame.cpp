@@ -1121,13 +1121,13 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
     const auto& preferences = Preferences();
     if (!document_.Path().empty()) return wxFileName(document_.Path()).GetPath();
     if (!preferences.defaultDirectory.empty()) {
-        const auto expanded = ExpandWindowsEnvironment(preferences.defaultDirectory);
         const auto base = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
 #ifdef __WXMSW__
-        wxFileName directory(expanded);
+        wxFileName directory(ExpandWindowsEnvironment(preferences.defaultDirectory));
         directory.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_ABSOLUTE, base);
         return directory.GetFullPath();
 #else
+        const auto expanded = ExpandDirectoryEnvironment(preferences.defaultDirectory);
         // Imported Windows drives and backslash paths have no native Linux mapping.
         // Keep the load-only INI value and continue with the remaining priorities.
         const bool windowsDrive =
@@ -1137,7 +1137,7 @@ wxString EditorFrame::InitialFileDialogDirectory() const {
             windowsDrive || expanded.StartsWith("//") || (!expanded.StartsWith("/") && expanded.Contains('\\'));
         if (!windowsPath) {
             wxFileName directory(expanded);
-            directory.Normalize(wxPATH_NORM_ABSOLUTE | wxPATH_NORM_ENV_VARS | wxPATH_NORM_TILDE, base);
+            directory.Normalize(wxPATH_NORM_ABSOLUTE | wxPATH_NORM_TILDE, base);
             return DocumentFiles::AbsoluteDocumentPath(directory.GetFullPath());
         }
 #endif

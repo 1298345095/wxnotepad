@@ -514,6 +514,26 @@ void CheckLiteralPaths() {
 }
 #endif
 
+void CheckDirectoryVariables(const wxString& path) {
+    const auto root = TestFiles::TemporaryDirectory();
+    const auto literal = root / "tools-$WXNOTEPAD_INNER-%WXNOTEPAD_INNER%";
+    std::filesystem::create_directory(literal);
+    const auto directory = TestFiles::Filename(literal);
+    Require(wxSetEnv("WXNOTEPAD_OUTER", directory) && wxSetEnv("WXNOTEPAD_INNER", "expanded"),
+            "prepare a directory variable with literal variable names");
+    WriteSettings(path,
+                  "[Settings]\nOpenWithDir=%WXNOTEPAD_OUTER%\nFavorites=%WXNOTEPAD_OUTER%/sub-$WXNOTEPAD_INNER\n");
+    const SettingsStore settings(path);
+    const auto child =
+        RecentFiles::ExpandPath(TestFiles::Filename(root / "$WXNOTEPAD_INNER"), RecentFiles::PathKind::Directory);
+    wxUnsetEnv("WXNOTEPAD_OUTER");
+    wxUnsetEnv("WXNOTEPAD_INNER");
+    Require(settings.values.openWithDirectory == directory &&
+                settings.values.favoritesDirectory == TestFiles::Filename(literal / "sub-expanded"),
+            "expand variables in the configured directory only once, including mixed percent and dollar syntax");
+    Require(child == TestFiles::Filename(root / "expanded"), "a native separator before a variable stays in the path");
+}
+
 void CheckBulkFields(const wxString& path) {
     const auto referencePath = TestFiles::Filename(TestFiles::TemporaryDirectory("sequential-fields.ini"));
     const wxString original = "; preamble\n [STYLES] \n ; keep\nComment=old\ncomment=lower-case\n"
@@ -720,6 +740,7 @@ public:
             CheckHistoryCapacity(path);
             CheckHistorySections(path);
             CheckLiteralPaths();
+            CheckDirectoryVariables(path);
             CheckBulkFields(path);
             CheckRepeatedKeys(path);
             CheckSharedStyleDestination();
