@@ -127,19 +127,26 @@ void CssEscapedCharacters(EditorFrame* frame) {
         const std::string input = std::string(selector) + " { color : red; }";
         using enum Scintilla::EndOfLine;
         const auto eol = input.contains("\r\n") ? CrLf : input.contains('\r') ? Cr : Lf;
-        for (size_t start = 0; start < std::string_view(selector).size(); ++start) {
+        const auto check = [&](const std::string& source, size_t start, size_t end) {
             for (const bool pretty : {false, true}) {
-                TestEditor::ResetStream(editor, input.c_str(), start ? input.size() : 0, start, eol);
+                TestEditor::ResetStream(editor, source.c_str(), end, start, eol);
                 NativeSearch::Command(frame, Command(frame, pretty));
                 const auto actual = TestEditor::Text(frame);
-                if (!actual.starts_with(selector)) {
-                    std::println(stderr, "CSS {} at {} changed <{}> to <{}>", pretty ? "Pretty" : "Compress", start,
-                                 selector, actual);
+                if (!actual.contains(selector)) {
+                    std::println(stderr, "CSS {} {}..{} changed <{}> to <{}>", pretty ? "Pretty" : "Compress", start,
+                                 end, selector, actual);
                     correct = false;
                 }
-                if (actual != input) editor->Send(Undo);
-                Require(TestEditor::Text(frame) == input && !editor->Send(CanUndo), "Undo restores escaped CSS");
+                if (actual != source) editor->Send(Undo);
+                Require(TestEditor::Text(frame) == source && !editor->Send(CanUndo), "Undo restores escaped CSS");
             }
+        };
+        // Leave a compressible gap on either side so each cut exercises a replacement.
+        const std::string prefix = "a,    ";
+        const auto prefixed = prefix + input;
+        for (size_t cut = 0; cut < std::string_view(selector).size(); ++cut) {
+            check(input, cut, cut ? input.size() : 0);
+            check(prefixed, 0, prefix.size() + cut);
         }
     }
     Require(correct, "CSS escaped characters remain part of the selector");
