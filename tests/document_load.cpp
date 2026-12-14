@@ -13,6 +13,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#ifndef __WXMSW__
+#include <sys/stat.h>
+#endif
 
 namespace {
 using Scintilla::Message;
@@ -64,6 +67,39 @@ struct State {
 };
 
 #ifndef __WXMSW__
+void PrivateDocumentCopies(EditorControl& editor) {
+    TestFiles::TemporaryRoot root;
+    const auto source = root.Path() / "private.txt";
+    const auto copy = root.Path() / "copy.txt";
+    const auto shared = root.Path() / "shared.txt";
+    DocumentSession document(editor);
+    OpenFixture(document, source, "private");
+    TestFiles::WriteBytes(shared, "replace");
+    Require(::chmod(source.c_str(), 0600) == 0 && ::chmod(shared.c_str(), 0640) == 0, "set known document modes");
+    const auto mask = ::umask(0);
+    wxON_BLOCK_EXIT1(umask, mask);
+    Require(document.SaveCopy(TestFiles::Filename(copy)).status == SaveStatus::Saved &&
+                document.SaveCopy(TestFiles::Filename(shared)).status == SaveStatus::Saved,
+            "save a new copy and overwrite an existing copy");
+    const auto mode = [](const std::filesystem::path& path) {
+        struct stat info{};
+        Require(::stat(path.c_str(), &info) == 0, "read document permissions");
+        return info.st_mode & 0777;
+    };
+    Require(mode(shared) == 0640, "Save Copy retains an existing destination's access permissions");
+    Require(mode(copy) == 0600, "a new copy keeps private document contents accessible only to the owner");
+    for (const bool automatic : {false, true}) {
+        const auto backup = DocumentBackups::Write(TestFiles::Filename(source), "draft", automatic, Scintilla::CpUtf8,
+                                                   Scintilla::EndOfLine::Lf);
+        Require(backup.has_value(), "create a backup of the private document");
+        Require(mode(TestFiles::Utf8Path(backup->path.utf8_string())) == 0600,
+                "new manual and automatic backups are accessible only to the owner");
+    }
+    const auto saved = root.Path() / "saved.txt";
+    Require(document.SaveAs(TestFiles::Filename(saved)).status == SaveStatus::Saved && mode(saved) == 0600,
+            "ordinary Save As uses the same owner-only permissions");
+}
+
 void ParentAfterLink(EditorControl& editor) {
     TestFiles::TemporaryRoot root;
     const auto directory = root.Path() / "real";
@@ -501,6 +537,7 @@ void CheckDocumentLoadIntents(EditorControl& editor) {
     }
 #ifndef __WXMSW__
     ParentAfterLink(editor);
+    PrivateDocumentCopies(editor);
 #endif
     LargeFileTransfers(editor);
     DocumentBufferFailures(editor);

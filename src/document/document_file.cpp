@@ -439,7 +439,9 @@ wxString PrepareSaveCopy(const wxString& destination) {
     if (wxDirExists(destination)) return _("Choose a file as the save destination.");
     const auto target = ResolveSaveDestination(destination);
     if (!target) return _("Could not open the destination for writing.");
-    const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write) : file.Create(*target, false);
+    // The final safe write inherits this placeholder's permissions.
+    const bool opened = wxFileExists(*target) ? file.Open(*target, wxFile::read_write)
+                                              : file.Create(*target, false, wxS_IRUSR | wxS_IWUSR);
     if (!opened || !file.Close()) return _("Could not open the destination for writing.");
     return {};
 }

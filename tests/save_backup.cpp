@@ -661,6 +661,12 @@ void FallbackBuffer() {
         Require(path.parent_path() == FallbackDirectory() && TestFiles::Bytes(path) == expected &&
                     backup->version.size == expected.size(),
                 "fallback backup retains the complete header and binary body across blocks");
+#ifndef __WXMSW__
+        constexpr auto shared = fs::perms::group_all | fs::perms::others_all;
+        Require((fs::status(path.parent_path()).permissions() & shared) == fs::perms::none &&
+                    (fs::status(path).permissions() & shared) == fs::perms::none,
+                "the new recovery directory and its backups keep document names and contents private");
+#endif
     }
 }
 

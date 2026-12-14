@@ -8,7 +8,8 @@
 #include "ScintillaTypes.h"
 
 namespace DocumentBackups {
-wxString Directory();
+// Returns an empty path if the recovery directory cannot be created.
+wxString EnsureDirectory();
 struct CreatedBackup {
     wxString path;
     DocumentFiles::FileVersion version;

@@ -10,7 +10,6 @@
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/utils.h>
-#include <wx/filename.h>
 #include <cmath>
 #include <cwchar>
 #include <limits>
@@ -47,9 +46,8 @@ bool ShowAutoSaveSettingsDialog(wxWindow* parent, AutoSaveOptions& options) {
     auto* folder = new wxButton(&dialog, wxID_ANY, _("Open &Folder"));
     folder->SetName("Open backup folder");
     folder->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-        const auto path = DocumentBackups::Directory();
-        if (wxDirExists(path) || wxFileName::Mkdir(path, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
-            wxLaunchDefaultApplication(path);
+        const auto path = DocumentBackups::EnsureDirectory();
+        if (!path.empty()) wxLaunchDefaultApplication(path);
     });
     auto footer = std::make_unique<wxBoxSizer>(wxHORIZONTAL);
     footer->Add(folder, 0, wxRIGHT, dialog.FromDIP(10));
