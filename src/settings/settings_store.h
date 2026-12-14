@@ -125,6 +125,7 @@ private:
     bool SaveStyleProfile(IniDirectoryUpdate& update);
     bool WritePreferences(IniDirectoryUpdate& update, const OriginalSettings& defaults, bool writeAll);
     int recentFileCapacity_ = OriginalSettingLimits::MinRecentFiles;
+    size_t promotedFileCount_ = 0;
     wxString ReadDateTimeFormat(const wxString& key) const;
     using HistoryEntries = std::vector<wxString>;
     struct HistorySection {

@@ -812,6 +812,40 @@ void ConcurrentHistoryCleanup(const std::filesystem::path& directory) {
     Require(restored.values.recentFiles == std::vector<wxString>{added} &&
                 restored.values.recentFind == std::vector<wxString>{"fresh"},
             "locally promoted entries survive without restoring the rest of the old list");
+
+    const auto shared = TestFiles::Filename(directory / "reopened-files.ini");
+    const auto untouched = TestFiles::Filename(directory / "untouched.txt");
+    const auto fresh = TestFiles::Filename(directory / "fresh.txt");
+    SettingsStore owner(shared);
+    owner.values.saveRecentFiles = true;
+    owner.AddRecentFile(untouched);
+    owner.AddRecentFile(added);
+    owner.AddRecentFile(original);
+    Require(owner.Save(false), "seed files for repeated promotions");
+    SettingsStore reopened(shared);
+    owner.ClearRecentFiles({});
+    reopened.AddRecentFile(added);
+    reopened.AddRecentFile(original);
+    reopened.AddRecentFile(fresh);
+    Require(reopened.Save(false) &&
+                SettingsStore(shared).values.recentFiles == std::vector<wxString>{fresh, original, added},
+            "reopened files survive a peer clear even when their relative order is unchanged");
+
+    owner.ClearRecentFiles({});
+    reopened.AddRecentFile(fresh);
+    reopened.AddRecentFile(fresh);
+    Require(reopened.Save(true) && SettingsStore(shared).values.recentFiles.empty(),
+            "F7 leaves a repeated use of the first file pending");
+    {
+        const DenyIniAccess denied(shared);
+        Require(!reopened.Save(false), "a failed automatic save keeps the repeated use pending");
+    }
+    Require(reopened.Save(false) && SettingsStore(shared).values.recentFiles == std::vector<wxString>{fresh},
+            "retry saves only the reopened first file");
+    {
+        const DenyIniAccess denied(shared);
+        Require(reopened.Save(false), "a completed promotion does not reopen the INI");
+    }
 }
 
 void ConcurrentSearchFlags(const std::filesystem::path& directory) {
