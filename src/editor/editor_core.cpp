@@ -313,7 +313,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 window_.MoveLines(upwards);
             else {
                 const CommandUndoGroup group(*this);
-                MoveStreamBlock(upwards);
+                RunLineMove([&] { MoveStreamBlock(upwards); });
             }
             return 0;
         }
