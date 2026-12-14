@@ -291,6 +291,12 @@ void CheckNativeColumns(EditorFrame* frame, const std::filesystem::path& path) {
     const bool firstWord = check("\x81@ X", 0, "\x81@ X", [&] { editor.WrapToColumn(3); });
     const bool lastWord = check("X \x81@", 2, "X \x81@", [&] { editor.WrapToColumn(3); });
     Require(expand && compress && firstWord && lastWord, "one GBK pair occupies one column in either word");
+    const bool isolated = check("\x81!\tX", 0, "\x81!  X", [&] { editor.TabsToSpaces(); });
+    const bool isolatedTabs = check("\x81!  X", 0, "\x81!\tX", [&] { editor.SpacesToTabs(); });
+    const bool punctuation = check("\x81! X", 0, "\x81!\nX", [&] { editor.WrapToColumn(3); });
+    const bool invalidTrail = check("\x81\xff\tX", 0, "\x81\xff  X", [&] { editor.TabsToSpaces(); });
+    Require(isolated && isolatedTabs && punctuation && invalidTrail,
+            "an isolated GBK lead cannot consume punctuation or another invalid byte");
 }
 
 #ifdef __WXMSW__
