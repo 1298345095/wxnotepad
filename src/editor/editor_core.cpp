@@ -2455,6 +2455,9 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
     if (prepared.empty() && !letterCase && !encodeHex &&
         !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
         return false;
+    // Character to Hex replaces the native spans themselves. Complete
+    // split pairs before decoding either half or opening the undo group.
+    if (encodeHex && !PrepareNativeSelectionEdit(NativeEdit::SelectionEach)) return true;
 
     // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
     // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
