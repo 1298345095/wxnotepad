@@ -67,11 +67,8 @@ void ShowInsertTagDialog(wxWindow* parent, EditorControl& editor, SyntaxLanguage
     contents->Add(dialog.CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, dialog.FromDIP(10));
     DialogLayout::Fit(dialog, contents, DialogLayout::Resize::Both);
     const auto accept = [opening, closing, &editor, &dialog, &targetIsCurrent] {
-        auto before = opening->GetValue();
-        auto after = closing->GetValue();
-        before.Replace("\n", "\r\n");
-        after.Replace("\n", "\r\n");
-        if (targetIsCurrent() && !editor.EncloseSelection(before, after)) ShowRectangularSelectionWarning(&dialog);
+        if (targetIsCurrent() && !editor.EncloseSelection(ReadWinEditInput(*opening), ReadWinEditInput(*closing)))
+            ShowRectangularSelectionWarning(&dialog);
         dialog.EndModal(wxID_OK);
     };
     dialog.Bind(wxEVT_BUTTON, [accept](wxCommandEvent&) { accept(); }, wxID_OK);

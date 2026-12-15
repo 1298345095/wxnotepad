@@ -244,6 +244,13 @@ void Regeneration(EditorFrame* frame, int id) {
         NativeSearch::Click(dialog, wxID_OK);
     });
     Require(TestEditor::Text(editor) == "<DiV class='main'>x</DiV>", "native OK encloses the original selection");
+    TestEditor::ResetStream(editor, "x", 0, 1, Scintilla::EndOfLine::Lf);
+    Dialog(frame, id, [](wxDialog* dialog) {
+        Edit(Field(dialog, "Opening tag"), "<div>\r\n");
+        Edit(Field(dialog, "Closing tag"), "\r\n</div>");
+        NativeSearch::Click(dialog, wxID_OK);
+    });
+    Require(TestEditor::Text(editor) == "<div>\nx\n</div>", "pasted CRLF tag fields insert one document EOL each");
 }
 std::string Escaped(std::string_view value) {
     std::string result;
