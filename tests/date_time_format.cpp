@@ -36,7 +36,12 @@ int main(int argc, char** argv) {
     ok &= check(DateTimeInsertion::Short, ticks, "日期 2024年01月01日 19:04:05",
                 wxString::FromUTF8("日期 %Y年%m月%d日 %H:%M:%S"));
     const std::string_view fixture = argc > 1 ? argv[1] : "";
-    if (fixture == "--norwegian") {
+    if (fixture == "--persian") {
+        ok &= check(DateTimeInsertion::Long, ticks, "۱۹:۰۴ \u202bدوشنبه ۰۱ ژانویه ۲۴\u202c");
+    } else if (fixture == "--tibetan") {
+        for (const auto command : {DateTimeInsertion::Short, DateTimeInsertion::Long})
+            ok &= check(command, ticks, "ཆུ་ཚོད19སྐར་མ04 སྤྱི་ལོ24ཟླ01ཚེས01");
+    } else if (fixture == "--norwegian") {
         ok &= check(DateTimeInsertion::Long, ticks, "kl. 19.04 +0000 ma. 01. jan. 2024");
     } else if (fixture == "--italian") {
         ok &= check(DateTimeInsertion::Long, ticks, "19:04 lun 1 gen 2024");
