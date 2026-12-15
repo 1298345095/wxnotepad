@@ -130,6 +130,38 @@ void SlicedFindAll(EditorControl* editor, wxTextCtrl* query, const wxButton* act
                     "Find All highlights the full folded range across slices");
     }
 }
+void DenseSelectAll(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using Clock = std::chrono::steady_clock;
+    constexpr intptr_t matches = 12000;
+    constexpr intptr_t matchesPerLine = 60;
+    std::string input;
+    for (intptr_t i = 0; i < matches; ++i)
+        input += ((i + 1) % matchesPerLine == 0) ? "a\n" : "a";
+    Load(editor, input);
+    editor->Send(SetRectangularSelectionAnchor, 1);
+    editor->Send(SetRectangularSelectionCaret, matchesPerLine + 3);
+    const auto begin = Clock::now();
+    editor->Occurrences().FindAll("a", Scintilla::FindOption::MatchCase, false, false, true);
+    while (editor->Occurrences().Pending() && Clock::now() - begin < std::chrono::seconds(5)) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    std::println(stderr, "{} matches selected in {} ms", matches,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - begin).count());
+    Require(!editor->Occurrences().Pending() && editor->Occurrences().MatchCount() == matches &&
+                editor->Send(GetSelections) == matches && editor->Send(GetMainSelection) == matches - 1 &&
+                !editor->Send(SelectionIsRectangle),
+            "dense Select All keeps each match and replaces the rectangle");
+    for (intptr_t i = 0; i < matches; ++i) {
+        const auto offset = i + i / matchesPerLine;
+        Require(editor->Send(GetSelectionNAnchor, i) == offset && editor->Send(GetSelectionNCaret, i) == offset + 1,
+                "adjacent matches remain separate and ordered across batches");
+    }
+    Require(Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "selecting many matches leaves text and history alone");
+    editor->Send(ClearSelections);
+}
 class FindAllApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -301,6 +333,7 @@ public:
                 std::puts("PASS: multiline regex bookmark scope and Unicode byte boundaries");
 
                 SlicedFindAll(editor, query, action, result);
+                DenseSelectAll(editor);
 
                 load("void f() {\n  needle();\n}\n");
                 TestSyntax::SelectScheme(frame, "C/C++", Command);

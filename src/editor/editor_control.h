@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -208,6 +209,7 @@ public:
     const CaretAppearance& GetCaretAppearance() const { return caretAppearance_; }
     void SetCaretAppearance(CaretAppearance appearance);
     OccurrenceMarking& Occurrences() { return occurrences_; }
+    bool SelectSearchMatches(std::span<const OccurrenceRange> matches, bool firstBatch);
     void FlushPendingUIUpdate();
     bool RangeContainsProtected(intptr_t start, intptr_t end) const;
     // Retain only native bytes and their DBCS trail bytes from hex escape spans.
