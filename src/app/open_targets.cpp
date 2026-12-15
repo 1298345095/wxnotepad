@@ -221,7 +221,7 @@ TargetText SelectedTarget(EditorControl& editor) {
         }
     }
     auto text = editor.SelectionUtf8();
-    if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
+    if (const auto end = text.find_first_of("\r\n\t"); end != std::string::npos) text.resize(end);
     return {std::move(text)};
 }
 bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
@@ -475,6 +475,8 @@ void EditorFrame::AppendOpenTargetCommands(wxMenu* menu) {
 }
 bool EditorFrame::OpenSelection(bool containingFolder) {
     const auto source = SelectedTarget(*editor_);
+    // Neither native paths nor the anchor search pattern can carry an embedded NUL.
+    if (source.text.contains('\0')) return true;
     const auto selected = wxString::FromUTF8(source.text);
     const auto spaced = TrimTarget(selected, " \t\r\n");
     if (spaced.empty() || spaced == ".") return true;
