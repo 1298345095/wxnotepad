@@ -911,6 +911,29 @@ void PartialCharacterEdits(EditorControl* editor) {
         const auto before = "a" + unit + "b";
         const auto end = static_cast<intptr_t>(unit.size() + 1);
         for (intptr_t pos = 2; pos < end; ++pos) {
+            for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+                for (const auto edge : {pos, end}) {
+                    Reset(editor, before.c_str(), 0);
+                    editor->Send(SetSel, edge, pos);
+                    editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("alpha alpine"));
+                    Require(editor->Send(AutoCActive) && editor->Send(GetCurrentPos) == pos,
+                            "completion opens with a split byte caret");
+                    editor->Send(command);
+                    editor->Send(AutoCCancel);
+                    if (edge == pos && unit == "\r\n" && command == DeleteBackNotLine) {
+                        Require(Text(editor) == before && !editor->Send(CanUndo),
+                                "completion Backspace without line joining preserves CRLF");
+                        continue;
+                    }
+                    Require(Text(editor) == "ab", "completion Backspace deletes a complete character");
+                    editor->Send(Undo);
+                    Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetAnchor) == edge &&
+                                editor->Send(GetCurrentPos) == pos,
+                            "Undo restores the split selection before completion Backspace");
+                    editor->Send(Redo);
+                    Require(Text(editor) == "ab", "Redo repeats completion Backspace");
+                }
+            }
             Reset(editor, before.c_str(), 0);
             editor->Send(SetSel, pos, pos);
             editor->Send(SetOvertype, 1);
@@ -1015,6 +1038,20 @@ void EditsWithFilteredSelection(EditorControl* editor) {
     const auto additional = editor->Send(GetAdditionalSelectionTyping);
     editor->Send(SetMultipleSelection, 1);
     editor->Send(SetAdditionalSelectionTyping, 0);
+    for (const auto command : {DeleteBack, DeleteBackNotLine}) {
+        Reset(editor, "abc\ndef", 1);
+        editor->Send(AddSelection, 6, 6);
+        editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("delta demo"));
+        Require(editor->Send(AutoCActive), "completion opens before main-only Backspace");
+        editor->Send(command);
+        Require(Text(editor) == "abc\ndf" && editor->Send(GetSelections) == 1 && !editor->Send(AutoCActive),
+                "completion Backspace filters secondary carets and dismisses the popup");
+        editor->Send(Undo);
+        Require(Text(editor) == "abc\ndef" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNCaret, 0) == 1 && editor->Send(GetSelectionNCaret, 1) == 6 &&
+                    editor->Send(GetMainSelection) == 1,
+                "Undo restores both carets after completion Backspace");
+    }
     for (const auto command : {Clear, Cut, DeleteBack, DeleteBackNotLine, NewLine, FormFeed}) {
         Reset(editor, "abc\ndef", 0);
         editor->Send(SetSel, 2, 1);
