@@ -226,6 +226,10 @@ void FileTarget(EditorFrame* frame) {
     run("[alt](target.txt)", 6, 6, "target.txt", 0);
     std::ofstream(folder / "selected target.txt", std::ios::binary) << contents;
     run("[alt](<selected target.txt> 'title')", 18, 18, "selected target.txt", 0);
+    run("[alt](selected%20target.txt)", 10, 10, "selected target.txt", 0);
+    run("[alt](./%E7%9B%AE%E6%A0%87%20file.txt)", 15, 15, "目标 file.txt", 0);
+    std::ofstream(folder / "selected%20target.txt", std::ios::binary) << contents;
+    run("[alt](selected%20target.txt)", 10, 10, "selected%20target.txt", 0);
     run("[alt](./target.txt \"Read more\")", 9, 9, "target.txt", 0);
     run("[a](log42)[b](target.txt(2,4))", 18, 18, "target.txt", 9);
     for (const std::string filename : {",log42", "log42;"}) {
@@ -447,6 +451,7 @@ void DesktopTarget(EditorFrame* frame, const wxString& scheme, const wxString& e
     };
     const auto protocol = scheme.utf8_string();
     run(protocol + "://host:4321/path%20name", protocol + "://host:4321/path%20name");
+    run("[alt](" + protocol + "://host/selected%20target.txt)", protocol + "://host/selected%20target.txt", 12);
     run(protocol + "://host/path(one)", protocol + "://host/path(one)");
     run("[alt](" + protocol + "://host/path(one))", protocol + "://host/path(one)", 12);
     run("[alt](" + protocol + "://host/page\nunrelated)", protocol + "://host/page", 12);

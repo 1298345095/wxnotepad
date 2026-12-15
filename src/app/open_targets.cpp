@@ -226,16 +226,20 @@ bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
     }
     return false;
 }
+wxString DecodeLinkText(const wxString& text) {
+    // wxURI::Unescape reads the decoded buffer as a C string. A decoded
+    // NUL would silently turn a filename or fragment into a shorter one.
+    if (!text.Contains('%') || text.Contains("%00")) return {};
+    const auto decoded = wxURI::Unescape(text);
+    if (decoded == text || decoded.find_first_of("\r\n") != wxString::npos) return {};
+    return decoded;
+}
 bool FindAnchor(EditorControl& editor, const wxString& target) {
     if (target.size() <= 1 || target[0] != '#') return false;
     const auto fragment = target.Mid(1);
     if (FindAnchorAttribute(editor, fragment)) return true;
-    // Preserve literal IDs first. wxURI::Unescape reads the decoded
-    // buffer as a C string, so a decoded NUL would match only a prefix.
-    if (!fragment.Contains('%') || fragment.Contains("%00")) return false;
-    const auto decoded = wxURI::Unescape(fragment);
-    return !decoded.empty() && decoded != fragment && decoded.find_first_of("\r\n") == wxString::npos &&
-           FindAnchorAttribute(editor, decoded);
+    const auto decoded = DecodeLinkText(fragment);
+    return !decoded.empty() && FindAnchorAttribute(editor, decoded);
 }
 wxString TrimTarget(const wxString& text, const wxString& delimiters) {
     const auto start = text.find_first_not_of(delimiters);
@@ -358,6 +362,13 @@ bool IsBareWebAddress(const wxString& target) {
     const auto port = authority.AfterFirst(':');
     return !authority.Contains(':') || (!port.empty() && port.IsNumber());
 }
+std::optional<wxString> EncodedMarkdownPath(const wxString& target, const wxString& document) {
+    // Only decode local paths, leaving URI handlers to interpret their own escapes.
+    if (target.StartsWith("//") || IsBareWebAddress(target) || target.find_first_of(":#?") != wxString::npos) return {};
+    const auto decoded = DecodeLinkText(target);
+    if (decoded.empty() || decoded == "." || decoded.StartsWith("\\\\") || decoded.Contains(':')) return {};
+    return ExistingPath(decoded, document);
+}
 wxString TrimSchemePrefix(wxString target) {
     // A scheme inside the path or query belongs to the outer address.
     if (target.StartsWith("//") || IsBareWebAddress(target)) return target;
@@ -460,7 +471,10 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         if (FindAnchor(*editor_, target)) return true;
         // The Markdown parser already removed the delimiters and title.
         // Punctuation still inside the destination belongs to the link.
-        if (source.markdown) break;
+        if (source.markdown) {
+            if (auto path = EncodedMarkdownPath(target, document_.Path())) resolved = {std::move(path), {}};
+            break;
+        }
     }
     if (!resolved.path && !source.markdown && target.EndsWith(".")) {
         target.RemoveLast();
