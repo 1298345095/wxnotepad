@@ -198,6 +198,37 @@ void CheckJoinedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckSplitColumnDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight}) {
+        const bool right = command == Clear || command == DelLineRight;
+        for (const auto split : {4, 5}) {
+            TestEditor::ResetStream(editor, "aA\r中\nbB", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, 1);
+            editor->Send(SetRectangularSelectionCaret, 8);
+            editor->Send(SetSelectionNAnchor, 1, split);
+            editor->Send(SetSelectionNCaret, 1, split);
+            Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionEmpty) &&
+                        editor->Send(GetSelectionNCaret, 1) == split,
+                    "the middle caret splits a UTF-8 character");
+            editor->Send(command);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == (right ? "a\r\n\nb" : "A\r\n\nB"),
+                        "column deletion removes the entire character and keeps both adjacent row endings");
+                Require(editor->Send(GetSelections) == 3 && editor->Send(GetSelectionNCaret, 1) == 3,
+                        "the middle caret remains on its empty row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "aA\r中\nbB" && !editor->Send(CanUndo) &&
+                        editor->Send(SelectionIsRectangle),
+                    "one Undo restores the original text and column");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
+
 void CheckStaleReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE}) {
@@ -646,6 +677,7 @@ public:
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
+                CheckSplitColumnDeletion(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
