@@ -1406,7 +1406,20 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
         return ApplyKeyCommand(message);
     }
     int result = 0;
-    RunSelectionEdit([&] { result = ApplyKeyCommand(message); });
+    RunSelectionEdit([&] {
+        // Enter and leftward deletion discard virtual columns before the
+        // first edit. Preserve the original rightward deletion history.
+        std::optional<CommandUndoGroup> selection;
+        if (!sel.IsRectangular() && (message == NewLine || message == DelLineLeft || message == DelWordLeft)) {
+            for (size_t i = 0; i < sel.Count(); ++i) {
+                if (sel.Range(i).caret.VirtualSpace() || sel.Range(i).anchor.VirtualSpace()) {
+                    selection.emplace(*this, false);
+                    break;
+                }
+            }
+        }
+        result = ApplyKeyCommand(message);
+    });
     return result;
 }
 

@@ -649,6 +649,23 @@ void VirtualTyping(EditorControl* editor) {
     const auto tabIndents = editor->Send(GetTabIndents);
     const auto options = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const auto command : {NewLine, DelWordLeft, DelLineLeft}) {
+        Reset(editor, "ab cd\nend", 5);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 3);
+        editor->Send(command);
+        const auto after = Text(editor);
+        const auto caret = editor->Send(GetCurrentPos);
+        Require(after != "ab cd\nend", "the edit changes the first line");
+        editor->Send(Undo);
+        Require(Text(editor) == "ab cd\nend" && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 5 &&
+                    editor->Send(GetCurrentPos) == 5 && editor->Send(GetSelectionNAnchorVirtualSpace, 0) == 3 &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 3,
+                "Undo restores virtual space before Enter and leftward deletion");
+        editor->Send(Redo);
+        Require(Text(editor) == after && editor->Send(GetCurrentPos) == caret && !editor->Send(CanRedo),
+                "Redo restores the completed edit and caret");
+    }
     editor->Send(SetLexer, SCLEX_CONTAINER);
     editor->Send(StyleSetChangeable, protectedStyle, 0);
     editor->Send(TextHeight);
