@@ -812,6 +812,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     size_t count = 0;
     // A full-range replacement can collapse both endpoints before repair.
     const bool reversed = inSelection && editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
+    // A lone caret can accept a zero-width match. When only secondary ranges
+    // contain text, the main caret is outside the requested selection.
+    const bool secondaryOnly = inSelection && !HasMainSelectionText(editor_) && !editor_.Send(GetSelectionEmpty);
     const bool regex = UsesRegex();
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
@@ -849,7 +852,7 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             }
             const MatchRange match{.start = editor_.Send(GetTargetStart), .end = editor_.Send(GetTargetEnd)};
             // Keep document-end matching context and the live selection limit.
-            if (inSelection && match.end > editor_.Send(GetSelectionEnd)) break;
+            if (secondaryOnly || (inSelection && match.end > editor_.Send(GetSelectionEnd))) break;
             // ReplaceTarget bypasses style protection. A skipped match may
             // overlap an editable one, even when the first ends at EOF.
             if (IsProtectedEdit(editor_, match.start, match.end)) {
