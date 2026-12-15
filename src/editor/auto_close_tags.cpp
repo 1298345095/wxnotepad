@@ -55,9 +55,13 @@ bool TypingAssistance::CloseTag() {
         text[index] = static_cast<char>(editor_.Send(Message::GetCharAt, start + index));
     if (text[size - 2] == '/') return false;
     intptr_t opening = size - 2;
-    while (opening > 0 && text[opening] != '<' && text[opening] != '>')
+    while (opening >= 0) {
+        if (text[opening] == '>') return false;
+        // Attribute expressions such as v-if="x<limit" belong to the outer tag.
+        if (text[opening] == '<' && (!markup || !InsideQuotedAttribute(editor_, start + opening))) break;
         --opening;
-    if (text[opening] != '<') return false;
+    }
+    if (opening < 0) return false;
     const auto style = editor_.Send(Message::GetStyleIndexAt, start + opening);
     if (style && (style == styles.operatorStyle || style == styles.operatorStyle2 ||
                   (markup && (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))))
