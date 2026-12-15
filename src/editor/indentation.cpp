@@ -86,6 +86,13 @@ struct IndentBlock {
     Sci::Position virtualSpace = 0;
 };
 
+bool UsesStreamEndpoint(const core::Selection& selection, size_t index) noexcept {
+    // Line mode expands only the main range. A secondary range ending at
+    // column zero still excludes that row, including on repeated indents.
+    using SelTypes = core::Selection::SelTypes;
+    return selection.selType == SelTypes::stream || (selection.selType == SelTypes::lines && index != selection.Main());
+}
+
 std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const core::Document& doc, Message message) {
     std::vector<IndentBlock> blocks;
     std::vector<IndentBlock> independent;
@@ -110,9 +117,7 @@ std::vector<IndentBlock> IndentBlocks(const core::Selection& selection, const co
         }
         // Only a stream selection crossing a line break excludes its final
         // column-zero endpoint. A selected prefix includes its own line.
-        if (selection.selType == core::Selection::SelTypes::stream && first < last &&
-            range.End().Position() == doc.LineStart(last))
-            --last;
+        if (UsesStreamEndpoint(selection, i) && first < last && range.End().Position() == doc.LineStart(last)) --last;
         blocks.push_back({first, last, i, range.caret <= range.anchor, rectangle || i == selection.Main(), multiline,
                           range.caret.VirtualSpace()});
     }
@@ -173,7 +178,7 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
             if (RangeContainsProtected(pdoc->LineStart(first), limit)) return true;
             continue;
         }
-        if (sel.selType == core::Selection::SelTypes::stream && first < last && end == pdoc->LineStart(last)) --last;
+        if (UsesStreamEndpoint(sel, i) && first < last && end == pdoc->LineStart(last)) --last;
         for (auto line = first; line <= last; ++line) {
             const auto left = pdoc->LineStart(line);
             const auto indent = pdoc->GetLineIndentPosition(line);
@@ -302,14 +307,11 @@ int EditorControl::Core::IndentCaretLines(Message message) {
         if (block.reverse) sel.Rectangular().Swap();
         SetRectangularRange();
     } else {
-        // A Lines selection ends before the last terminator. Using the next
-        // line start here would include an extra row on the next command.
         sel.selType = original.selType;
-        const bool wholeLines = sel.selType == core::Selection::SelTypes::lines;
         for (size_t i = 0; i < blocks.size(); ++i) {
             const auto& block = blocks[i];
             auto& range = sel.Range(i);
-            const auto end = wholeLines ? pdoc->LineEnd(block.last) : pdoc->LineStart(block.last + 1);
+            const auto end = UsesStreamEndpoint(sel, i) ? pdoc->LineStart(block.last + 1) : pdoc->LineEnd(block.last);
             range = core::SelectionRange(end, pdoc->LineStart(block.first));
             if (block.reverse) range.Swap();
         }
