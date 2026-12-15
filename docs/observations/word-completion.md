@@ -33,6 +33,11 @@ suffix. Case-insensitive insertion replaces the typed prefix. Both paths
 respect protected text and reuse adjacent call delimiters as the popup
 does, while retaining direct insertion's original caret placement.
 
+The collector skips a caret inside a character or CRLF before a single
+choice can insert a partial suffix. Popup confirmation checks both ends
+again because the caret can move while the list is open. Moving before
+the prefix or splitting a character dismisses the list without editing.
+
 Completion scope applies before special sources such as Doxygen commands
 can supply candidates. Retrying a shorter suffix of a hyphenated word
 keeps the Only words in document setting. For example, `site-backgro`
