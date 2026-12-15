@@ -299,6 +299,38 @@ void NewlineBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    for (const auto& [mode, markers] : {std::pair{Scintilla::EndOfLine::Cr, "#cs\r#ce\r\n"},
+                                        {Scintilla::EndOfLine::Lf, "#cs\n#ce\n"},
+                                        {Scintilla::EndOfLine::CrLf, "#cs\r\n#ce\r\n"}}) {
+        constexpr auto original = "p\n\n\nq";
+        const auto commented = std::string("p\n") + markers + "\n\nq";
+        TestEditor::ResetStream(editor, original, 2, 2, mode);
+        const auto blank = editor->Send(MarkerAdd, 1, 0);
+        const auto next = editor->Send(MarkerAdd, 2, 0);
+        const auto check = [&](bool enclosed) {
+            Text(editor, enclosed ? commented.c_str() : original,
+                 "adjacent markers preserve both original blank lines");
+            const auto line = enclosed ? 3 : 1;
+            Require(editor->Send(MarkerLineFromHandle, blank) == line &&
+                        editor->Send(MarkerLineFromHandle, next) == line + 1,
+                    "the original empty row and its neighbour keep their bookmarks");
+        };
+        Toggle(frame, true);
+        check(true);
+        editor->Send(Undo);
+        check(false);
+        editor->Send(Redo);
+        check(true);
+        editor->Send(Colourise, 0, -1);
+        Toggle(frame, true);
+        check(false);
+        editor->Send(Undo);
+        check(true);
+        editor->Send(Redo);
+        check(false);
+        editor->Send(MarkerDeleteHandle, blank);
+        editor->Send(MarkerDeleteHandle, next);
+    }
     struct Fixture {
         Scintilla::EndOfLine eol;
         const char* text;

@@ -198,6 +198,11 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
         const TargetEditGroup group(*this);
         const auto revision = DocumentRevision();
         const auto lines = Send(Message::GetLineCount);
+        // Adjacent marker lines form one deletion. Removing the closing
+        // line alone can turn the opening CR into CRLF and invalidate
+        // the recorded end of the opening line.
+        const bool adjacent = newLine && opening.chrgText.cpMax == end;
+        if (adjacent) end = start;
         if (newLine) closing.chrgText.cpMax = LineDeletionEnd(*this, end, closing.chrgText.cpMax);
         if (!DeleteTextRange(*this, end, closing.chrgText.cpMax)) return true;
         // The first deletion records the original selection for Undo. Apply
@@ -212,9 +217,10 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
                 Send(reversed ? Message::SetSelectionNAnchor : Message::SetSelectionNCaret, main, alignedEnd - removed);
             }
         }
-        // Adjacent markers can expose a blank LF row only after the closing marker is gone.
-        if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
-        DeleteTextRange(*this, start, opening.chrgText.cpMax);
+        if (!adjacent) {
+            if (newLine) opening.chrgText.cpMax = LineDeletionEnd(*this, start, opening.chrgText.cpMax);
+            DeleteTextRange(*this, start, opening.chrgText.cpMax);
+        }
         core_->RepairLineEditSelections(revision, Send(Message::GetLineCount) < lines);
         return true;
     }
