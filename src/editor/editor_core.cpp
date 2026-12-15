@@ -14,6 +14,7 @@
 #include "editor/editor_ids.h"
 #include "editor/fold_levels.h"
 #include "editor/latex_input.h"
+#include "editor/line_body_changes.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
 #include "editor/platform/utf8_scalar.h"
@@ -642,7 +643,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             // changes the result. Other mappings preserve independent ranges.
             const bool mapOnce = wParam >= CustomCaseCommand::CharacterToHex && wParam <= CustomCaseCommand::Invert;
             RunStreamEdit(mapOnce ? StreamEdit::MapUnion : StreamEdit::MapText, [&] {
-                if (MapAroundNativeBytes(static_cast<CaseMapping>(wParam)))
+                if (MapSelectionText(static_cast<CaseMapping>(wParam)))
                     RememberCurrentSelectionForRedoOntoStack();
                 else
                     ScintillaBase::WndProc(message, wParam, lParam);
@@ -2284,8 +2285,8 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     const bool handled = reverse || duplicateRows ||
                          (duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && DuplicateCaretLines()) ||
                          (message == Message::LineTranspose && TransposeAcrossMixedEndings()) ||
-                         (message == Message::UpperCase && MapAroundNativeBytes(CaseMapping::upper)) ||
-                         (message == Message::LowerCase && MapAroundNativeBytes(CaseMapping::lower)) ||
+                         (message == Message::UpperCase && MapSelectionText(CaseMapping::upper)) ||
+                         (message == Message::LowerCase && MapSelectionText(CaseMapping::lower)) ||
                          DeleteNativeWordOrLine(message) || MoveNativeCharacter(message) || MoveNativeWord(message);
     int result = 0;
     if (message == Message::DeleteBack || message == Message::DeleteBackNotLine) {
@@ -3887,8 +3888,42 @@ NativeTextCopy MapNativeSpans(const NativeTextCopy& source, int command) {
 }
 } // namespace
 
-bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared) {
-    if (nativeBytes_.Snapshot()->empty() || pdoc->IsReadOnly()) return false;
+bool EditorControl::Core::ReplaceMappedText(Sci::Position start, const NativeTextCopy& source,
+                                            const NativeTextCopy& result) {
+    const auto replace = [&](const LineChange& change) {
+        const auto first = start + static_cast<Sci::Position>(change.begin);
+        core::Range range(first, start + static_cast<Sci::Position>(change.end));
+        auto replacement =
+            std::string_view(result.bytes).substr(change.outputBegin, change.outputEnd - change.outputBegin);
+        pdoc->TrimReplacement(replacement, range);
+        const auto prefix = static_cast<intptr_t>(change.outputBegin) + (range.start - first);
+        NativeByteRanges raw;
+        const auto length = static_cast<intptr_t>(replacement.size());
+        NativeByteRuns::CopyRanges(raw, result.raw, prefix, prefix + length, 0);
+        nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
+        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+        if (ReplacesMixedRow(*pdoc, {range.start, range.end}, replacement))
+            return InsertBeforeRemoving(range.start, range.end, replacement, ReplacementRange::Target) == length;
+        if (length) nativeBytes_.ReserveReplacement(range.start, range.end, pdoc->IsCollectingUndo());
+        if (!range.Empty() && !pdoc->DeleteChars(range.start, range.end - range.start)) return false;
+        return !length || pdoc->InsertString(range.start, replacement) == length;
+    };
+    // Map with the complete selection's word and sentence context, then
+    // replace only the changed parts of rows whose separators survived.
+    if (source.bytes.find_first_of("\r\n") != std::string::npos) {
+        if (const auto changes = LineBodyChanges(source.bytes, result.bytes, false)) {
+            for (auto it = changes->rbegin(); it != changes->rend(); ++it) {
+                if (!replace(*it)) return false;
+            }
+            return true;
+        }
+    }
+    return replace({0, source.bytes.size(), 0, result.bytes.size()});
+}
+
+bool EditorControl::Core::MapSelectionText(CaseMapping mapping, std::span<NativeTextCopy> prepared) {
+    // Retain the original core's read-only selection repair.
+    if (pdoc->IsReadOnly()) return false;
     const auto command = std::to_underlying(mapping);
     const bool letterCase = mapping == CaseMapping::upper || mapping == CaseMapping::lower;
     const bool encodeHex = command == CustomCaseCommand::CharacterToHex && window_.nativeBufferCodePage_;
@@ -3896,8 +3931,7 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
         !(command >= CustomCaseCommand::HexToCharacter && command <= CustomCaseCommand::Katakana))
         return false;
 
-    // Adapt Editor::ChangeCaseOfSelection for native text. Even two raw
-    // bytes that spell a valid UTF-8 letter must survive mapping unchanged.
+    // Adapt Editor::ChangeCaseOfSelection for stable line starts and native bytes.
     const core::UndoGroup undo(pdoc);
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto current = sel.Range(i);
@@ -3920,23 +3954,15 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
             result = MapNativeSpans(source, command);
         }
         if (result.bytes == source.bytes) continue;
-        core::Range range(start, end);
-        std::string_view replacement = result.bytes;
-        pdoc->TrimReplacement(replacement, range);
-        const auto prefix = range.start - start;
-        NativeByteRanges raw;
-        const auto length = static_cast<intptr_t>(replacement.size());
-        NativeByteRuns::CopyRanges(raw, result.raw, prefix, prefix + length, 0);
-        nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
-        wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        const auto removed = range.end - range.start;
-        if (length) nativeBytes_.ReserveReplacement(range.start, range.end, pdoc->IsCollectingUndo());
-        pdoc->DeleteChars(range.start, removed);
-        const auto inserted = pdoc->InsertString(range.start, replacement);
+        if (!ReplaceMappedText(start, source, result)) {
+            errorStatus = Scintilla::Status::Failure;
+            return true;
+        }
+        const auto delta = static_cast<Sci::Position>(result.bytes.size()) - (end - start);
         if (current.anchor > current.caret)
-            current.anchor.Add(inserted - removed);
+            current.anchor.Add(delta);
         else
-            current.caret.Add(inserted - removed);
+            current.caret.Add(delta);
         sel.Range(i) = current;
     }
     return true;
@@ -3945,7 +3971,7 @@ bool EditorControl::Core::MapAroundNativeBytes(CaseMapping mapping, std::span<Na
 std::string EditorControl::Core::CaseMapString(const std::string& value, CaseMapping mapping) const {
 #ifdef __WXMSW__
     if (IsElsTransliteration(std::to_underlying(mapping)) && !preparedElsMappings_.empty()) {
-        auto result = preparedElsMappings_.front();
+        auto result = preparedElsMappings_.front().bytes;
         preparedElsMappings_ = preparedElsMappings_.subspan(1);
         return result;
     }
@@ -3963,8 +3989,7 @@ bool EditorControl::Core::TransliterateSelections(int command) {
     AdjustedRanges adjusted;
     if (!CollectStreamRanges(StreamEdit::MapText, adjusted)) return true;
     const bool preserveNative = !nativeBytes_.Snapshot()->empty() && !pdoc->IsReadOnly();
-    std::vector<NativeTextCopy> native;
-    std::vector<std::string> mapped;
+    std::vector<NativeTextCopy> mapped;
     const auto count = adjusted.ranges.empty() ? sel.Count() : adjusted.ranges.size();
     for (size_t index = 0; index < count; ++index) {
         auto range = adjusted.ranges.empty() ? sel.Range(index) : adjusted.ranges[index];
@@ -3977,22 +4002,22 @@ bool EditorControl::Core::TransliterateSelections(int command) {
             auto result = MapNativeSelection(
                 source, [command](std::string_view text) { return MapElsTransliteration(text, command); });
             if (!result) return false;
-            native.push_back(std::move(*result));
+            mapped.push_back(std::move(*result));
         } else {
             auto result = MapElsTransliteration(RangeText(start, end), command);
             if (!result) return false;
-            mapped.push_back(std::move(*result));
+            mapped.push_back({std::move(*result), {}});
         }
     }
     // Apply exactly the ranges passed to ELS. A successful service call
     // can still leave every selected character unchanged.
     bool success = false;
     RunPreparedStreamEdit(StreamEdit::MapText, adjusted, [&] {
-        if (!native.empty()) {
-            success = MapAroundNativeBytes(static_cast<CaseMapping>(command), native);
+        if (mapped.empty() || MapSelectionText(static_cast<CaseMapping>(command), mapped)) {
+            success = true;
             return;
         }
-        // CaseMapString consumes only this synchronous operation's data.
+        // The original read-only path consumes the same prepared results.
         wxON_BLOCK_EXIT_SET(preparedElsMappings_, preparedElsMappings_);
         preparedElsMappings_ = mapped;
         ChangeCaseOfSelection(static_cast<CaseMapping>(command));

@@ -375,7 +375,8 @@ private:
     void UpdateNotificationState(const Scintilla::NotificationData& notification) const;
     std::unique_ptr<Scintilla::Internal::CaseFolder> CaseFolderForEncoding() const override;
     std::string CaseMapString(const std::string& value, CaseMapping mapping) const override;
-    bool MapAroundNativeBytes(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
+    bool ReplaceMappedText(Sci::Position start, const NativeTextCopy& source, const NativeTextCopy& result);
+    bool MapSelectionText(CaseMapping mapping, std::span<NativeTextCopy> prepared = {});
 #ifdef __WXMSW__
     bool TransliterateSelections(int command);
 #endif
@@ -421,6 +422,6 @@ private:
     bool workScheduled_ = false;
     bool workFinalising_ = false;
 #ifdef __WXMSW__
-    mutable std::span<const std::string> preparedElsMappings_;
+    mutable std::span<const NativeTextCopy> preparedElsMappings_;
 #endif
 };
