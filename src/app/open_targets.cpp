@@ -472,7 +472,12 @@ bool EditorFrame::OpenSelection(bool containingFolder) {
         // The Markdown parser already removed the delimiters and title.
         // Punctuation still inside the destination belongs to the link.
         if (source.markdown) {
-            if (auto path = EncodedMarkdownPath(target, document_.Path())) resolved = {std::move(path), {}};
+            if (auto path = EncodedMarkdownPath(target, document_.Path())) {
+                resolved = {std::move(path), {}};
+            } else if (resolved.location.present) {
+                // Decode only the filename. Escaped punctuation cannot introduce a location.
+                resolved.path = EncodedMarkdownPath(resolved.location.file, document_.Path());
+            }
             break;
         }
     }
