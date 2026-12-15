@@ -40,8 +40,9 @@ The native mapping is an argv launcher, using the existing GLib exec-confirmed
 spawn operation. Unquoted whitespace separates arguments; single and double
 quotes group text, including empty arguments. Adjacent quoted/unquoted pieces
 form one argument. Backslash escapes the next character outside quotes; inside
-double quotes it escapes double quote, backslash, dollar, or newline. An escaped
-newline is removed. Single quotes retain their contents literally.
+double quotes it escapes double quote, backslash, dollar, or newline. LF, CRLF,
+and CR each count as one newline. An escaped newline is removed without
+creating an argument. Single quotes retain their contents literally.
 
 `$NAME` and `${NAME}` expand outside single quotes, including inside double
 quotes. Expansion produces text in the same argument, without word splitting.
