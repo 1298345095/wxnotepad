@@ -275,13 +275,17 @@ bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::stri
             (entered < label.size() && core::UTF8IsTrailByte(static_cast<unsigned char>(label[entered]))))
             return false;
     }
+    // Replacing an exact prefix with itself would discard pending Redo.
+    // In Each mode another prefix may still need a case change.
+    bool changesText = entered != label.size();
     const auto valid = [&](Sci::Position end) {
         if (entered > static_cast<uintptr_t>(end - pdoc->LineStartPosition(end))) return false;
         const auto start = end - static_cast<Sci::Position>(entered);
+        if (!changesText && ac.ignoreCase) changesText = RangeText(start, end) != label;
         return CharacterBoundary(start, -1) == start && CharacterBoundary(end, 1) == end &&
                !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
     };
-    if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret());
+    if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret()) && changesText;
     // AutoCompleteInsert uses the start of each range in Each mode.
     // Check every destination before the first write.
     const bool replacing = ac.ignoreCase && entered && sel.Count() > 1;
@@ -293,6 +297,7 @@ bool EditorControl::Core::CanInsertSingleCompletion(uintptr_t entered, std::stri
         if ((entered && range.caret.VirtualSpace()) || !valid(end)) return false;
         if (replacing) ends.push_back(end);
     }
+    if (!changesText) return false;
     // A later deletion of the same byte count could cut into a previous
     // insertion or reach before both prefixes. Touching spans are safe.
     if (replacing) {
