@@ -292,13 +292,25 @@ void LinkTargets(EditorFrame* frame) {
             const auto caret = static_cast<intptr_t>(link.find("two"));
             TestEditor::ResetStream(editor, text.c_str(), caret, caret);
             editor->Send(Colourise, 0, -1);
-            Require(frame->OpenSelection(), "open the Markdown fragment under the caret");
-            TestEditor::RequireSelection(editor, static_cast<intptr_t>(text.find("id=")),
-                                         static_cast<intptr_t>(text.size() - 1),
-                                         "parentheses inside angle brackets or titles do not delimit the link");
+            const auto open = [&] {
+                Require(frame->OpenSelection(true), "open the local Markdown fragment");
+                TestEditor::RequireSelection(editor, static_cast<intptr_t>(text.find("id=")),
+                                             static_cast<intptr_t>(text.size() - 1),
+                                             "link delimiters and escapes preserve the complete destination");
+            };
+            open();
+            if (link.contains("<#")) {
+                editor->Send(SetSel, link.rfind('>'), link.find('#'));
+                open();
+            }
         };
         check("[jump](<#part);two>)", "part);two");
         check("[jump](<#part(;two>)", "part(;two");
+        check(R"([jump](<#part\>two>))", "part>two");
+        check(R"([jump](<#part\<two> 'title'))", "part<two");
+        check(R"([jump](<#part\\\>two>))", R"(part\\>two)");
+        check(R"([jump](<#part\two\\>))", R"(part\two\\)");
+        check(R"([jump](<#part\two\>))", R"(part\two\)");
         check("[jump](#part;two \"chapter (\")", "part;two");
         check("[jump](#part;two 'chapter (')", "part;two");
         check("[jump](#part;two (chapter (1)))", "part;two");

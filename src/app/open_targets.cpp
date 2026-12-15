@@ -63,35 +63,40 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     const std::string_view line(bytes, static_cast<size_t>(end - opening));
     auto first = line.find_first_not_of(" \t");
     if (first == std::string_view::npos) return {};
-    auto last = first;
     const bool bracketed = line[first] == '<';
-    bool escapedParentheses = false;
-    if (bracketed) {
-        // Spaces and parentheses are literal inside angle brackets.
-        ++first;
+    if (bracketed) ++first;
+    const auto isDelimiter = [bracketed](char ch) {
+        return bracketed ? ch == '<' || ch == '>' : ch == '(' || ch == ')';
+    };
+    bool escapedDelimiter = false;
+    size_t depth = 0;
+    auto last = first;
+    for (; last < line.size(); ++last) {
+        const auto ch = line[last];
+        if (ch == '\\' && last + 1 < line.size() && !editor.IsNativeTrailByte(opening + static_cast<intptr_t>(last))) {
+            const auto next = line[last + 1];
+            if (isDelimiter(next)) {
+                escapedDelimiter = true;
+                ++last;
+            } else if (next == '\\') {
+                ++last;
+            }
+            continue;
+        }
+        if (bracketed) {
+            // Spaces and parentheses are literal inside angle brackets.
+            if (ch == '>' || ch == '<') break;
+            continue;
+        }
+        if (ch == ' ' || ch == '\t' || (ch == ')' && !depth)) break;
+        if (ch == '(') ++depth;
+        if (ch == ')') --depth;
+    }
+    if (depth) return {};
+    if (bracketed && (last == line.size() || line[last] != '>')) {
+        // A Windows directory can end with a backslash just before the closing bracket.
         last = line.find('>', first);
         if (last == std::string_view::npos) return {};
-    } else {
-        // Only parentheses inside a bare destination participate in balancing.
-        size_t depth = 0;
-        for (; last < line.size(); ++last) {
-            const auto ch = line[last];
-            if (ch == '\\' && last + 1 < line.size() &&
-                !editor.IsNativeTrailByte(opening + static_cast<intptr_t>(last))) {
-                const auto next = line[last + 1];
-                if (next == '(' || next == ')') {
-                    escapedParentheses = true;
-                    ++last;
-                } else if (next == '\\') {
-                    ++last;
-                }
-                continue;
-            }
-            if (ch == ' ' || ch == '\t' || (ch == ')' && !depth)) break;
-            if (ch == '(') ++depth;
-            if (ch == ')') --depth;
-        }
-        if (depth) return {};
     }
     const auto offset = static_cast<size_t>(caret - opening);
     if (offset < first || offset > last || !MarkdownLinkTail(line.substr(last + (bracketed ? 1 : 0)))) return {};
@@ -99,12 +104,12 @@ std::optional<std::string> InlineMarkdownDestination(EditorControl& editor, intp
     auto target = editor.RangeUtf8(opening + static_cast<intptr_t>(first), opening + static_cast<intptr_t>(last));
     // Decode only syntax used for balancing. Keep Windows path separators
     // and doubled backslashes intact, including an initial UNC prefix.
-    if (escapedParentheses) {
+    if (escapedDelimiter) {
         size_t out = 0;
         for (size_t i = 0; i < target.size(); ++i) {
             if (target[i] == '\\' && i + 1 < target.size()) {
                 const auto next = target[i + 1];
-                if (next == '(' || next == ')')
+                if (isDelimiter(next))
                     ++i;
                 else if (next == '\\')
                     target[out++] = target[i++];
