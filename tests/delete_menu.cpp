@@ -481,10 +481,65 @@ void WordDeletionAtCarets(EditorFrame* frame, const std::array<int, 4>& commands
     }
     editor->Send(SetVirtualSpaceOptions, spaces);
 }
+void SharedWordDeletionColumns(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto tabs = editor->Send(GetUseTabs);
+    const auto width = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 4);
+    editor->Send(SetUseTabs, 1);
+    for (const auto command : {DelWordRight, DelWordRightEnd}) {
+        for (const bool reverse : {false, true}) {
+            for (const bool physical : {false, true}) {
+                constexpr auto original = "a\r  \nword";
+                const int pos[] = {physical ? 3 : 4, 4};
+                const int space[] = {physical ? 0 : 1, 3};
+                TestEditor::ResetStream(editor, original, pos[reverse], pos[reverse]);
+                editor->Send(SetMultipleSelection, 1);
+                editor->Send(SetAdditionalSelectionTyping, 1);
+                for (int i = 0; i < 2; ++i) {
+                    const auto index = reverse ? 1 - i : i;
+                    if (i) editor->Send(AddSelection, pos[index], pos[index]);
+                    editor->Send(SetSelectionNAnchorVirtualSpace, i, space[index]);
+                    editor->Send(SetSelectionNCaretVirtualSpace, i, space[index]);
+                }
+                const auto checkOriginal = [&] {
+                    Require(TestEditor::Text(editor) == original && !editor->Send(CanUndo) &&
+                                editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                                editor->Send(GetSelectionNCaret, 0) == pos[reverse] &&
+                                editor->Send(GetSelectionNCaret, 1) == pos[!reverse] &&
+                                editor->Send(GetSelectionNCaretVirtualSpace, 0) == space[reverse] &&
+                                editor->Send(GetSelectionNCaretVirtualSpace, 1) == space[!reverse],
+                            "word deletion starts and undoes at both original indentation columns");
+                };
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == (physical ? "a\r word" : "a\r   word") &&
+                                editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == (physical ? 3 : 5),
+                            "word deletion joins at the leftmost column regardless of caret order");
+                };
+                checkOriginal();
+                if (!physical) {
+                    TestEditor::ProtectedStyle locked(editor);
+                    locked.Protect(4);
+                    editor->Send(command);
+                    checkOriginal();
+                }
+                editor->Send(command);
+                check();
+                editor->Send(Undo);
+                checkOriginal();
+                editor->Send(Redo);
+                check();
+            }
+        }
+    }
+    editor->Send(SetUseTabs, tabs);
+    editor->Send(SetTabWidth, width);
+}
 void VirtualForwardDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto spaces = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    SharedWordDeletionColumns(editor);
     for (const auto command : {Clear, DelLineRight, DelWordRight, DelWordRightEnd}) {
         TestEditor::ResetStream(editor, "end", 3, 3);
         editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);

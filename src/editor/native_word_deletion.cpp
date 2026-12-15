@@ -301,25 +301,34 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
                                 toWordEnd ? WordScan::NextEnd : WordScan::NextStart);
         return toWordEnd ? pdoc->NextWordEnd(pos, 1) : pdoc->NextWordStart(pos, left ? -1 : 1);
     };
-    // Realizing a rightward caret can change offsets in every later row.
-    // On an empty row Ctrl+Delete removes the row without padding it.
     if (!left) {
+        std::vector<core::SelectionRange*> carets;
+        const bool pad = message != DelLineRight && (message != Clear || sel.Count() == 1);
         for (size_t i = 0; i < sel.Count(); ++i) {
             auto& range = sel.Range(i);
             if (!range.caret.VirtualSpace() && range.Empty()) continue;
             const auto pos = range.caret.Position();
-            if (range.caret.VirtualSpace()) {
-                if ((message == Clear && sel.Count() > 1) || message == DelLineRight || pos == pdoc->LengthNoExcept()) {
-                    range = core::SelectionRange(range.caret);
-                    continue;
-                }
+            if (pad && range.caret.VirtualSpace() && pos != pdoc->LengthNoExcept()) {
                 if (vs.ProtectionActive() && RangeContainsProtected(pos, boundaryAt(pos))) continue;
+                // On an empty row Ctrl+Delete removes the row without padding it.
+                if (wordShortcut && pdoc->IsLineStartPosition(pos))
+                    range.ClearVirtualSpace();
+                else
+                    carets.push_back(&range);
             }
-            if (wordShortcut && pdoc->IsLineStartPosition(pos)) {
-                range.ClearVirtualSpace();
-            } else {
-                if (!PrepareVirtualIndentation(range.caret)) return;
-                range = core::SelectionRange(RealizeVirtualSpace(range.caret));
+            range = core::SelectionRange(range.caret);
+        }
+        if (!carets.empty()) {
+            // Rebuilding a blank prefix can move even a physical caret on
+            // the same row. Preserve every column before finding word spans.
+            for (size_t i = 0; i < sel.Count(); ++i)
+                if (!sel.Range(i).caret.VirtualSpace()) carets.push_back(&sel.Range(i));
+            std::ranges::sort(carets, {}, &core::SelectionRange::caret);
+            PadSharedIndentation(carets);
+            for (auto* range : carets) {
+                if (!range->caret.VirtualSpace()) continue;
+                if (!PrepareVirtualIndentation(range->caret)) return;
+                *range = core::SelectionRange(RealizeVirtualSpace(range->caret));
             }
         }
     }
