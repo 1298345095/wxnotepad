@@ -404,8 +404,7 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
     const auto start = pdoc->LineStart(first);
     const auto end = pdoc->LineStart(last + 1);
     // The exclusive end already includes the last EOL. Line mode would expand it into the next row.
-    const bool expandedRows = sel.selType == core::Selection::SelTypes::lines;
-    if (expandedRows)
+    if (sel.selType == core::Selection::SelTypes::lines)
         window_.Send(Message::SetSel, end, start);
     else
         SetSelection(start, end);
@@ -414,8 +413,7 @@ void EditorControl::Core::CutLines(bool lineCopy, std::optional<intptr_t> column
 
     const CommandUndoGroup group(*this, std::move(initial));
     // Restore only after publication has confirmed the target is still current.
-    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(expandedRows); }))
-        return;
+    if (status == CutStatus::Ready && !RunSelectionEdit(std::move(original), [&] { ClearCutSelection(true); })) return;
     SetLastXChosen();
     if (!column) return;
     auto line = window_.Send(Message::LineFromPosition, window_.Send(Message::GetCurrentPos));

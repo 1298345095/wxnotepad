@@ -1966,28 +1966,30 @@ void EditorControl::Core::ClearCutSelection(bool expandedRows) {
     if (DeleteColumn(Message::Cut)) return;
     // Publish the full line first. Only the deletion may need to retain
     // the final LF to avoid consuming an adjacent blank row.
-    const auto rows = expandedRows ? std::optional{sel.RangeMain()} : ClipboardLineRange();
-    if (rows) {
+    if (const auto rows = ClipboardLineRange()) {
         const auto start = rows->Start().Position();
         const auto end = LineDeletionEnd(window_, start, rows->End().Position());
         if (end != rows->End().Position()) {
-            const auto clear = [&] {
+            RunSelectionEdit([&] {
                 const CommandUndoGroup group(*this);
                 ScintillaBase::WndProc(Message::SetSel, end, start);
                 ClearSelection();
                 RepairJoinedCharacters(window_);
-            };
-            // CutLines already saved the selection before expanding the rows.
-            if (expandedRows)
-                clear();
-            else
-                RunSelectionEdit(clear);
+            });
             return;
         }
     }
     const core::UndoGroup group(pdoc);
     const auto lines = pdoc->LinesTotal();
     RunStreamEdit(StreamEdit::Selection, [&] {
+        // CutLines expands the main range before publication. Shorten it
+        // after character alignment so a retained LF can come from CRLF.
+        if (expandedRows && !sel.IsRectangular()) {
+            const auto start = sel.RangeMain().Start().Position();
+            const auto end = sel.RangeMain().End().Position();
+            const auto limit = LineDeletionEnd(window_, start, end);
+            if (limit != end) SetSelection(start, limit);
+        }
         ClearSelection();
         RepairJoinedCharacters(window_, lines);
     });

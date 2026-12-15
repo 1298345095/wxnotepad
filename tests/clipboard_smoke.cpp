@@ -694,20 +694,34 @@ void LineCommandSelections(EditorControl* editor, Peer& peer) {
         editor->Send(Redo);
         Require(Text(editor) == "aa\ndd", "redo does not cut an adjacent line");
     }
-    for (const bool line : {true, false}) {
-        TestEditor::ResetStream(editor, line ? "a\rB\n\nq" : "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+    for (const bool explicitLine : {true, false}) {
+        const auto input = explicitLine ? "a\rB\n\nq" : "a\rB\r\n\nq";
+        TestEditor::ResetStream(editor, input, 2, explicitLine ? 3 : 2, Scintilla::EndOfLine::Lf);
         Gesture(editor);
-        if (line)
+        if (explicitLine)
             editor->CutLine();
         else
             editor->Cut();
-        Require(Text(editor) == "a\r\nq", "Cut removes only the requested bytes between CR and LF");
+        Require(Text(editor) == "a\r\n\nq", "cutting the caret row preserves the following LF row");
+        Require(peer.Request("shape-read") == "line" && peer.SavedText() == (explicitLine ? "B\n" : "B\r\n"),
+                "the clipboard still receives the entire row with its separator");
         TestEditor::RequireSelection(editor, 3, 3, "Cut leaves caret at the start of the remaining line");
         editor->Send(Message::Undo);
-        TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original Cut range");
+        Require(Text(editor) == input && !editor->Send(Message::CanUndo), "Undo restores the cut row");
+        TestEditor::RequireSelection(editor, 2, explicitLine ? 3 : 2, "Undo restores the original Cut range");
         editor->Send(Message::Redo);
+        Require(Text(editor) == "a\r\n\nq", "Redo retains the adjacent empty row");
         TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
     }
+    TestEditor::ResetStream(editor, "a\rB\nq", 2, 3, Scintilla::EndOfLine::Lf);
+    Gesture(editor);
+    editor->Cut();
+    Require(Text(editor) == "a\r\nq", "ordinary stream Cut removes only the selected bytes between CR and LF");
+    TestEditor::RequireSelection(editor, 3, 3, "Cut keeps the caret outside CRLF");
+    editor->Send(Message::Undo);
+    TestEditor::RequireSelection(editor, 2, 3, "Undo restores the original stream selection");
+    editor->Send(Message::Redo);
+    TestEditor::RequireSelection(editor, 3, 3, "Redo keeps the Cut caret outside CRLF");
     struct Fixture {
         const char* before;
         intptr_t anchor;
