@@ -111,6 +111,9 @@ void RtfText(EditorControl& editor) {
     const auto partial = RichText(editor);
     Require(partial.contains(R"(e\u-3?\par)") && !partial.contains(R"(\u-10179?)"),
             "RTF does not decode a character using bytes beyond the selected range");
+    TestEditor::ResetStream(&editor, "before\nselected\nafter", 15, 7);
+    editor.Send(AddSelection, 0, 0);
+    Require(RichText(editor) == partial, "an empty main caret beside selected text must not export the entire file");
     TestEditor::ResetStream(&editor, "before\n\nafter", 7, 7);
     editor.SelectLines();
     Require(RichText(editor) == partial, "an empty line selection leaves the previous RTF clipboard intact");

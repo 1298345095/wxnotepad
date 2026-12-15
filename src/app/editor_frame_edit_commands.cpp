@@ -125,7 +125,11 @@ std::unique_ptr<wxMenu> EditorFrame::CreateEditMenu() {
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { editor_->CopyAsRtf(document_.NativeBufferCodePage()); }, copyRtf);
     Bind(
         wxEVT_UPDATE_UI,
-        [this](wxUpdateUIEvent& event) { event.Enable(!editor_->Send(Scintilla::Message::GetSelectionEmpty)); },
+        [this](wxUpdateUIEvent& event) {
+            using enum Scintilla::Message;
+            event.Enable(!editor_->Send(GetSelectionEmpty) &&
+                         editor_->Send(GetSelectionStart) != editor_->Send(GetSelectionEnd));
+        },
         copyRtf);
     AppendCopyWindowPosition(clipboard.get());
     edit->AppendSubMenu(clipboard.get(), _("Cop&y to Clipboard"));

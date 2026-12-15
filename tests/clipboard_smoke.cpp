@@ -3307,7 +3307,7 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
     }();
     const auto copy = [&](std::string_view fixture, bool enabled) {
         frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
-        Require(rich->IsEnabled() == enabled, "original rich-text enablement for selection shape");
+        Require(rich->IsEnabled() == enabled, "rich-text copy requires a nonempty export range");
         const auto bytes = Text(editor);
         const auto state = RtfSelectionState(editor);
         Gesture(editor);
@@ -3333,8 +3333,13 @@ void RichTextCopy(EditorFrame* frame, EditorControl* editor, Peer& peer) {
         TestEditor::ResetStream(editor, rows, 1, 2, Scintilla::EndOfLine::Lf);
         editor->Send(SetMultipleSelection, 1);
         editor->Send(AddSelection, emptyMain ? 10 : 12, 10);
-        copy(emptyMain ? "multiple-empty-main" : "multiple", true);
+        // An empty main range leaves the preceding selection's RTF untouched.
+        copy("multiple", !emptyMain);
     }
+    // The original empty-main capture contains the whole file. Only a
+    // direct command with no selection at all may produce those bytes.
+    TestEditor::ResetStream(editor, rows, 0, 0, Scintilla::EndOfLine::Lf);
+    copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
     copy("multiple-empty-main", false);
     TestEditor::ResetStream(editor, "x\tY\tZ", 0, 5, Scintilla::EndOfLine::Lf);

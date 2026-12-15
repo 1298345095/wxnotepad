@@ -407,7 +407,8 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     auto start = Send(GetSelectionStart);
     auto end = Send(GetSelectionEnd);
     if (start == end) {
-        if (IsWholeLineSelection(*this)) return;
+        // A secondary selection must never make an empty main range export the whole file.
+        if (IsWholeLineSelection(*this) || !Send(GetSelectionEmpty)) return;
         start = 0;
         end = Send(GetLength);
     }
