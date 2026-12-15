@@ -225,6 +225,27 @@ void RectangleDuplication(EditorFrame* frame) {
                     editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : 15),
                 "line duplication extends original rectangle over inserted lines");
         History(editor, "ABC\nDEF", "ABC\nABC\nDEF\nDEF");
+        TestEditor::ResetStream(editor, "ABC\nD\nTAIL", 0, 0, Scintilla::EndOfLine::Lf);
+        Rectangle(editor, reverse ? 5 : 1, reverse ? 1 : 5);
+        editor->Send(reverse ? SetRectangularSelectionAnchorVirtualSpace : SetRectangularSelectionCaretVirtualSpace, 2);
+        const auto checkCorner = [&](int bottom, int rows) {
+            Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelections) == rows &&
+                        editor->Send(GetRectangularSelectionAnchor) == (reverse ? bottom : 1) &&
+                        editor->Send(GetRectangularSelectionCaret) == (reverse ? 1 : bottom) &&
+                        editor->Send(reverse ? GetRectangularSelectionAnchorVirtualSpace
+                                             : GetRectangularSelectionCaretVirtualSpace) == 2,
+                    "the virtual corner stays on the bottom row without extending into TAIL");
+        };
+        checkCorner(5, 2);
+        Menu(frame, "Duplicate Line");
+        Require(TestEditor::Text(editor) == "ABC\nABC\nD\nD\nTAIL", "duplicate the selected rows only");
+        checkCorner(11, 4);
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABC\nD\nTAIL" && !editor->Send(CanUndo),
+                "one Undo restores the two original rows");
+        checkCorner(5, 2);
+        editor->Send(Redo);
+        checkCorner(11, 4);
         TestEditor::ResetStream(editor, "", 0, 0, Scintilla::EndOfLine::Lf);
         editor->Send(TargetWholeDocument);
         editor->ReplaceTargetWithNativeBytes("ABC\n\x81@F", {{4, 6}});
