@@ -173,6 +173,11 @@ bool BetweenCRAndLF(const core::Document& document, core::SelectionSegment range
            document.CharAt(end) == '\n';
 }
 
+bool CoversOnlyRow(const core::Document& document, core::SelectionSegment range) {
+    return range.start.Position() == 0 && !range.start.VirtualSpace() && range.end.Position() > 0 &&
+           range.end.Position() == document.LengthNoExcept() && document.LinesTotal() == 1;
+}
+
 Message ApplicationKeyCommand(const wxKeyEvent& event) {
     using enum Scintilla::Message;
     if (event.AltDown() && !event.ControlDown() && !event.ShiftDown()) {
@@ -662,14 +667,15 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return 0;
             }
             const bool virtualTarget = start == end && targetRange.start.VirtualSpace() && pdoc->CharAt(start) == '\n';
-            const bool replaceRange =
-                wParam && start < end && (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange));
+            const bool replaceRange = wParam && start < end &&
+                                      (message == Message::ReplaceTarget || BetweenCRAndLF(*pdoc, targetRange) ||
+                                       CoversOnlyRow(*pdoc, targetRange));
             if (pdoc->IsReadOnly() || (!virtualTarget && !replaceRange))
                 return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
             if (message == Message::ReplaceTargetMinimal && !virtualTarget) {
                 // A shared prefix or suffix survives TrimReplacement, so the
-                // core can delete the changed bytes without joining CR and LF.
+                // core can delete the changed bytes without losing the row.
                 if (text.empty() || text.front() == pdoc->CharAt(start) || text.back() == pdoc->CharAt(end - 1))
                     return ScintillaBase::WndProc(message, wParam, lParam);
             } else if (message == Message::ReplaceTargetRE) {
@@ -688,7 +694,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 if (!PrepareVirtualIndentation(targetRange.start, ReplacementRange::Target)) return 0;
                 return ScintillaBase::WndProc(message, wParam, lParam);
             }
-            if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, text)) return *inserted;
+            if (const auto inserted = TryInsertBeforeRemoval(ReplacementRange::Target, text)) return *inserted;
             nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
@@ -1367,8 +1373,12 @@ bool PreserveMixedRow(const core::Document& document, core::SelectionSegment ran
            (endsWithBreak && document.CharAt(end - 1) == '\n');
 }
 
-bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
-    return !text.empty() && !document.IsReadOnly() && PreserveMixedRow(document, range, text.back() == '\n');
+bool NeedsInsertionFirst(const core::Document& document, core::SelectionSegment range, std::string_view text) {
+    if (text.empty() || document.IsReadOnly()) return false;
+    // Deleting the entire buffer resets all per-line data, even if the
+    // replacement is another body for the same, unterminated row.
+    if (CoversOnlyRow(document, range)) return text.find_first_of("\r\n") == text.npos;
+    return PreserveMixedRow(document, range, text.back() == '\n');
 }
 } // namespace
 
@@ -1396,12 +1406,13 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
     return inserted;
 }
 
-std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
+std::optional<Sci::Position> EditorControl::Core::TryInsertBeforeRemoval(ReplacementRange source,
+                                                                         std::string_view text) {
     const bool target = source == ReplacementRange::Target;
     if (!target && sel.IsRectangular()) return std::nullopt;
     const bool multiple = !target && additionalSelectionTyping && sel.Count() > 1;
     const auto range = target ? targetRange : StreamReplacementRange(additionalSelectionTyping);
-    if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
+    if (!NeedsInsertionFirst(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
     const core::UndoGroup group(pdoc);
@@ -1520,7 +1531,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
 
 bool EditorControl::Core::ReplaceMainText(std::string_view text) {
     wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-    if (const auto replaced = ReplaceMixedRow(ReplacementRange::Selection, text)) {
+    if (const auto replaced = TryInsertBeforeRemoval(ReplacementRange::Selection, text)) {
         if (!*replaced) return false;
     } else {
         if (!text.empty() && !nativeBytes_.Snapshot()->empty()) ReserveSelectionReplacement(!additionalSelectionTyping);
@@ -3235,7 +3246,7 @@ void EditorControl::Core::PasteAtRanges(std::string_view text) {
         const auto start = range.Start().Position();
         // Multiline inserts change row numbers. Preserve each row at its
         // live byte position instead of restoring separators by line index.
-        if (ReplacesMixedRow(*pdoc, range.AsSegment(), text)) {
+        if (NeedsInsertionFirst(*pdoc, range.AsSegment(), text)) {
             const auto inserted = InsertBeforeRemoving(start, range.End().Position(), text);
             if (!inserted) return;
             range = core::SelectionRange(start + inserted);
@@ -3362,7 +3373,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         const core::UndoGroup undo(pdoc);
         // Paste Each retains secondary ranges even when typing would drop them.
         const auto replaced = shape == PasteShape::stream && !(pasteEach && sel.Count() > 1)
-                                  ? ReplaceMixedRow(ReplacementRange::Selection, text.text)
+                                  ? TryInsertBeforeRemoval(ReplacementRange::Selection, text.text)
                                   : std::nullopt;
         if (!replaced) {
             if (shape == PasteShape::stream && !text.text.empty()) ReserveSelectionReplacement(!keepAdditional);
@@ -3916,7 +3927,7 @@ bool EditorControl::Core::ReplaceMappedText(Sci::Position start, const NativeTex
         NativeByteRuns::CopyRanges(raw, result.raw, prefix, prefix + length, 0);
         nativeBytes_.ExpectInsertion(range.start, length, std::move(raw));
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
-        if (ReplacesMixedRow(*pdoc, {range.start, range.end}, replacement))
+        if (NeedsInsertionFirst(*pdoc, {range.start, range.end}, replacement))
             return InsertBeforeRemoving(range.start, range.end, replacement, ReplacementRange::Target) == length;
         if (length) nativeBytes_.ReserveReplacement(range.start, range.end, pdoc->IsCollectingUndo());
         if (!range.Empty() && !pdoc->DeleteChars(range.start, range.end - range.start)) return false;

@@ -309,7 +309,7 @@ private:
     bool ReplaceMainText(std::string_view text);
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
                                        ReplacementRange source = ReplacementRange::Selection);
-    std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
+    std::optional<Sci::Position> TryInsertBeforeRemoval(ReplacementRange source, std::string_view text);
     Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;

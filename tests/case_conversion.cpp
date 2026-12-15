@@ -48,6 +48,25 @@ void PartialCharacterMappings(EditorControl* editor) {
 }
 void MappingBookmarks(EditorControl* editor) {
     using enum Scintilla::Message;
+    EditorCoreObservation::SetNativeText(*editor, "aΐ\xc3\xa9z", {{3, 5}});
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 6, 0);
+    const auto only = editor->Send(MarkerAdd, 0, 0);
+    const auto checkOnlyRow = [&] {
+        Require(TestEditor::Text(editor) == "AΪ́\xc3\xa9Z" && *editor->RawNativeBytes() == NativeByteRanges{{7, 9}},
+                "mapping a single line retains the opaque bytes after expansion");
+        Require(editor->Send(MarkerLineFromHandle, only) == 0, "mapping the only row retains its bookmark");
+        TestEditor::RequireSelection(editor, 10, 0, "expansion retains the reversed selection");
+    };
+    editor->Send(UpperCase);
+    checkOnlyRow();
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "aΐ\xc3\xa9z" && *editor->RawNativeBytes() == NativeByteRanges{{3, 5}} &&
+                editor->Send(MarkerLineFromHandle, only) == 0 && !editor->Send(CanUndo),
+            "one Undo restores the original single row with its bookmark");
+    editor->Send(Redo);
+    checkOnlyRow();
+    editor->Send(MarkerDeleteHandle, only);
     for (const auto command : {UpperCase, LowerCase, CustomCaseMapping}) {
         const auto lower = command == LowerCase;
         for (const bool single : {true, false}) {

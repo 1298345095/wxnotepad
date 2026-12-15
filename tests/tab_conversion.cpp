@@ -79,24 +79,32 @@ void CheckConversion(EditorFrame* frame, const ConversionFixture& fixture, bool 
     const auto afterLength = static_cast<intptr_t>(std::char_traits<char>::length(fixture.after));
     TestEditor::ResetStream(editor, fixture.before, backwards ? beforeLength : 0, backwards ? 0 : beforeLength);
     editor->Send(SetTabWidth, fixture.width);
+    const auto first = editor->Send(MarkerAdd, 0, 0);
+    const auto checkBookmark = [&] {
+        Require(editor->Send(MarkerLineFromHandle, first) == 0, "tab conversion retains the first row's bookmark");
+    };
     Menu(frame, fixture.command);
     if (TestEditor::Text(editor) != fixture.after)
         std::println(stderr, "{} width {:d}: expected <{}>, got <{}>", fixture.command, fixture.width, fixture.after,
                      TestEditor::Text(editor).c_str());
     Require(TestEditor::Text(editor) == fixture.after, "conversion matches literal original output");
+    checkBookmark();
     Range(editor, backwards ? afterLength : 0, backwards ? 0 : afterLength);
     if (std::string(fixture.before) != fixture.after) {
         Require(editor->Send(GetModify), "changed conversion leaves save point");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == fixture.before && !editor->Send(CanUndo) && !editor->Send(GetModify),
                 "one Undo restores original bytes and save point");
+        checkBookmark();
         editor->Send(Redo);
         Require(TestEditor::Text(editor) == fixture.after && editor->Send(GetModify),
                 "one Redo restores the entire conversion");
+        checkBookmark();
     } else {
         Require(!editor->Send(CanUndo) && !editor->Send(GetModify),
                 "unchanged conversion retains history and save point");
     }
+    editor->Send(MarkerDeleteHandle, first);
 }
 
 void WrapBoundaries(EditorControl* editor, bool backwards) {
