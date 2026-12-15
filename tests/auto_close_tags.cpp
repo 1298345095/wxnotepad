@@ -74,6 +74,35 @@ void EncodedFile(EditorFrame* frame, size_t index) {
     if (document.Save().status != SaveStatus::Saved || TestFiles::Bytes(path) != TestFiles::Unhex(item.saved))
         throw std::runtime_error("tag closure saves exact original encoded bytes");
 }
+void CheckNonTagContexts(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    struct Fixture {
+        SyntaxLanguage language;
+        const char* prefix;
+    };
+    using enum SyntaxLanguage;
+    bool correct = true;
+    for (const auto& fixture : {Fixture{InnoSetup, "#include <common.iss"}, Fixture{InnoSetup, " \t#include <defs"},
+                                Fixture{Verilog, "`include <header.vh"}, Fixture{Verilog, "\t`include <defs"},
+                                Fixture{Php, "<script>a<b"}, Fixture{Php, "<script> a <Widget"}}) {
+        ApplySyntaxLanguage(*editor, fixture.language);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.prefix));
+        editor->Send(GotoPos, editor->Send(GetLength));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        Character(frame, '>', false);
+        if (NativeSearch::Text(editor) != std::string(fixture.prefix) + '>') {
+            std::println(stderr, "Unexpected closing tag: {}", NativeSearch::Text(editor));
+            correct = false;
+            continue;
+        }
+        editor->Send(Undo);
+        if (NativeSearch::Text(editor) != fixture.prefix || editor->Send(CanUndo) || editor->Send(GetModify))
+            throw std::runtime_error("one Undo restores the directive or comparison");
+    }
+    if (!correct) throw std::runtime_error("preprocessor includes and JavaScript comparisons are not tags");
+}
 void CheckQuotedAttributes(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -182,6 +211,7 @@ private:
     void Step() {
         try {
             if (next_ == 0) {
+                CheckNonTagContexts(frame_);
                 CheckQuotedAttributes(frame_);
                 CheckHtmlVoidTags(frame_);
             }
