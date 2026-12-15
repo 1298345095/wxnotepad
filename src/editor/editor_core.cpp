@@ -1459,6 +1459,28 @@ void EditorControl::Core::PadSharedIndentation(const std::vector<core::Selection
     }
 }
 
+// Positions are in document order. Follow each temporary byte when another
+// selection or auto-indentation can change the line number during the edit.
+void EditorControl::Core::WithTrackedSeparators(std::span<core::SelectionPosition> positions, char separator,
+                                                const auto& edit) {
+    const core::UndoGroup group(pdoc);
+    size_t widened = 0;
+    RunNativeOperation([&] {
+        for (auto& pos : positions) {
+            pos.Add(static_cast<Sci::Position>(widened));
+            if (!pdoc->InsertString(pos.Position(), std::string_view(&separator, 1))) return;
+            ++widened;
+        }
+        wxON_BLOCK_EXIT_SET(trackedSeparators_, trackedSeparators_);
+        trackedSeparators_ = positions;
+        edit();
+    });
+    while (widened) {
+        const auto pos = positions[--widened].Position();
+        if (pos >= 0 && pdoc->CharAt(pos) == separator) pdoc->DeleteChars(pos, 1);
+    }
+}
+
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
@@ -1474,7 +1496,14 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     // Row numbers stay stable only when no range removes a separator.
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
-        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) return insert();
+        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) {
+            std::vector<core::SelectionPosition> separators;
+            separators.reserve(rows.size());
+            for (const auto line : rows)
+                separators.emplace_back(pdoc->LineEnd(line));
+            std::sort(separators.begin(), separators.end());
+            return WithTrackedSeparators(separators, '\r', insert);
+        }
     }
     const core::UndoGroup group(pdoc);
     // Widen the following separator. Inserting at the row start instead
@@ -1991,22 +2020,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             // Keep the selected line alive through ClearSelection. Leave
             // the side that would join the new EOL untouched so InsertCheck
             // still widens that EOL and the caret follows both bytes.
-            const core::UndoGroup group(pdoc);
-            size_t widened = 0;
-            RunNativeOperation([&] {
-                for (auto& pos : separators) {
-                    pos.Add(static_cast<Sci::Position>(widened));
-                    if (!pdoc->InsertString(pos.Position(), before ? "\n" : "\r")) return;
-                    ++widened;
-                }
-                wxON_BLOCK_EXIT_SET(enterSeparators_, enterSeparators_);
-                enterSeparators_ = separators;
-                result = enter();
-            });
-            while (widened) {
-                const auto pos = separators[--widened].Position();
-                if (pos >= 0 && pdoc->CharAt(pos) == (before ? '\n' : '\r')) pdoc->DeleteChars(pos, 1);
-            }
+            WithTrackedSeparators(separators, before ? '\n' : '\r', [&] { result = enter(); });
         } else {
             result = enter();
         }
@@ -3240,9 +3254,7 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
             nativeBytes_.BeforeChange(pdoc->UndoCurrent(), pdoc->IsCollectingUndo(), has(Undo), has(Redo),
                                       has(BeforeInsert), modification.position, modification.length, modification.text);
         else if (has(InsertText | DeleteText)) {
-            // Enter can remove other selections and auto-indent earlier
-            // lines. Follow the temporary bytes through those changes.
-            for (auto& pos : enterSeparators_) {
+            for (auto& pos : trackedSeparators_) {
                 if (has(DeleteText) && pos.Position() >= modification.position &&
                     pos.Position() < modification.position + modification.length)
                     pos.SetPosition(Sci::invalidPosition);

@@ -131,6 +131,33 @@ void CheckMixedRowMultiTyping(EditorControl* editor) {
         }
     }
     editor->Send(SetOvertype, overtype);
+    for (const auto ch : {'X', '('}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto before = "p\nqa\rXY\nb";
+            TestEditor::ResetStream(editor, before, reverse ? 5 : 1, reverse ? 7 : 2);
+            editor->Send(AddSelection, reverse ? 2 : 7, reverse ? 1 : 5);
+            const auto row = editor->Send(MarkerAdd, 2, 0);
+            const auto following = editor->Send(MarkerAdd, 3, 0);
+            const auto check = [&] {
+                const bool enclose = ch == '(';
+                const auto line = enclose ? 2 : 1;
+                if (NativeSearch::Text(editor) != (enclose ? "p(\n)qa\r(XY)\nb" : "pXqa\rX\nb") ||
+                    editor->Send(GetSelections) != 2)
+                    throw std::runtime_error("typing edits both the earlier separator and the selected row");
+                if (editor->Send(MarkerLineFromHandle, row) != line ||
+                    editor->Send(MarkerLineFromHandle, following) != line + 1)
+                    throw std::runtime_error("a multiline selection must not displace another row's bookmark");
+            };
+            Character(editor, ch);
+            check();
+            editor->Send(Undo);
+            if (NativeSearch::Text(editor) != before || editor->Send(CanUndo) || editor->Send(GetSelections) != 2 ||
+                editor->Send(MarkerLineFromHandle, row) != 2 || editor->Send(MarkerLineFromHandle, following) != 3)
+                throw std::runtime_error("Undo restores the earlier separator and both bookmarks");
+            editor->Send(Redo);
+            check();
+        }
+    }
     editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
     editor->Send(SetAdditionalSelectionTyping, typing);
     editor->Send(SetMultipleSelection, multiple);
