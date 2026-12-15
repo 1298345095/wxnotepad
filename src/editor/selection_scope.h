@@ -16,6 +16,14 @@ inline bool IsRectangularSelection(EditorControl& editor) {
         static_cast<Scintilla::SelectionMode>(editor.Send(Scintilla::Message::GetSelectionMode)));
 }
 
+// TargetFromSelection uses only the main range, even for rectangles.
+// GetSelectionEmpty also counts text in unrelated secondary ranges.
+inline bool HasMainSelectionText(EditorControl& editor) {
+    using enum Scintilla::Message;
+    const auto main = editor.Send(GetMainSelection);
+    return editor.Send(GetSelectionNStart, main) != editor.Send(GetSelectionNEnd, main);
+}
+
 struct SelectionColumns {
     intptr_t anchor = 0;
     intptr_t caret = 0;
