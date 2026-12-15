@@ -303,6 +303,7 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
     using enum Scintilla::EndOfLine;
     auto& editor = window_;
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    if (changes.empty() && !RunNativeOperation([&] { RecordIdenticalConversion(); })) return false;
     const auto convert = [&](size_t offset, Scintilla::EndOfLine mode) {
         bool converted = false;
         if (!RunNativeOperation(
@@ -365,12 +366,13 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
     if (text.find_first_of("\r\n") != text.npos) {
         const auto start = Send(GetTargetStart);
         const auto end = Send(GetTargetEnd);
-        if (const auto changes = PlanLineChanges(*this, start, end, text, ranges); changes && !changes->empty()) {
+        if (const auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
             // Keep the original per-match movement of all selections even
             // when adjacent line endings are written together.
             auto selection = core_->sel;
             Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
-            const TargetEditGroup group(*this);
+            Send(BeginUndoAction, 0, 1);
+            wxON_BLOCK_EXIT0([this] { Send(EndUndoAction, 0, 1); });
             if (!core_->ReplaceLineChanges(start, text, ranges, *changes)) return 0;
             const auto inserted = static_cast<intptr_t>(text.size());
             if (mode == TargetSelectionMovement::SeparateLineEndings) {
@@ -403,7 +405,6 @@ void EditorControl::Core::ApplyLineChanges(intptr_t start, std::string_view outp
         // Batch the notifications as well as Undo.
         editor.Send(BeginUndoAction, 0, 1);
         wxON_BLOCK_EXIT0([&editor] { editor.Send(EndUndoAction, 0, 1); });
-        if (changes.empty() && !RunNativeOperation([&] { RecordIdenticalConversion(); })) return;
         if (!ReplaceLineChanges(start, output, ranges, changes)) return;
         // Match the Redo caret of a single ReplaceTarget.
         SetSelectionAfterEdit(editor, start, start);
@@ -428,14 +429,9 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
                       (UsesNativeCharacterBoundaries() && (replacement.empty() || !ranges.empty()) &&
                        NativeByteRuns::Intersects(*RawNativeBytes(), start - 1, start)));
     const TargetEditGroup group(*this, joinsAtStart);
-    if (const auto changes = PlanLineChanges(*this, start, end, replacement, ranges))
-        return core_->ApplyLineChanges(start, replacement, ranges, *changes);
     Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     Send(SetTargetRange, start, end);
-    if (ranges.empty())
-        Send(ReplaceTarget, replacement.size(), reinterpret_cast<intptr_t>(replacement.data()));
-    else
-        ReplaceTargetWithNativeBytes(replacement, std::move(ranges));
+    ReplaceTargetPreservingLines(replacement, std::move(ranges));
     if (Send(GetStatus) != std::to_underlying(Scintilla::Status::Ok) && !Send(GetReadOnly)) return;
     const auto resultEnd = start + static_cast<intptr_t>(replacement.size());
     SetSelectionAfterEdit(*this, backwards ? resultEnd : start, backwards ? start : resultEnd);

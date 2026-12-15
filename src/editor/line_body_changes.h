@@ -15,7 +15,7 @@ struct LineChange {
     Kind kind = Kind::Body;
 };
 
-// Only split a replacement if the logical lines correspond one to one.
+// Only split a replacement if the line bodies correspond one to one.
 // Collect offsets before editing, since the input can point into the document.
 inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view before, std::string_view after,
                                                               bool includeIdentical, bool convertEndings = false) {
@@ -30,11 +30,22 @@ inline std::optional<std::vector<LineChange>> LineBodyChanges(std::string_view b
     for (;;) {
         const auto [end, eol] = split(before, source);
         const auto [resultEnd, resultEol] = split(after, output);
-        if (eol != resultEol && (!convertEndings || eol.empty() || resultEol.empty())) return std::nullopt;
+        if (eol != resultEol && !convertEndings) return std::nullopt;
         if ((source != end || output != resultEnd) &&
             (includeIdentical || before.substr(source, end - source) != after.substr(output, resultEnd - output)))
             changes.push_back({source, end, output, resultEnd});
-        if (eol.empty()) return changes;
+        if (eol.empty() || resultEol.empty()) {
+            if (eol == resultEol) return changes;
+            // Empty tails may represent whole rows inserted or removed
+            // before unselected text. Only pair two nonempty final bodies.
+            if (!source || source == end || output == resultEnd || end + eol.size() != before.size() ||
+                resultEnd + resultEol.size() != after.size())
+                return std::nullopt;
+            // Edit the final terminator separately. Deleting the complete
+            // last row, even on Undo, would also remove its line marker.
+            changes.push_back({end, before.size(), resultEnd, after.size()});
+            return changes;
+        }
         if (eol != resultEol)
             changes.push_back(
                 {end, end + eol.size(), resultEnd, resultEnd + resultEol.size(), LineChange::Kind::LineEnding});

@@ -608,9 +608,7 @@ void LongPartialComments(EditorFrame* frame) {
 void FormatBookmarks(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::JavaScript);
-    const std::string compact = "const s=`a\nb`+1";
-    const std::string pretty = "const s = `a\nb` + 1";
-    for (const bool expand : {false, true}) {
+    const auto format = [&](const std::string& compact, const std::string& pretty, bool expand) {
         const auto& input = expand ? compact : pretty;
         const auto& expected = expand ? pretty : compact;
         for (const bool whole : {false, true}) {
@@ -638,6 +636,10 @@ void FormatBookmarks(EditorFrame* frame) {
             check(expected);
             editor->Send(MarkerDeleteHandle, marker);
         }
+    };
+    for (const bool expand : {false, true}) {
+        format("const s=`a\nb`+1", "const s = `a\nb` + 1", expand);
+        format("const s=`a\nb`+1;", "const s = `a\nb` + 1;\n", expand);
     }
 }
 void EmptyMainRange(EditorFrame* frame) {
