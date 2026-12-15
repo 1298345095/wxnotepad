@@ -198,6 +198,27 @@ void CheckJoinedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckStaleReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE}) {
+        TestEditor::ResetStream(editor, "ABCtail", 2, 1);
+        editor->Send(SetTargetRange, 1, 7);
+        editor->Send(DeleteRange, 3, 4);
+        editor->Send(SetSavePoint);
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        const auto inserted = editor->Send(command, 1, reinterpret_cast<intptr_t>("X"));
+        Require(TestEditor::Text(editor) == "ABC" && !inserted && !editor->Send(GetModify),
+                "a failed deletion cannot turn target replacement into a plain insertion");
+        Require(editor->Send(GetStatus) == std::to_underlying(Scintilla::Status::OutsideDocument) &&
+                    editor->Send(GetTargetStart) == 1 && editor->Send(GetTargetEnd) == 7,
+                "a stale target end reports the same error as a stale start and preserves the requested range");
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "ABCtail" && !editor->Send(CanUndo),
+                "rejecting a stale replacement leaves the previous edit at the top of history");
+    }
+}
+
 void CheckMixedRowReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -556,6 +577,7 @@ public:
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
+                CheckStaleReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
                 CheckMixedRowEnter(frame->Editor());
                 CheckRectangleAtEnd(frame->Editor());

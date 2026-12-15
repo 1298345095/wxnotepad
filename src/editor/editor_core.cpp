@@ -544,12 +544,23 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             });
             return 0;
         }
-        if (message == Message::ReplaceTarget && wParam && targetRange.Length() > 0 && !pdoc->IsReadOnly()) {
+        if (message == Message::ReplaceTarget || message == Message::ReplaceTargetMinimal ||
+            message == Message::ReplaceTargetRE) {
+            // The core checks only the start. A stale end makes DeleteChars
+            // fail, but the subsequent insertion at the valid start succeeds.
+            const auto start = targetRange.start.Position();
+            const auto end = targetRange.end.Position();
+            const auto length = pdoc->LengthNoExcept();
+            if (start < 0 || start > length || end < 0 || end > length) {
+                errorStatus = Scintilla::Status::OutsideDocument;
+                return 0;
+            }
+            if (message != Message::ReplaceTarget || !wParam || start >= end || pdoc->IsReadOnly())
+                return ScintillaBase::WndProc(message, wParam, lParam);
             wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
             if (const auto inserted = ReplaceMixedRow(ReplacementRange::Target, ViewFromParams(lParam, wParam)))
                 return *inserted;
-            nativeBytes_.ReserveReplacement(targetRange.start.Position(), targetRange.end.Position(),
-                                            pdoc->IsCollectingUndo());
+            nativeBytes_.ReserveReplacement(start, end, pdoc->IsCollectingUndo());
             return ScintillaBase::WndProc(message, wParam, lParam);
         }
         if ((message == Message::ReplaceSel || message == Message::ReplaceRectangular) && lParam &&
