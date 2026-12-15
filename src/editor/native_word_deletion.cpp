@@ -251,11 +251,13 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
             if (sel.Range(i).caret.VirtualSpace()) return true;
         return false;
     };
-    // Removing a separator can pair a previously isolated lead with the
-    // next caret's character. Resolve all native spans before editing.
-    if (!stream) {
+    // In line mode a secondary caret may overlap the main row's deletion.
+    // Plan all such ranges against the same document, as for stream carets.
+    if (!HasStreamRanges()) {
         if (!hasSplitCaret()) return false;
     } else if (message == Clear) {
+        // Removing a separator can pair a previously isolated lead with
+        // the next caret's character. Resolve native spans before editing.
         if (!window_.UsesNativeCharacterBoundaries() && !hasVirtualCaret() && !hasSplitCaret()) return false;
     } else if ((message == DelLineLeft || message == DelLineRight) && (message == DelLineLeft || !hasVirtualCaret()) &&
                !hasSplitCaret() && DistinctCaretLines().size() == sel.Count()) {
