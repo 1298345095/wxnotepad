@@ -212,6 +212,12 @@ private:
     static constexpr bool IsTextMapping(StreamEdit edit) noexcept {
         return edit == StreamEdit::MapText || edit == StreamEdit::MapUnion;
     }
+    bool HasStreamRanges() const noexcept {
+        // Switching to line mode expands only the main range. Secondary
+        // ranges still have arbitrary byte endpoints.
+        using SelTypes = Scintilla::Internal::Selection::SelTypes;
+        return sel.selType == SelTypes::stream || (sel.selType == SelTypes::lines && sel.Count() > 1);
+    }
     bool FiltersStreamRanges(StreamEdit edit) const noexcept {
         return !additionalSelectionTyping &&
                (edit == StreamEdit::Selection || edit == StreamEdit::CutLines || edit == StreamEdit::Insert ||

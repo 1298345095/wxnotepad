@@ -452,6 +452,74 @@ void CheckLineEditsWithCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckSecondaryLineCharacters(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    const auto select = [&] {
+        TestEditor::ResetStream(editor, "AB\nx中z", 0, 2, Scintilla::EndOfLine::Lf);
+        editor->Send(AddSelection, 5, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    };
+    for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, Cut, Copy}) {
+        select();
+        editor->Send(command);
+        if (command == Copy || command == Cut)
+            Require(EditorClipboard::ReadPlainText(*editor) == "AB\n中",
+                    "the secondary range contributes one complete character to the clipboard");
+        if (command != Copy) {
+            Require(TestEditor::Text(editor) == "\nxz", "a line selection cannot split a secondary UTF-8 character");
+            editor->Send(Undo);
+        }
+        Require(TestEditor::Text(editor) == "AB\nx中z" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaret, 1) == 5 && editor->Send(GetSelectionNAnchor, 1) == 6,
+                "Copy and Undo preserve the original secondary byte range");
+    }
+    const auto paste = editor->Send(GetMultiPaste);
+    for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
+        select();
+        editor->Send(SetMultiPaste, std::to_underlying(mode));
+        editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Z"));
+        editor->Send(Paste);
+        Require(TestEditor::Text(editor) == (mode == Scintilla::MultiPaste::Once ? "Z\nxz" : "Z\nxZz"),
+                "both paste modes remove the entire secondary character before inserting");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "AB\nx中z" && editor->Send(GetSelectionNCaret, 1) == 5 &&
+                    !editor->Send(CanUndo),
+                "one Undo restores the partial range before Paste");
+    }
+    editor->Send(SetMultiPaste, paste);
+    TestEditor::ResetStream(editor, "a中\nq", 0, 1, Scintilla::EndOfLine::Lf);
+    editor->Send(AddSelection, 2, 3);
+    editor->Send(SetMainSelection, 0);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    editor->Send(Cut);
+    Require(TestEditor::Text(editor) == "\nq" && EditorClipboard::ReadPlainText(*editor) == "a中",
+            "merging an overlapping secondary range cannot consume an extra line ending");
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 2 &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines),
+            "Undo restores the overlapping line-mode ranges");
+    {
+        TestEditor::ProtectedStyle locked(editor);
+        for (const auto command : {Cut, Clear, DeleteBack, Paste}) {
+            select();
+            locked.Protect(4);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            Require(!editor->CanPasteText(true), "Paste checks the entire secondary character");
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "AB\nx中z" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNCaret, 1) == 5 && EditorClipboard::ReadPlainText(*editor) == "keep",
+                    "a protected leading byte blocks the entire operation before clipboard publication");
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckColumnLineDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto typing = editor->Send(GetAdditionalSelectionTyping);
@@ -1150,6 +1218,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
+                CheckSecondaryLineCharacters(frame->Editor());
                 CheckColumnLineDeletion(frame->Editor());
                 CheckPartialColumnText(frame->Editor());
                 CheckOverlappingClipboard(frame->Editor());
