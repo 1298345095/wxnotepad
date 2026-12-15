@@ -333,8 +333,9 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
                !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
     };
     if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret()) && changesText;
-    // AutoCompleteInsert uses the start of each range in Each mode.
-    // Check every destination before the first write.
+    // Each inserts at the range start but skips a range if any byte in
+    // it is protected. Reject the entire command before the first write.
+    if (vs.ProtectionActive() && SelectionContainsProtected()) return false;
     const bool replacing = ac.ignoreCase && entered && sel.Count() > 1;
     std::vector<Sci::Position> ends;
     if (replacing) ends.reserve(sel.Count());

@@ -648,6 +648,26 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
         if (TestEditor::Text(editor) != "al al!") intact = false;
     }
     editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
+    for (const bool replace : {false, true}) {
+        editor->Send(AutoCSetIgnoreCase, replace);
+        for (const bool column : {false, true}) {
+            constexpr auto input = "alXY\nalXY";
+            TestEditor::ResetStream(editor, input, 2, 4);
+            if (column) {
+                editor->Send(SetRectangularSelectionAnchor, 2);
+                editor->Send(SetRectangularSelectionCaret, 9);
+            } else {
+                editor->Send(AddSelection, 7, 9);
+            }
+            style.Protect(8);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        editor->Send(GetSelections) == 2 && editor->Send(SelectionIsRectangle) == column &&
+                        editor->Send(GetSelectionNStart, 0) == 2 && editor->Send(GetSelectionNEnd, 0) == 4 &&
+                        editor->Send(GetSelectionNStart, 1) == 7 && editor->Send(GetSelectionNEnd, 1) == 9,
+                    "a protected selection prevents partial completion even when both prefixes are writable");
+        }
+    }
     editor->Send(AutoCSetIgnoreCase, 1);
     CheckVirtualChoice(editor);
     CheckColumnChoice(editor);
