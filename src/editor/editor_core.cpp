@@ -251,10 +251,10 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
     }
     RunSelectionEdit([&] {
         std::optional<CommandUndoGroup> group;
-        // Main-only replacements discard secondary ranges before the
-        // first write, even when every endpoint was already aligned.
-        if (!adjusted.ranges.empty() || (filtered && mode == StreamEdit::InsertMain && !sel.IsRectangular()))
-            group.emplace(*this);
+        // Preserve the original selection before filtering, without
+        // splitting a run of typing or Backspace into separate undo steps.
+        const bool groupEdits = !adjusted.ranges.empty();
+        if (groupEdits || (filtered && !sel.IsRectangular())) group.emplace(*this, groupEdits);
         ApplyStreamRanges(adjusted);
         edit();
     });

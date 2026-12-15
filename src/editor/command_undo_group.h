@@ -16,10 +16,11 @@ public:
         return Scintilla::Internal::SelectionWithScroll{editor.sel.ToString(),
                                                         editor.WndProc(Scintilla::Message::GetFirstVisibleLine, 0, 0)};
     }
-    explicit CommandUndoGroup(Scintilla::Internal::Editor& editor) : CommandUndoGroup(editor, Capture(editor)) {}
-    CommandUndoGroup(Scintilla::Internal::Editor& editor, Selection selection)
+    explicit CommandUndoGroup(Scintilla::Internal::Editor& editor, bool groupEdits = true)
+        : CommandUndoGroup(editor, Capture(editor), groupEdits) {}
+    CommandUndoGroup(Scintilla::Internal::Editor& editor, Selection selection, bool groupEdits = true)
         : editor_(editor), initialAction_(editor.pdoc->UndoCurrent()), selection_(std::move(selection)),
-          group_(editor.pdoc) {}
+          group_(editor.pdoc, groupEdits) {}
     ~CommandUndoGroup() {
         if (!selection_ || !editor_.modelState || editor_.pdoc->UndoCurrent() <= initialAction_) return;
         // Only update a new group entry, never an enclosing group's selection.
