@@ -576,6 +576,24 @@ void VirtualTab(EditorControl* editor) {
                 "stream Tab uses the virtual column before inserting a tab or spaces");
         editor->Send(Undo);
         Require(editor->Send(GetSelectionNCaretVirtualSpace, 0) == 5, "Undo restores stream virtual space");
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "  \nend", 2, 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 3 : 1);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, reverse ? 3 : 1);
+            editor->Send(AddSelection, 2, 2);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 1, reverse ? 1 : 3);
+            editor->Send(SetSelectionNCaretVirtualSpace, 1, reverse ? 1 : 3);
+            editor->Send(Tab);
+            History(editor, literal ? "   \t  \t\nend" : "        \nend", "  \nend");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 1 &&
+                        editor->Send(GetSelectionNCaret, reverse) == 4 &&
+                        editor->Send(GetSelectionNCaret, !reverse) == (literal ? 7 : 8),
+                    "Tab preserves both virtual stops on the same blank row");
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNCaretVirtualSpace, reverse) == 1 &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, !reverse) == 3,
+                    "Undo restores both virtual columns on the blank row");
+        }
     }
     editor->Send(SetTabIndents, 1);
     Reset(editor, "a\r  \nb", 4, 4);

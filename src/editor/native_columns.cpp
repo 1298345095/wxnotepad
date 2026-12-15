@@ -598,6 +598,7 @@ int EditorControl::Core::TabAtCarets(Message message) {
             keyInsertion_ = KeyInsertion::None;
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return 0;
+            if (pad && sel.Count() > 1 && !pdoc->tabIndents) PadSharedIndentation(sel.SortedRanges(), true);
             for (size_t i = 0; i < sel.Count(); ++i) {
                 const auto start = sel.Range(i).Start();
                 if (needsPadding(sel.Range(i))) sel.Range(i) = core::SelectionRange(RealizeVirtualSpace(start));

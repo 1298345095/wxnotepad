@@ -163,6 +163,8 @@ private:
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
+    void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
+                              bool singleLineOnly = false);
     int EnterAtStreamRanges();
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
