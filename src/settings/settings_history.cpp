@@ -189,9 +189,15 @@ void SettingsStore::ConfirmHistoryRemovals(HistorySection& section) {
 std::optional<SettingsStore::HistoryEntries> SettingsStore::MergeHistory(const HistorySection& section, bool enabled,
                                                                          size_t promoted) {
     const auto& local = values.*section.entries;
-    if (section.removed.empty() && (!enabled || local.empty())) return std::nullopt;
+    if (section.removed.empty() && (!enabled || (local.empty() && !section.IsFileHistory()))) return std::nullopt;
     bool truncated = false;
     auto merged = ReadHistory(section, &truncated);
+    // A peer may have filled the file list since this window cleared it.
+    // Apply the new limit without importing the peer's files into an empty window.
+    if (local.empty() && section.removed.empty()) {
+        if (truncated) WriteHistory(section, merged);
+        return std::nullopt;
+    }
     section.EraseRemoved(merged);
     if (enabled) {
         const HistoryEntries empty;
