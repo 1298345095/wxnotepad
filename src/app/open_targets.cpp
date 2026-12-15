@@ -14,6 +14,7 @@
 #include <wx/msgdlg.h>
 #include <wx/menu.h>
 #include <wx/translation.h>
+#include <wx/uri.h>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -199,10 +200,9 @@ std::string SelectedTarget(EditorControl& editor) {
     if (const auto end = text.find_first_of("\r\n\t\0", 0, 4); end != std::string::npos) text.resize(end);
     return text;
 }
-bool FindAnchor(EditorControl& editor, const wxString& target) {
-    if (target.size() <= 1 || target[0] != '#') return false;
+bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
     std::string escaped;
-    for (const auto ch : target.Mid(1).utf8_string()) {
+    for (const auto ch : fragment.utf8_string()) {
         if (std::string_view(".\\+*?[^]$(){}|-").find(ch) != std::string_view::npos) escaped += '\\';
         escaped += ch;
     }
@@ -221,6 +221,17 @@ bool FindAnchor(EditorControl& editor, const wxString& target) {
         }
     }
     return false;
+}
+bool FindAnchor(EditorControl& editor, const wxString& target) {
+    if (target.size() <= 1 || target[0] != '#') return false;
+    const auto fragment = target.Mid(1);
+    if (FindAnchorAttribute(editor, fragment)) return true;
+    // Preserve literal IDs first. wxURI::Unescape reads the decoded
+    // buffer as a C string, so a decoded NUL would match only a prefix.
+    if (!fragment.Contains('%') || fragment.Contains("%00")) return false;
+    const auto decoded = wxURI::Unescape(fragment);
+    return !decoded.empty() && decoded != fragment && decoded.find_first_of("\r\n") == wxString::npos &&
+           FindAnchorAttribute(editor, decoded);
 }
 wxString TrimTarget(const wxString& text, const wxString& delimiters) {
     const auto start = text.find_first_not_of(delimiters);

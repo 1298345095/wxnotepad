@@ -325,6 +325,28 @@ void Anchor(EditorFrame* frame) {
     const auto attribute = static_cast<intptr_t>(similar.find("ID=target"));
     TestEditor::RequireSelection(editor, attribute, attribute + 9,
                                  "anchor navigation selects the exact attribute and ID");
+    for (const auto& [fragment, id] :
+         {std::pair{"%E4%B8%AD%e6%96%87", "中文"}, std::pair{"one%20two", "one two"},
+          std::pair{"part%2Btwo%2E", "part+two."}, std::pair{"one%2520two", "one%20two"}}) {
+        const auto link = std::string("[go](#") + fragment + ")\n<a id='wrong'>\n<i id='" + id + "'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::GotoPos, link.find('%'));
+        Require(frame->OpenSelection(true), "handle a percent-encoded local fragment");
+        TestEditor::RequireSelection(editor, link.rfind("id="), link.size() - 1,
+                                     "local fragments decode percent-encoded UTF-8 and punctuation once");
+    }
+    const std::string literal = "#part%20two\n<a name='part two'>\n<i id='part%20two'>";
+    editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(literal.c_str()));
+    editor->Send(Message::SetSel, 0, literal.find('\n'));
+    Require(frame->OpenSelection(true), "resolve a literal percent sign in an ID");
+    TestEditor::RequireSelection(editor, literal.find("id="), literal.size() - 1, "literal IDs precede decoding");
+    for (const std::string fragment : {"#part%00suffix", "#part%ff", "#part%"}) {
+        const auto link = fragment + "\n<i id='part'>";
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(link.c_str()));
+        editor->Send(Message::SetSel, 0, fragment.size());
+        Require(frame->OpenSelection(true), "ignore malformed local fragments");
+        TestEditor::RequireSelection(editor, 0, fragment.size(), "a malformed escape cannot match a truncated ID");
+    }
     for (const std::string name : {"part:two", "part@two", "part:", "part;", "part."}) {
         const auto fragment = "#" + name + "\n<i id='" + name + "'>";
         editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>(fragment.c_str()));
