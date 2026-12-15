@@ -1,6 +1,12 @@
 #pragma once
 #include "native_search_helpers.h"
 namespace NativeSelection {
+inline void WaitForSingleClick() {
+    constexpr int fallbackMilliseconds = 500;
+    constexpr int marginMilliseconds = 50;
+    const int interval = wxSystemSettings::GetMetric(wxSYS_DCLICK_MSEC);
+    wxMilliSleep((interval > 0 ? interval : fallbackMilliseconds) + marginMilliseconds);
+}
 inline void Mouse(EditorControl* editor, wxEventType type, wxPoint point, bool control = false, bool alt = false) {
 #ifdef __WXMSW__
     BYTE previous[256];

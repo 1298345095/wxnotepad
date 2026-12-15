@@ -53,7 +53,7 @@ void Mouse(EditorControl* editor, wxEventType type, wxPoint point, bool control 
 void Drag(EditorControl* editor, wxPoint anchor, wxPoint caret, bool control = false, bool shift = false,
           bool alt = false) {
     // Distinct clicks must not accidentally become double/triple clicks.
-    wxMilliSleep(550);
+    NativeSelection::WaitForSingleClick();
     Mouse(editor, wxEVT_LEFT_DOWN, anchor, control, shift, alt);
     // The original core throttles drag motion after autoscrolling. Replay a
     // short motion sequence rather than assuming a single motion updates it.
@@ -85,6 +85,26 @@ void Undo(EditorControl* editor, const char* before, const char* after) {
     editor->Send(Message::Redo);
     Require(Text(editor) == after, "one Redo restores the complete edit");
 }
+#ifdef __WXGTK__
+void SlowDoubleClick(EditorControl* editor) {
+    using enum Scintilla::Message;
+    Reset(editor, "first second");
+    const auto point = Point(editor, 8);
+    auto* settings = gtk_widget_get_settings(editor->GetConnectWidget());
+    constexpr int doubleClickMilliseconds = 1500;
+    constexpr int intervalMilliseconds = 650;
+    // Override only this test process's GTK settings, leaving the desktop alone.
+    g_object_set(settings, "gtk-double-click-time", doubleClickMilliseconds, nullptr);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, point);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point);
+    wxMilliSleep(intervalMilliseconds);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, point);
+    NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point);
+    gtk_settings_reset_property(settings, "gtk-double-click-time");
+    Require(editor->Send(GetSelectionStart) == 6 && editor->Send(GetSelectionEnd) == 12,
+            "word selection honors the native double-click interval above half a second");
+}
+#endif
 class SelectionApp final : public wxApp {
 public:
     bool OnInit() override {
@@ -268,7 +288,7 @@ public:
                         "scrolled rectangle hit-testing includes both native scrollbar offsets");
                 std::puts("PASS: horizontal/vertical scrolling preserves rectangle endpoints");
                 Reset(editor, "abcd\r\nefgh\r\nijkl");
-                wxMilliSleep(550);
+                NativeSelection::WaitForSingleClick();
                 NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, Point(editor, 1), false, true);
                 for (int motion = 0; motion < 12; ++motion)
                     NativeSelection::Mouse(editor, wxEVT_MOTION, Point(editor, 15), false, true);
@@ -293,6 +313,9 @@ public:
                 Character(editor, 'K');
                 Undo(editor, "abcd\r\nefgh\r\nijkl", "aKd\r\neKh\r\niKl");
                 std::puts("PASS: Alt+Shift keyboard rectangle, all-range replacement and grouped Undo/Redo");
+#ifdef __WXGTK__
+                SlowDoubleClick(editor);
+#endif
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

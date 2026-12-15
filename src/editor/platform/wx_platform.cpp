@@ -674,7 +674,9 @@ int DefaultFontSize() noexcept {
     return 12;
 }
 unsigned int DoubleClickTime() noexcept {
-    return 500;
+    constexpr unsigned int fallbackMilliseconds = 500;
+    const int interval = wxSystemSettings::GetMetric(wxSYS_DCLICK_MSEC);
+    return interval > 0 ? static_cast<unsigned int>(interval) : fallbackMilliseconds;
 }
 void DebugDisplay(const char* s) noexcept {
     std::fputs(s, stderr);
