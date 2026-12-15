@@ -12,6 +12,7 @@
 #include "settings/settings_store.h"
 #include "syntax/syntax_catalog.h"
 #include "SciLexer.h"
+#include <ScintillaStructures.h>
 #include <array>
 #include <string_view>
 #ifdef __WXGTK__
@@ -866,12 +867,15 @@ void NativeDocumentCompletion(EditorFrame* frame) {
         const auto before = TestEditor::Text(&editor);
         const auto raw = editor.RawNativeBytes();
         if (!candidate && !deleteLead) {
-            // A pending popup can still identify the apparent "al" as its prefix.
             editor.Send(AutoCSetChooseSingle, 0);
             editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
-            Require(editor.Send(AutoCActive) && editor.Send(AutoCGetCurrent) == 0,
-                    "offer a completion starting on a GBK trail byte");
-            editor.Send(AutoCComplete);
+            Require(!editor.Send(AutoCActive), "do not offer a prefix starting on a GBK trail byte");
+            // Confirmation must also reject a stale range independently of the opening check.
+            Scintilla::NotificationData notification{};
+            notification.listCompletionMethod = Scintilla::CompletionMethods::Command;
+            notification.position = lead + 1;
+            notification.text = "alpha";
+            AcceptWordCompletion(editor, editor.GetCompletionSettings(), notification);
             Require(!editor.Send(AutoCActive) && TestEditor::Text(&editor) == before &&
                         *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo) && !editor.Send(GetModify),
                     "a completion prefix cannot consume the lead byte before it");

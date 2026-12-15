@@ -8,6 +8,7 @@
 #include <wx/display.h>
 #include <cstdio>
 #include <print>
+#include <string_view>
 
 namespace {
 using Scintilla::Message;
@@ -55,6 +56,31 @@ void CheckInitialPopup(EditorControl* editor) {
 }
 void CheckCompletionRange(EditorControl* editor) {
     using enum Scintilla::Message;
+    const auto hide = editor->Send(AutoCGetAutoHide);
+    editor->Send(AutoCSetAutoHide, 0);
+    bool rejected = true;
+    for (const auto* input : {"al", "x\nal", "x\r\nal", "中al", "😀al"}) {
+        const auto caret = std::string_view(input).size();
+        TestEditor::ResetStream(editor, input, caret, caret);
+        editor->Send(AutoCShow, 3, reinterpret_cast<intptr_t>("alpha alpine"));
+        if (editor->Send(AutoCActive)) {
+            std::println(stderr, "invalid popup prefix accepted for [{}]", input);
+            rejected = false;
+            editor->Send(AutoCCancel);
+        }
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        Require(editor->Send(AutoCActive), "a valid prefix can still show the list after a rejected range");
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == std::string(input) + "pha", "the valid prefix completes normally");
+    }
+    for (const auto* input : {"a中", "a😀", "a\r\n"}) {
+        TestEditor::ResetStream(editor, input, 2, 2);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        Require(!editor->Send(AutoCActive) && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2,
+                "a prefix ending inside a character or CRLF leaves the popup closed");
+    }
+    editor->Send(AutoCSetAutoHide, hide);
+    Require(rejected, "the popup cannot capture keys for a prefix outside the current line or split character");
     for (const bool partial : {false, true}) {
         TestEditor::ResetStream(editor, "xx al!", 5, 5);
         editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));

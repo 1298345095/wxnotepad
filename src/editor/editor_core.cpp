@@ -317,6 +317,13 @@ bool EditorControl::Core::RealizeCompletionCaret() {
     return true;
 }
 
+Sci::Position EditorControl::Core::CompletionPrefixStart(Sci::Position end, uintptr_t entered) const {
+    if (entered > static_cast<uintptr_t>(end - pdoc->LineStartPosition(end))) return Sci::invalidPosition;
+    const auto start = end - static_cast<Sci::Position>(entered);
+    if (CharacterBoundary(start, -1) != start || CharacterBoundary(end, 1) != end) return Sci::invalidPosition;
+    return start;
+}
+
 bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_view label,
                                                std::vector<core::SelectionPosition>& separators) const {
     if (pdoc->IsReadOnly() || label.empty()) return false;
@@ -331,14 +338,13 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
     // In Each mode another prefix may still need a case change.
     bool changesText = entered != label.size();
     const auto valid = [&](Sci::Position end) {
-        if (entered > static_cast<uintptr_t>(end - pdoc->LineStartPosition(end))) return false;
-        const auto start = end - static_cast<Sci::Position>(entered);
+        const auto start = CompletionPrefixStart(end, entered);
+        if (start == Sci::invalidPosition) return false;
         if (!changesText && ac.ignoreCase) changesText = RangeText(start, end) != label;
         // Case-insensitive completion deletes the prefix before inserting
         // the label. Keep an entire prefix row between CR and LF addressable.
         if (ac.ignoreCase && BetweenCRAndLF(*pdoc, {start, end})) separators.emplace_back(end);
-        return CharacterBoundary(start, -1) == start && CharacterBoundary(end, 1) == end &&
-               !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
+        return !IsProtectedEdit(window_, ac.ignoreCase ? start : end, end);
     };
     if (multiAutoCMode == Scintilla::MultiAutoComplete::Once) return valid(sel.MainCaret()) && changesText;
     // Each inserts at the range start but skips a range if any byte in
@@ -371,7 +377,10 @@ intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listPar
     const std::string_view item = single ? list : "";
     const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
     std::vector<core::SelectionPosition> separators;
+    // The popup reads its prefix as soon as it opens, before the later
+    // confirmation checks. Each mode validates its own insertion points.
     if ((entered && sel.RangeMain().caret.VirtualSpace()) ||
+        (!single && entered && CompletionPrefixStart(sel.MainCaret(), entered) == Sci::invalidPosition) ||
         (single && !PlanSingleCompletion(entered, label, separators))) {
         ac.Cancel();
         window_.typing_.ResetCompletionState();
