@@ -117,11 +117,14 @@ public:
                 Require(history->GetCount() == 2 && history->GetString(1) == "target" &&
                             replacements->GetString(0) == "replacement" && replacement->IsEmpty(),
                         "history preserves original order and last-empty replacement identity");
-                history->SetSelection(1);
-                wxCommandEvent select(wxEVT_CHOICE, history->GetId());
-                select.SetInt(1);
-                select.SetEventObject(history);
-                history->GetEventHandler()->ProcessEvent(select);
+                const auto choose = [](wxChoice* control, int index) {
+                    control->SetSelection(index);
+                    wxCommandEvent event(wxEVT_CHOICE, control->GetId());
+                    event.SetInt(index);
+                    event.SetEventObject(control);
+                    control->GetEventHandler()->ProcessEvent(event);
+                };
+                choose(history, 1);
                 NativeSearch::Click(dialog.get(), wxID_FORWARD);
                 NativeSearch::Selection(editor, 6, 12, "selected history text drives the next real Find");
                 Require(history->GetString(0) == "target" && history->GetString(1) == "older",
@@ -216,11 +219,7 @@ public:
                 }
                 prepareReplacement();
                 replacement->SetValue("unused draft");
-                replacements->SetSelection(0);
-                wxCommandEvent chooseReplacement(wxEVT_CHOICE, replacements->GetId());
-                chooseReplacement.SetInt(0);
-                chooseReplacement.SetEventObject(replacements);
-                replacements->GetEventHandler()->ProcessEvent(chooseReplacement);
+                choose(replacements, 0);
                 NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
                 Require(NativeSearch::Text(editor) == "X X", "selected replacement history drives actual replacement");
                 PresentReady(*dialog, true);
@@ -269,6 +268,21 @@ public:
                 NativeSearch::Click(dialog.get(), selectAll->GetId());
                 Require(!dialog->IsShown() && editor->Send(Scintilla::Message::GetSelections) == 2,
                         "Find Select All shares close-before-action and keeps its real multiple selections");
+                search.Configure({});
+                search.RestoreHistory({"a\nb", "a\r\nb"}, {"c\nd", "c\rd"}, false);
+                editor->Send(Scintilla::Message::SetText, 0, reinterpret_cast<intptr_t>("a\nb a\r\nb"));
+                PresentReady(*dialog, true);
+                choose(history, 1);
+                choose(replacements, 1);
+                NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
+                Require(NativeSearch::Text(editor) == "a\nb c\rd",
+                        "history distinguishes CRLF from LF and inserts the original CR replacement");
+                editor->Send(Scintilla::Message::Undo);
+                choose(history, 1);
+                choose(replacements, 1);
+                NativeSearch::Click(dialog.get(), wxID_REPLACE_ALL);
+                Require(NativeSearch::Text(editor) == "c\nd a\r\nb",
+                        "recalling LF after CRLF and CR updates both native fields");
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
