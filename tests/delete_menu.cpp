@@ -869,9 +869,26 @@ void OriginalEditing(EditorFrame* frame, const std::array<int, 4>& commands) {
         Require(TestEditor::Text(editor) == "a\rABC\nq" && !editor->Send(CanUndo),
                 "adjacent character deletions still coalesce without joining CRLF");
     }
-    for (const auto command : {LineDelete, DelLineLeft, DelLineRight, DelWordLeft, DelWordRight, Clear, DeleteBack}) {
+    for (const auto input : {"a\rB\n\nq", "a\rB\r\n\nq"}) {
+        for (const auto caret : {2, 3}) {
+            TestEditor::ResetStream(editor, input, caret, caret);
+            editor->Send(LineDelete);
+            const auto check = [&] {
+                Require(TestEditor::Text(editor) == "a\r\n\nq", "Delete Line preserves the following empty LF row");
+                TestEditor::RequireSelection(editor, 3, 3, "Delete Line leaves the caret on the retained empty row");
+            };
+            check();
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                    "Undo restores the deleted row and both separators");
+            TestEditor::RequireSelection(editor, caret, caret, "Undo restores original caret");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    for (const auto command : {DelLineLeft, DelLineRight, DelWordLeft, DelWordRight, Clear, DeleteBack}) {
         const auto caret = command == DelLineLeft || command == DelWordLeft || command == DeleteBack ? 3 : 2;
-        TestEditor::ResetStream(editor, command == LineDelete ? "a\rB\n\nq" : "a\rB\nq", caret, caret);
+        TestEditor::ResetStream(editor, "a\rB\nq", caret, caret);
         editor->Send(command);
         Require(TestEditor::Text(editor) == "a\r\nq", "deletion joins surrounding CR and LF");
         TestEditor::RequireSelection(editor, 3, 3, "deletion keeps caret outside CRLF");
