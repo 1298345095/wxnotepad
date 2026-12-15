@@ -221,6 +221,16 @@ void Rectangles(EditorFrame* frame, const char* label) {
 
 void State(EditorFrame* frame) {
     auto* editor = frame->Editor();
+    TestEditor::ResetStream(editor, "%41\nkeep\r\n%42", 0, 13);
+    const auto bookmark = editor->Send(Message::MarkerAdd, 1, 0);
+    Menu(frame, "URL Decode");
+    Require(TestEditor::Text(editor) == "A\nkeep\r\nB" && editor->Send(Message::MarkerLineFromHandle, bookmark) == 1,
+            "decoding escaped text preserves the bookmark on the unchanged middle line");
+    editor->Send(Message::Undo);
+    Require(TestEditor::Text(editor) == "%41\nkeep\r\n%42" &&
+                editor->Send(Message::MarkerLineFromHandle, bookmark) == 1 && !editor->Send(Message::CanUndo),
+            "one Undo restores escaped bytes and the bookmark");
+    editor->Send(Message::MarkerDeleteHandle, bookmark);
     TestEditor::ResetStream(editor, "a\r%0Ax%0D\nb", 9, 2);
     Menu(frame, "URL Decode");
     Require(TestEditor::Text(editor) == "a\r\nx\r\nb", "decoded newlines join both adjacent separators");

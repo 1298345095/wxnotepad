@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <string_view>
 #include <utility>
-#include <wx/scopeguard.h>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
@@ -23,11 +22,9 @@ intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intp
 }
 } // namespace
 
-bool EditorControl::WhitespaceEdit::NormalizeParagraphBreak(intptr_t start, intptr_t end,
-                                                            std::string_view replacement) {
+bool EditorControl::Core::NormalizeParagraphBreak(intptr_t start, intptr_t end, std::string_view replacement) {
     using enum Scintilla::EndOfLine;
-    auto& core = *editor_.core_;
-    auto& doc = *core.pdoc;
+    auto& doc = *pdoc;
     const auto mode = replacement.starts_with("\r\n") ? CrLf : replacement.front() == '\r' ? Cr : Lf;
     const bool keepBlank = replacement.size() > (mode == CrLf ? 2u : 1u);
     const auto first = doc.SciLineFromPosition(start);
@@ -37,61 +34,18 @@ bool EditorControl::WhitespaceEdit::NormalizeParagraphBreak(intptr_t start, intp
     const auto from = keepBlank ? doc.LineStart(first + 1) : start;
     const auto to = doc.LineEnd(last);
     if (from < to) {
-        if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !core.ConvertLineEnding(last, CrLf))
+        if (from && doc.CharAt(from - 1) == '\r' && doc.CharAt(to) == '\n' && !ConvertLineEnding(last, CrLf))
             return false;
         if (!doc.DeleteChars(from, to - from)) return false;
     }
-    if (!keepBlank) return core.ConvertLineEnding(first, mode);
+    if (!keepBlank) return ConvertLineEnding(first, mode);
     // Convert the neighbour which could absorb a new CR or LF first.
-    return core.ConvertLineEnding(first + (mode == Cr), mode) && core.ConvertLineEnding(first + (mode != Cr), mode);
+    return ConvertLineEnding(first + (mode == Cr), mode) && ConvertLineEnding(first + (mode != Cr), mode);
 }
 
 void EditorControl::WhitespaceEdit::ApplyChanges() {
-    using enum Scintilla::Message;
-    const auto end = start_ + static_cast<intptr_t>(bytes_.size());
-    if (IsProtectedEdit(editor_, start_, end)) return;
-    if (changes_.empty()) {
-        // Join Paragraphs deliberately records an identical replacement.
-        // Rewrite the paragraph bodies without deleting the breaks between them.
-        for (size_t begin = 0; (begin = bytes_.find_first_not_of("\r\n", begin)) != bytes_.npos;) {
-            const auto limit = std::min(bytes_.find_first_of("\r\n", begin), bytes_.size());
-            changes_.push_back({begin, limit, begin, limit});
-            begin = limit;
-        }
-    }
-    const bool backwards = editor_.Send(GetAnchor) > editor_.Send(GetCurrentPos);
-    const auto resultEnd = start_ + static_cast<intptr_t>(output_.size());
-    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
-    editor_.Send(SetStatus, ok);
-    {
-        // Batch the notifications as well as Undo. Work backwards so the
-        // original offsets remain valid after the first buffer edit.
-        editor_.Send(BeginUndoAction, 0, 1);
-        wxON_BLOCK_EXIT0([this] { editor_.Send(EndUndoAction, 0, 1); });
-        for (auto it = changes_.rbegin(); it != changes_.rend(); ++it) {
-            const auto text = std::string_view(output_).substr(it->outputBegin, it->outputEnd - it->outputBegin);
-            if (it->paragraph) {
-                bool converted = false;
-                if (!editor_.core_->RunNativeOperation(
-                        [&] { converted = NormalizeParagraphBreak(start_ + it->begin, start_ + it->end, text); }) ||
-                    !converted)
-                    return;
-                continue;
-            }
-            NativeByteRanges raw;
-            NativeByteRuns::CopyRanges(raw, ranges_, it->outputBegin, it->outputEnd, 0);
-            editor_.Send(SetTargetRange, start_ + it->begin, start_ + it->end);
-            if (raw.empty())
-                editor_.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
-            else
-                editor_.ReplaceTargetWithNativeBytes(text, std::move(raw));
-            if (editor_.Send(GetStatus) != ok) return;
-        }
-        // Match the target and Redo caret of a single ReplaceTarget.
-        editor_.Send(SetTargetRange, start_, resultEnd);
-        SetSelectionAfterEdit(editor_, start_, start_);
-    }
-    SetSelectionAfterEdit(editor_, backwards ? resultEnd : start_, backwards ? start_ : resultEnd);
+    if (IsProtectedEdit(editor_, start_, start_ + static_cast<intptr_t>(bytes_.size()))) return;
+    editor_.core_->ApplyLineChanges(start_, output_, ranges_, changes_);
 }
 
 void EditorControl::Core::StripSelectedBlanks(bool leading) {
