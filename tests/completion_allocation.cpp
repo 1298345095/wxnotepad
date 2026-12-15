@@ -1,10 +1,12 @@
 #include "syntax_menu_helpers.h"
 #include "diagnostics/print.h"
 #include "editor/word_completion.h"
+#include "editor/completion_candidates.h"
 #include "syntax/syntax_catalog.h"
 #include "completion_allocation_fault.h"
 #include "native_completion_helpers.h"
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <print>
 #include <exception>
@@ -110,6 +112,47 @@ void NativeAllocationFailure(const EditorFrame* frame, const FailurePoint& point
     std::println("PASS: native completion recovers from {} allocation failure", point.name);
 }
 
+void CheckLongQualifiedPrefix(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    WordCompletionSettings settings;
+    settings.completeOption |= WordCompletionOption::OnlyWordsInDocument;
+    std::string root;
+    for (unsigned i = 0; i < 2 * CompletionWordLimit; ++i)
+        root += "q-";
+    root += "ze";
+    std::string text;
+    for (int line = 0; line < 8192; ++line)
+        text += std::string(127, 'x') + '\n';
+    text += "zebra " + root;
+    TestEditor::ResetStream(editor, text.c_str(), text.size(), text.size());
+    const auto& definition = SyntaxFor(SyntaxLanguage::PlainText);
+    const auto start = std::chrono::steady_clock::now();
+    CompleteWord(*editor, definition, settings);
+    const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start);
+    std::println(stderr, "Qualified prefix ({} bytes, {} document bytes): {:.2f} ms", root.size(), text.size(),
+                 elapsed.count());
+    Require(TestEditor::Text(editor) == text + "bra", "an overlong prefix still retries its short final segment");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == text, "Undo restores the long qualified prefix");
+    editor->Send(GotoPos, text.size());
+    bool injected;
+    {
+        // AutoC_AddDocWord reserves two extra bytes for the optional prefix and NUL.
+        const CompletionAllocationFault::ScopedFailure failure(root.size() + 2);
+        CompleteWord(*editor, definition, settings);
+        injected = failure.Injected();
+    }
+    Require(!injected && TestEditor::Text(editor) == text + "bra",
+            "impossible prefixes must not allocate a document search before retrying a shorter suffix");
+    const std::string name(CompletionWordLimit, 'z');
+    const auto boundary = name + "() " + name;
+    TestEditor::ResetStream(editor, boundary.c_str(), boundary.size(), boundary.size());
+    CompleteWord(*editor, definition, settings);
+    Require(TestEditor::Text(editor) == boundary + "()", "a name at the limit still accepts a call suffix");
+}
+
 void CheckAllocationFailures(EditorFrame* frame, bool presented) {
     Require(presented, "native compositor presents the completion allocation fixture");
     TestSyntax::SelectScheme(frame, "C/C++", NativeSearch::Command);
@@ -136,6 +179,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 CheckAllocationFailures(frame, presented);
+                CheckLongQualifiedPrefix(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());

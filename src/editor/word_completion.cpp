@@ -524,13 +524,12 @@ class Collector final {
         if (plain && (!bScanWordsInDocument || !(settings_.scanWordScope & WordCompletionScope::PlainText))) return;
         const auto ignoredStyleMask = IgnoredDocumentStyles(iCurrentStyle, !plain && bScanWordsInDocument);
 
-        bool retry = true;
-        while (retry) {
-            if (!bIgnoreLexer) {
-                // keywords
-                AddCompletionKeywords(pWList, definition_, iCurrentStyle);
-            }
-            if (bScanWordsInDocument) {
+        for (;;) {
+            // Both sources cap the matched name before adding function suffixes.
+            // Skip impossible scans but keep retrying shorter qualified names.
+            const bool fits = pWList.Root().size() <= CompletionWordLimit;
+            if (fits && !bIgnoreLexer) AddCompletionKeywords(pWList, definition_, iCurrentStyle);
+            if (fits && bScanWordsInDocument) {
                 if (!bIgnoreDoc || pWList.Count() == 0) {
                     AutoC_AddDocWord(pWList, ignoredStyleMask, bIgnoreCase, prefix);
                 }
@@ -540,14 +539,11 @@ class Collector final {
                 }
             }
 
-            retry = false;
-            if (pWList.RetrySubRoot()) {
-                retry = true;
-                // A suffix retry drops the special prefix, not the user's source restriction.
-                bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0;
-                bIgnoreDoc = false;
-                prefix = 0;
-            }
+            if (!pWList.RetrySubRoot()) break;
+            // A suffix retry keeps the user's source restriction.
+            bIgnoreLexer = (settings_.completeOption & WordCompletionOption::OnlyWordsInDocument) != 0;
+            bIgnoreDoc = false;
+            prefix = 0;
         }
     }
 
