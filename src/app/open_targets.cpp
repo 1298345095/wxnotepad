@@ -225,15 +225,27 @@ TargetText SelectedTarget(EditorControl& editor) {
     return {std::move(text)};
 }
 bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
+    // An unquoted value cannot span attributes or a tag boundary. A quote
+    // inside the fragment must be enclosed by the opposite delimiter.
+    const auto value = fragment.utf8_string();
+    const char* quotes = "(['\"]?)";
+    if (value.contains('\'')) {
+        if (value.contains('"')) return false;
+        quotes = "(\")";
+    } else if (value.contains('"')) {
+        quotes = "(')";
+    } else if (value.find_first_of(" \t\r\n\f<>") != std::string::npos) {
+        quotes = "(['\"])";
+    }
     std::string escaped;
-    for (const auto ch : fragment.utf8_string()) {
+    for (const auto ch : value) {
         if (std::string_view(".\\+*?[^]$(){}|-").find(ch) != std::string_view::npos) escaped += '\\';
         escaped += ch;
     }
     for (const char* attribute : {"name", "id"}) {
         // Attribute names are case-insensitive; the entire fragment value is case-sensitive.
         const std::string pattern =
-            std::string("(?<!\\S)(?i:") + attribute + ")\\s*=\\s*(['\"]?)" + escaped + "\\1(?=\\s|/?>|$)";
+            std::string("(?<!\\S)(?i:") + attribute + ")\\s*=\\s*" + quotes + escaped + "\\1(?=\\s|/?>|$)";
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
         constexpr auto flags =
             Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx | Scintilla::FindOption::MatchCase;
