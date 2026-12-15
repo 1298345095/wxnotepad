@@ -171,6 +171,53 @@ void PendingRedo(EditorControl* editor) {
     Require(!editor->Send(CanUndo) && editor->Send(CanRedo) && !editor->Send(GetModify),
             "fixture has pending redo at original save point");
 }
+void JoinBoundaries(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Set(editor, "A \r\nB", 3, 3);
+    editor->JoinLines();
+    Require(TestEditor::Text(editor) == "A \r\nB" && !editor->Send(CanUndo) && editor->Send(GetTargetStart) == 3 &&
+                editor->Send(GetTargetEnd) == 3,
+            "an empty target inside CRLF cannot join unselected lines");
+    for (const bool startInside : {false, true}) {
+        Set(editor, "A \r\nB", startInside ? 5 : 2, 3);
+        editor->JoinLines();
+        Require(TestEditor::Text(editor) == "A B" && editor->Send(GetTargetStart) == 2 &&
+                    editor->Send(GetTargetEnd) == (startInside ? 3 : 2),
+                "Join Lines counts a partially selected CRLF once and keeps the target ordered");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "A \r\nB" && !editor->Send(CanUndo),
+                "one Undo restores a partially selected CRLF");
+        Range(editor, startInside ? 5 : 2, 3);
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "A B", "Redo restores the complete join");
+    }
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool reverse : {false, true}) {
+        Set(editor, "A \r\nBC", reverse ? 4 : 2, reverse ? 2 : 4);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(SetMainSelection, 0);
+        Require(editor->Send(GetSelections) == 2, "prepare a CRLF range and its trailing caret");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "A BC" && editor->Send(GetSelections) == 1 &&
+                        editor->Send(GetCurrentPos) == 2 && editor->Send(GetSelectionEmpty),
+                    "Join Lines merges carets that meet after deleting a selected CRLF");
+        };
+        editor->JoinLines();
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "A \r\nBC" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetMainSelection) == 0 && editor->Send(GetAnchor) == (reverse ? 4 : 2) &&
+                    editor->Send(GetSelectionNCaret, 1) == 4,
+                "Undo restores both destinations before joining lines");
+        editor->Send(Redo);
+        check();
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "A C", "Delete after joining removes one character");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
 void Protection(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -320,6 +367,7 @@ public:
                 std::puts("PASS: original native Join Paragraphs command");
                 Fixtures(frame);
                 Shortcuts(frame);
+                JoinBoundaries(frame);
                 Protection(frame);
                 SavedBytes(frame);
             } catch (const std::exception& error) {

@@ -431,10 +431,25 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return 0;
             }
         }
-        if (message == Message::LinesJoin && vs.ProtectionActive()) {
-            // LinesJoin removes a complete CRLF even for a partial selection.
-            for (const auto pos : {targetRange.start.Position(), targetRange.end.Position()}) {
-                if (pos > 0 && pdoc->IsCrLf(pos - 1) && RangeContainsProtected(pos - 1, pos + 1)) return 0;
+        if (message == Message::LinesJoin) {
+            const auto start = targetRange.start.Position();
+            const auto end = targetRange.end.Position();
+            if (start >= end) return 0;
+            // LinesJoin starts at the first row's EOL and subtracts the
+            // full CRLF width. Include both bytes when either is selected.
+            const bool left = start > 0 && pdoc->IsCrLf(start - 1);
+            const bool right = end > 0 && pdoc->IsCrLf(end - 1);
+            if (left || right) {
+                if (vs.ProtectionActive() && RangeContainsProtected(start - left, end + right)) return 0;
+                if (left) targetRange.start.SetPosition(start - 1);
+                if (right) targetRange.end.SetPosition(end + 1);
+            }
+            if (sel.Count() > 1 && sel.selType == core::Selection::SelTypes::stream) {
+                const core::UndoGroup group(pdoc);
+                const auto revision = window_.DocumentRevision();
+                const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+                if (window_.DocumentRevision() != revision) MergeStreamCaretsAfterEdit();
+                return result;
             }
         }
         if (message == Message::MoveSelectedLinesUp || message == Message::MoveSelectedLinesDown) {
