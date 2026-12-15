@@ -562,6 +562,12 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
 
 void EditorControl::Core::RecoverFromResourceFailure(Scintilla::Status status) noexcept {
     errorStatus = status;
+    // AutoCompleteCompleted performs its own replacement if the list is
+    // still active after notifying us. A failed callback must stop it.
+    if (ac.Active()) {
+        ac.Cancel();
+        window_.typing_.ResetCompletionState();
+    }
     paintState = PaintState::notPainting;
     paintingAllText = false;
     insideWrapScroll = false;
