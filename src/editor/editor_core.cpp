@@ -1327,6 +1327,14 @@ int EditorControl::Core::KeyCommand(Message message) {
     using enum Scintilla::Message;
     // CutAllowLine dispatches LineDelete here directly after publishing the line.
     if (message == LineDelete && DeleteSelectedCaretLine()) return 0;
+    if (message == FormFeed) {
+        // The core dispatches this key as AddChar. Keep its popup dismissal
+        // and use the same overtype boundaries and column carets as typing.
+        if (ac.Active()) AutoCompleteCancel();
+        if (ct.inCallTipMode) ct.CallTipCancel();
+        Character("\f");
+        return 0;
+    }
     StreamEdit mode;
     if (message == SelectionDuplicate)
         mode = StreamEdit::SelectionEach;
@@ -1338,7 +1346,7 @@ int EditorControl::Core::KeyCommand(Message message) {
         mode = StreamEdit::Backspace;
     else if (message == Tab)
         mode = StreamEdit::InsertEach;
-    else if (message == NewLine || message == FormFeed)
+    else if (message == NewLine)
         mode = StreamEdit::Insert;
     else
         return RunPreparedKeyCommand(message);
@@ -1350,10 +1358,6 @@ int EditorControl::Core::KeyCommand(Message message) {
 
 int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     using enum Scintilla::Message;
-    if (message == FormFeed && vs.ProtectionActive() && !pdoc->IsReadOnly() &&
-        ColumnInsertionProtected(window_, sel,
-                                 additionalSelectionTyping ? ColumnInsertion::Each : ColumnInsertion::Main))
-        return 0;
     if ((message == Tab || message == BackTab || message == LineIndent || message == LineDedent ||
          message == NewLine) &&
         vs.ProtectionActive() && !pdoc->IsReadOnly() && !((message == Tab || message == NewLine) && ac.Active())) {
