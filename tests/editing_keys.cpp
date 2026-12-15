@@ -975,6 +975,51 @@ void PartialCharacterEdits(EditorControl* editor) {
     }
     editor->Send(SetEOLMode, eol);
 }
+void OverlappingInsertions(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    const auto pasteMode = editor->Send(GetMultiPaste);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
+    for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "b";
+        for (const bool caretFirst : {false, true}) {
+            for (const bool paste : {false, true}) {
+                Reset(editor, before.c_str(), 1);
+                if (!caretFirst) editor->Send(SetSel, 3, 2);
+                editor->Send(AddSelection, caretFirst ? 2 : 1, caretFirst ? 3 : 1);
+                Require(editor->Send(GetSelections) == 2, "a caret before a partial character selection");
+                if (paste) {
+                    editor->Send(Paste);
+                } else {
+                    wxKeyEvent event(wxEVT_CHAR);
+                    event.m_keyCode = event.m_uniChar = 'X';
+                    event.SetEventObject(editor);
+                    editor->GetEventHandler()->ProcessEvent(event);
+                }
+                if (Text(editor) != "aXb")
+                    std::println(stderr, "caretFirst={} paste={} got <{}>", caretFirst, paste, Text(editor));
+                Require(Text(editor) == "aXb" && editor->Send(GetSelections) == 1,
+                        "a caret on the expanded selection start cannot insert a second copy");
+                editor->Send(Undo);
+                const auto selected = caretFirst ? 1 : 0;
+                Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNAnchor, selected) == 3 &&
+                            editor->Send(GetSelectionNCaret, selected) == 2 &&
+                            editor->Send(GetSelectionNCaret, 1 - selected) == 1,
+                        "Undo restores the separate caret and reversed partial selection");
+                editor->Send(Redo);
+                Require(Text(editor) == "aXb" && editor->Send(GetSelections) == 1, "Redo replaces the character once");
+            }
+        }
+    }
+    editor->Send(SetMultiPaste, pasteMode);
+    editor->Send(SetAdditionalSelectionTyping, additional);
+    editor->Send(SetMultipleSelection, multiple);
+}
 void UndoMainReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1819,6 +1864,7 @@ public:
                 ProtectedReplacements(frame->Editor());
                 VirtualTyping(frame->Editor());
                 PartialCharacterEdits(frame->Editor());
+                OverlappingInsertions(frame->Editor());
                 UndoMainReplacement(frame->Editor());
                 EditsWithFilteredSelection(frame->Editor());
                 result_ = 0;
