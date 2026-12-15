@@ -81,19 +81,30 @@ bool EditorControl::PadWithSpaces(bool skipEmpty, bool noUndoGroup) {
     // EditPadWithSpaces, Notepad4 89b8b36; see licenses/Notepad4.txt.
     const PaddingSelection selection(*this);
 
+    const auto paddingLength = [&](intptr_t line, intptr_t end) -> intptr_t {
+        // A thin caret in virtual space has no intersection with the line
+        // bytes, but its row still participates in column padding.
+        if (selection.rectangular) {
+            const auto selectedEnd = Send(Message::GetLineSelEndPosition, line);
+            if (end > selectedEnd && !(selection.mode == Scintilla::SelectionMode::Thin && selectedEnd < 0)) return 0;
+        }
+        if (skipEmpty && Send(Message::PositionFromLine, line) >= end) return 0;
+        return selection.maxColumn - Send(Message::GetColumn, end, line);
+    };
+    // ReplaceTarget bypasses protection. Check all participating ends before padding the first row.
+    if (RangeContainsProtected(Send(Message::PositionFromLine, selection.firstLine),
+                               Send(Message::PositionFromLine, selection.lastLine + 1))) {
+        for (auto line = selection.firstLine; line <= selection.lastLine; ++line) {
+            const auto end = Send(Message::GetLineEndPosition, line);
+            if (paddingLength(line, end) > 0 && IsProtectedEdit(*this, end, end)) return false;
+        }
+    }
     const std::string padding(static_cast<size_t>(selection.maxColumn), ' ');
     const TargetEditGroup group(*this, !noUndoGroup);
     const auto revision = DocumentRevision();
     for (auto line = selection.firstLine; line <= selection.lastLine; ++line) {
         const auto end = Send(Message::GetLineEndPosition, line);
-        // A thin caret in virtual space has no intersection with the line
-        // bytes, but its row still participates in column padding.
-        if (selection.rectangular) {
-            const auto selectedEnd = Send(Message::GetLineSelEndPosition, line);
-            if (end > selectedEnd && !(selection.mode == Scintilla::SelectionMode::Thin && selectedEnd < 0)) continue;
-        }
-        if (skipEmpty && Send(Message::PositionFromLine, line) >= end) continue;
-        const auto length = selection.maxColumn - Send(Message::GetColumn, end, line);
+        const auto length = paddingLength(line, end);
         if (length <= 0) continue;
         if (!group.Insert(end, std::string_view(padding).substr(0, static_cast<size_t>(length)))) return false;
     }
