@@ -379,11 +379,18 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
             wxON_BLOCK_EXIT0([this] { Send(EndUndoAction, 0, 1); });
             if (!core_->ReplaceLineChanges(start, text, ranges, *changes)) return 0;
             const auto inserted = static_cast<intptr_t>(text.size());
-            if (mode == TargetSelectionMovement::SeparateLineEndings) {
+            if (mode == TargetSelectionMovement::SeparateRows) {
+                // Each match ends in a converted line ending. Move the
+                // selection once for its entire body and terminator.
+                size_t source = 0;
+                size_t output = 0;
                 for (const auto& change : *changes) {
-                    const auto offset = start + change.outputBegin;
-                    selection.MovePositions(false, offset, change.end - change.begin);
-                    selection.MovePositions(true, offset, change.outputEnd - change.outputBegin);
+                    if (change.kind != LineChange::Kind::LineEnding) continue;
+                    const auto offset = start + output;
+                    selection.MovePositions(false, offset, change.end - source);
+                    selection.MovePositions(true, offset, change.outputEnd - output);
+                    source = change.end;
+                    output = change.outputEnd;
                 }
             } else {
                 selection.MovePositions(false, start, end - start);

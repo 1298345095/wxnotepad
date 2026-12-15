@@ -462,6 +462,10 @@ struct AdjacentSearch {
     std::optional<Match> pending = std::nullopt;
 };
 
+bool IsRowEndingInCR(std::string_view text) {
+    return text.ends_with('\r') && text.find_first_of("\r\n") == text.size() - 1;
+}
+
 // Writing CR before another LF would join the rows and cause the regex
 // engine to skip the next search position inside the resulting CRLF.
 // Validate each following LF while it is still a separate line ending.
@@ -469,7 +473,7 @@ struct AdjacentSearch {
 // and other alternatives may match even in the middle of a line.
 std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& editor, AdjacentSearch& search,
                                                                  const NativeTextCopy& replacement,
-                                                                 const NativeTextCopy& output) {
+                                                                 const NativeTextCopy& output, NativeTextCopy& run) {
     using enum Scintilla::Message;
     const auto start = editor.Send(GetTargetStart);
     const auto firstEnd = editor.Send(GetTargetEnd);
@@ -477,14 +481,22 @@ std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& 
     if (editor.Send(GetCharAt, firstEnd) != '\n') return 0;
     const auto lf = firstEnd - 1;
     const auto lineEnd = lf && editor.Send(GetCharAt, lf - 1) == '\r' ? lf - 1 : lf;
-    const bool convert =
-        start == lineEnd && editor.Send(GetCharAt, lf) == '\n' && output.bytes == "\r" && output.raw.empty();
+    // A match can change the body as well as its terminator. Convert
+    // corresponding rows together so a temporary CRLF never removes one.
+    const bool convert = start <= lineEnd && editor.Send(GetCharAt, lf) == '\n' && IsRowEndingInCR(output.bytes) &&
+                         editor.Send(GetLineEndPosition, editor.Send(LineFromPosition, start)) == lineEnd;
     auto end = firstEnd;
     const bool regex = Scintilla::FlagSet(search.flags, Scintilla::FindOption::RegExp);
     const bool literal = !regex || search.pattern == "\n" || search.pattern == R"(\n)";
+    const auto append = [&](const NativeTextCopy& row) {
+        if (end == firstEnd) run = output;
+        NativeByteRuns::CopyRanges(run.raw, row.raw, 0, row.bytes.size(), run.bytes.size());
+        run.bytes += row.bytes;
+    };
     while (end <= search.limit && editor.Send(GetCharAt, end) == '\n') {
         if (literal && convert) {
             if (end == search.limit || IsProtectedEdit(editor, end, end + 1)) break;
+            append(output);
         } else {
             // Keep the full suffix for lookahead, even for Replace in Selection.
             if (!SearchTarget(editor, search.pattern, end, editor.Send(GetLength), search.flags)) {
@@ -501,12 +513,12 @@ std::expected<intptr_t, ReplaceAllStatus> PrepareAdjacentMatches(EditorControl& 
                 break;
             auto next = regex ? editor.ExpandRegexReplacement(replacement) : std::optional{replacement};
             if (!next) return std::unexpected(ReplaceAllStatus::ExpansionFailed);
-            // Only single LF-to-CR conversions can share the current edit.
             // Keep other matches and their captures for the next iteration.
-            if (!convert || nextEnd != end + 1 || next->bytes != "\r" || !next->raw.empty()) {
+            if (!convert || nextEnd != end + 1 || !IsRowEndingInCR(next->bytes)) {
                 search.pending.emplace(nextEnd - end, std::move(*next));
                 break;
             }
+            append(*next);
         }
         ++end;
     }
@@ -544,17 +556,17 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
         }
     }
     intptr_t additionalLFs = 0;
+    NativeTextCopy run;
     if (adjacent && matchLength && (bytes.empty() || bytes.back() == '\r')) {
-        const auto following = PrepareAdjacentMatches(editor, *adjacent, replacement, output);
+        const auto following = PrepareAdjacentMatches(editor, *adjacent, replacement, output, run);
         if (!following) return std::unexpected(following.error());
         additionalLFs = *following;
     }
     intptr_t inserted;
     if (additionalLFs) {
-        const std::string run(1 + additionalLFs, '\r');
         if (undo) undo->Begin();
-        inserted =
-            editor.ReplaceTargetPreservingLines(run, {}, EditorControl::TargetSelectionMovement::SeparateLineEndings);
+        inserted = editor.ReplaceTargetPreservingLines(run.bytes, std::move(run.raw),
+                                                       EditorControl::TargetSelectionMovement::SeparateRows);
     } else {
         if (undo) undo->Begin();
         inserted = editor.ReplaceTargetPreservingLines(bytes, expanded ? std::move(expanded->raw) : replacement.raw);
