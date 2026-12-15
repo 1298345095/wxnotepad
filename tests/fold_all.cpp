@@ -119,6 +119,32 @@ void ScrolledFolds(EditorFrame* frame, int allLevels, const std::string& source)
     Require(editor->Send(VisibleFromDocLine, 198) == 198, "Expand All must restore the full document display mapping");
     std::puts("PASS: resized and scrolled commands retain visible caret and coherent display-line mapping");
 }
+void FoldToBlankLine(EditorControl* editor) {
+    using enum Scintilla::Message;
+    constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+    const std::string input = "void run() {\n  work();\n}\n\nnext();\n\nlast();\n";
+    for (const bool reverse : {false, true}) {
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(EmptyUndoBuffer);
+        editor->Send(SetSavePoint);
+        const auto hidden = editor->Send(PositionFromLine, 1);
+        const auto blank = editor->Send(PositionFromLine, 3);
+        editor->Send(SetSel, reverse ? blank : hidden, reverse ? hidden : blank);
+        editor->Send(ChangeSelectionMode, lines);
+        ExplicitContractAll(editor);
+        Require(editor->Send(GetSelectionMode) == lines && !editor->Send(GetLineVisible, 1) &&
+                    editor->Send(GetLineVisible, 3) && editor->Send(GetAnchor) == blank &&
+                    editor->Send(GetCurrentPos) == blank,
+                "the selected blank row remains visible after folding");
+        Require(editor->RemoveBlankLines(false) &&
+                    NativeSearch::Text(editor) == "void run() {\n  work();\n}\nnext();\n\nlast();\n",
+                "removing the remaining selected blank row must not remove unrelated empty lines");
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == input && !editor->Send(GetModify) && !editor->Send(CanUndo),
+                "one Undo restores the selected blank row and save point");
+        editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+    }
+}
 void FoldBeforePaint(EditorFrame* frame, const std::string& source) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -235,6 +261,7 @@ public:
                 HiddenLineSelection(editor, source);
                 FoldHistory(frame, allLevels, source);
                 ScrolledFolds(frame, allLevels, source);
+                FoldToBlankLine(editor);
                 FoldBeforePaint(frame, "void a() {\n  first();\n}\nvoid b() {\n  second();\n}\n");
                 TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
                 FoldBeforePaint(frame, "def a():\n\n    first()\ndef b():\n    second()\n");

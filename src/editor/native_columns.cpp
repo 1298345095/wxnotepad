@@ -286,8 +286,9 @@ void EditorControl::Core::RepairFoldSelection() {
     } else if (sel.Count() == 1 || sel.selType != core::Selection::SelTypes::stream) {
         const auto range = VisibleFoldRange(*pdoc, *pcs, previous);
         if (range == previous) return;
-        // SetSelection expands an empty line selection to the entire header.
-        if (range.Empty() && sel.selType == core::Selection::SelTypes::lines)
+        // Only a move outside the old selection lands on an unselected
+        // header. A surviving blank line still scopes whole-line edits.
+        if (range.Empty() && sel.selType == core::Selection::SelTypes::lines && !previous.Contains(range.caret))
             SetEmptySelection(range.caret);
         else
             SetSelection(range.caret, range.anchor);
