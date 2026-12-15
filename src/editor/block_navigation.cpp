@@ -31,10 +31,15 @@ intptr_t PreviousBlock(EditorControl& editor, intptr_t current, intptr_t line, i
 intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intptr_t level, bool sibling) {
     using enum Scintilla::Message;
     const auto count = editor.Send(GetLineCount);
-    if (line >= 0) line = editor.Send(GetLastChild, line, -1);
     auto candidate = current + 1;
     intptr_t first = -1;
-    if (sibling && line > 0 && (level & FoldHeader)) candidate = line + 1;
+    // GetLastChild can style the entire enclosing block. Only a sibling
+    // search from its header needs to skip that block before scanning.
+    intptr_t lastChild = -1;
+    if (sibling && (level & FoldHeader)) {
+        lastChild = editor.Send(GetLastChild, current, -1);
+        if (lastChild > 0) candidate = lastChild + 1;
+    }
     level &= FoldNumber;
     // Scan beyond the viewport without forcing the lexer to process the entire file.
     constexpr intptr_t BatchLines = 256;
@@ -52,7 +57,9 @@ intptr_t NextBlock(EditorControl& editor, intptr_t current, intptr_t line, intpt
         if (first < 0) first = candidate;
         candidate = editor.Send(GetLastChild, candidate, candidateLevel) + 1;
     }
-    return sibling && first >= 0 ? first : line;
+    if (sibling && first >= 0) return first;
+    if (line >= 0 && lastChild < 0) lastChild = editor.Send(GetLastChild, line, -1);
+    return lastChild;
 }
 } // namespace
 
