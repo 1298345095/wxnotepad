@@ -789,6 +789,34 @@ void NativeClipboardKeys(EditorFrame* frame) {
 }
 void VirtualRangeReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool swap : {true, false}) {
+        Reset(editor, "a\r\ntail", 1);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, 2);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, 2);
+        if (swap) {
+            editor->Send(AddSelection, 6, 4);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(CopyText, 3, reinterpret_cast<intptr_t>("中"));
+            editor->SwapClipboard();
+        } else {
+            editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("中"));
+        }
+        const auto check = [&] {
+            Require(Text(editor) == (swap ? "a中\r\ntl" : "a中\r\ntail") &&
+                        editor->Send(GetSelectionStart) == (swap ? 1 : 4) && editor->Send(GetSelectionEnd) == 4,
+                    "a physical replacement at a virtual caret leaves the following CRLF untouched");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "a\r\ntail" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == 2 &&
+                    editor->Send(GetSelections) == (swap ? 2 : 1),
+                "Undo restores virtual space and the secondary selection before replacement");
+        editor->Send(Redo);
+        check();
+    }
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
     for (const bool reverse : {false, true}) {
         for (const auto command : {Paste, ReplaceSel, ReplaceRectangular, FormFeed, Null}) {
@@ -812,6 +840,9 @@ void VirtualRangeReplacement(EditorControl* editor) {
                                : command == FormFeed ? "abc  \f\nend"
                                                      : "abc  X\nend";
             Require(editor->Send(CanUndo) && Text(editor) == after, "the virtual range receives text");
+            if (command == ReplaceSel)
+                Require(editor->Send(GetCurrentPos) == 4 && editor->Send(GetAnchor) == 4,
+                        "ReplaceSel stops immediately after the inserted byte");
             editor->Send(Undo);
             Require(Text(editor) == "abc\nend" && !editor->Send(CanUndo) && editor->Send(GetAnchor) == 3 &&
                         editor->Send(GetCurrentPos) == 3 &&
@@ -820,6 +851,9 @@ void VirtualRangeReplacement(EditorControl* editor) {
                     "Undo retains both ends of a virtual selection");
             editor->Send(Redo);
             Require(Text(editor) == after && !editor->Send(CanRedo), "Redo repeats the virtual replacement");
+            if (command == ReplaceSel)
+                Require(editor->Send(GetCurrentPos) == 4 && editor->Send(GetAnchor) == 4,
+                        "Redo keeps the insertion caret before LF");
         }
     }
 }

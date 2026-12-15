@@ -289,6 +289,7 @@ private:
     void CancelStaleCompletion();
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
+    bool ReplaceMainText(std::string_view text);
     enum class ReplacementRange { Target, Selection };
     Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text);
     std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
