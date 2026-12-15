@@ -114,7 +114,15 @@ void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bo
     using enum Scintilla::Message;
     auto& editor = window_;
     if (editor.DocumentRevision() == previousRevision) return;
-    const bool stream = editor.Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream);
+    // A whole row that collapsed inside CRLF no longer exists. Release
+    // line mode before snapping its caret onto the next, unselected row.
+    using SelTypes = Scintilla::Internal::Selection::SelTypes;
+    if (mayJoinLines && sel.selType == SelTypes::lines && sel.RangeMain().Empty() && sel.MainCaret() > 0 &&
+        pdoc->IsCrLf(sel.MainCaret() - 1)) {
+        editor.Send(ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+        sel.SetMoveExtends(false);
+    }
+    const bool stream = sel.selType == SelTypes::stream;
     const bool mayJoin = mayJoinLines || editor.UsesNativeCharacterBoundaries();
     if (!stream && !mayJoin) return;
     AdjustSelections(editor, [&](intptr_t anchor, intptr_t caret) {
