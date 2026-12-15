@@ -1044,8 +1044,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
     if (vs.ProtectionActive() && ReplacementProtected(!sel.IsRectangular() && !additionalSelectionTyping)) return;
     if (message == Message::ReplaceRectangular) {
         const std::string_view rows(reinterpret_cast<const char*>(lParam), wParam);
-        if (vs.ProtectionActive() && !rows.empty() &&
-            RectangularPasteProtected(rows, ClipboardLineRange(!additionalSelectionTyping).value_or(sel.RangeMain())))
+        if (vs.ProtectionActive() && !rows.empty() && RectangularPasteProtected(rows, !additionalSelectionTyping, {}))
             return;
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular()) {
             EditorClipboard::ReadResult text{std::string(rows), true};
@@ -2103,28 +2102,53 @@ bool EditorControl::Core::PasteShapeProtected(const EditorClipboard::ReadResult&
         return IsProtectedEdit(window_, pos, pos);
     }
 
-    const auto& main = adjusted.ranges.empty() ? sel.RangeMain() : adjusted.ranges[adjusted.main];
-    // ClearSelection removes the last EOL of a single line selection.
-    // Project subsequent rows from the actual end of that deletion.
     const bool dropAdditional = !additionalSelectionTyping && multiPasteMode != Scintilla::MultiPaste::Each;
-    return RectangularPasteProtected(text.text, ClipboardLineRange(dropAdditional).value_or(main));
+    return RectangularPasteProtected(text.text, dropAdditional, adjusted);
 }
 
-bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, const core::SelectionRange& main) {
-    // PasteRectangular projects the first insertion's pixel position
-    // onto later rows. Check these before it clears the selection.
-    const auto start = sel.IsRectangular() ? sel.Start() : main.Start();
+bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool dropAdditional,
+                                                    const AdjustedRanges& adjusted) {
+    const auto count = adjusted.ranges.empty() ? sel.Count() : adjusted.ranges.size();
+    const auto rangeAt = [&](size_t i) -> const core::SelectionRange& {
+        return adjusted.ranges.empty() ? sel.Range(i) : adjusted.ranges[i];
+    };
+    const auto mainIndex = adjusted.ranges.empty() ? sel.Main() : adjusted.main;
+    // ClearSelection includes the final EOL of a single line selection and
+    // collapses each rectangle row to its left edge, even for a top-right corner.
+    const auto main = ClipboardLineRange(dropAdditional).value_or(rangeAt(mainIndex));
+    const auto start =
+        sel.IsRectangular() ? std::min(sel.Range(0).Start(), sel.Range(count - 1).Start()) : main.Start();
     if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
     auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
     const auto x = XFromPosition(start);
     const auto last = rows.find_last_not_of("\r\n");
     if (last == rows.npos) return false;
     rows = rows.substr(0, last + 1);
+    // A secondary selection can remove entire rows ahead of the next
+    // insertion. Selection order need not match document order.
+    std::vector<std::pair<Sci::Line, Sci::Line>> removed;
+    if (!dropAdditional && !sel.IsRectangular() && count > 1) {
+        for (size_t i = 0; i < count; ++i) {
+            const auto& range = rangeAt(i);
+            if (i == mainIndex || range.Empty()) continue;
+            const auto first = pdoc->SciLineFromPosition(range.Start().Position());
+            const auto end = pdoc->SciLineFromPosition(range.End().Position());
+            if (first > line && first < end && range.Start().Position() == pdoc->LineStart(first))
+                removed.emplace_back(first, end);
+        }
+        std::ranges::sort(removed);
+    }
+    auto next = removed.begin();
     while (line + 1 < pdoc->LinesTotal()) {
         const auto eol = rows.find_first_of("\r\n");
         if (eol == rows.npos) break;
         rows.remove_prefix(eol + (rows.substr(eol).starts_with("\r\n") ? 2 : 1));
-        const auto pos = PositionFromLineX(++line, x);
+        ++line;
+        while (next != removed.end() && next->first <= line) {
+            line = std::max(line, next->second);
+            ++next;
+        }
+        const auto pos = PositionFromLineX(line, x);
         if (!IsProtectedEdit(window_, pos, pos)) continue;
         // A blank interior row only writes when PasteRectangular pads
         // the projected caret up to the requested pixel column.
