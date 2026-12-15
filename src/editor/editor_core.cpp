@@ -151,11 +151,11 @@ bool HandleControlKey(EditorControl& window, const wxKeyEvent& event) {
     }
 }
 
-bool IsMixedRow(const core::Document& document, core::SelectionSegment range) {
+bool BetweenCRAndLF(const core::Document& document, core::SelectionSegment range) {
     const auto start = range.start.Position();
     const auto end = range.end.Position();
     return start > 0 && end > start && !range.start.VirtualSpace() && document.CharAt(start - 1) == '\r' &&
-           document.CharAt(end) == '\n' && end == document.LineEndPosition(start);
+           document.CharAt(end) == '\n';
 }
 
 Message ApplicationKeyCommand(const wxKeyEvent& event) {
@@ -563,7 +563,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 return 0;
             }
             if (!wParam || start >= end || pdoc->IsReadOnly() ||
-                (message != Message::ReplaceTarget && !IsMixedRow(*pdoc, targetRange)))
+                (message != Message::ReplaceTarget && !BetweenCRAndLF(*pdoc, targetRange)))
                 return ScintillaBase::WndProc(message, wParam, lParam);
             auto text = ViewFromParams(lParam, wParam);
             if (message == Message::ReplaceTargetMinimal) {
@@ -1204,8 +1204,14 @@ bool SingleStreamDestination(const core::Selection& selection, bool keepAddition
 }
 
 bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
-    return !text.empty() && text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly() &&
-           IsMixedRow(document, range);
+    if (text.empty() || text.front() == '\n' || text.back() == '\r' || document.IsReadOnly() ||
+        !BetweenCRAndLF(document, range))
+        return false;
+    // The LF after the range either terminates the only replaced row or
+    // belongs to an untouched blank row after a block of complete lines.
+    const auto end = range.end.Position();
+    return end == document.LineEndPosition(range.start.Position()) ||
+           (text.back() == '\n' && document.CharAt(end - 1) == '\n');
 }
 } // namespace
 
@@ -1870,7 +1876,8 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         bool adjoining = false;
         if (!ac.Active() && !pdoc->IsReadOnly() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
             const auto preserve = [&](core::SelectionSegment range) {
-                if (IsMixedRow(*pdoc, range))
+                if (BetweenCRAndLF(*pdoc, range) &&
+                    range.end.Position() == pdoc->LineEndPosition(range.start.Position()))
                     separators.emplace_back(before ? range.start.Position() : range.end.Position());
             };
             if (!additionalSelectionTyping || sel.Count() == 1) {
