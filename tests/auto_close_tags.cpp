@@ -92,6 +92,10 @@ void CheckNonTagContexts(EditorFrame* frame) {
                                 Fixture{Html, "<x-组件"},
                                 Fixture{Xml, "<ns:元素 id='a'"},
                                 Fixture{Php, "<cafÉ"},
+                                Fixture{Html, "<user@domain"},
+                                Fixture{Xml, "<item/child"},
+                                Fixture{Php, "<item$kind id='a'"},
+                                Fixture{Html, "<x-{{name}}"},
                                 Fixture{Html, "<div title='>'>text"},
                                 Fixture{Xml, "<div title='>'/"},
                                 Fixture{Html, "<!-- <div"},
@@ -143,9 +147,10 @@ void CheckQuotedAttributes(EditorFrame* frame) {
             }
         }
         for (const auto* prefix :
-             {"<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"", "<div title='a<b<c'", "<div title=\"<br\"",
-              "<div title='中文'", "<div v-if=\"x>limit\"", "<div title='a>b>c'", "<div title=\"<br>\" id='a'",
-              "<div title='a\n>b'", "<!-- <example> --><div title='x'", "<![CDATA[<example>]]><div title='x'"}) {
+             {"<div\tid='a'", "<div\nid='a'", "<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"",
+              "<div title='a<b<c'", "<div title=\"<br\"", "<div title='中文'", "<div v-if=\"x>limit\"",
+              "<div title='a>b>c'", "<div title=\"<br>\" id='a'", "<div title='a\n>b'",
+              "<!-- <example> --><div title='x'", "<![CDATA[<example>]]><div title='x'"}) {
             editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
             editor->Send(GotoPos, editor->Send(GetLength));
             editor->Send(EmptyUndoBuffer);

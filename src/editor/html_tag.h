@@ -11,6 +11,12 @@ constexpr bool IsNameCharacter(unsigned ch) noexcept {
            ch == '-' || ch == '.';
 }
 
+// Only generate an end tag for a complete name followed by '>' or
+// whitespace before attributes. A slash also rules out automatic closure.
+constexpr bool CanCloseAfterName(unsigned ch) noexcept {
+    return ch == '>' || ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f';
+}
+
 inline bool IsVoid(std::string tag) {
     // Both original insertion paths deliberately close the one-letter <p>.
     if (tag.size() <= 1) return false;
