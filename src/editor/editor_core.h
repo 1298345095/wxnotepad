@@ -170,7 +170,9 @@ private:
     void DeleteCaretRanges(Scintilla::Message message, bool wordShortcut);
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
-    bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos);
+    enum class ReplacementRange { Target, Selection };
+    bool PrepareVirtualIndentation(Scintilla::Internal::SelectionPosition pos,
+                                   ReplacementRange source = ReplacementRange::Selection);
     void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
                               bool singleLineOnly = false);
     int EnterAtStreamRanges(std::span<const size_t> order);
@@ -290,8 +292,8 @@ private:
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     bool ReplaceMainText(std::string_view text);
-    enum class ReplacementRange { Target, Selection };
-    Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text);
+    Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text,
+                                       ReplacementRange source = ReplacementRange::Selection);
     std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
     Scintilla::Internal::SelectionSegment StreamReplacementRange(bool keepAdditional) const;
     int IndentCaretLines(Scintilla::Message message);
