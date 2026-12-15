@@ -312,6 +312,21 @@ void NativePrint(EditorFrame& frame) {
             "printing does not change editor length, caret or history");
     std::puts("PASS: native GTK Print Cancel, whole buffer, requested page, and live selection");
 
+    using enum Scintilla::Message;
+    editor->Send(SetText, 0, reinterpret_cast<intptr_t>("BeforeSelection\n\nInsideSelection\nAfterSelection"));
+    const auto blank = editor->Send(PositionFromLine, 1);
+    const auto inside = editor->Send(PositionFromLine, 2);
+    editor->Send(SetSel, blank, blank);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    Require(editor->Send(GetSelectionStart) == editor->Send(GetSelectionEnd), "selected empty line has no bytes");
+    PdfPrint(frame, output, "empty-line", GTK_PRINT_PAGES_ALL);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Stream));
+    editor->Send(SetSel, inside + 2, inside + 1);
+    editor->Send(AddSelection, 0, 0);
+    Require(editor->Send(GetMainSelection) == 1 && !editor->Send(GetSelectionEmpty), "only a secondary range has text");
+    PdfPrint(frame, output, "secondary", GTK_PRINT_PAGES_ALL);
+    editor->Send(SetSel, 0, 0);
+
     const auto wrapped = InstallWrappedFixture(*editor);
     PageSetup(frame, "125%", wxID_OK);
     PdfPrint(frame, output, "styled-wrap", GTK_PRINT_PAGES_ALL);
