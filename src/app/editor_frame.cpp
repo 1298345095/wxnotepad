@@ -891,23 +891,28 @@ SaveResult EditorFrame::Save(const EncodingLossDecision& decideLoss, SaveTimeMod
     if (!document_.Path().empty()) {
         if (document_.RefreshReadOnlyFile()) {
             UpdateDocumentState();
+            const auto target = document_.CapturePromptTarget();
             if (wxMessageBox(wxString::Format(_("\"%s\" is read only. Save to a different file?"), document_.Path()),
-                             _("Read only file"), wxYES_NO | wxICON_WARNING, this) != wxYES)
+                             _("Read only file"), wxYES_NO | wxICON_WARNING, this) != wxYES ||
+                target != document_.CapturePromptTarget())
                 return {SaveStatus::Cancelled, {}};
             const auto chosen = ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(),
                                                {InitialFileDialogDirectory(), {}}, Preferences().favoriteSchemes,
                                                Preferences().schemeExtensions);
-            if (!chosen) return SaveAs(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
+            if (!chosen || target != document_.CapturePromptTarget())
+                return SaveAs(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
             return SaveAs(chosen->path, decideLoss, chosen->type, timeMode);
         }
         const auto result =
             document_.Save(decideLoss ? decideLoss : [this] { return ConfirmEncodingLoss(); }, timeMode);
         return FinishSave(result, SaveAction::Current);
     }
+    const auto target = document_.CapturePromptTarget();
     const auto chosen =
         ChooseSaveFile(this, _("Save file"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
                        Preferences().favoriteSchemes, Preferences().schemeExtensions);
-    if (!chosen) return SaveFirst(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
+    if (!chosen || target != document_.CapturePromptTarget())
+        return SaveFirst(std::nullopt, decideLoss, SaveType::CurrentScheme, timeMode);
     return SaveFirst(chosen->path, decideLoss, chosen->type, timeMode);
 }
 
@@ -939,10 +944,11 @@ bool EditorFrame::UpdateFileTime() {
 }
 
 SaveResult EditorFrame::SaveAs() {
+    const auto target = document_.CapturePromptTarget();
     const auto chosen =
         ChooseSaveFile(this, _("Save As"), document_.Language(), document_.Path(), {InitialFileDialogDirectory(), {}},
                        Preferences().favoriteSchemes, Preferences().schemeExtensions);
-    if (!chosen) return SaveAs(std::nullopt);
+    if (!chosen || target != document_.CapturePromptTarget()) return SaveAs(std::nullopt);
     return SaveAs(chosen->path, {}, chosen->type);
 }
 
@@ -973,10 +979,12 @@ SaveResult EditorFrame::SaveCopy() {
         directory = initial.GetPath();
         filename = initial.GetFullName();
     }
+    const auto target = document_.CapturePromptTarget();
     const auto chosen =
         ChooseSaveFile(this, _("Save Copy"), document_.Language(), document_.Path(), {directory, filename},
                        Preferences().favoriteSchemes, Preferences().schemeExtensions);
-    return SaveCopy(chosen ? std::optional<wxString>(chosen->path) : std::nullopt);
+    if (!chosen || target != document_.CapturePromptTarget()) return SaveCopy(std::nullopt);
+    return SaveCopy(chosen->path);
 }
 
 OpenResult EditorFrame::Open(const std::optional<wxString>& source, std::optional<FileEncoding> encoding) {
