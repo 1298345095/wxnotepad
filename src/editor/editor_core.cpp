@@ -2064,7 +2064,11 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, const
         if (eol == rows.npos) break;
         rows.remove_prefix(eol + (rows.substr(eol).starts_with("\r\n") ? 2 : 1));
         const auto pos = PositionFromLineX(++line, x);
-        if (IsProtectedEdit(window_, pos, pos)) return true;
+        if (!IsProtectedEdit(window_, pos, pos)) continue;
+        // A blank interior row only writes when PasteRectangular pads
+        // the projected caret up to the requested pixel column.
+        if (rows.front() != '\r' && rows.front() != '\n') return true;
+        if (XFromPosition(core::SelectionPosition(pos)) < x) return true;
     }
     return false;
 }
