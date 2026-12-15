@@ -13,6 +13,7 @@
 #include "syntax/syntax_catalog.h"
 #include "SciLexer.h"
 #include <array>
+#include <string_view>
 #ifdef __WXGTK__
 #include <gdk/gdkkeysyms.h>
 #endif
@@ -129,13 +130,18 @@ void FrozenBehaviors(EditorFrame* frame, SettingsStore& store, int command) {
             NativeCompletion::Key(editor, GDK_KEY_Return);
 #endif
         }
-        RequireDocumentState(editor, ref.confirmed);
+        // The original records a replacement even when accepting the exact prefix.
+        // In that case confirmation, Undo and Redo must all preserve the pre-confirmation state.
+        const bool exact = !ref.items.empty() && std::string_view(ref.command.text) == ref.confirmed.text &&
+                           ref.command.caret == ref.confirmed.caret && ref.command.anchor == ref.confirmed.anchor;
+        RequireDocumentState(editor, exact ? ref.command : ref.confirmed);
+        Require(!editor->Send(Message::AutoCActive), "confirmation closes the candidate list");
         Require(wxWindow::FindFocus() == focus, "native completion preserves editor keyboard focus");
         editor->Send(Message::AutoCCancel);
         editor->Send(Message::Undo);
-        RequireDocumentState(editor, ref.undo);
+        RequireDocumentState(editor, exact ? ref.command : ref.undo);
         editor->Send(Message::Redo);
-        RequireDocumentState(editor, ref.redo);
+        RequireDocumentState(editor, exact ? ref.command : ref.redo);
     }
     store.values.completion = WordCompletionSettings{};
     std::puts("PASS: original document candidates, language prefixes, bytes, caret, save point, Undo/Redo and focus");
@@ -236,6 +242,29 @@ void CheckSingleChoiceCalls(EditorFrame* frame) {
     }
     Require(matched, "a sole candidate reuses existing call delimiters without consuming the outer call");
     editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
+void CheckExactWord(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    const std::string before = "alpha alphabet\nalpha";
+    const auto caret = static_cast<intptr_t>(before.size());
+    TestEditor::ResetStream(editor, before.c_str(), caret, caret);
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    editor->Send(Undo);
+    editor->Send(SetSel, caret, caret);
+    CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), WordCompletionSettings{});
+    Require(editor->Send(AutoCActive) && CurrentCandidate(editor) == "alpha",
+            "the popup offers an exact word alongside its longer alternative");
+    Require(editor->Send(CanRedo), "an exact completion has a pending Redo");
+    editor->Send(AutoCComplete);
+    TestEditor::RequireSelection(editor, caret, caret, "confirming an exact word leaves the caret in place");
+    Require(TestEditor::Text(editor) == before && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                editor->Send(CanRedo) && !editor->Send(AutoCActive),
+            "confirming an exact word keeps the save point and pending Redo");
+    editor->Send(Redo);
+    Require(TestEditor::Text(editor) == before + "!", "the edit preceding exact completion can still be redone");
 }
 
 void CheckCompletedCalls(EditorFrame* frame) {
@@ -627,6 +656,7 @@ public:
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
                 CheckSingleChoiceCalls(frame);
+                CheckExactWord(frame);
                 CheckCompletedCalls(frame);
                 CheckKeywordSpacing(frame);
                 CheckProtectedSingleChoice(frame);
