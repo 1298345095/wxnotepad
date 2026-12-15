@@ -1124,6 +1124,17 @@ void EditorControl::Core::Character(std::string_view text) {
     RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] { TypeCharacter(text); });
 }
 
+void EditorControl::Core::CancelStaleCompletion() {
+    // CharAdded and AutoCCharDeleted advance the prefix end after the edit.
+    // Only let them renew a list that was still valid before the keystroke.
+    if (ac.Active() && sel.MainCaret() != window_.CompletionState().prefixEnd) AutoCompleteCancel();
+}
+
+void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
+    CancelStaleCompletion();
+    ScintillaBase::InsertCharacter(text, source);
+}
+
 void EditorControl::Core::TypeCharacter(std::string_view text) {
     if (text.size() == 1) StyleBeforeInput(text.front());
     if (vs.ProtectionActive() && !pdoc->IsReadOnly() &&
@@ -1384,9 +1395,10 @@ int EditorControl::Core::KeyCommand(Message message) {
         mode = StreamEdit::MapText;
     // Completion still calls DelCharBack. Align ranges and remember
     // filtered carets before the popup handles the deletion.
-    else if (message == DeleteBack || message == DeleteBackNotLine)
+    else if (message == DeleteBack || message == DeleteBackNotLine) {
+        CancelStaleCompletion();
         mode = StreamEdit::Backspace;
-    else if (ac.Active())
+    } else if (ac.Active())
         return RunPreparedKeyCommand(message);
     else if (message == Tab)
         mode = StreamEdit::InsertEach;

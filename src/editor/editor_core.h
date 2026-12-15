@@ -227,6 +227,8 @@ private:
     int ApplyKeyCommand(Scintilla::Message message);
     int RunPreparedKeyCommand(Scintilla::Message message);
     void TypeCharacter(std::string_view text);
+    void CancelStaleCompletion();
+    void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;
