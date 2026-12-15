@@ -1198,6 +1198,8 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
             EditorClipboard::ReadResult text{std::string(rows), true};
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
+            wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+            keyInsertion_ = KeyInsertion::NewLine;
             ScintillaBase::WndProc(message, wParam, lParam);
         }
         return;
@@ -2595,6 +2597,10 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         wxON_BLOCK_EXIT_SET(convertPastes, convertPastes);
         convertPastes = false;
         const auto before = pdoc->LengthNoExcept();
+        // PasteRectangular inserts each missing row's separator separately.
+        // Like Enter, an appended LF must not consume the final lone CR.
+        wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
+        if (shape == PasteShape::rectangular) keyInsertion_ = KeyInsertion::NewLine;
         InsertPasteShape(text.text, shape);
         if (carets) {
             // A line-start insertion can collapse the selection or consume

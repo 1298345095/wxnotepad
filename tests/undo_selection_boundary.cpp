@@ -228,6 +228,37 @@ void CheckMixedRowReplacement(EditorControl* editor) {
     }
 }
 
+void CheckRectangleAtEnd(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto mode = editor->Send(GetEOLMode);
+    editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool direct : {true, false}) {
+        if (!direct) {
+            TestEditor::ResetStream(editor, "X\n\nZ", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 4);
+            editor->Send(Copy);
+        }
+        TestEditor::ResetStream(editor, "a\r", 0, 0);
+        if (direct)
+            editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("X\n\nZ"));
+        else
+            editor->Send(Paste);
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "Xa\r\r\nZ" && editor->Send(GetLineCount) == 3 &&
+                        editor->Send(GetCurrentPos) == 0,
+                    "extending a rectangle beyond a final CR retains its blank middle row");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\r" && !editor->Send(CanUndo),
+                "the appended row belongs to the rectangle's undo step");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetEOLMode, mode);
+}
+
 void CheckOrderedCarets(EditorControl* editor) {
     using enum Scintilla::Message;
     using Clock = std::chrono::steady_clock;
@@ -314,6 +345,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
+                CheckRectangleAtEnd(frame->Editor());
                 CheckOrderedCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
