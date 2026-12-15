@@ -2161,15 +2161,41 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
         std::ranges::sort(removed);
     }
     const auto pixel = [&](Sci::Position pos) { return XFromPosition(core::SelectionPosition(pos)); };
+    // Removing text shifts the following fragment until a surviving tab
+    // takes up some or all of the gap. Use the view's actual tab stops.
+    const auto shiftAfterTabs = [&](Sci::Position from, Sci::Position limit, int shift, std::optional<int> target) {
+        if (vs.tabDrawMode == Scintilla::TabDrawMode::ControlChar || vs.tabWidth <= 0) return shift;
+        for (auto pos = from; shift && pos < limit; ++pos) {
+            if (pdoc->CharAt(pos) != '\t' || !vs.styles[pdoc->StyleIndexAt(pos)].visible) continue;
+            const int left = pixel(pos) + shift;
+            if (target && *target <= left) break;
+            const auto stop =
+                view.NextTabstopPos(pdoc->SciLineFromPosition(pos), static_cast<core::XYPOSITION>(left), vs.tabWidth);
+            const auto right = static_cast<int>(stop);
+            if (target && *target < right) {
+                // A hit inside the resized tab belongs to the closer edge.
+                return *target - pixel(*target - left < right - *target ? pos : pos + 1);
+            }
+            shift = right - pixel(pos + 1);
+        }
+        return shift;
+    };
     auto next = std::ranges::lower_bound(removed, start.Position(), {}, &RemovedRange::first);
-    // Deletions to the left shift the first insertion's pixel column.
+    // Find the beginning of the surviving prefix, then measure its
+    // fragments from left to right so successive tabs see the new column.
     auto prefix = pdoc->LineStartPosition(start.Position());
-    for (auto it = next; it != removed.begin();) {
-        const auto [first, end] = *--it;
-        if (end < prefix) break;
-        x = pixel(first) + std::max(0, x - pixel(end));
-        prefix = pdoc->LineStartPosition(first);
+    auto it = next;
+    while (it != removed.begin() && (it - 1)->second >= prefix) {
+        --it;
+        prefix = pdoc->LineStartPosition(it->first);
     }
+    int shift = 0;
+    while (it != next) {
+        const auto [first, end] = *it++;
+        const auto limit = it == next ? start.Position() : it->first;
+        shift = shiftAfterTabs(end, limit, shift + pixel(first) - pixel(end), std::nullopt);
+    }
+    x += shift;
     while (line + 1 < pdoc->LinesTotal()) {
         const auto eol = rows.find_first_of("\r\n");
         if (eol == rows.npos) break;
@@ -2185,8 +2211,11 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
         auto pos = PositionFromLineX(line, targetX);
         while (next != removed.end() && next->first <= pos) {
             const auto [first, end] = *next++;
-            targetX = pixel(end) + std::max(0, targetX - pixel(first));
             line = pdoc->SciLineFromPosition(end);
+            auto limit = pdoc->LineEnd(line);
+            if (next != removed.end()) limit = std::min(limit, next->first);
+            const int left = std::min(x, pixel(first) + x - targetX);
+            targetX = x - shiftAfterTabs(end, limit, left - pixel(end), x);
             pos = PositionFromLineX(line, targetX);
         }
         if (!IsProtectedEdit(window_, pos, pos)) continue;

@@ -1258,6 +1258,29 @@ void ProtectedReplacements(EditorControl* editor) {
         editor->Send(Undo);
         Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores removed bytes and pasted rows");
     }
+    const auto oldWidth = editor->Send(GetTabWidth);
+    editor->Send(SetTabWidth, 8);
+    for (const bool source : {false, true}) {
+        const auto before = source ? "   \tabc\n\tabc" : "\tabc\n   \tabc";
+        const int main = source ? 5 : 2;
+        const int space = source ? 0 : 5;
+        Reset(editor, before, main);
+        editor->Send(SetSel, main, main + 1);
+        editor->Send(AddSelection, space, space + 3);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(StartStyling, 9);
+        editor->Send(SetStyling, 2, protectedStyle);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "removing spaces before a tab preserves the protected insertion column");
+        editor->Send(StartStyling, 9);
+        editor->Send(SetStyling, 1, 0);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+        Require(Text(editor) == "\taXc\n\taYbc", "a tabbed replacement can still touch a protected edge");
+        editor->Send(Undo);
+        Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores the spaces before the tab");
+    }
+    editor->Send(SetTabWidth, oldWidth);
     editor->Send(SetAdditionalSelectionTyping, additional);
     Reset(editor, uniform, 2);
     editor->Send(SetSel, 3, 2);
