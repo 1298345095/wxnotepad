@@ -26,8 +26,9 @@ are skipped. Successful manual Save Backup also marks its revision backed up;
 failed backups leave that revision eligible for a later period.
 With automatic cleanup enabled, a missing managed copy, a changed file
 version, or a replacement directory or link makes the current revision
-eligible for retry. If a file replaces the backup's parent directory, the
-next tick retries in the fallback directory even without another edit.
+eligible for retry. If a file or a symbolic link loop replaces the backup's
+parent directory, the next tick retries in the fallback directory even
+without another edit.
 Rotation frees stale slots before removing an intact
 copy. Cleanup leaves replacement entries untouched.
 After periodic backup is disabled and re-enabled, the next timer tick backs up

@@ -834,19 +834,28 @@ void LostRecoveryPoints(EditorControl& editor) {
     Require(recreated && retried && retained,
             "lost copies neither suppress backup of the current revision nor evict another valid copy");
 #ifndef __WXMSW__
-    paths.clear();
-    advance();
-    const auto moved = BackupFixtureDirectory("lost-moved");
-    fs::rename(folder, moved);
-    TestFiles::WriteBytes(folder, "replacement file");
-    schedule.Save(true);
-    Require(paths.size() == 2 && paths.back().parent_path() == FallbackDirectory() &&
-                TestFiles::Bytes(paths.back()).ends_with("draft"),
-            "a file replacing the backup directory triggers a fallback copy without another edit");
-    schedule.Reset(BackupSchedule::Retention::CleanManaged);
-    Require(TestFiles::Bytes(folder) == "replacement file" && !fs::exists(paths.back()) &&
-                TestFiles::Bytes(moved / paths.front().filename()) == "draft",
-            "cleanup removes only the new fallback copy");
+    for (const bool loop : {false, true}) {
+        paths.clear();
+        advance();
+        const auto moved = BackupFixtureDirectory(loop ? "lost-loop" : "lost-moved");
+        fs::rename(folder, moved);
+        if (loop)
+            fs::create_directory_symlink(folder.filename(), folder);
+        else
+            TestFiles::WriteBytes(folder, "replacement file");
+        schedule.Save(true);
+        Require(paths.size() == 2 && paths.back().parent_path() == FallbackDirectory() &&
+                    TestFiles::Bytes(paths.back()).ends_with("draft"),
+                "a file or link loop replacing the backup directory triggers a fallback copy without another edit");
+        schedule.Save(true);
+        Require(paths.size() == 2, "the intact fallback copy covers the revision");
+        schedule.Reset(BackupSchedule::Retention::CleanManaged);
+        const bool intact = loop ? fs::is_symlink(folder) : TestFiles::Bytes(folder) == "replacement file";
+        Require(intact && !fs::exists(paths.back()) && TestFiles::Bytes(moved / paths.front().filename()) == "draft",
+                "cleanup removes only the new fallback copy");
+        fs::remove(folder);
+        fs::create_directory(folder);
+    }
 #endif
 }
 
