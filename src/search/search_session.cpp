@@ -309,6 +309,8 @@ wxString SingleLineBoostPattern(const wxString& text) {
 struct LineAnchorPatterns {
     std::string joined;
     std::string suppressed;
+    bool hasCaret = false;
+    bool readsPrefix = false;
 };
 
 // A replacement may join the next original line to the current one.
@@ -317,7 +319,14 @@ struct LineAnchorPatterns {
 LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
     LineAnchorPatterns patterns;
     size_t copied = 0;
-    VisitBoostPattern(query, [&](size_t i, std::string_view token, BoostPatternModes modes) {
+    const auto complete = VisitBoostPattern(query, [&](size_t i, std::string_view token, BoostPatternModes modes) {
+        // Assertions about the prefix must see the text after the edit.
+        // A negated class, a quoted literal or an escaped caret can contain
+        // the same bytes without depending on earlier text.
+        if (token == "^") patterns.hasCaret = true;
+        if (token == "(?<=" || token == "(?<!" || token == R"(\b)" || token == R"(\B)" || token == R"(\<)" ||
+            token == R"(\>)" || token == R"(\A)" || token == "\\`" || token == "[[:<:]]" || token == "[[:>:]]")
+            patterns.readsPrefix = true;
         // Even a non-leading anchor can match the target start when the
         // preceding expression matches zero characters (e.g. a?^).
         if (modes.multiline && token == "^") {
@@ -329,6 +338,8 @@ LineAnchorPatterns PrepareLineAnchors(std::string_view query) {
             copied = i + 1;
         }
     });
+    if (!complete && query.contains('^')) patterns.hasCaret = true;
+    patterns.readsPrefix |= patterns.hasCaret || !complete;
     if (copied) {
         patterns.joined.append(query.substr(copied));
         patterns.suppressed.append(query.substr(copied));
@@ -450,17 +461,6 @@ struct AdjacentSearch {
     intptr_t limit = 0;
     std::optional<Match> pending = std::nullopt;
 };
-
-bool CanCheckAdjacent(std::string_view pattern, Scintilla::FindOption flags) {
-    using enum Scintilla::FindOption;
-    // Assertions about the prefix must see the text after the edit.
-    if (Scintilla::FlagSet(flags, WordStart | WholeWord)) return false;
-    if (!Scintilla::FlagSet(flags, Cxx11RegEx))
-        return pattern == "\n" || (Scintilla::FlagSet(flags, RegExp) && pattern == R"(\n)");
-    return !pattern.contains('^') && !pattern.contains("(?<=") && !pattern.contains("(?<!") &&
-           !pattern.contains(R"(\b)") && !pattern.contains(R"(\B)") && !pattern.contains(R"(\<)") &&
-           !pattern.contains(R"(\>)") && !pattern.contains(R"(\A)") && !pattern.contains("\\`");
-}
 
 // Writing CR before another LF would join the rows and cause the regex
 // engine to skip the next search position inside the resulting CRLF.
@@ -901,15 +901,15 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
     const bool regexStartOfLine = regex && query->starts_with('^');
     const bool mayHaveAlternatives = regexStartOfLine && query->contains('|');
     const auto flags = SearchFlags();
-    const bool boostAnchors = Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx) && query->contains('^');
-    const bool checkAdjacent = CanCheckAdjacent(*query, flags);
-    AdjacentSearch adjacent{*query, flags};
     std::optional<LineAnchorPatterns> anchors;
-    if (boostAnchors) {
+    if (Scintilla::FlagSet(flags, Scintilla::FindOption::Cxx11RegEx)) {
         anchors = PrepareSearchText(editor_, [&] { return PrepareLineAnchors(*query); });
         if (!anchors) return {ReplaceAllStatus::EditFailed};
-        if (anchors->joined.empty()) anchors.reset();
     }
+    const bool boostAnchors = anchors && anchors->hasCaret;
+    const bool checkAdjacent = !request_.options.wordStart && !request_.options.wholeWord &&
+                               (anchors ? !anchors->readsPrefix : *query == "\n" || (regex && *query == R"(\n)"));
+    AdjacentSearch adjacent{*query, flags};
     ReplacementCursor cursor{.position = inSelection ? editor_.Send(GetSelectionStart) : 0,
                              .limit = editor_.Send(GetLength)};
     intptr_t replacementEnd = cursor.position;
@@ -969,8 +969,9 @@ ReplaceAllResult SearchSession::ReplaceRange(bool inSelection, SelectionRepair r
             if (boostAnchors && matchLength) {
                 const auto start = LineStartAt(editor_, cursor.position, true);
                 suppressLineStart = !consumedLineEnd && start == LineStart::Editor;
-                if (anchors && consumedLineEnd && start == LineStart::None) pattern = anchors->joined;
-                if (anchors && !consumedLineEnd && start == LineStart::BoostOnly) pattern = anchors->suppressed;
+                if (!anchors->joined.empty() && consumedLineEnd && start == LineStart::None) pattern = anchors->joined;
+                if (!anchors->suppressed.empty() && !consumedLineEnd && start == LineStart::BoostOnly)
+                    pattern = anchors->suppressed;
             }
             // Keep the original empty-anchor progress and the built-in engine's line skip.
             const bool advanceByLine =
