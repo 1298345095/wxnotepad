@@ -320,7 +320,7 @@ private:
     unsigned highlight_ = 0;
     const RtfStyle* previous_ = nullptr;
 };
-std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
+std::string SerializeRtf(EditorControl& editor, const StyledRange& range, intptr_t start) {
     const std::string_view packed = range.packed;
     const auto length = range.length;
     const bool unicode = range.codePage == Scintilla::CpUtf8;
@@ -333,10 +333,10 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
         return rtf[indices[static_cast<unsigned char>(packed[offset])]];
     };
     const auto text = packed.substr(length + 1, length);
-    const auto paragraphAt = [&](size_t start) -> const RtfStyle* {
+    const auto paragraphAt = [&](size_t lineStart) -> const RtfStyle* {
         // Only a separator in the exported bytes can fill a paragraph.
         // PositionFromLine also returns EOF for a missing next line.
-        auto eol = text.find_first_of("\r\n", start);
+        auto eol = text.find_first_of("\r\n", lineStart);
         if (eol == text.npos) return nullptr;
         if (text[eol] == '\r' && eol + 1 < length && text[eol + 1] == '\n') ++eol;
         return &styleAt(eol);
@@ -346,6 +346,14 @@ std::string SerializeRtf(EditorControl& editor, const StyledRange& range) {
     const bool useTabs = editor.Send(GetUseTabs);
     const auto tabWidth = static_cast<size_t>(editor.Send(GetTabWidth));
     size_t column = 0;
+    if (!useTabs && start > 0) {
+        // Only an expanded tab on the first exported line depends on the omitted prefix.
+        const auto first = text.find_first_of("\t\r\n");
+        if (first != text.npos && text[first] == '\t') {
+            if (range.clippedStart) start = SnapToCharacterBoundary(editor, start, BoundaryDirection::Backward);
+            column = static_cast<size_t>(editor.Send(GetColumn, start, -1));
+        }
+    }
     for (size_t offset = 0; offset < length; ++offset) {
         const auto& style = styleAt(offset);
         paragraphs.Apply(output, style);
@@ -426,5 +434,5 @@ void EditorControl::CopyAsRtf([[maybe_unused]] std::optional<unsigned> nativeCod
     if (nativeCodePage && range.codePage == Scintilla::CpUtf8 && *nativeCodePage != Scintilla::CpUtf8)
         ConvertAnsi(range, start, *nativeCodePage, *RawNativeBytes());
 #endif
-    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range));
+    EditorClipboard::WriteRtf(*GetParent(), SerializeRtf(*this, range, start));
 }

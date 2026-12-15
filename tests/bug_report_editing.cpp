@@ -291,6 +291,26 @@ void RtfTabs(EditorControl& editor) {
             "successive expanded tabs advance to the correct four-column stops");
     Require(TestEditor::Text(&editor) == "x\tY\tZ" && !editor.Send(GetModify) && !editor.Send(CanUndo),
             "RTF export retains document text and history");
+    struct Fixture {
+        const char* prefix;
+        const char* expected;
+    };
+    for (const auto& [prefix, expected] :
+         {Fixture{"ab", "A B   C"}, Fixture{"line\r\nxy", "A B   C"}, Fixture{"\tx", "A  B   C"},
+          Fixture{"中", "A  B   C"}, Fixture{"😀", "A  B   C"}}) {
+        const auto text = std::string(prefix) + "A\tB\tC\nD\tE";
+        const auto start = static_cast<intptr_t>(std::string_view(prefix).size());
+        const auto end = static_cast<intptr_t>(text.size());
+        TestEditor::ResetStream(&editor, text.c_str(), end, start);
+        editor.Send(SetTabWidth, 4);
+        editor.Send(SetUseTabs, 0);
+        const auto rtf = RichText(editor);
+        Require(rtf.contains(expected) && rtf.contains("D   E"),
+                "partial RTF starts at the document column and resets tab stops after a newline");
+        TestEditor::RequireSelection(&editor, end, start, "RTF tab expansion preserves the reverse selection");
+    }
+    TestEditor::ResetStream(&editor, "x😀\tZ", 2, 7);
+    Require(RichText(editor).contains(R"(\u-3?  Z)"), "a clipped leading character advances only one column");
 }
 void RtfBackground(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "a\nbb\nc", 0, 6);
