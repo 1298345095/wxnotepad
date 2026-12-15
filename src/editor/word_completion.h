@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <wx/string.h>
 class EditorControl;
 struct SyntaxDefinition;
@@ -53,6 +54,7 @@ struct WordCompletionSettings {
 enum class WordCompletionCondition { Normal, CharacterAdded, CharacterDeleted };
 struct WordCompletionState {
     unsigned previousItemCount = 0;
+    intptr_t prefixEnd = 0;
 };
 void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, const WordCompletionSettings& settings,
                   bool autoInsert = true, WordCompletionCondition condition = WordCompletionCondition::Normal);

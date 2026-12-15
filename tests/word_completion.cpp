@@ -341,6 +341,17 @@ void CheckStaleCompletion(EditorFrame* frame) {
     const auto complete = [&] {
         CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), WordCompletionSettings{});
     };
+    for (const std::string suffix : {" keep", "\tkeep", "!", "other"}) {
+        const std::string prefix = "alpha alpine al";
+        const auto text = prefix + suffix;
+        TestEditor::ResetStream(editor, text.c_str(), prefix.size(), prefix.size());
+        complete();
+        Require(editor->Send(AutoCActive), "offer words before an existing suffix");
+        editor->Send(SetSel, text.size(), text.size());
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == text && !editor->Send(CanUndo) && !editor->Send(AutoCActive),
+                "moving across existing text does not extend the completion prefix");
+    }
     for (const std::string separator : {" ", "\n", "\r", "\r\n"}) {
         const auto text = "alpha alpine al" + separator + "keep";
         const auto start = static_cast<intptr_t>(text.find(separator + "keep"));
