@@ -1230,7 +1230,32 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
 }
 
 void EditorControl::Core::Character(std::string_view text) {
-    RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] { TypeCharacter(text); });
+    RunStreamEdit(inOverstrike ? StreamEdit::Overtype : StreamEdit::Insert, [&] {
+        const auto range = sel.RangeMain().AsSegment();
+        const auto start = range.start.Position();
+        auto end = range.end.Position();
+        if (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream || !start ||
+            pdoc->CharAt(start - 1) != '\r' || pdoc->IsReadOnly()) {
+            TypeCharacter(text);
+            return;
+        }
+        if (inOverstrike && range.Empty() && !pdoc->IsPositionInLineEnd(start))
+            end = window_.Send(Message::PositionAfter, start);
+        if (end == start || pdoc->CharAt(end) != '\n' || RangeContainsProtected(start, end)) {
+            TypeCharacter(text);
+            return;
+        }
+        // The core deletes the selection before typing or enclosing it.
+        // Temporarily widen the following LF to keep the row's markers
+        // without shifting the selection or the completion prefix.
+        const core::UndoGroup group(pdoc);
+        const auto suffix = pdoc->LengthNoExcept() - end;
+        if (!pdoc->InsertString(end, "\r")) return;
+        RunNativeOperation([&] { TypeCharacter(text); });
+        const auto separator = pdoc->LengthNoExcept() - suffix - 1;
+        if (separator > 0 && pdoc->IsCrLf(separator) && pdoc->CharAt(separator - 1) != '\r')
+            pdoc->DeleteChars(separator, 1);
+    });
 }
 
 void EditorControl::Core::CancelStaleCompletion() {
