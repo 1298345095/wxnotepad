@@ -498,6 +498,19 @@ void ColumnInputAcrossTabs(EditorControl* editor) {
         event.SetEventObject(editor);
         editor->GetEventHandler()->ProcessEvent(event);
     };
+    editor->Send(FormFeed);
+    const auto checkFormFeed = [&] {
+        const auto middle = editor->Send(PositionFromLine, 1);
+        Require(Text(editor).substr(middle, 3) == "\t\fB" && editor->Send(GetSelectionNCaret, 1) == middle + 2,
+                "a form feed leaves the middle caret after the inserted character across a tab");
+    };
+    checkFormFeed();
+    editor->Send(Undo);
+    Require(editor->Send(SelectionIsRectangle) && editor->Send(GetSelectionNCaret, 1) == afterTab,
+            "Undo restores the column before inserting a form feed");
+    editor->Send(Redo);
+    checkFormFeed();
+    editor->Send(Undo);
     type('X');
     type('Y');
     const auto checkTyping = [&] {
@@ -883,10 +896,33 @@ void PartialCharacterEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
     editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::Lf));
+    for (const bool completion : {true, false}) {
+        Reset(editor, "al", 2);
+        if (completion)
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        else
+            editor->Send(CallTipShow, 2, reinterpret_cast<intptr_t>("alpha()"));
+        const auto active = completion ? AutoCActive : CallTipActive;
+        Require(editor->Send(active), "open a popup before FormFeed");
+        editor->Send(FormFeed);
+        Require(!editor->Send(active) && Text(editor) == "al\f", "FormFeed dismisses the popup before typing");
+    }
     for (const std::string unit : {"é", "中", "😀", "\r\n"}) {
         const auto before = "a" + unit + "b";
         const auto end = static_cast<intptr_t>(unit.size() + 1);
         for (intptr_t pos = 2; pos < end; ++pos) {
+            Reset(editor, before.c_str(), 0);
+            editor->Send(SetSel, pos, pos);
+            editor->Send(SetOvertype, 1);
+            editor->Send(FormFeed);
+            editor->Send(SetOvertype, 0);
+            const auto overwritten = unit == "\r\n" ? "a\f\r\nb" : "a\fb";
+            Require(Text(editor) == overwritten, "overtype FormFeed must not overwrite the following character");
+            editor->Send(Undo);
+            Require(Text(editor) == before && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == pos,
+                    "Undo restores the original byte caret before overtyping a form feed");
+            editor->Send(Redo);
+            Require(Text(editor) == overwritten, "Redo overwrites only the original character");
             for (const auto edge : {intptr_t{1}, pos, end}) {
                 for (const auto command : {ReplaceSel, Paste, NewLine, FormFeed, Clear, DeleteBack, Cut}) {
                     const bool empty = edge == pos;

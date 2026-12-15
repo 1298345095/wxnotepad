@@ -614,9 +614,9 @@ void CheckRejectedSplitCarets(EditorControl& editor) {
     editor.Send(SetMultipleSelection, 1);
     editor.Send(SetAdditionalSelectionTyping, 1);
     bool retained = true;
-    for (const auto command : {DeleteBack, DeleteBackNotLine, Null}) {
-        const bool overwrite = command == Null;
-        editor.Send(SetOvertype, overwrite);
+    for (const auto command : {DeleteBack, DeleteBackNotLine, FormFeed, Null}) {
+        const auto replacement = command == Null ? "X" : command == FormFeed ? "\f" : "";
+        editor.Send(SetOvertype, command == Null || command == FormFeed);
         for (const int count : {1, 2}) {
             EditorCoreObservation::SetNativeText(editor, original, raw);
             editor.Send(EmptyUndoBuffer);
@@ -624,7 +624,7 @@ void CheckRejectedSplitCarets(EditorControl& editor) {
             editor.Send(SetSel, 1, 1);
             if (count == 2) editor.Send(AddSelection, 2, 2);
             const auto invoke = [&] {
-                if (overwrite)
+                if (command == Null)
                     TypeCharacter(editor, 'X');
                 else
                     editor.Send(command);
@@ -641,7 +641,7 @@ void CheckRejectedSplitCarets(EditorControl& editor) {
                 retained = false;
             }
             invoke();
-            Require(TestEditor::Text(&editor) == (overwrite ? "X" : "") + original.substr(3),
+            Require(TestEditor::Text(&editor) == replacement + original.substr(3),
                     "retry edits the shared character once");
             editor.Send(Undo);
             Require(TestEditor::Text(&editor) == original && *editor.RawNativeBytes() == raw && !editor.Send(CanUndo) &&
