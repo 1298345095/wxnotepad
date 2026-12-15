@@ -164,6 +164,16 @@ void LogicalLineNavigation(EditorFrame* frame) {
         input->SetValue("3");
         NativeSearch::Click(dialog, wxID_OK);
         Require(dialog->IsModal(), "submission must reject a line removed after dialog opening");
+        auto* lines = wxDynamicCast(wxWindow::FindWindowByName("Go to line range", dialog), wxStaticText);
+        auto* bytes = wxDynamicCast(wxWindow::FindWindowByName("Go to column range", dialog), wxStaticText);
+        Require(lines && bytes && lines->GetLabelText().Contains("1 - 1") && bytes->GetLabelText().Contains("1 - 5"),
+                "rejected coordinates must display the updated logical line and byte limits");
+        editor->Send(Message::SetText, 0, reinterpret_cast<intptr_t>("longer\ntext"));
+        Require(WaitFor([&] {
+                    return lines->GetLabelText().Contains("1 - 2") && bytes->GetLabelText().Contains("1 - 11");
+                }) &&
+                    input->GetValue() == "3",
+                "limits follow subsequent document growth without resetting the entered line");
         input->SetValue("1");
         NativeSearch::Click(dialog, wxID_OK);
     });
