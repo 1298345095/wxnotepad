@@ -207,6 +207,37 @@ void CheckUnpaintedScopes(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckSingleChoiceCalls(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    WordCompletionSettings settings;
+    struct Call {
+        const char* before;
+        const char* after;
+    };
+    bool matched = true;
+    for (const auto& call : {Call{"fo()", "foobar()"}, Call{"fo (x)", "foobar (x)"}, Call{"fo)", "foobar()"},
+                             Call{"outer(fo)", "outer(foobar())"}, Call{"fo", "foobar()"}}) {
+        const auto before = std::string("foobar()\n") + call.before;
+        const auto after = std::string("foobar()\n") + call.after;
+        const auto caret = before.rfind("fo") + 2;
+        for (const bool ignoreCase : {false, true}) {
+            settings.ignoreCase = ignoreCase;
+            TestEditor::ResetStream(editor, before.c_str(), caret, caret);
+            CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+            if (editor->Send(AutoCActive) || TestEditor::Text(editor) != after) {
+                std::println(stderr, "single completion expected [{}] actual [{}]", after, TestEditor::Text(editor));
+                matched = false;
+            }
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo), "one Undo restores the call");
+        }
+    }
+    Require(matched, "a sole candidate reuses existing call delimiters without consuming the outer call");
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
+
 void CheckProtectedSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -528,6 +559,7 @@ public:
                 editor->Send(Message::Undo);
                 Require(TestEditor::Text(editor) == document, "Undo restores the original Unicode word and prefix");
                 FrozenCompletion(frame, id);
+                CheckSingleChoiceCalls(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);
