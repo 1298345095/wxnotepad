@@ -108,6 +108,13 @@ NativeCommand ParseNativeCommand(const wxString& command) {
             started = false;
             continue;
         }
+        if (ConsumeEscape(command, quote, index, result, argument)) {
+            if (!result.error.empty()) return result;
+            // Removing a continued newline cannot start a new argument.
+            // Preserve a word or an explicit empty quote already in progress.
+            if (command[index] != '\n') started = true;
+            continue;
+        }
         started = true;
         if (ch == quote) {
             quote = 0;
@@ -115,10 +122,6 @@ NativeCommand ParseNativeCommand(const wxString& command) {
         }
         if (!quote && (ch == '\'' || ch == '"')) {
             quote = ch;
-            continue;
-        }
-        if (ConsumeEscape(command, quote, index, result, argument)) {
-            if (!result.error.empty()) return result;
             continue;
         }
         if (ExpandVariable(command, quote, index, argument)) continue;
