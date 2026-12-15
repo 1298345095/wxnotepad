@@ -64,6 +64,32 @@ void ClearDocument(EditorFrame* frame) {
         Require(TestEditor::Text(editor).empty() && editor->Send(GetModify) && !editor->Send(CanRedo),
                 "Redo repeats the original whole-document deletion");
     }
+    for (const bool rectangle : {false, true}) {
+        TestEditor::ResetStream(editor, "abc\ndef", 1, 2);
+        if (rectangle) {
+            editor->Send(SetRectangularSelectionAnchor, 1);
+            editor->Send(SetRectangularSelectionCaret, 6);
+        } else {
+            editor->Send(AddSelection, 6, 5);
+        }
+        const auto original = [&] {
+            Require(editor->Send(GetSelections) == 2 && bool(editor->Send(SelectionIsRectangle)) == rectangle &&
+                        editor->Send(GetSelectionNAnchor, 0) == 1 && editor->Send(GetSelectionNCaret, 1) == 6,
+                    "Undo restores both rows and the original selection mode");
+        };
+        const auto cleared = [&] {
+            Require(TestEditor::Text(editor).empty() && editor->Send(GetSelections) == 1 &&
+                        !editor->Send(SelectionIsRectangle) && editor->Send(GetCurrentPos) == 0,
+                    "Clear Document and Redo leave a single stream caret");
+        };
+        original();
+        Command(frame, "Edit", "Clear Document");
+        cleared();
+        Command(frame, "Edit", "Undo");
+        original();
+        Command(frame, "Edit", "Redo");
+        cleared();
+    }
     TestEditor::ResetStream(editor, text, 9, 2);
     editor->Send(SetReadOnly, 1);
     frame->UpdateWindowUI(wxUPDATE_UI_RECURSE);
