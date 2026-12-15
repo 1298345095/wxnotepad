@@ -1183,7 +1183,7 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         if (changed) {
             if (wholeDocument) {
                 Send(TargetWholeDocument);
-                ReplaceTargetWithNativeBytes(result, std::move(copied.output));
+                ReplaceTargetPreservingLines(result, std::move(copied.output));
             } else {
                 ReplaceRangeAndSelect(start, end, result, std::move(copied.output));
             }
