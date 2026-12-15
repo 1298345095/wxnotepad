@@ -209,6 +209,36 @@ void MarkerLikeText(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
     Choose(frame, 39);
+    constexpr auto adjacent = "#cs\na\n#ce\n#cs\nb\n#ce\n";
+    for (const bool second : {false, true}) {
+        const auto line = second ? 3 : 0;
+        const std::string_view text = adjacent;
+        const auto start = second ? text.rfind("#cs") : 0;
+        for (const std::string_view delimiter : {"#cs", "#ce"}) {
+            const auto marker = static_cast<intptr_t>(text.find(delimiter, start));
+            for (intptr_t offset = 0; offset < static_cast<intptr_t>(delimiter.size()); ++offset) {
+                const auto caret = marker + offset;
+                TestEditor::ResetStream(editor, adjacent, caret, caret, Scintilla::EndOfLine::Lf);
+                editor->Send(Colourise, 0, -1);
+                const auto body = editor->Send(MarkerAdd, line + 1, 0);
+                const auto check = [&] {
+                    Text(editor, second ? "#cs\na\n#ce\nb\n" : "a\n#cs\nb\n#ce\n",
+                         "a caret within a standalone marker removes only the containing block");
+                    Require(editor->Send(MarkerLineFromHandle, body) == line, "uncomment preserves the body bookmark");
+                };
+                Toggle(frame, true);
+                check();
+                editor->Send(Undo);
+                Text(editor, adjacent, "Undo restores both standalone markers");
+                TestEditor::RequireSelection(editor, caret, caret, "Undo restores the caret inside the marker");
+                Require(editor->Send(MarkerLineFromHandle, body) == line + 1 && !editor->Send(CanUndo),
+                        "one Undo restores the bookmarked body to its original line");
+                editor->Send(Redo);
+                check();
+                editor->Send(MarkerDeleteHandle, body);
+            }
+        }
+    }
     const auto check = [&](const std::string& body) {
         const std::string original = "#cs\r\n" + body + "#ce\r\nnext";
         const auto start = static_cast<intptr_t>(original.find("alpha"));
