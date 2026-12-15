@@ -83,6 +83,56 @@ void CheckMixedRowBookmarks(EditorFrame* frame) {
         verify("p\rword\n\nq", 2);
     }
 }
+void CheckConsecutiveLineEndings(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    for (const bool regex : {false, true}) {
+        for (const bool selected : {false, true}) {
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\n\nb"));
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, 4, 1);
+            const auto middle = editor.Send(MarkerAdd, 1, 0);
+            const auto last = editor.Send(MarkerAdd, 3, 0);
+            search.Configure({R"(\n)", R"(\r)", {.regularExpression = regex, .transformBackslashes = !regex}, false});
+            const auto result = selected ? search.ReplaceInSelection() : search.ReplaceAll();
+            Require(result.count == 3 && Text(&editor) == "a\r\r\rb", "each consecutive LF is replaced exactly once");
+            Require(editor.Send(GetAnchor) == (selected ? 4 : 3) && editor.Send(GetCurrentPos) == 3,
+                    "adjacent replacements move the reversed selection once per match");
+            const auto check = [&] {
+                Require(editor.Send(MarkerLineFromHandle, middle) == 1 && editor.Send(MarkerLineFromHandle, last) == 3,
+                        "successive LF to CR replacements preserve each logical row");
+            };
+            check();
+            editor.Send(Undo);
+            Require(Text(&editor) == "a\n\n\nb" && !editor.Send(CanUndo) && editor.Send(GetAnchor) == 4 &&
+                        editor.Send(GetCurrentPos) == 1,
+                    "one Undo restores all three LFs and the original selection");
+            check();
+            editor.Send(Redo);
+            Require(Text(&editor) == "a\r\r\rb" && editor.Send(GetAnchor) == (selected ? 4 : 3) &&
+                        editor.Send(GetCurrentPos) == 3,
+                    "Redo restores the replacement and its final selection");
+            check();
+            editor.Send(MarkerDeleteHandle, middle);
+            editor.Send(MarkerDeleteHandle, last);
+        }
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\n\n\nb"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 3, 1);
+        Require(search.ReplaceInSelection().count == 2 && Text(&editor) == "a\r\r\nb",
+                "a run of consecutive LFs stops at the selection limit");
+        editor.Send(Undo);
+        Require(Text(&editor) == "a\n\n\nb" && !editor.Send(CanUndo), "one Undo restores the selected LFs");
+
+        TestEditor::ProtectedStyle protection(&editor);
+        protection.Protect(2);
+        Require(search.ReplaceAll().count == 2 && Text(&editor) == "a\r\n\rb",
+                "a protected LF interrupts the run without hiding later matches");
+        editor.Send(Undo);
+        Require(Text(&editor) == "a\n\n\nb" && !editor.Send(CanUndo), "one Undo restores both editable LFs");
+    }
+}
 void CheckMultilineReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -345,6 +395,7 @@ public:
                 NativeSearch::AcceptFeedback feedback;
                 CheckMixedRowBookmarks(frame);
                 CheckMultilineReplacement(frame);
+                CheckConsecutiveLineEndings(frame);
                 CheckColumnReplacement(frame);
                 CheckProtectedMatches(frame);
                 using Scintilla::Message;
