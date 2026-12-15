@@ -273,15 +273,22 @@ namespace {
 std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, intptr_t start, intptr_t end,
                                                        std::string_view output, const NativeByteRanges& ranges) {
     using enum Scintilla::Message;
-    if (start < 0 || start >= end || end > editor.Send(GetLength) || editor.Send(GetReadOnly)) return std::nullopt;
+    const auto length = editor.Send(GetLength);
+    if (start < 0 || start >= end || end > length || editor.Send(GetReadOnly)) return std::nullopt;
     const auto splitsCRLF = [&](intptr_t pos) {
         return pos > 0 && editor.Send(GetCharAt, pos - 1) == '\r' && editor.Send(GetCharAt, pos) == '\n';
     };
     const bool complete = !splitsCRLF(start) && !splitsCRLF(end);
+    const bool atLineStart =
+        end == length && start == editor.Send(PositionFromLine, editor.Send(LineFromPosition, start));
     const auto data = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start));
     // Identical bytes can carry different native encoding provenance.
     const bool native = !ranges.empty() || NativeByteRuns::Intersects(*editor.RawNativeBytes(), start, end);
-    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output, native, complete);
+    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output,
+                           {.includeIdentical = native,
+                            .convertEndings = complete,
+                            .atLineStart = atLineStart,
+                            .atDocumentEnd = end == length});
 }
 } // namespace
 
@@ -360,16 +367,13 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
 intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
                                                      std::span<const TargetEdit> edits) {
     using enum Scintilla::Message;
-    // A single body can also lose its final line ending. Plan that
-    // deletion separately even when no line breaks remain in the output.
+    // Removing trailing rows needs the same plan even when no line
+    // breaks remain in the output.
+    const auto start = Send(GetTargetStart);
     const auto end = Send(GetTargetEnd);
-    const auto removesTerminator = [&] {
-        if (text.empty() || end <= 0 || end != core_->pdoc->LengthNoExcept()) return false;
-        const char last = core_->pdoc->CharAt(end - 1);
-        return last == '\r' || last == '\n';
-    };
-    if (text.find_first_of("\r\n") != text.npos || removesTerminator()) {
-        const auto start = Send(GetTargetStart);
+    const bool removesRows = !text.empty() && end == core_->pdoc->LengthNoExcept() &&
+                             core_->pdoc->SciLineFromPosition(start) < core_->pdoc->SciLineFromPosition(end);
+    if (text.find_first_of("\r\n") != text.npos || removesRows) {
         if (const auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
             // Keep the original per-match movement of all selections even
             // when adjacent line endings are written together.
