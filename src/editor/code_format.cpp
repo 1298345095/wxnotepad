@@ -158,6 +158,7 @@ struct FormattingEdges {
     int beforeStyle = 0;
     int after = -1;
     int afterStyle = 0;
+    size_t blockPrefix = 0;
 };
 
 // Outside strings the CSS lexer styles escaped whitespace and punctuation
@@ -779,6 +780,28 @@ bool IsLineEnding(int ch) {
     return ch == '\r' || ch == '\n';
 }
 
+// A run of adjacent block comments can share a style. Consume each opener
+// before looking for its closer: the star in /*/ cannot serve twice.
+size_t UnclosedBlockStart(std::string_view run) {
+    size_t start = 0;
+    while (run.size() - start >= 2) {
+        const auto close = run.find("*/", start + 2);
+        if (close == run.npos) break;
+        start = close + 2;
+    }
+    return start;
+}
+
+size_t BlockPrefixLength(EditorControl& editor, int lexer, intptr_t cut) {
+    using enum Scintilla::Message;
+    auto start = cut;
+    while (start > 0 && BlockCommentStyle(lexer, static_cast<int>(editor.Send(GetStyleIndexAt, start - 1))))
+        --start;
+    const auto* bytes = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, cut - start));
+    const std::string_view run(bytes, static_cast<size_t>(cut - start));
+    return run.size() - UnclosedBlockStart(run);
+}
+
 // A comment crossing a selection edge must keep its delimiter.
 // Adjacent comments can have the same style on both sides of the cut.
 std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_view styles, int lexer,
@@ -788,9 +811,6 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
     if (text.empty()) return {first, limit};
     const auto block = [lexer](int style) { return BlockCommentStyle(lexer, style); };
     const auto line = [lexer](int style) { return LineCommentStyle(lexer, style); };
-    const bool left =
-        block(edges.beforeStyle) && block(styles.front()) && !(edges.before == '/' && text.starts_with("/*"));
-    const bool right = block(edges.afterStyle) && block(styles.back()) && !(edges.after == '/' && text.ends_with("*/"));
     // JavaScript styles the interpreter directive as a line comment.
     // Keep its separator just like the end of a partially selected // line.
     const bool hashbang = lexer == SCLEX_JAVASCRIPT && edges.before < 0 && text.starts_with("#!");
@@ -798,10 +818,10 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
         const auto eol = text.find_first_of("\r\n");
         if (eol == text.npos) return {0, 0};
         first = eol + (text.substr(eol).starts_with("\r\n") ? 2 : 1);
-    } else if (left) {
-        if (edges.before == '*' && text.front() == '/') {
+    } else if (edges.blockPrefix) {
+        if (edges.blockPrefix > 2 && edges.before == '*' && text.front() == '/') {
             first = 1;
-        } else if (const auto close = text.find("*/"); close != text.npos) {
+        } else if (const auto close = text.find("*/", edges.blockPrefix == 1 ? 1 : 0); close != text.npos) {
             first = close + 2;
         } else {
             // Removing comment text must neither split a delimiter nor
@@ -816,11 +836,10 @@ std::pair<size_t, size_t> CompressionBounds(std::string_view text, std::string_v
         // Stop at a previous line even if it has the same comment style.
         while (limit > first && !IsLineEnding(text[limit - 1]) && line(styles[limit - 1]))
             --limit;
-    } else if (right) {
-        while (limit > first && block(styles[limit - 1])) {
+    } else if (block(edges.afterStyle) && block(styles.back())) {
+        while (limit > first && block(styles[limit - 1]))
             --limit;
-            if (limit >= 2 && text.substr(limit - 2, 2) == "*/") break;
-        }
+        limit += UnclosedBlockStart(text.substr(limit));
     }
     return {first, limit};
 }
@@ -1006,6 +1025,9 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
             RestoreCssPseudoClasses(*this, end, packed, textLength, edges);
         }
         if (command == CodeFormatting::Compress) {
+            if (textLength && BlockCommentStyle(syntax.lexer, edges.beforeStyle) &&
+                BlockCommentStyle(syntax.lexer, packed.front()))
+                edges.blockPrefix = BlockPrefixLength(*this, syntax.lexer, start);
             result = CompressCode(output, packed.data(), textLength, syntax, edges, copied, nativePair);
             changed = result.size() < textLength;
         } else {
