@@ -1862,27 +1862,6 @@ void EditorControl::Core::SyncSystemCaret() {
     UpdateSystemCaret();
 }
 
-void EditorControl::Core::RepairFoldSelection() {
-    // The core keeps contraction state but can leave the selection in
-    // hidden text. Move only hidden endpoints to their visible header.
-    const auto visibleEndpoint = [this](Sci::Position position) {
-        using enum Scintilla::Message;
-        auto line = WndProc(LineFromPosition, position, 0);
-        if (WndProc(GetLineVisible, line, 0)) return position;
-        while (line > 0 && !WndProc(GetLineVisible, line, 0)) {
-            line = std::max<intptr_t>(0, WndProc(GetFoldParent, line, 0));
-        }
-        return static_cast<Sci::Position>(WndProc(PositionFromLine, line, 0));
-    };
-    const auto caretPosition = visibleEndpoint(sel.MainCaret());
-    const auto anchor = visibleEndpoint(sel.MainAnchor());
-    if (caretPosition != sel.MainCaret() || anchor != sel.MainAnchor()) {
-        SetSelection(caretPosition, anchor);
-        EnsureCaretVisible();
-        UpdateSystemCaret();
-    }
-}
-
 core::SelectionPosition EditorControl::Core::DropPositionAt(int x, int y) {
     auto pos = SPositionFromLocation(core::Point(x, y), false, false, UserVirtualSpace());
     if (window_.UsesNativeCharacterBoundaries())

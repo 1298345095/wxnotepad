@@ -183,25 +183,28 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 }
 
 namespace {
+enum class RangeMerge { Text, Overtype, Fold };
 // Adjacent selections can share a character after expansion. Keep the
 // primary range's direction and the original order of unrelated ranges.
-size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, bool overtype) {
+size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, RangeMerge mode) {
     std::vector<size_t> order;
     for (size_t i = 0; i < ranges.size(); ++i)
-        if (ranges[i].Length() || (overtype && ranges[i].Empty())) order.push_back(i);
+        if (mode == RangeMerge::Fold || ranges[i].Length() || (mode == RangeMerge::Overtype && ranges[i].Empty()))
+            order.push_back(i);
     if (order.size() < 2) return main;
-    // Process a selection before an overtype caret on its first character.
+    // Process a selection before a caret on its first character.
     std::ranges::stable_sort(order, {}, [&](size_t i) { return std::pair{ranges[i].Start(), ranges[i].Empty()}; });
     size_t previous = order.front();
     for (size_t i = 1; i < order.size(); ++i) {
         const auto next = order[i];
-        if (ranges[previous].End() <= ranges[next].Start()) {
+        const bool duplicateCaret =
+            mode == RangeMerge::Fold && ranges[next].Empty() && ranges[previous] == ranges[next];
+        if (!duplicateCaret && ranges[previous].End() <= ranges[next].Start()) {
             previous = next;
             continue;
         }
         if (ranges[next].Empty()) {
-            // The selection already replaces this character. A second
-            // overwrite would leave an extra caret before the replacement.
+            // Keep just one insertion point on a shared character or fold header.
             if (main == next) main = previous;
             ranges[next] = core::SelectionRange(Sci::invalidPosition);
             continue;
@@ -220,6 +223,47 @@ size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t mai
     return main;
 }
 } // namespace
+
+void EditorControl::Core::RepairFoldSelection() {
+    if (!pcs->HiddenLines()) return;
+    const auto visibleEndpoint = [this](core::SelectionPosition endpoint) {
+        const auto line = pdoc->SciLineFromPosition(endpoint.Position());
+        if (pcs->GetVisible(line)) return endpoint;
+        // Hidden lines occupy no display rows. The preceding row belongs
+        // to the visible header, even inside nested or wrapped folds.
+        const auto header = pcs->DocFromDisplay(pcs->DisplayFromDoc(line) - 1);
+        return core::SelectionPosition(pdoc->LineStart(header));
+    };
+    const auto visibleRange = [&](const core::SelectionRange& range) {
+        return core::SelectionRange(visibleEndpoint(range.caret), visibleEndpoint(range.anchor));
+    };
+    const auto previous = sel.RangeMain();
+    if (sel.Count() == 1 || sel.selType != core::Selection::SelTypes::stream) {
+        const auto range = visibleRange(previous);
+        if (range == previous) return;
+        SetSelection(range.caret, range.anchor);
+    } else {
+        AdjustedRanges adjusted;
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            const auto range = visibleRange(sel.Range(i));
+            if (adjusted.ranges.empty()) {
+                if (range == sel.Range(i)) continue;
+                adjusted.ranges.reserve(sel.Count());
+                for (size_t j = 0; j < i; ++j)
+                    adjusted.ranges.push_back(sel.Range(j));
+            }
+            adjusted.ranges.push_back(range);
+        }
+        if (adjusted.ranges.empty()) return;
+        adjusted.main = MergeExpandedRanges(adjusted.ranges, sel.Main(), RangeMerge::Fold);
+        ApplyStreamRanges(adjusted);
+        ++selectionRevision_;
+    }
+    if (sel.RangeMain() != previous) {
+        EnsureCaretVisible();
+        UpdateSystemCaret();
+    }
+}
 
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return true;
@@ -281,8 +325,8 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         ranges[i] = range;
     }
     if (ranges.size() > 1) {
-        adjusted.main = mainOnly || sel.Empty() ? sel.Main()
-                                                : MergeExpandedRanges(ranges, sel.Main(), edit == StreamEdit::Overtype);
+        const auto mode = edit == StreamEdit::Overtype ? RangeMerge::Overtype : RangeMerge::Text;
+        adjusted.main = mainOnly || sel.Empty() ? sel.Main() : MergeExpandedRanges(ranges, sel.Main(), mode);
         if (inserting && !mainOnly) adjusted.removeDuplicates = true;
     }
     return true;
