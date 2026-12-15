@@ -521,9 +521,30 @@ void CheckDirectSingleChoice(EditorFrame* frame) {
                 "direct completion still inserts at every requested writable prefix");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "al al" && !editor->Send(CanUndo), "undo direct completion once");
+        editor->Send(AutoCSetIgnoreCase, 1);
+        TestEditor::ResetStream(editor, "al al", 2, 2);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, 2, 2);
+        if (each) editor->Send(AddSelection, 5, 5);
+        Require(editor->Send(CanRedo), "direct completion starts with pending Redo");
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));
+        if (editor->Send(GetModify) || editor->Send(CanUndo) || !editor->Send(CanRedo) || editor->Send(AutoCActive) ||
+            editor->Send(GetSelections) != (each ? 2 : 1) || editor->Send(GetCurrentPos) != (each ? 5 : 2)) {
+            std::println(stderr, "exact direct completion changed history or carets (each={})", each);
+            intact = false;
+        }
+        editor->Send(Redo);
+        if (TestEditor::Text(editor) != "al al!") intact = false;
     }
     editor->Send(AutoCSetMulti, std::to_underlying(Scintilla::MultiAutoComplete::Each));
     editor->Send(AutoCSetIgnoreCase, 1);
+    TestEditor::ResetStream(editor, "AL al", 2, 2);
+    editor->Send(AddSelection, 5, 5);
+    editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al"));
+    Require(TestEditor::Text(editor) == "al al", "an exact main prefix still allows a secondary case change");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == "AL al" && !editor->Send(CanUndo), "undo the secondary case change");
     for (const bool reverse : {false, true}) {
         for (const bool overlap : {false, true}) {
             const auto input = overlap ? "Xaaa!" : "Xaaaa!";

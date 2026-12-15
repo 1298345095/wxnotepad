@@ -43,6 +43,9 @@ one deletion cut into a previous insertion. The adapter rejects the
 whole operation in that case. Adjacent prefixes remain valid.
 Both direct insertion and the popup strip only the final type suffix.
 An empty label dismisses completion without removing the typed prefix.
+Direct completion also leaves the save point and Redo history intact
+when the label already matches every targeted prefix. An exact match
+at the main caret alone does not suppress case changes at other carets.
 
 The collector skips a caret inside a character or CRLF before a single
 choice can insert a partial suffix. A caret in virtual space has no
