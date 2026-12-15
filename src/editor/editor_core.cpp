@@ -1769,15 +1769,7 @@ int EditorControl::Core::RunPreparedKeyCommand(Message message) {
     return result;
 }
 
-int EditorControl::Core::EnterAtStreamRanges() {
-    std::vector<size_t> order(sel.Count());
-    std::iota(order.begin(), order.end(), size_t{});
-    std::ranges::sort(order, {}, [&](size_t i) { return sel.Range(i).Start(); });
-    const auto adjoining = [&](size_t left, size_t right) {
-        return sel.Range(left).End().Position() == sel.Range(right).Start().Position();
-    };
-    if (std::ranges::adjacent_find(order, adjoining) == order.end()) return ScintillaBase::KeyCommand(Message::NewLine);
-
+int EditorControl::Core::EnterAtStreamRanges(std::span<const size_t> order) {
     // ClearSelection merges carets that meet after deleting adjacent
     // ranges. Clear them individually so NewLine still sees every site.
     std::vector<core::SelectionRange> inserted(order.size());
@@ -1830,32 +1822,50 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
         wxON_BLOCK_EXIT_SET(targetRange, targetRange);
         window_.typing_.BeginNewLine();
         StyleBeforeInput('\n');
+        const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
+        std::vector<core::SelectionPosition> separators;
+        std::vector<size_t> order;
+        bool adjoining = false;
+        if (!ac.Active() && !pdoc->IsReadOnly() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
+            const auto preserve = [&](core::SelectionSegment range) {
+                if (ReplacesMixedRow(*pdoc, range, "\r\n"))
+                    separators.emplace_back(before ? range.start.Position() : range.end.Position());
+            };
+            if (!additionalSelectionTyping || sel.Count() == 1) {
+                preserve(sel.RangeMain().AsSegment());
+            } else {
+                order.resize(sel.Count());
+                std::iota(order.begin(), order.end(), size_t{});
+                std::ranges::sort(order, {}, [&](size_t i) { return sel.Range(i).Start(); });
+                // Enter clears every selection before inserting any EOL.
+                // Check the combined deletion, but keep one insertion per range.
+                auto removed = sel.Range(order.front()).AsSegment();
+                for (size_t i = 1; i < order.size(); ++i) {
+                    const auto next = sel.Range(order[i]).AsSegment();
+                    if (removed.end.Position() == next.start.Position()) {
+                        adjoining = true;
+                        removed.end = next.end;
+                    } else {
+                        preserve(removed);
+                        removed = next;
+                    }
+                }
+                preserve(removed);
+            }
+        }
         const auto enter = [&] {
             if (!ac.Active() && !nativeBytes_.Snapshot()->empty())
                 ReserveSelectionReplacement(!additionalSelectionTyping);
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::NewLine;
-            if (!ac.Active() && !pdoc->IsReadOnly() && additionalSelectionTyping && sel.Count() > 1 &&
-                sel.selType == core::Selection::SelTypes::stream && !sel.Empty())
-                return EnterAtStreamRanges();
+            if (adjoining) return EnterAtStreamRanges(order);
             return ScintillaBase::KeyCommand(message);
         };
-        const bool before = pdoc->eolMode == Scintilla::EndOfLine::Cr;
-        std::vector<core::SelectionPosition> separators;
-        if (!ac.Active() && sel.selType == core::Selection::SelTypes::stream && !sel.Empty()) {
-            for (size_t i = 0; i < sel.Count(); ++i) {
-                if (!additionalSelectionTyping && i != sel.Main()) continue;
-                const auto range = sel.Range(i).AsSegment();
-                if (ReplacesMixedRow(*pdoc, range, "\r\n"))
-                    separators.emplace_back(before ? range.start.Position() : range.end.Position());
-            }
-        }
         int result = 0;
         if (!separators.empty()) {
             // Keep the selected line alive through ClearSelection. Leave
             // the side that would join the new EOL untouched so InsertCheck
             // still widens that EOL and the caret follows both bytes.
-            std::sort(separators.begin(), separators.end());
             const core::UndoGroup group(pdoc);
             size_t widened = 0;
             RunNativeOperation([&] {
