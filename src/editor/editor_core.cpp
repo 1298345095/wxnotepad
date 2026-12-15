@@ -2323,6 +2323,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         // Keep all three edits inside the same RunNativeOperation. Send
         // catches failures at each message boundary and would resume past
         // a failed separator or report a partial append as successful.
+        // Select Lines can leave movement extending the selection. Collapse
+        // at EOF so the separator and payload cannot replace existing text.
+        sel.SetMoveExtends(false);
         ScintillaBase::WndProc(Message::DocumentEnd, 0, 0);
         if (pdoc->Length() != 0) ScintillaBase::WndProc(Message::NewLine, 0, 0);
         insert();

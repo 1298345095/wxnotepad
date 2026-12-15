@@ -710,6 +710,35 @@ void CheckAppendFailure(EditorFrame* frame) {
     }
 }
 
+void CheckClipboardAppendSelection(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(CopyText, 4, reinterpret_cast<intptr_t>("text"));
+    constexpr auto original = "one\ntwo\nthree";
+    constexpr auto appended = "one\ntwo\nthree\ntext\n";
+    bool preserved = true;
+    for (const bool board : {false, true}) {
+        for (const auto mode : {Scintilla::SelectionMode::Lines, Scintilla::SelectionMode::Rectangle,
+                                Scintilla::SelectionMode::Thin, Scintilla::SelectionMode::Stream}) {
+            TestEditor::ResetStream(&editor, original, 1, 5, Scintilla::EndOfLine::Lf);
+            if (mode == Scintilla::SelectionMode::Lines)
+                editor.SelectLines();
+            else
+                editor.Send(SetSelectionMode, std::to_underlying(mode));
+            const auto result = board ? editor.CapturePasteBoardClipboard() : editor.ImportStartupClipboard();
+            if (result != StartupClipboardResult::Imported || TestEditor::Text(&editor) != appended) {
+                std::println(stderr, "Append board={} selection={} gave [{}]", board, std::to_underlying(mode),
+                             TestEditor::Text(&editor));
+                preserved = false;
+            }
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == original && !editor.Send(CanUndo),
+                    "one Undo restores pre-import bytes");
+        }
+    }
+    Require(preserved, "clipboard appends must not extend the current selection and replace existing text");
+}
+
 void CheckPasteBoundaries(EditorFrame* frame) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
@@ -1316,6 +1345,7 @@ void CheckSurfaces(EditorFrame* frame, bool presented) {
     CheckPartialDrag(frame);
     CheckDropBeyondSelection(frame);
     CheckAppendFailure(frame);
+    CheckClipboardAppendSelection(frame);
     CheckSwapFailure(frame);
     CheckPartialReplacements(frame);
     CheckProtectedReflow(frame->Editor());
