@@ -611,19 +611,21 @@ void FormatBookmarks(EditorFrame* frame) {
     const auto format = [&](const std::string& compact, const std::string& pretty, bool expand) {
         const auto& input = expand ? compact : pretty;
         const auto& expected = expand ? pretty : compact;
+        const auto row = compact.find('\n') == compact.npos ? 0 : 1;
         for (const bool whole : {false, true}) {
             const auto anchor = whole ? 3 : static_cast<intptr_t>(input.size());
             const auto caret = whole ? 3 : 0;
             TestEditor::ResetStream(editor, input.c_str(), anchor, caret, Scintilla::EndOfLine::Lf);
-            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            const auto marker = editor->Send(MarkerAdd, row, 0);
             editor->Send(SetStatus, std::to_underlying(Scintilla::Status::RegEx));
             NativeSearch::Command(frame, Command(frame, expand));
             const auto check = [&](const std::string& text) {
                 if (TestEditor::Text(editor) != text)
                     std::println(stderr, "Pretty {}, whole {}, expected {:?}, actual {:?}", expand, whole, text,
                                  TestEditor::Text(editor));
-                Require(TestEditor::Text(editor) == text, "formatting retains the template line break");
-                Require(editor->Send(MarkerLineFromHandle, marker) == 1, "formatting keeps the second line bookmarked");
+                Require(TestEditor::Text(editor) == text, "formatting produces the expected code and line breaks");
+                Require(editor->Send(MarkerLineFromHandle, marker) == row,
+                        "formatting keeps the final code row bookmarked");
             };
             check(expected);
             TestEditor::RequireSelection(editor, whole ? 0 : expected.size(), 0,
@@ -640,6 +642,7 @@ void FormatBookmarks(EditorFrame* frame) {
     for (const bool expand : {false, true}) {
         format("const s=`a\nb`+1", "const s = `a\nb` + 1", expand);
         format("const s=`a\nb`+1;", "const s = `a\nb` + 1;\n", expand);
+        format("const s=1;", "const s = 1;\n", expand);
     }
 }
 void EmptyMainRange(EditorFrame* frame) {

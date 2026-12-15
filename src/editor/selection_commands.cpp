@@ -282,9 +282,7 @@ namespace {
 std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, intptr_t start, intptr_t end,
                                                        std::string_view output, const NativeByteRanges& ranges) {
     using enum Scintilla::Message;
-    if (start < 0 || start >= end || output.find_first_of("\r\n") == output.npos || end > editor.Send(GetLength) ||
-        editor.Send(GetReadOnly))
-        return std::nullopt;
+    if (start < 0 || start >= end || end > editor.Send(GetLength) || editor.Send(GetReadOnly)) return std::nullopt;
     const auto splitsCRLF = [&](intptr_t pos) {
         return pos > 0 && editor.Send(GetCharAt, pos - 1) == '\r' && editor.Send(GetCharAt, pos) == '\n';
     };
@@ -371,9 +369,16 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
 intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
                                                      TargetSelectionMovement mode) {
     using enum Scintilla::Message;
-    if (text.find_first_of("\r\n") != text.npos) {
+    // A single body can also lose its final line ending. Plan that
+    // deletion separately even when no line breaks remain in the output.
+    const auto end = Send(GetTargetEnd);
+    const auto removesTerminator = [&] {
+        if (text.empty() || end <= 0 || end != core_->pdoc->LengthNoExcept()) return false;
+        const char last = core_->pdoc->CharAt(end - 1);
+        return last == '\r' || last == '\n';
+    };
+    if (text.find_first_of("\r\n") != text.npos || removesTerminator()) {
         const auto start = Send(GetTargetStart);
-        const auto end = Send(GetTargetEnd);
         if (const auto changes = PlanLineChanges(*this, start, end, text, ranges)) {
             // Keep the original per-match movement of all selections even
             // when adjacent line endings are written together.
