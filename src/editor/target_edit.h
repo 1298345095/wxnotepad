@@ -16,6 +16,14 @@ inline void RepairJoinedCharacters(EditorControl& editor, intptr_t previousLineC
         RepairJoinedCharacters(editor);
 }
 
+inline bool IsProtectedEdit(EditorControl& editor, intptr_t start, intptr_t end) {
+    if (start != end) return editor.RangeContainsProtected(start, end);
+    // Scintilla allows the two edges of a protected span, but skips
+    // insertion points between protected bytes.
+    return start > 0 && editor.RangeContainsProtected(start - 1, start) &&
+           start < editor.Send(Scintilla::Message::GetLength) && editor.RangeContainsProtected(start, start + 1);
+}
+
 inline bool DeleteTextRange(EditorControl& editor, intptr_t start, intptr_t end) {
     if (start >= end) return true;
     const auto revision = editor.DocumentRevision();
