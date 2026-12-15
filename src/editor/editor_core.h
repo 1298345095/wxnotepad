@@ -206,6 +206,7 @@ private:
     enum class PastePlacement { Selection, SelectInserted, AppendWithNewlines, PasteBoard };
     bool PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted);
     bool RectangularPasteProtected(std::string_view rows, bool dropAdditional, const AdjustedRanges& adjusted);
+    void PasteAtStreamRanges(std::string_view text);
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
