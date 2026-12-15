@@ -184,13 +184,13 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 }
 
 namespace {
-enum class RangeMerge { Text, Overtype, Fold };
+enum class RangeMerge { Text, Insertion, Fold };
 // Adjacent selections can share a character after expansion. Keep the
 // primary range's direction and the original order of unrelated ranges.
 size_t MergeExpandedRanges(std::vector<core::SelectionRange>& ranges, size_t main, RangeMerge mode) {
     std::vector<size_t> order;
     for (size_t i = 0; i < ranges.size(); ++i)
-        if (mode == RangeMerge::Fold || ranges[i].Length() || (mode == RangeMerge::Overtype && ranges[i].Empty()))
+        if (mode == RangeMerge::Fold || ranges[i].Length() || (mode == RangeMerge::Insertion && ranges[i].Empty()))
             order.push_back(i);
     if (order.size() < 2) return main;
     // Process a selection before a caret on its first character.
@@ -376,7 +376,10 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         ranges[i] = range;
     }
     if (ranges.size() > 1) {
-        const auto mode = edit == StreamEdit::Overtype ? RangeMerge::Overtype : RangeMerge::Text;
+        // Typing and Paste Each write at every caret. A partial selection
+        // widened to a full character can now cover another insertion point.
+        const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
+        const auto mode = each ? RangeMerge::Insertion : RangeMerge::Text;
         adjusted.main = mainOnly || sel.Empty() ? sel.Main() : MergeExpandedRanges(ranges, sel.Main(), mode);
         if (inserting && !mainOnly) adjusted.removeDuplicates = true;
     }
