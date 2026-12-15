@@ -1809,7 +1809,10 @@ void EditorControl::Core::SetHorizontalScrollPos() {
 
 bool EditorControl::Core::ModifyScrollBars(Sci::Line maximum, Sci::Line page) {
     const auto before = window_.GetClientSize();
-    window_.SetScrollbar(wxVERTICAL, static_cast<int>(topLine), static_cast<int>(page), static_cast<int>(maximum + 1));
+    // Match ScintillaWin's full-page thumb while hidden, keeping the actual top line.
+    const int verticalRange = static_cast<int>(maximum + 1);
+    window_.SetScrollbar(wxVERTICAL, verticalScrollBarVisible ? static_cast<int>(topLine) : 0,
+                         verticalScrollBarVisible ? static_cast<int>(page) : verticalRange, verticalRange);
     // ScintillaWin::GetHorizontalScrollRange uses the text viewport and an
     // inclusive document endpoint; wx's range is an item count.
     const int pageWidth = static_cast<int>(GetTextRectangle().Width());
@@ -1823,7 +1826,7 @@ bool EditorControl::Core::ModifyScrollBars(Sci::Line maximum, Sci::Line page) {
 }
 
 void EditorControl::Core::SetVerticalScrollPos() {
-    window_.SetScrollPos(wxVERTICAL, static_cast<int>(topLine));
+    if (verticalScrollBarVisible) window_.SetScrollPos(wxVERTICAL, static_cast<int>(topLine));
     UpdateSystemCaret();
 }
 
