@@ -205,6 +205,32 @@ void ProtectedMoves(EditorControl* editor) {
 }
 void ReverseMixedLines(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const bool whole : {false, true}) {
+        for (const bool reverse : {false, true}) {
+            constexpr auto original = "p\rA\nBB\rCCC\nq";
+            TestEditor::ResetStream(editor, original, reverse ? 10 : 2, reverse ? 2 : 10, Scintilla::EndOfLine::Lf);
+            if (whole) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            const auto first = editor->Send(MarkerAdd, 1, 0);
+            const auto last = editor->Send(MarkerAdd, 3, 0);
+            const auto check = [&](const char* text) {
+                Require(TestEditor::Text(editor) == text && editor->Send(GetLineCount) == 5,
+                        "reversing nonempty rows preserves every original line ending");
+                Require(editor->Send(MarkerLineFromHandle, first) == 1 && editor->Send(MarkerLineFromHandle, last) == 3,
+                        "reversing nonempty rows keeps both mixed-ending markers in place");
+            };
+            editor->Send(LineReverse);
+            check("p\rCCC\nBB\rA\nq");
+            Require(editor->Send(GetSelectionStart) == 2 && editor->Send(GetSelectionEnd) == (whole ? 10 : 11),
+                    "the reversed selection excludes the next row");
+            editor->Send(Undo);
+            check(original);
+            Require(!editor->Send(CanUndo), "one Undo restores both mixed-ending rows");
+            editor->Send(Redo);
+            check("p\rCCC\nBB\rA\nq");
+            editor->Send(MarkerDeleteHandle, first);
+            editor->Send(MarkerDeleteHandle, last);
+        }
+    }
     for (const auto& [before, after] :
          {std::pair{"p\rA\nB\n\nq", "p\r\r\nB\nA\nq"}, std::pair{"p\n\nB\rA\nq", "p\nA\nB\r\r\nq"},
           std::pair{"p\rA\nB\rC\n\nD\n\nq", "p\r\r\nD\r\r\nC\nB\nA\nq"}}) {

@@ -167,6 +167,25 @@ private:
                               bool singleLineOnly = false);
     int EnterAtStreamRanges(std::span<const size_t> order);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
+    // Keep rows addressable through temporary deletions. The caller groups
+    // the edits and must leave line numbers stable throughout the operation.
+    template <typename Action> void WithSeparateRowEndings(std::span<const Sci::Line> rows, Action&& edit) {
+        if (rows.empty()) return edit();
+        size_t widened = 0;
+        RunNativeOperation([&] {
+            for (const auto line : rows) {
+                if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
+                ++widened;
+            }
+            edit();
+        });
+        // An empty replacement still needs two distinct line endings.
+        while (widened) {
+            const auto line = rows[--widened];
+            const auto end = pdoc->LineEnd(line);
+            if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
+        }
+    }
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
