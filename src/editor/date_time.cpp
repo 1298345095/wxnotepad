@@ -72,6 +72,9 @@ std::wstring LongDateFormat(std::wstring_view format, std::wstring_view clock) {
         }
         if (!time) date.append(format, start, index - start);
     }
+    // Persian and Iranian Azerbaijani wrap the entire pattern in a
+    // right-to-left embedding. Its terminator belongs to the date too.
+    if (time && date.starts_with(L'\u202b') && format.ends_with(L'\u202c')) date += L'\u202c';
     return date;
 }
 
@@ -82,6 +85,9 @@ size_t RemoveSeconds(std::wstring& format, size_t index, wchar_t specifier, loca
     const size_t end = index + (specifier == L'S' ? 1 : 2);
     // The separator immediately before seconds belongs to that field.
     size_t separator = start;
+    // Tibetan and Dzongkha put the unit before the number.
+    constexpr std::wstring_view secondsPrefix = L"སྐར་ཆ";
+    if (std::wstring_view(format).substr(0, start).ends_with(secondsPrefix)) separator -= secondsPrefix.size();
     while (separator && format[separator - 1] != L'%' && !iswalnum_l(format[separator - 1], locale))
         --separator;
     format.erase(separator, end - separator);
