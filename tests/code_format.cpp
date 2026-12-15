@@ -416,6 +416,9 @@ void PartialComments(EditorFrame* frame) {
     auto* editor = frame->Editor();
     bool correct = true;
     for (const auto& [language, marked, expected] : {
+             std::tuple{SyntaxLanguage::JavaScript, "[x   = 1;/* keep\n]run(); */", "x=1;/* keep\nrun(); */"},
+             std::tuple{SyntaxLanguage::Json, "[{ \"x\": 1 }/* keep\r\n]true */", "{\"x\":1}/* keep\r\ntrue */"},
+             std::tuple{SyntaxLanguage::Css, "[a { color: red; }/* keep\r].b {} */", "a{color:red;}/* keep\r.b {} */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* no[te */const  x = 1;]", "/* note */const x=1;"},
              std::tuple{SyntaxLanguage::JavaScript, "[const  x = 1;/* no]te */", "const x=1;/* note */"},
              std::tuple{SyntaxLanguage::JavaScript, "/* a *[/let  x = 1;/]* b */", "/* a */let x=1;/* b */"},
@@ -463,6 +466,8 @@ void PartialComments(EditorFrame* frame) {
         const auto end = input.find(']');
         input.erase(end, 1);
         TestEditor::ResetStream(editor, input.c_str(), end, start);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
         NativeSearch::Command(frame, Command(frame, false));
         const auto actual = TestEditor::Text(editor);
         if (actual != expected) {
@@ -472,6 +477,10 @@ void PartialComments(EditorFrame* frame) {
         if (input == expected) Require(!editor->Send(CanUndo), "unchanged comments create no undo step");
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "Undo restores partial comments");
+        if (input != expected) {
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == expected, "Redo keeps partial comment delimiters");
+        }
     }
     Require(correct, "compression retains delimiters and line endings of partially selected comments");
 }

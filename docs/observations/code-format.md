@@ -23,6 +23,8 @@ For partial block comments, Compress consumes each opening delimiter
 before looking for its closing delimiter. In `/*/ note */` the first star
 belongs to the opener. The comment ends only after `note`. Adjacent
 comments can share a lexer style and still have independent boundaries.
+When the selection stops at the start of an unpainted line, Compress
+styles that line too so a continuing block comment keeps its opener.
 
 Pretty uses the original brace stack and style-sensitive spacing, indentation,
 comment-line and statement rules. In the original `Bridge.cpp`, punctuation
