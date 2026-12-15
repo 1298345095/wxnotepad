@@ -1,6 +1,7 @@
 #include "native_fixture.h"
 #include "native_key_helpers.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include "editor/platform/clipboard.h"
 #include "settings/settings_store.h"
 #include <array>
@@ -226,6 +227,92 @@ void CheckSplitColumnDeletion(EditorControl* editor) {
             editor->Send(Redo);
             check();
         }
+    }
+}
+
+void CheckPartialColumnText(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto select = [&] {
+        TestEditor::ResetStream(editor, "aA\r中\nbB", 0, 0, Scintilla::EndOfLine::Lf);
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 8);
+        editor->Send(SetSelectionNAnchor, 1, 4);
+        editor->Send(SetSelectionNCaret, 1, 5);
+    };
+    for (const auto command : {Copy, Cut, Clear, DeleteBack, DeleteBackNotLine}) {
+        select();
+        editor->Send(command);
+        if (command == Copy || command == Cut) {
+            Require(EditorClipboard::ReadPlainText(*editor) == "a\n中\nb",
+                    "the clipboard contains the entire middle character");
+        }
+        if (command == Copy) {
+            Require(TestEditor::Text(editor) == "aA\r中\nbB" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelectionNAnchor, 1) == 4 && editor->Send(GetSelectionNCaret, 1) == 5,
+                    "Copy leaves the byte selection intact");
+            continue;
+        }
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "A\r\n\nB" && editor->Send(GetSelections) == 3 &&
+                        editor->Send(GetSelectionNCaret, 1) == 3,
+                    "clearing a partial column range removes the complete middle character");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "aA\r中\nbB" && !editor->Send(CanUndo) &&
+                    editor->Send(SelectionIsRectangle),
+                "one Undo restores all column text");
+        editor->Send(Redo);
+        check();
+    }
+    {
+        TestEditor::ProtectedStyle locked(editor);
+        for (const auto edge : {3, 5}) {
+            select();
+            locked.Protect(edge);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            for (const auto command : {Cut, Clear, DeleteBack, DeleteBackNotLine}) {
+                editor->Send(command);
+                Require(TestEditor::Text(editor) == "aA\r中\nbB" && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNAnchor, 1) == 4 && editor->Send(GetSelectionNCaret, 1) == 5 &&
+                            EditorClipboard::ReadPlainText(*editor) == "keep",
+                        "a protected character edge blocks deletion before any row or clipboard changes");
+            }
+        }
+    }
+    for (const auto command : {Cut, Clear, DeleteBack, DeleteBackNotLine}) {
+        for (bool empty : {false, true}) {
+            if (empty && command == Cut) continue;
+            TestEditor::ResetStream(editor, "中X", 0, 0);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, empty ? 0 : 3);
+            editor->Send(SetSelectionNAnchor, 0, empty ? 2 : 1);
+            editor->Send(SetSelectionNCaret, 0, 2);
+            editor->Send(command);
+            Require(TestEditor::Text(editor) == "X" &&
+                        (command != Cut || EditorClipboard::ReadPlainText(*editor) == "中"),
+                    "a single-row column removes the complete character");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "中X" && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle),
+                    "one Undo restores the single-row column");
+            editor->Send(Redo);
+            Require(TestEditor::Text(editor) == "X", "Redo removes the complete character again");
+        }
+    }
+    for (const auto command : {DelLineLeft, DelLineRight}) {
+        TestEditor::ResetStream(editor, "aA\nx中y\nbB", 0, 0);
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 10);
+        editor->Send(SetSelectionNAnchor, 1, 5);
+        editor->Send(SetSelectionNCaret, 1, 6);
+        editor->Send(command);
+        const auto expected = command == DelLineLeft ? "A\ny\nB" : "a\nx\nb";
+        Require(TestEditor::Text(editor) == expected, "line deletion from a partial column keeps complete characters");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "aA\nx中y\nbB" && !editor->Send(CanUndo),
+                "Undo restores the row fragments");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == expected, "Redo deletes each complete fragment");
     }
 }
 
@@ -678,6 +765,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
+                CheckPartialColumnText(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
