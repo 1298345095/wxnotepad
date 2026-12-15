@@ -283,8 +283,11 @@ void EditorControl::SortLines(unsigned options) {
                                                                     : "\n";
     NativeByteRanges outputRanges;
     auto output = FormatSortLines(lines, eol, *raw, outputRanges);
+    // Every retained row still has a separator here. Once the final
+    // separator is removed a lone blank row also occupies zero bytes.
+    const bool hasRows = !output.empty();
     const bool unterminated = Send(Message::GetLineEndPosition, lastLine) == targetEnd;
-    if (!output.empty() && unterminated) output.resize(output.size() - eol.size());
+    if (hasRows && unterminated) output.resize(output.size() - eol.size());
     // An LF after an outside CR, or a CR before an outside LF, would
     // consume an empty line. Widen only that generated separator to CRLF.
     if (output.starts_with('\n') && targetStart > 0 && Send(Message::GetCharAt, targetStart - 1) == '\r') {
@@ -295,11 +298,11 @@ void EditorControl::SortLines(unsigned options) {
         }
     }
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
-    const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
+    const auto replaceEnd = hasRows ? targetEnd : LineDeletionEnd(*this, targetStart, targetEnd);
     Send(Message::SetTargetRange, targetStart, replaceEnd);
     const bool readOnly = Send(Message::GetReadOnly);
     std::optional<std::vector<LineChange>> changes;
-    if (!readOnly && !output.empty()) {
+    if (!readOnly && hasRows) {
         const auto length = targetEnd - targetStart;
         const auto* data = reinterpret_cast<const char*>(Send(Message::GetRangePointer, targetStart, length));
         changes = OrderedRowChanges(lines, targetStart, {data, static_cast<size_t>(length)}, output);
