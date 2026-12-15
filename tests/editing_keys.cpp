@@ -1301,6 +1301,54 @@ void OverlappingInsertions(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, additional);
     editor->Send(SetMultipleSelection, multiple);
 }
+void RectangleRowSeparators(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto convert = editor->Send(GetPasteConvertEndings);
+    const auto eol = editor->Send(GetEOLMode);
+    for (const char* original : {"def\nabc", "Wide\niii", "m\n\ttext"}) {
+        const auto replace = [&](const char* rows, int length) {
+            Reset(editor, original, 1);
+            editor->Send(ReplaceRectangular, length, reinterpret_cast<intptr_t>(rows));
+            const auto result = Text(editor);
+            editor->Send(Undo);
+            Require(Text(editor) == original && !editor->Send(CanUndo), "Undo removes rectangle padding and text");
+            editor->Send(Redo);
+            Require(Text(editor) == result && editor->Send(GetCurrentPos) == 1, "Redo restores the padded rectangle");
+            return result;
+        };
+        editor->Send(SetEOLMode, std::to_underlying(Scintilla::EndOfLine::CrLf));
+        editor->Send(SetPasteConvertEndings, 0);
+        const auto expected = replace("X\nY", 3);
+        Require(replace("X\r\nY", 4) == expected, "CRLF pads a rectangle row exactly once like LF");
+        editor->Send(SetPasteConvertEndings, 1);
+        Require(replace("X\nY", 3) == expected, "paste conversion cannot double the rectangle padding");
+        Reset(editor, "X\r\nY", 0);
+        editor->Send(SetRectangularSelectionAnchor, 0);
+        editor->Send(SetRectangularSelectionCaret, 4);
+        editor->Send(Copy);
+        Reset(editor, original, 1);
+        editor->Send(Paste);
+        Require(Text(editor) == expected, "the clipboard rectangle uses the same single padding step");
+        editor->Send(Undo);
+        Require(Text(editor) == original && !editor->Send(CanUndo), "Undo removes the whole clipboard rectangle");
+    }
+    Reset(editor, "a", 0);
+    editor->Send(ReplaceRectangular, 4, reinterpret_cast<intptr_t>("X\r\nY"));
+    Require(Text(editor) == "Xa\r\nY", "extending a rectangle still uses the document's CRLF");
+    constexpr char counted[] = "X\0Z\r\r\nY";
+    constexpr char expected[] = "X\0Zab\ncd\nYef";
+    for (const bool conversion : {false, true}) {
+        editor->Send(SetPasteConvertEndings, conversion);
+        Reset(editor, "ab\ncd\nef", 0);
+        editor->Send(ReplaceRectangular, sizeof(counted) - 1, reinterpret_cast<intptr_t>(counted));
+        Require(Text(editor) == std::string_view(expected, sizeof(expected) - 1),
+                "counted rectangular input preserves embedded NUL and the empty row between CR and CRLF");
+        editor->Send(Undo);
+        Require(Text(editor) == "ab\ncd\nef" && !editor->Send(CanUndo), "Undo removes all counted rows");
+    }
+    editor->Send(SetPasteConvertEndings, convert);
+    editor->Send(SetEOLMode, eol);
+}
 void UndoMainReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1309,6 +1357,7 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetMultipleSelection, 1);
     editor->Send(SetAdditionalSelectionTyping, 0);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
+    RectangleRowSeparators(editor);
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
     for (const auto command : {Paste, ReplaceSel, Null}) {
         for (const bool reverse : {false, true}) {
