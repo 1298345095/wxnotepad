@@ -1198,7 +1198,7 @@ std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const 
     const auto range = selection.RangeMain().AsSegment();
     auto start = range.start.Position();
     auto end = range.end.Position();
-    if (!start || start == end) return std::nullopt;
+    if (!start || (start == end && selection.Empty())) return std::nullopt;
     if (keepAdditional && selection.Count() > 1) {
         // Adjacent ranges can jointly clear the row or remove one of
         // its separators. Find the whole deletion containing the main range.
@@ -1206,7 +1206,10 @@ std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const 
         removed.reserve(selection.Count());
         for (size_t i = 0; i < selection.Count(); ++i) {
             const auto& other = selection.Range(i);
-            if (other.Length()) removed.emplace_back(other.Start().Position(), other.End().Position());
+            // The main caret can lie inside or at either end of a
+            // secondary deletion even when it has no bytes of its own.
+            if (i == selection.Main() || other.Length())
+                removed.emplace_back(other.Start().Position(), other.End().Position());
         }
         std::ranges::sort(removed);
         std::tie(start, end) = removed.front();
@@ -1218,7 +1221,7 @@ std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const 
             end = std::max(end, last);
         }
     }
-    if (start > 0 && document.CharAt(start - 1) == '\r' && document.CharAt(end) == '\n')
+    if (start > 0 && start < end && document.CharAt(start - 1) == '\r' && document.CharAt(end) == '\n')
         return document.SciLineFromPosition(start);
     return std::nullopt;
 }
@@ -2769,9 +2772,14 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         std::optional<core::Selection> carets;
         if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
         ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
-        // Removing earlier selections may have shifted the widened row.
-        if (!mixedRows.empty() && sel.selType == core::Selection::SelTypes::stream)
+        if (!mixedRows.empty() && sel.selType == core::Selection::SelTypes::stream) {
+            // An empty caret stays before the temporary LF inserted at
+            // its own byte. Move it past the widened separator as well.
+            const auto pos = sel.Start().Position();
+            if (pdoc->IsCrLf(pos - 1)) sel.RangeMain() = core::SelectionRange(pos + 1);
+            // Removing earlier selections may have shifted the widened row.
             mixedRows.front() = pdoc->SciLineFromPosition(sel.Start().Position());
+        }
         if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
             (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
             carets.emplace(sel);
