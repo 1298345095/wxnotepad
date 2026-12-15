@@ -840,6 +840,26 @@ void SelectedLineDeletion(EditorControl* editor) {
                     "the two deletion commands undo separately");
         }
     }
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "a\nB\nC\nnext\nZ", reverse ? 5 : 2, reverse ? 2 : 5);
+        editor->Send(AddSelection, 12, 11);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == (reverse ? "a\nC\nnext\nZ" : "a\nB\nnext\nZ"),
+                "Delete Line keeps the selected text in the other range");
+        editor->DeleteLine();
+        Require(TestEditor::Text(editor) == "a\nnext\nZ" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetSelectionNStart, 1) == 7 && editor->Send(GetSelectionNEnd, 1) == 8,
+                "repeated Delete Line stays on the selected rows even with a nonempty secondary range");
+        editor->Send(Undo);
+        TestEditor::RequireSelection(editor, reverse ? 3 : 2, reverse ? 2 : 3, "Undo restores the surviving row");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\nB\nC\nnext\nZ" && !editor->Send(CanUndo),
+                "the two caret-row deletions undo separately");
+    }
+    editor->Send(SetAdditionalSelectionTyping, 0);
     TestEditor::ResetStream(editor, "a\nB\nnext", 2, 2);
     editor->Send(AddSelection, 0, 0);
     editor->Send(SetMainSelection, 0);
