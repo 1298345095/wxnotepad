@@ -358,7 +358,7 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
 }
 
 intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
-                                                     TargetSelectionMovement mode) {
+                                                     std::span<const TargetEdit> edits) {
     using enum Scintilla::Message;
     // A single body can also lose its final line ending. Plan that
     // deletion separately even when no line breaks remain in the output.
@@ -379,22 +379,13 @@ intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, Nati
             wxON_BLOCK_EXIT0([this] { Send(EndUndoAction, 0, 1); });
             if (!core_->ReplaceLineChanges(start, text, ranges, *changes)) return 0;
             const auto inserted = static_cast<intptr_t>(text.size());
-            if (mode == TargetSelectionMovement::SeparateRows) {
-                // Each match ends in a converted line ending. Move the
-                // selection once for its entire body and terminator.
-                size_t source = 0;
-                size_t output = 0;
-                for (const auto& change : *changes) {
-                    if (change.kind != LineChange::Kind::LineEnding) continue;
-                    const auto offset = start + output;
-                    selection.MovePositions(false, offset, change.end - source);
-                    selection.MovePositions(true, offset, change.outputEnd - output);
-                    source = change.end;
-                    output = change.outputEnd;
-                }
-            } else {
-                selection.MovePositions(false, start, end - start);
-                selection.MovePositions(true, start, inserted);
+            const TargetEdit single{end - start, inserted};
+            if (edits.empty()) edits = {&single, 1};
+            auto offset = start;
+            for (const auto& edit : edits) {
+                selection.MovePositions(false, offset, edit.removed);
+                selection.MovePositions(true, offset, edit.inserted);
+                offset += edit.inserted;
             }
             core_->sel = std::move(selection);
             return inserted;
