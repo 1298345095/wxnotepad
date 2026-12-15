@@ -1227,6 +1227,38 @@ void ProtectedReplacements(EditorControl* editor) {
         }
     }
     Require(retained, "direct rectangular replacement checks the projected column on later rows");
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    struct Projection {
+        int main;
+        int secondary;
+        int protectedStart;
+        std::string_view inserted;
+    };
+    for (const auto& row : {Projection{1, 3, 8, "X\nY"}, Projection{1, 7, 12, "X\nY\nZ"}, Projection{1, 4, 5, "X\nY"},
+                            Projection{2, 0, 4, "X\nY"}}) {
+        constexpr auto before = "aaa\naaa\naaa\naaa";
+        Reset(editor, before, row.main);
+        editor->Send(SetSel, row.main + 1, row.main);
+        editor->Send(AddSelection, row.secondary + 1, row.secondary);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSavePoint);
+        editor->Send(StartStyling, row.protectedStart);
+        editor->Send(SetStyling, 2, protectedStyle);
+        const auto replace = [&] {
+            editor->Send(ReplaceRectangular, row.inserted.size(), reinterpret_cast<intptr_t>(row.inserted.data()));
+        };
+        replace();
+        Require(Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0,
+                "rectangular replacement checks the destination after removing secondary text and separators");
+        editor->Send(StartStyling, row.protectedStart);
+        editor->Send(SetStyling, 1, 0);
+        replace();
+        Require(Text(editor).contains('Y'), "the same insertion may touch the edge of protected text");
+        editor->Send(Undo);
+        Require(Text(editor) == before && !editor->Send(CanUndo), "Undo restores removed bytes and pasted rows");
+    }
+    editor->Send(SetAdditionalSelectionTyping, additional);
     Reset(editor, uniform, 2);
     editor->Send(SetSel, 3, 2);
     editor->Send(StartStyling, 6);

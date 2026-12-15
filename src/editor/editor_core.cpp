@@ -2144,40 +2144,56 @@ bool EditorControl::Core::RectangularPasteProtected(std::string_view rows, bool 
         sel.IsRectangular() ? std::min(sel.Range(0).Start(), sel.Range(count - 1).Start()) : main.Start();
     if (IsProtectedEdit(window_, start.Position(), start.Position())) return true;
     auto line = pdoc->SciLineFromPosition(sel.IsRectangular() ? start.Position() : main.End().Position());
-    const auto x = XFromPosition(start);
+    auto x = XFromPosition(start);
     const auto last = rows.find_last_not_of("\r\n");
     if (last == rows.npos) return false;
     rows = rows.substr(0, last + 1);
-    // A secondary selection can remove entire rows ahead of the next
-    // insertion. Selection order need not match document order.
-    std::vector<std::pair<Sci::Line, Sci::Line>> removed;
+    // ClearSelection removes secondary ranges in selection order. Trace
+    // the surviving line fragments in document order without editing them.
+    using RemovedRange = std::pair<Sci::Position, Sci::Position>;
+    std::vector<RemovedRange> removed;
     if (!dropAdditional && !sel.IsRectangular() && count > 1) {
         for (size_t i = 0; i < count; ++i) {
             const auto& range = rangeAt(i);
-            if (i == mainIndex || range.Empty()) continue;
-            const auto first = pdoc->SciLineFromPosition(range.Start().Position());
-            const auto end = pdoc->SciLineFromPosition(range.End().Position());
-            if (first > line && first < end && range.Start().Position() == pdoc->LineStart(first))
-                removed.emplace_back(first, end);
+            if (i != mainIndex && range.Length())
+                removed.emplace_back(range.Start().Position(), range.End().Position());
         }
         std::ranges::sort(removed);
     }
-    auto next = removed.begin();
+    const auto pixel = [&](Sci::Position pos) { return XFromPosition(core::SelectionPosition(pos)); };
+    auto next = std::ranges::lower_bound(removed, start.Position(), {}, &RemovedRange::first);
+    // Deletions to the left shift the first insertion's pixel column.
+    auto prefix = pdoc->LineStartPosition(start.Position());
+    for (auto it = next; it != removed.begin();) {
+        const auto [first, end] = *--it;
+        if (end < prefix) break;
+        x = pixel(first) + std::max(0, x - pixel(end));
+        prefix = pdoc->LineStartPosition(first);
+    }
     while (line + 1 < pdoc->LinesTotal()) {
         const auto eol = rows.find_first_of("\r\n");
         if (eol == rows.npos) break;
         rows.remove_prefix(eol + (rows.substr(eol).starts_with("\r\n") ? 2 : 1));
-        ++line;
-        while (next != removed.end() && next->first <= line) {
-            line = std::max(line, next->second);
+        // A selected separator joins the following row onto this one.
+        while (next != removed.end() && pdoc->SciLineFromPosition(next->first) <= line) {
+            line = pdoc->SciLineFromPosition(next->second);
             ++next;
         }
-        const auto pos = PositionFromLineX(line, x);
+        if (++line >= pdoc->LinesTotal()) break;
+        // Map the projected column back through any deleted prefix.
+        auto targetX = x;
+        auto pos = PositionFromLineX(line, targetX);
+        while (next != removed.end() && next->first <= pos) {
+            const auto [first, end] = *next++;
+            targetX = pixel(end) + std::max(0, targetX - pixel(first));
+            line = pdoc->SciLineFromPosition(end);
+            pos = PositionFromLineX(line, targetX);
+        }
         if (!IsProtectedEdit(window_, pos, pos)) continue;
         // A blank interior row only writes when PasteRectangular pads
         // the projected caret up to the requested pixel column.
         if (rows.front() != '\r' && rows.front() != '\n') return true;
-        if (XFromPosition(core::SelectionPosition(pos)) < x) return true;
+        if (pixel(pos) < targetX) return true;
     }
     return false;
 }
