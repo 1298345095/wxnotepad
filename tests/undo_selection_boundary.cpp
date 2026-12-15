@@ -503,6 +503,34 @@ void CheckOverlappingClipboard(EditorControl* editor) {
             Require(TestEditor::Text(editor) == "a\nd" && row && !row->rectangular && row->lineCopy == tagged &&
                         row->text == "BC\n" && editor->Send(GetSelections) == (keep ? 2 : 1),
                     "an empty stream caret contributes no separator to the cut row");
+            TestEditor::ResetStream(editor, "aa\nbc\nde", 4, 4, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 1, 0);
+            editor->Send(SetMainSelection, 0);
+            constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
+            editor->Send(SetSelectionMode, lines);
+            editor->Send(LineCut, tagged);
+            const auto cut = EditorClipboard::Read(*editor, [] { return true; });
+            Require(TestEditor::Text(editor) == (keep ? "a\nde" : "aa\nde") && cut &&
+                        cut->text == (keep ? "a\nbc\n" : "bc\n") && cut->lineCopy == (tagged && !keep) &&
+                        editor->Send(GetSelections) == (keep ? 2 : 1),
+                    "Cut Line in line mode expands only the main range and respects additional typing");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "aa\nbc\nde" && editor->Send(GetSelectionMode) == lines &&
+                        editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetSelectionNCaret, 1) == 1 && !editor->Send(CanUndo),
+                    "Undo restores the original line mode and secondary selection");
+            editor->Send(Redo);
+            Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                        !editor->Send(GetMoveExtendsSelection) && editor->Send(GetSelections) == (keep ? 2 : 1),
+                    "Redo keeps the surviving carets without extending the line selection");
+            editor->Send(Undo);
+            TestEditor::ProtectedStyle locked(editor);
+            locked.Protect(0);
+            editor->Send(CopyText, 4, reinterpret_cast<intptr_t>("keep"));
+            editor->Send(LineCut, tagged);
+            Require(TestEditor::Text(editor) == (keep ? "aa\nbc\nde" : "aa\nde") &&
+                        EditorClipboard::ReadPlainText(*editor) == (keep ? "keep" : "bc\n"),
+                    "a protected secondary range blocks Cut Line only when it would be removed");
         }
     }
     editor->Send(SetAdditionalSelectionTyping, 0);
