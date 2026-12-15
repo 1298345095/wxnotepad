@@ -142,6 +142,11 @@ existing import, Save Settings Now, Save Settings On Exit and restart lifecycle.
 English, Simplified Chinese and Traditional Chinese use the existing gettext
 catalogs and the original command captions.
 
+If Tab both accepts a candidate and converts the resulting LaTeX command,
+one Undo restores the prefix that was present before Tab. In virtual space,
+Tab keeps its normal indentation behavior and leaves the preceding command
+unchanged.
+
 `original_latex_input_method` covers native command typing, enabled LaTeX Tab
 conversion and disabled literal Tab, caret/selection, single Undo, ordinary word
 completion in both states, and opening the actual native Settings menu without
