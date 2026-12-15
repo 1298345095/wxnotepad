@@ -2180,12 +2180,13 @@ bool EditorControl::Core::PasteWithEncoding(std::optional<unsigned> nativeCodePa
         if (!CollectStreamRanges(linePaste ? StreamEdit::Selection : edit, adjusted)) return false;
         if (!target.readOnly && PasteShapeProtected(*text, adjusted)) return false;
     }
-    const bool selectInserted = selectFrom && text && !target.readOnly && !text->rectangular &&
-                                (text->lineCopy || sel.selType == core::Selection::SelTypes::stream);
+    const bool selectInserted = selectFrom && text && !target.readOnly;
     // Clipboard reads may dispatch events. Group Swap only after reading,
     // through its final selection repair, so Redo selects the pasted span.
     std::optional<CommandUndoGroup> aligned;
-    if (!adjusted.ranges.empty()) aligned.emplace(*this);
+    // ClearSelection can thin the column or collapse it to the top
+    // insertion before the first write records the undo selection.
+    if (!adjusted.ranges.empty() || (selectInserted && sel.IsRectangular())) aligned.emplace(*this);
     const core::UndoGroup group(pdoc, selectFrom && text && !aligned);
     if (text) {
         const auto paste = [&] {
@@ -2300,7 +2301,8 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     };
     if (!append) {
         const auto before = pdoc->LengthNoExcept();
-        const auto virtualSpace = sel.RangeMain().caret.VirtualSpace();
+        const auto virtualSpace = multiPasteMode == Scintilla::MultiPaste::Once ? sel.Start().VirtualSpace()
+                                                                                : sel.RangeMain().caret.VirtualSpace();
         const auto lineStart = shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
         // Line paste inserts above the caret line. Keep the first and
         // last pasted separators distinct from the document's own EOLs,
@@ -2342,7 +2344,11 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             // Line paste adds a separator if needed. With Paste Each,
             // earlier insertions shift the main caret. Measure its own
             // span before selection repair moves it outside a joined CRLF.
-            if (shape == PasteShape::line) {
+            if (shape == PasteShape::rectangular) {
+                // A rectangle returns to the first insertion. A stream span
+                // back to the old bottom corner would select unrelated rows.
+                SetSelectionAfterEdit(window_, sel.MainCaret(), sel.MainCaret());
+            } else if (shape == PasteShape::line) {
                 SetSelectionAfterEdit(window_, lineStart, lineStart + (pdoc->LengthNoExcept() - before));
             } else {
                 auto start = sel.MainCaret() - static_cast<Sci::Position>(text.text.size());
