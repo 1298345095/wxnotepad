@@ -2,6 +2,7 @@
 #include <wx/filename.h>
 #include <wx/window.h>
 #include <wx/evtloop.h>
+#include <wx/modalhook.h>
 #include <wx/scopeguard.h>
 #include <algorithm>
 
@@ -122,9 +123,9 @@ void FileChangeMonitor::Check() {
 
 void FileChangeMonitor::Decide() {
     if (path_.empty() || deciding_ || owner_.IsBeingDeleted()) return;
-    // A file dialog/save confirmation already owns this window. Retain the
-    // pending change until it returns, rather than nesting another decision.
-    if (!owner_.IsEnabled()) {
+    // GTK uses a native grab for modal dialogs and can leave the owner enabled.
+    // Keep the change pending until the dialog returns, even for auto-reload.
+    if (!owner_.IsEnabled() || wxModalDialogHook::GetOpenCount() != 0) {
         reloadTimer_.StartOnce(std::max(options_.checkInterval, 1));
         return;
     }

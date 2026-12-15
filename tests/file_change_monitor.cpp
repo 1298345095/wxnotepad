@@ -118,6 +118,34 @@ void CheckTransientChanges(wxFrame& owner) {
     Wait([&] { return decisions == 1; });
 }
 
+void CheckModalDecision(wxFrame& owner) {
+    owner.Show();
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "modal.txt";
+    for (const auto mode : {FileWatchingMode::ShowMessage, FileWatchingMode::AutoReload}) {
+        TestFiles::WriteBytes(path, "original");
+        int decisions = 0;
+        FileChangeMonitor monitor(owner, [&] {
+            ++decisions;
+            return FileChangeMonitor::Decision::Continue;
+        });
+        monitor.Refresh(TestFiles::Filename(path),
+                        {mode, TimerIntervalMs, TimerIntervalMs, FileWatchingOption_LogFile});
+        wxDialog dialog(&owner, wxID_ANY, "Editing");
+        wxTimer closeDialog;
+        closeDialog.Bind(wxEVT_TIMER, [&](wxTimerEvent&) { dialog.EndModal(wxID_CANCEL); });
+        dialog.CallAfter([&] {
+            TestFiles::WriteBytes(path, "changed during modal editing");
+            closeDialog.StartOnce(QuietObservationMs);
+        });
+        dialog.ShowModal();
+        Require(decisions == 0, "file changes must not interrupt a modal dialog");
+        Wait([&] { return decisions == 1; });
+        ObserveTimers();
+        Require(decisions == 1, "the deferred file change is handled once after the dialog closes");
+    }
+}
+
 void CheckSaveBaseline(wxFrame& owner) {
     TestFiles::TemporaryRoot root;
     const auto path = root.Path() / "after-save.txt";
@@ -172,6 +200,7 @@ public:
                 CheckDecisionBaseline(*owner);
                 CheckSaveBaseline(*owner);
                 CheckTransientChanges(*owner);
+                CheckModalDecision(*owner);
                 result_ = 0;
             } catch (const std::exception& error) {
                 DiagnosticPrint::Print(stderr, "FAIL: {}\n", error.what());
