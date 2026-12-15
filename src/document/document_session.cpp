@@ -291,6 +291,7 @@ struct ReloadView {
     intptr_t subLine;
     intptr_t xOffset;
     intptr_t scrollWidth;
+    bool wrapped;
 };
 
 ReloadView CaptureReloadView(EditorControl& editor) {
@@ -302,10 +303,12 @@ ReloadView CaptureReloadView(EditorControl& editor) {
     const auto visibleTop = editor.Send(GetFirstVisibleLine);
     // Immediately after wrapping is disabled the core can still report old
     // row heights until paint. Unfolded plain rows already use document lines.
-    const bool mapped = editor.Send(GetWrapMode) || !editor.Send(GetAllLinesVisible);
+    const bool wrapped = editor.Send(GetWrapMode) != 0;
+    const bool mapped = wrapped || !editor.Send(GetAllLinesVisible);
     const auto documentTop = mapped ? editor.Send(DocLineFromVisible, visibleTop) : visibleTop;
     const auto subLine = mapped ? visibleTop - editor.Send(VisibleFromDocLine, documentTop) : 0;
-    return {caret, anchor, line, column, documentTop, subLine, editor.Send(GetXOffset), editor.Send(GetScrollWidth)};
+    const auto width = editor.Send(GetScrollWidth);
+    return {caret, anchor, line, column, documentTop, subLine, editor.Send(GetXOffset), width, wrapped};
 }
 
 void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool largeModeReload) {
@@ -331,7 +334,9 @@ void RestoreReloadView(EditorControl& editor, const ReloadView& view, bool large
         const auto top = std::min(view.documentTop, editor.Send(GetLineCount) - 1);
         editor.Send(EnsureVisible, top);
         editor.Send(ScrollVertical, top, view.subLine);
-        editor.Send(SetXOffset, view.xOffset);
+        // A changed truncate-lines directive resets the horizontal origin just like toggling Word Wrap.
+        const bool wrapped = editor.Send(GetWrapMode) != 0;
+        editor.Send(SetXOffset, wrapped == view.wrapped ? view.xOffset : 0);
     }
 }
 } // namespace
