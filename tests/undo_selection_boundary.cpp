@@ -3,8 +3,10 @@
 #include "native_search_helpers.h"
 #include "settings/settings_store.h"
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <memory>
+#include <print>
 
 namespace {
 void Require(bool condition, const char* message) {
@@ -163,6 +165,44 @@ void CheckCollapsedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckOrderedCarets(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using Clock = std::chrono::steady_clock;
+    constexpr intptr_t count = 12000;
+    const std::string text(count, 'a');
+    TestEditor::ResetStream(editor, text.c_str(), 0, 0);
+    editor->Occurrences().FindAll("a", Scintilla::FindOption::MatchCase, false, false, true);
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    while (editor->Occurrences().Pending() && Clock::now() < deadline) {
+        wxYield();
+        wxMilliSleep(1);
+    }
+    Require(editor->Send(GetSelections) == count, "prepare ordered selections for the line edit");
+    for (intptr_t i = 0; i < count; ++i)
+        editor->Send(SetSelectionNCaret, i, i);
+    editor->Send(SetMainSelection, 1);
+    const auto begin = Clock::now();
+    editor->StripFirstCharacter();
+    std::println(stderr, "stripping with {} carets took {} ms", count,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - begin).count());
+    const auto check = [&] {
+        Require(editor->Send(GetLength) == count - 1 && editor->Send(GetSelections) == count - 1 &&
+                    editor->Send(GetMainSelection) == 0,
+                "the main caret merges into the first caret");
+        for (intptr_t i = 0; i < count - 1; ++i)
+            Require(editor->Send(GetSelectionNAnchor, i) == i && editor->Send(GetSelectionNCaret, i) == i,
+                    "later carets retain their document order");
+    };
+    check();
+    editor->Send(Undo);
+    Require(editor->Send(GetSelections) == count && editor->Send(GetMainSelection) == 1 &&
+                TestEditor::Text(editor) == text && !editor->Send(CanUndo),
+            "undo restores the two neighboring carets and the original main index");
+    editor->Send(Redo);
+    check();
+    editor->Send(ClearSelections);
+}
+
 void CheckGroupedEdits(EditorControl* editor) {
     using enum Scintilla::Message;
     for (bool first : {true, false}) {
@@ -192,6 +232,7 @@ public:
                 CheckLineCarets(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
+                CheckOrderedCarets(frame->Editor());
                 for (const auto& sample : samples)
                     for (const bool grouped : {false, true})
                         CheckCommand(frame, sample, grouped);
