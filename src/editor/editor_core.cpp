@@ -2032,13 +2032,16 @@ void EditorControl::Core::ReserveSelectionReplacement(bool dropAdditional) {
 void EditorControl::Core::SwapSelection(const std::string& text, intptr_t replacementLength) {
     // PrepareCut publishes the selection. Reject a blocked insertion
     // before that can overwrite the clipboard, then recheck after callbacks.
+    const auto blockedColumn = [&] {
+        return vs.ProtectionActive() && ColumnInsertionProtected(window_, sel, ColumnInsertion::Main);
+    };
     if (vs.ProtectionActive() && !pdoc->IsReadOnly()) {
         AdjustedRanges checked;
-        if (!CollectStreamRanges(StreamEdit::InsertMain, checked)) return;
+        if (blockedColumn() || !CollectStreamRanges(StreamEdit::InsertMain, checked)) return;
     }
     // Publish before starting the undo group so a nested edit cannot become
     // part of the swap. A protected Swap still repairs the original selection.
-    if (!pdoc->IsReadOnly() && PrepareCut(false) != CutStatus::Ready) return;
+    if (!pdoc->IsReadOnly() && (PrepareCut(false) != CutStatus::Ready || blockedColumn())) return;
     // A secondary selection can trigger Cut while the main range is
     // an empty insertion point inside a character.
     RunStreamEdit(StreamEdit::InsertMain, [&] { ApplySwap(text, replacementLength); });

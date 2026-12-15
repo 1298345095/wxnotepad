@@ -1050,6 +1050,29 @@ void ProtectedReplacements(EditorControl* editor) {
     checkVirtual([&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Y")); });
     for (const auto command : {Paste, NewLine, FormFeed, Tab})
         checkVirtual([&] { editor->Send(command); });
+    checkVirtual([&] {
+        editor->SwapClipboard();
+        Require(EditorClipboard::ReadPlainText(*editor) == "Y",
+                "a blocked virtual Swap retains the original clipboard offer");
+    });
+    for (const bool reverse : {false, true}) {
+        const auto input = reverse ? "a\nabc\n" : "abc\na\n";
+        Reset(editor, input, 0);
+        editor->Send(SetRectangularSelectionAnchor, reverse ? 4 : 2);
+        editor->Send(SetRectangularSelectionCaret, reverse ? 1 : 5);
+        constexpr int beyondShortRow = 8;
+        editor->Send(SetRectangularSelectionCaretVirtualSpace, beyondShortRow);
+        Require(editor->Send(GetSelectionNStart, 0) != editor->Send(GetSelectionNEnd, 0) &&
+                    editor->Send(GetSelectionNStart, 1) == editor->Send(GetSelectionNEnd, 1),
+                "only the non-main row contains physical bytes");
+        editor->Send(StartStyling, reverse ? 0 : 4);
+        editor->Send(SetStyling, 2, protectedStyle);
+        editor->SwapClipboard();
+        Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(SelectionIsRectangle) &&
+                    editor->Send(GetRectangularSelectionCaretVirtualSpace) == beyondShortRow &&
+                    EditorClipboard::ReadPlainText(*editor) == "Y",
+                "a protected main column blocks Swap before cutting the other row or overwriting the clipboard");
+    }
     editor->Send(SetVirtualSpaceOptions, virtualOptions);
     Reset(editor, "aXXb 12", 0);
     editor->Send(SetSel, 5, 7);
