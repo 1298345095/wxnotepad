@@ -144,6 +144,35 @@ void CheckStalePrefixInput(EditorFrame* frame) {
     }
     Require(intact, "typing and Backspace cannot revive an invalid completion prefix");
 }
+void CheckExactPopupSelection(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool column : {false, true}) {
+        TestEditor::ResetStream(editor, "al!\nal!", 2, 2);
+        if (column) {
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Rectangle));
+            editor->Send(SetRectangularSelectionAnchor, 2);
+            editor->Send(SetRectangularSelectionCaret, 6);
+        } else {
+            editor->Send(SetSel, 3, 1);
+            editor->Send(AddSelection, 6, 6);
+        }
+        const auto mode = editor->Send(GetSelectionMode);
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetCurrentPos) == 6, "two completion ranges");
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("al alpha"));
+        Require(editor->Send(AutoCActive) && editor->Send(AutoCGetCurrent) == 0, "an exact popup match");
+        editor->Send(AutoCComplete);
+        Require(!editor->Send(AutoCActive) && !editor->Send(GetModify) && !editor->Send(CanUndo) &&
+                    TestEditor::Text(editor) == "al!\nal!",
+                "an exact popup match leaves text unchanged");
+        Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionMode) == mode &&
+                    editor->Send(GetSelectionNAnchor, 0) == (column ? 2 : 3) &&
+                    editor->Send(GetSelectionNCaret, 0) == (column ? 2 : 1) && editor->Send(GetCurrentPos) == 6,
+                "accepting an exact popup match preserves secondary selections and columns");
+    }
+    editor->Send(SetMultipleSelection, multiple);
+}
 void CheckLiteralCandidates(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto separator = editor->Send(AutoCGetSeparator);
@@ -320,6 +349,7 @@ void CheckPopup(EditorFrame* frame) {
     CheckInitialPopup(editor);
     CheckCompletionRange(editor);
     CheckStalePrefixInput(frame);
+    CheckExactPopupSelection(editor);
     CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);
