@@ -619,6 +619,23 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             RunStreamEdit(StreamEdit::InsertMain, [&] { ReplaceSelection(message, wParam, lParam); });
             return 0;
         }
+        if ((message == Message::AddText || message == Message::AddStyledText) && lParam && !pdoc->IsReadOnly()) {
+            // These commands use the current position again after insertion
+            // for styling and caret placement. An empty physical caret stays
+            // at the insertion point when the document moves its selections.
+            if (sel.RangeMain().caret.VirtualSpace() || sel.MainCaret() < sel.MainAnchor()) {
+                RunSelectionEdit([&] {
+                    const CommandUndoGroup group(*this, false);
+                    SetEmptySelection(sel.MainCaret());
+                    ScintillaBase::WndProc(message, wParam, lParam);
+                });
+            } else {
+                ScintillaBase::WndProc(message, wParam, lParam);
+            }
+            // Both messages return before the core's final Redo snapshot.
+            RememberCurrentSelectionForRedoOntoStack();
+            return 0;
+        }
         switch (message) {
         case Message::EnsureVisible:
         case Message::EnsureVisibleEnforcePolicy: {

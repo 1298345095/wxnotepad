@@ -857,6 +857,46 @@ void VirtualRangeReplacement(EditorControl* editor) {
         }
     }
 }
+void DirectTextInsertion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto lexer = editor->Send(GetLexer);
+    editor->Send(SetLexer, SCLEX_CONTAINER);
+    for (const bool styled : {false, true}) {
+        for (const int anchor : {0, 1, 4}) {
+            const bool virtualCaret = anchor == 1;
+            Reset(editor, "a\nend", 1);
+            if (virtualCaret) {
+                editor->Send(SetSelectionNAnchorVirtualSpace, 0, 1);
+                editor->Send(SetSelectionNCaretVirtualSpace, 0, 1);
+            } else {
+                editor->Send(SetSel, anchor, 1);
+            }
+            if (styled) {
+                // Notepad4 stores parallel style and text buffers, separated by NUL.
+                constexpr char data[] = {5, 6, 0, 'X', 'Y', 0};
+                editor->Send(AddStyledText, 4, reinterpret_cast<intptr_t>(data));
+                Require(editor->Send(GetStyleIndexAt, 1) == 5 && editor->Send(GetStyleIndexAt, 2) == 6 &&
+                            editor->Send(GetStyleIndexAt, 3) == 0,
+                        "AddStyledText styles the inserted bytes without reaching into the next line");
+            } else {
+                editor->Send(AddText, 2, reinterpret_cast<intptr_t>("XY"));
+            }
+            const auto check = [&] {
+                Require(Text(editor) == "aXY\nend" && editor->Send(GetCurrentPos) == 3 && editor->Send(GetAnchor) == 3,
+                        "adding text advances the original caret just once");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "a\nend" && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 1 &&
+                        editor->Send(GetAnchor) == anchor &&
+                        editor->Send(GetSelectionNCaretVirtualSpace, 0) == virtualCaret,
+                    "Undo restores the original directed range or virtual caret");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetLexer, lexer);
+}
 void VirtualTyping(EditorControl* editor) {
     using enum Scintilla::Message;
     constexpr int protectedStyle = 60;
@@ -867,6 +907,7 @@ void VirtualTyping(EditorControl* editor) {
     const auto options = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
     VirtualRangeReplacement(editor);
+    DirectTextInsertion(editor);
     for (const auto command : {NewLine, DelWordLeft, DelLineLeft}) {
         Reset(editor, "ab cd\nend", 5);
         editor->Send(SetSelectionNAnchorVirtualSpace, 0, 3);
