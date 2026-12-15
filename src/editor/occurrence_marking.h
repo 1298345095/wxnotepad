@@ -9,6 +9,11 @@
 
 class EditorControl;
 
+struct OccurrenceRange {
+    intptr_t start;
+    intptr_t length;
+};
+
 // Original EditMarkAll: automatic marking, Find All and Select All share scan state.
 class OccurrenceMarking final : public wxEvtHandler {
 public:
