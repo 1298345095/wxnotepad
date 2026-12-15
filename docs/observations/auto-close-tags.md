@@ -13,6 +13,13 @@ before the typed `>` to keep it literal inside a quoted attribute. This also
 covers an unfinished attribute at EOF. Typing `>` after the closing quote
 still runs the original tag scan, including its 511-byte limit.
 
+The automatic scanner and the Insert HTML/XML Tag dialog both recognize
+ASCII names. In markup schemes they leave the closing tag empty if the
+name continues with a non-ASCII character, so `<ns:元素>` cannot generate
+`</ns:>`. Non-ASCII attribute values still allow completion. The dialog
+also skips quoted attribute values when looking for the end of the opening
+tag, including when a value contains `/>`.
+
 `tests/reference_capture/capture_auto_close_tags.py` drives the original executable
 on an inherited private Windows desktop. Pass the executable and an external
 output directory. It writes `original.json` there and regenerates

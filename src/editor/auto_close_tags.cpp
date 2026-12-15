@@ -70,6 +70,8 @@ bool TypingAssistance::CloseTag() {
     for (++opening; HtmlTag::IsNameCharacter(static_cast<unsigned char>(text[opening])); ++opening)
         tag += text[opening];
     if (tag.empty()) return false;
+    // Never insert just the ASCII prefix of a name such as ns:元素.
+    if (markup && static_cast<unsigned char>(text[opening]) >= 0x80) return false;
     if (!styles.xml && HtmlTag::IsVoid(tag)) return true;
     const auto insertion = "</" + tag + ">";
     editor_.Send(Message::ReplaceSel, 0, reinterpret_cast<intptr_t>(insertion.c_str()));
