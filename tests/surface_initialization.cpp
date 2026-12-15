@@ -607,6 +607,32 @@ void CheckNativeRecovery(EditorControl* editor) {
 
 void CheckPartialReplacements(EditorFrame* frame) {
     using enum Scintilla::Message;
+    for (const int prefix : {0, 1}) {
+        EditorControl editor(frame);
+        TestEditor::ResetStream(&editor, "ab\ncd", 0, 0, Scintilla::EndOfLine::Lf);
+        editor.Send(SetRectangularSelectionAnchor, 1);
+        editor.Send(SetRectangularSelectionCaret, 4);
+        editor.Send(AutoCSetChooseSingle, 0);
+        editor.Send(AutoCShow, prefix, reinterpret_cast<intptr_t>("code"));
+        Require(editor.Send(AutoCActive), "open a completion at a zero-width column");
+        {
+            CommittedModificationFailure failure(editor, DocumentFailurePoint::BeforeInsertion);
+            editor.Send(AutoCComplete);
+        }
+        Require(editor.Send(GetStatus) == BadAlloc && !editor.Send(AutoCActive) && !editor.Send(GetUndoSequence),
+                "a failed completion closes the popup and undo group");
+        if (prefix) {
+            Require(TestEditor::Text(&editor) == "ab\nd" && editor.Send(GetCurrentPos) == 3 &&
+                        editor.Send(GetAnchor) == 3 && editor.Send(GetSelections) == 1,
+                    "failed insertion after prefix deletion does not restore stale offsets");
+            editor.Send(Undo);
+        }
+        Require(!editor.Send(CanUndo) && !editor.Send(GetModify) && TestEditor::Text(&editor) == "ab\ncd",
+                "rejected or undone completion preserves the document");
+        Require(editor.Send(SelectionIsRectangle) && editor.Send(GetRectangularSelectionAnchor) == 1 &&
+                    editor.Send(GetRectangularSelectionCaret) == 4 && editor.Send(GetSelections) == 2,
+                "rejected or undone completion restores the original column");
+    }
     bool stopped = true;
     for (const bool sort : {false, true}) {
         EditorControl editor(frame);

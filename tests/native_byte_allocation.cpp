@@ -527,6 +527,14 @@ void CheckRejectedMultiCaretKeys(EditorControl& editor) {
     checkSelection("clear", [&] { editor.Send(Clear); });
     checkSelection("replace", [&] { editor.Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("x")); });
     checkSelection("typing", [&] { TypeCharacter(editor, 'X'); });
+    const auto chooseSingle = editor.Send(AutoCGetChooseSingle);
+    editor.Send(AutoCSetChooseSingle, 0);
+    checkSelection("completion", [&] {
+        editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("secondly"));
+        editor.Send(AutoCComplete);
+    });
+    Require(!editor.Send(AutoCActive), "rejected completion closes the popup");
+    editor.Send(AutoCSetChooseSingle, chooseSingle);
     editor.Send(SetAdditionalSelectionTyping, additional);
     Require(retained, "rejected commands restore secondary carets when additional typing is disabled");
 }

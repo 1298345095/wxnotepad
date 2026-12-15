@@ -2836,10 +2836,17 @@ void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification
                 window_.Send(Message::AutoCCancel);
                 return;
             }
-            // Completion selects the main prefix before the first edit.
-            // Retain column corners and secondary carets for Undo.
-            const CommandUndoGroup selection(*window_.core_);
-            window_.typing_.HandleNotification(notification);
+            // Completion selects the main prefix before the first edit. Preserve
+            // all ranges on failure as well as for Undo after a successful edit.
+            auto& editor = *window_.core_;
+            const auto previousStatus = errorStatus;
+            const auto revision = window_.DocumentRevision();
+            const bool completed = editor.RunSelectionEdit([&] {
+                const CommandUndoGroup selection(editor);
+                window_.typing_.HandleNotification(notification);
+            });
+            // A cancelled completion should not clear an earlier error.
+            if (completed && window_.DocumentRevision() == revision) editor.errorStatus = previousStatus;
             return;
         }
         if (window_.typing_.HandleNotification(notification)) return;
