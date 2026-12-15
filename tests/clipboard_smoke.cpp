@@ -813,16 +813,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         Gesture(editor);
         editor->CutLine();
         Require(Text(editor) == "a12\nc34\ne56", "rectangle Cut Line retains the original rectangle deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "rectangle"),
-                "rectangle Cut Line's mode argument retains original line-versus-rectangle publication");
+        Require(peer.Request("shape-read") == "rectangle", "Cut Line publishes the shape of the deleted column");
         const auto rectangleBytes =
 #ifdef __WXGTK__
             "b\nd\nf\n";
 #else
             "b\nd\nf";
 #endif
-        Require(peer.SavedText() == (line ? "f" : rectangleBytes),
-                "rectangle Cut Line publishes the original main-range or complete rectangle text");
+        Require(peer.SavedText() == rectangleBytes, "Cut Line publishes every deleted row of the rectangle");
         editor->Send(Message::Undo);
         Require(Text(editor) == "ab12\ncd34\nef56" && !editor->Send(Message::GetModify),
                 "one Undo restores rectangle Cut Line");
@@ -853,9 +851,8 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
         editor->CutLine();
         Require(Text(editor) == "bb\ncc\nd" && editor->Send(Message::GetSelections) == 2,
                 "Cut Line retains original additional-selection typing deletion");
-        Require(peer.Request("shape-read") == (line ? "line" : "stream") &&
-                    peer.SavedText() == (line ? "aa\n" : "aa\n\nd"),
-                "multiple-selection Cut Line's mode argument controls main-line versus combined-stream publication");
+        Require(peer.Request("shape-read") == "stream" && peer.SavedText() == "aa\n\nd",
+                "Cut Line publishes the main row and the text removed from the secondary range");
         editor->Send(Message::Undo);
         Require(Text(editor) == "aa\nbb\ncc\ndd" && !editor->Send(Message::GetModify),
                 "one Undo restores multiple-selection Cut Line");
@@ -866,6 +863,14 @@ void LineCommandShapes(EditorControl* editor, Peer& peer) {
     editor->CutLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 1,
             "Cut Line drops additional selections when original additional typing is disabled");
+    Require(peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "filtering the secondary selection keeps the line tag and omits undeleted text");
+    multiple(true);
+    editor->Send(Message::SetSelectionNCaret, 1, 9);
+    Gesture(editor);
+    editor->CutLine();
+    Require(Text(editor) == "bb\ncc\ndd" && peer.Request("shape-read") == "line" && peer.SavedText() == "aa\n",
+            "an empty secondary caret does not turn a line cut into a stream");
     multiple(true);
     editor->DeleteLine();
     Require(Text(editor) == "bb\ncc\ndd" && editor->Send(Message::GetSelections) == 2,

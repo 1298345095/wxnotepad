@@ -1917,6 +1917,10 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
             if (range != sel.Range(i) && RangeContainsProtected(range)) return CutStatus::Blocked;
         }
     }
+    // A line offer carries only the main range. If ClearSelection also
+    // removes secondary text, publish the entire rectangle or stream.
+    if (lineCopy && (sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
+        lineCopy = false;
     const auto target = CaptureEditTarget();
     // Releasing the previous offer can synchronously change the editor.
     const bool written = WriteClipboardSelection(lineCopy);
