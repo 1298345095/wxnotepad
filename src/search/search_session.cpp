@@ -547,10 +547,11 @@ std::expected<TargetReplacement, ReplaceAllStatus> ReplaceTargetIfChanged(Editor
     if (additionalLFs) {
         const std::string run(1 + additionalLFs, '\r');
         if (undo) undo->Begin();
-        inserted = editor.ReplaceSearchTarget(run, {}, EditorControl::SearchTargetMode::SeparateLineEndings);
+        inserted =
+            editor.ReplaceTargetPreservingLines(run, {}, EditorControl::TargetSelectionMovement::SeparateLineEndings);
     } else {
         if (undo) undo->Begin();
-        inserted = editor.ReplaceSearchTarget(bytes, expanded ? std::move(expanded->raw) : replacement.raw);
+        inserted = editor.ReplaceTargetPreservingLines(bytes, expanded ? std::move(expanded->raw) : replacement.raw);
     }
     // Zero is also a successful deletion. Read the status before the next
     // search clears it and advances using a length that was never applied.

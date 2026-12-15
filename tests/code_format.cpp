@@ -605,6 +605,41 @@ void LongPartialComments(EditorFrame* frame) {
         Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo), "undo restores long partial comments");
     }
 }
+void FormatBookmarks(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    const std::string compact = "const s=`a\nb`+1";
+    const std::string pretty = "const s = `a\nb` + 1";
+    for (const bool expand : {false, true}) {
+        const auto& input = expand ? compact : pretty;
+        const auto& expected = expand ? pretty : compact;
+        for (const bool whole : {false, true}) {
+            const auto anchor = whole ? 3 : static_cast<intptr_t>(input.size());
+            const auto caret = whole ? 3 : 0;
+            TestEditor::ResetStream(editor, input.c_str(), anchor, caret, Scintilla::EndOfLine::Lf);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            editor->Send(SetStatus, std::to_underlying(Scintilla::Status::RegEx));
+            NativeSearch::Command(frame, Command(frame, expand));
+            const auto check = [&](const std::string& text) {
+                if (TestEditor::Text(editor) != text)
+                    std::println(stderr, "Pretty {}, whole {}, expected {:?}, actual {:?}", expand, whole, text,
+                                 TestEditor::Text(editor));
+                Require(TestEditor::Text(editor) == text, "formatting retains the template line break");
+                Require(editor->Send(MarkerLineFromHandle, marker) == 1, "formatting keeps the second line bookmarked");
+            };
+            check(expected);
+            TestEditor::RequireSelection(editor, whole ? 0 : expected.size(), 0,
+                                         "formatting keeps the command selection");
+            editor->Send(Undo);
+            check(input);
+            TestEditor::RequireSelection(editor, anchor, caret, "Undo restores the original selection");
+            Require(!editor->Send(CanUndo), "the complete formatting operation undoes in one step");
+            editor->Send(Redo);
+            check(expected);
+            editor->Send(MarkerDeleteHandle, marker);
+        }
+    }
+}
 void EmptyMainRange(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::JavaScript);
@@ -835,6 +870,7 @@ public:
             try {
                 Require(presented, "private compositor presents the owned application");
                 EmptyMainRange(frame);
+                FormatBookmarks(frame);
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);

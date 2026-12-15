@@ -359,7 +359,8 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
     return true;
 }
 
-intptr_t EditorControl::ReplaceSearchTarget(std::string_view text, NativeByteRanges ranges, SearchTargetMode mode) {
+intptr_t EditorControl::ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
+                                                     TargetSelectionMovement mode) {
     using enum Scintilla::Message;
     if (text.find_first_of("\r\n") != text.npos) {
         const auto start = Send(GetTargetStart);
@@ -368,10 +369,11 @@ intptr_t EditorControl::ReplaceSearchTarget(std::string_view text, NativeByteRan
             // Keep the original per-match movement of all selections even
             // when adjacent line endings are written together.
             auto selection = core_->sel;
+            Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
             const TargetEditGroup group(*this);
             if (!core_->ReplaceLineChanges(start, text, ranges, *changes)) return 0;
             const auto inserted = static_cast<intptr_t>(text.size());
-            if (mode == SearchTargetMode::SeparateLineEndings) {
+            if (mode == TargetSelectionMovement::SeparateLineEndings) {
                 for (const auto& change : *changes) {
                     const auto offset = start + change.outputBegin;
                     selection.MovePositions(false, offset, change.end - change.begin);
