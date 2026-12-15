@@ -242,6 +242,8 @@ bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
         if (std::string_view(".\\+*?[^]$(){}|-").find(ch) != std::string_view::npos) escaped += '\\';
         escaped += ch;
     }
+    const auto lexer = editor.Send(Message::GetLexer);
+    const bool markup = lexer == SCLEX_HTML || lexer == SCLEX_PHPSCRIPT;
     for (const char* attribute : {"name", "id"}) {
         // Attribute names are case-insensitive; the entire fragment value is case-sensitive.
         const std::string pattern =
@@ -249,7 +251,17 @@ bool FindAnchorAttribute(EditorControl& editor, const wxString& fragment) {
         Scintilla::TextToFindFull find{{0, editor.Send(Message::GetLength)}, pattern.c_str(), 0, {0, 0}};
         constexpr auto flags =
             Scintilla::FindOption::RegExp | Scintilla::FindOption::Cxx11RegEx | Scintilla::FindOption::MatchCase;
-        if (editor.Send(Message::FindTextFull, static_cast<uintptr_t>(flags), reinterpret_cast<intptr_t>(&find)) >= 0) {
+        while (editor.Send(Message::FindTextFull, static_cast<uintptr_t>(flags), reinterpret_cast<intptr_t>(&find)) >=
+               0) {
+            if (markup) {
+                const auto styled = editor.Send(Message::GetEndStyled);
+                if (find.chrgText.cpMin >= styled) editor.Send(Message::Colourise, styled, find.chrgText.cpMax);
+                const auto style = editor.Send(Message::GetStyleIndexAt, find.chrgText.cpMin);
+                if (style != SCE_H_ATTRIBUTE && style != SCE_H_ATTRIBUTEUNKNOWN) {
+                    find.chrg.cpMin = find.chrgText.cpMax;
+                    continue;
+                }
+            }
             editor.Send(Message::EnsureVisible, editor.Send(Message::LineFromPosition, find.chrgText.cpMin));
             editor.JumpToPosition(find.chrgText.cpMax);
             editor.Send(Message::SetSel, find.chrgText.cpMin, find.chrgText.cpMax);
