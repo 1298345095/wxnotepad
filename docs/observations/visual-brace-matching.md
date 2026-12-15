@@ -54,6 +54,11 @@ C++ to Plain Text transitions for `["]"]` (mate byte 4 becomes byte 2).
 If an opening brace has a provisional or missing match beyond the styled
 prefix, automatic feedback checks complete lines within 4 KiB of the
 brace for a possible closer. It leaves more distant lines to idle styling.
+With a syntax lexer active, an unresolved distant closer can be inside
+a comment or hidden by an opener in a string. The editor clears the
+provisional match and guide until it knows which position to highlight.
+The idle test checks both cases with a stationary caret and blinking
+disabled. Plain Text and paused highlighting retain immediate feedback.
 Ctrl+B and Ctrl+Shift+B can extend styling farther to confirm the match.
 The offscreen test temporarily disables idle styling during two paints
 to check that quoted and commented brackets cannot mislead the nearby

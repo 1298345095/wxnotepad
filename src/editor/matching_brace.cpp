@@ -1,6 +1,7 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
 #include "editor/native_byte_runs.h"
+#include <SciLexer.h>
 #include <algorithm>
 #include <string_view>
 
@@ -77,11 +78,11 @@ void EditorControl::Core::UpdateVisualBraceMatching() {
     if (!window_.matchBraces_) return;
     // Original Notepad4.cpp::SCN_UPDATEUI at 89b8b36.
     const auto position = AdjacentBrace(window_, WndProc(Message::GetCurrentPos, 0, 0));
-    if (position < 0) {
+    const auto clear = [&] {
         WndProc(Message::BraceHighlight, static_cast<uintptr_t>(-1), -1);
         WndProc(Message::SetHighlightGuide, 0, 0);
-        return;
-    }
+    };
+    if (position < 0) return clear();
     auto match = WndProc(Message::BraceMatch, position, -1);
     const auto styled = pdoc->GetEndStyled();
     const auto length = pdoc->LengthNoExcept();
@@ -96,6 +97,16 @@ void EditorControl::Core::UpdateVisualBraceMatching() {
             if (limit > styled && NextClosingByte(window_, styled, limit, BracePairs[index + 1]) >= 0) {
                 WndProc(Message::Colourise, 0, limit);
                 match = WndProc(Message::BraceMatch, position, -1);
+            }
+            // An unstyled comment can supply a false closer, or a quoted
+            // opener can hide the real one. Defer both green and red
+            // feedback until idle styling confirms the result.
+            const auto ready = pdoc->GetEndStyled();
+            if (ready < length && (match < 0 || match >= ready)) {
+                const auto lexer = WndProc(Message::GetLexer, 0, 0);
+                if (lexer != SCLEX_NULL && lexer != SCLEX_CONTAINER &&
+                    (match >= ready || NextClosingByte(window_, ready, length, BracePairs[index + 1]) >= 0))
+                    return clear();
             }
         }
     }
