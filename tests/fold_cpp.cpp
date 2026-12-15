@@ -73,6 +73,44 @@ void FoldStreamSelections(EditorControl* editor, const std::string& source) {
     Require(NativeSearch::Text(editor) == source && !editor->Send(GetModify) && !editor->Send(CanUndo),
             "folding stream selections preserves text and history");
 }
+void FoldColumnSelections(EditorControl* editor, const std::string& source) {
+    using enum Scintilla::Message;
+    editor->Send(FoldAll, std::to_underlying(Scintilla::FoldAction::Expand));
+    const auto inside = editor->Send(PositionFromLine, 2) + 1;
+    const auto tail = editor->Send(PositionFromLine, 4) + 1;
+    const auto outside = editor->Send(PositionFromLine, 6) + 3;
+    for (const bool reverse : {false, true}) {
+        editor->Send(SetRectangularSelectionAnchor, reverse ? outside : inside);
+        editor->Send(SetRectangularSelectionCaret, reverse ? inside : outside);
+        Require(editor->Send(GetSelections) == 5, "rectangle spans five rows before folding");
+        MarginClick(editor, 1);
+        Require(!editor->Send(GetLineVisible, 2) && editor->Send(GetSelections) == 3 &&
+                    editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Rectangle) &&
+                    editor->Send(GetRectangularSelectionAnchor) == (reverse ? outside : tail) &&
+                    editor->Send(GetRectangularSelectionCaret) == (reverse ? tail : outside),
+                "folding either corner trims the rectangle to its original visible columns");
+        MarginClick(editor, 1);
+        Require(editor->Send(GetSelections) == 3, "reopening a fold does not resurrect hidden column selections");
+    }
+    const auto header = editor->Send(PositionFromLine, 1) + 1;
+    editor->Send(SetRectangularSelectionAnchor, header);
+    editor->Send(SetRectangularSelectionCaret, inside);
+    editor->Send(ChangeSelectionMode, std::to_underlying(Scintilla::SelectionMode::Thin));
+    MarginClick(editor, 1);
+    Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Thin) &&
+                editor->Send(GetSelections) == 1 && editor->Send(GetCurrentPos) == header &&
+                editor->Send(GetAnchor) == header,
+            "a thin column ending inside a fold retains its visible insertion column");
+    MarginClick(editor, 1);
+    editor->Send(SetRectangularSelectionAnchor, tail + 2);
+    editor->Send(SetRectangularSelectionCaret, inside);
+    MarginClick(editor, 0);
+    Require(!editor->Send(GetLineVisible, 2) && editor->Send(GetSelections) == 1 && editor->Send(GetSelectionEmpty) &&
+                !editor->Send(GetCurrentPos),
+            "a fully hidden rectangle leaves a single visible insertion point on the header");
+    Require(NativeSearch::Text(editor) == source && !editor->Send(GetModify) && !editor->Send(CanUndo),
+            "folding column selections preserves text and history");
+}
 std::function<wxColour(int, int)> PixelReader(EditorControl* editor) {
 #ifdef __WXGTK__
     // Wayland does not support reading pixels back from a window DC. Ask the
@@ -191,6 +229,7 @@ public:
                 std::puts(
                     "PASS: nested states and non-header clicks are stable; hidden selection moves to visible header");
                 FoldStreamSelections(editor, source);
+                FoldColumnSelections(editor, source);
                 // Isolate pattern coverage from the native palette checked by
                 // original_shell_appearance. Both colors still use the 8x8 path.
                 constexpr intptr_t CoverageWhite = 0xFFFFFF;
