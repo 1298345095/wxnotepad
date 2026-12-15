@@ -188,7 +188,11 @@ std::optional<std::vector<LineChange>> OrderedRowChanges(const std::vector<SortL
         consumed = offset + line.bytes.size();
         written += line.bytes.size();
         // An unterminated final row may have been followed by discarded rows.
-        if (written == output.size()) break;
+        if (written == output.size()) {
+            if (consumed < source.size())
+                changes.push_back({consumed, source.size(), written, written, LineChange::Kind::FollowingRows});
+            return changes;
+        }
         const auto before = ending(source.substr(consumed));
         const auto after = ending(output.substr(written));
         if (before.empty()) return std::nullopt;

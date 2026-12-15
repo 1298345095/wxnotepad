@@ -331,6 +331,14 @@ bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view ou
             if (it->end - it->begin == 1) --extra;
             continue;
         }
+        if (it->kind == FollowingRows) {
+            bool deleted = false;
+            if (!RunNativeOperation(
+                    [&] { deleted = DeleteFollowingRows(start + it->begin + extra, start + it->end + extra); }) ||
+                !deleted)
+                return false;
+            continue;
+        }
         const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
         if (it->kind == Paragraph) {
             bool converted = false;

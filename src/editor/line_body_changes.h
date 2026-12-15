@@ -7,7 +7,7 @@
 #include <vector>
 
 struct LineChange {
-    enum class Kind { Body, Paragraph, LineEnding };
+    enum class Kind { Body, Paragraph, LineEnding, FollowingRows };
     size_t begin;
     size_t end;
     size_t outputBegin;

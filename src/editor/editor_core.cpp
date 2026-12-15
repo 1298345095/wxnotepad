@@ -1652,6 +1652,20 @@ void EditorControl::Core::WithTrackedSeparators(std::span<core::SelectionPositio
     }
 }
 
+bool EditorControl::Core::DeleteFollowingRows(Sci::Position start, Sci::Position end) {
+    if (start != pdoc->LineStart(pdoc->SciLineFromPosition(start))) return pdoc->DeleteChars(start, end - start);
+    // The retained last row is empty. Undo inserts the deleted rows at
+    // its end, but an insertion at column zero moves the row's markers
+    // past all inserted lines. Give that row a body for the duration of
+    // the deletion, so Undo also restores the suffix after the same row.
+    core::SelectionPosition position(start);
+    wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
+    nativeBytes_.ReserveDeletionAfterInsertion(start, end, 1, pdoc->IsCollectingUndo());
+    bool deleted = false;
+    WithTrackedSeparators({&position, 1}, ' ', [&] { deleted = pdoc->DeleteChars(start + 1, end - start); });
+    return deleted;
+}
+
 bool EditorControl::Core::PrepareVirtualInsertions(bool multiple) {
     if (!multiple) {
         const auto& main = sel.RangeMain();
