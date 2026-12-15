@@ -1023,6 +1023,30 @@ void CheckStaleReplacement(EditorControl* editor) {
 
 void CheckMixedTargetReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceSel}) {
+        for (const std::string_view replacement : {"\nX", "X\r", "\nX\r", "\n", "\r", "\n\r", "\nA\nB\r"}) {
+            TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto following = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&](std::string_view text, intptr_t last) {
+                Require(TestEditor::Text(editor) == text && editor->Send(MarkerLineFromHandle, middle) == last - 1 &&
+                            editor->Send(MarkerLineFromHandle, following) == last,
+                        "joining either or both outer separators preserves the replaced row and following bookmark");
+            };
+            const auto expected = "a\r" + std::string(replacement) + "\nb";
+            const auto last = replacement == "\nA\nB\r" ? 3 : 2;
+            editor->Send(SetTargetRange, 2, 4);
+            editor->Send(command, replacement.size(), reinterpret_cast<intptr_t>(replacement.data()));
+            check(expected, last);
+            editor->Send(Undo);
+            check("a\rXY\nb", 2);
+            Require(!editor->Send(CanUndo), "one Undo restores the entire mixed row");
+            editor->Send(Redo);
+            check(expected, last);
+            editor->Send(MarkerDeleteHandle, middle);
+            editor->Send(MarkerDeleteHandle, following);
+        }
+    }
     const auto flags = editor->Send(GetSearchFlags);
     editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
     for (const auto command : {ReplaceTarget, ReplaceTargetRE, ReplaceTargetMinimal}) {
