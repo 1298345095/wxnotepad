@@ -35,6 +35,9 @@ Rectangle meaning wins over line meaning. A line offer inserts at the current
 logical line start only when the selection is empty; a selected range consumes
 that offer as stream text. A line lacking its final EOL gains the document's EOL.
 The core's conversion and multi-paste settings continue to control insertion.
+At a line start the pinned core can collapse multiple carets to one or leave
+a secondary caret in the pasted text. wxnotepad keeps each retained caret
+on its original row, including virtual columns on blank rows.
 Failed publication does not delete a Cut or LineCut range. Read-only documents
 permit Copy and reject byte changes from Cut/Paste. Successful edits retain the original undo group.
 
