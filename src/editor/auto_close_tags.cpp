@@ -66,6 +66,8 @@ bool TypingAssistance::CloseTag() {
     }
     if (opening < 0) return false;
     const auto style = editor_.Send(Message::GetStyleIndexAt, start + opening);
+    if (markup && (style == SCE_H_CDATA || CompletionStyleContains(styles.comments, static_cast<unsigned>(style))))
+        return true;
     if (style && (style == styles.operatorStyle || style == styles.operatorStyle2 ||
                   (markup && (style == js_style(SCE_JS_OPERATOR) || style == js_style(SCE_JS_OPERATOR2)))))
         return true;

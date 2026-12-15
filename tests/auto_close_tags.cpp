@@ -83,11 +83,26 @@ void CheckNonTagContexts(EditorFrame* frame) {
     };
     using enum SyntaxLanguage;
     bool correct = true;
-    for (const auto& fixture :
-         {Fixture{InnoSetup, "#include <common.iss"}, Fixture{InnoSetup, " \t#include <defs"},
-          Fixture{Verilog, "`include <header.vh"}, Fixture{Verilog, "\t`include <defs"}, Fixture{Php, "<script>a<b"},
-          Fixture{Php, "<script> a <Widget"}, Fixture{Html, "<x-组件"}, Fixture{Xml, "<ns:元素 id='a'"},
-          Fixture{Php, "<cafÉ"}, Fixture{Html, "<div title='>'>text"}, Fixture{Xml, "<div title='>'/"}}) {
+    for (const auto& fixture : {Fixture{InnoSetup, "#include <common.iss"},
+                                Fixture{InnoSetup, " \t#include <defs"},
+                                Fixture{Verilog, "`include <header.vh"},
+                                Fixture{Verilog, "\t`include <defs"},
+                                Fixture{Php, "<script>a<b"},
+                                Fixture{Php, "<script> a <Widget"},
+                                Fixture{Html, "<x-组件"},
+                                Fixture{Xml, "<ns:元素 id='a'"},
+                                Fixture{Php, "<cafÉ"},
+                                Fixture{Html, "<div title='>'>text"},
+                                Fixture{Xml, "<div title='>'/"},
+                                Fixture{Html, "<!-- <div"},
+                                Fixture{Xml, "<!--\n<node"},
+                                Fixture{Php, "<!-- <span"},
+                                Fixture{Xml, "<![CDATA[<example"},
+                                Fixture{Xml, "<root><![CDATA[\n<x:node"},
+                                Fixture{Html, "<script>// <example"},
+                                Fixture{Html, "<style>/* <example"},
+                                Fixture{Php, "<?php /* <example"},
+                                Fixture{Php, "<script>/* <example"}}) {
         ApplySyntaxLanguage(*editor, fixture.language);
         editor->Send(SetText, 0, reinterpret_cast<intptr_t>(fixture.prefix));
         editor->Send(GotoPos, editor->Send(GetLength));
@@ -127,9 +142,10 @@ void CheckQuotedAttributes(EditorFrame* frame) {
                     throw std::runtime_error("one Undo restores the original attribute");
             }
         }
-        for (const auto* prefix : {"<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"", "<div title='a<b<c'",
-                                   "<div title=\"<br\"", "<div title='中文'", "<div v-if=\"x>limit\"",
-                                   "<div title='a>b>c'", "<div title=\"<br>\" id='a'", "<div title='a\n>b'"}) {
+        for (const auto* prefix :
+             {"<div title=\"\"", "<div title='x'", "<div v-if=\"x<limit\"", "<div title='a<b<c'", "<div title=\"<br\"",
+              "<div title='中文'", "<div v-if=\"x>limit\"", "<div title='a>b>c'", "<div title=\"<br>\" id='a'",
+              "<div title='a\n>b'", "<!-- <example> --><div title='x'", "<![CDATA[<example>]]><div title='x'"}) {
             editor->Send(SetText, 0, reinterpret_cast<intptr_t>(prefix));
             editor->Send(GotoPos, editor->Send(GetLength));
             editor->Send(EmptyUndoBuffer);
