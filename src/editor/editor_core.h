@@ -164,7 +164,6 @@ private:
     bool MoveNativeCharacter(Scintilla::Message message);
     int TabAtCarets(Scintilla::Message message);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
-    bool EditWithinRows(bool overtype, const auto& edit);
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);
     Sci::Position CharacterBoundary(Sci::Position position, int direction, bool checkLineEnd = true) const;
@@ -206,7 +205,7 @@ private:
     enum class PastePlacement { Selection, SelectInserted, AppendWithNewlines, PasteBoard };
     bool PasteShapeProtected(const EditorClipboard::ReadResult& text, const AdjustedRanges& adjusted);
     bool RectangularPasteProtected(std::string_view rows, bool dropAdditional, const AdjustedRanges& adjusted);
-    void PasteAtStreamRanges(std::string_view text);
+    void PasteAtRanges(std::string_view text);
     void PasteText(EditorClipboard::ReadResult& text, std::optional<unsigned> nativeCodePage, PastePlacement placement);
     class TextDropTarget;
     class CallTipPopup;
@@ -238,6 +237,7 @@ private:
     void InsertCharacter(std::string_view text, Scintilla::CharacterSource source) override;
     void ReplaceSelection(Scintilla::Message message, uintptr_t wParam, intptr_t lParam);
     enum class ReplacementRange { Target, Selection };
+    Sci::Position InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text);
     std::optional<Sci::Position> ReplaceMixedRow(ReplacementRange source, std::string_view text);
     int IndentCaretLines(Scintilla::Message message);
     bool IndentTouchesProtected(Scintilla::Message message) const noexcept;

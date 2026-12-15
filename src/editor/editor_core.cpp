@@ -1139,29 +1139,41 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
     return position;
 }
 
-std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
-    const bool target = source == ReplacementRange::Target;
-    if (!target && (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream)) return std::nullopt;
-    const auto range = target ? targetRange : sel.RangeMain().AsSegment();
+namespace {
+bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
     const auto start = range.start.Position();
     const auto end = range.end.Position();
-    if (start <= 0 || end <= start || range.start.VirtualSpace() || pdoc->CharAt(start - 1) != '\r' ||
-        pdoc->CharAt(end) != '\n' || end != pdoc->LineEndPosition(start) || text.empty() || text.front() == '\n' ||
-        text.back() == '\r' || pdoc->IsReadOnly())
-        return std::nullopt;
+    return start > 0 && end > start && !range.start.VirtualSpace() && document.CharAt(start - 1) == '\r' &&
+           document.CharAt(end) == '\n' && end == document.LineEndPosition(start) && !text.empty() &&
+           text.front() != '\n' && text.back() != '\r' && !document.IsReadOnly();
+}
+} // namespace
 
+Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci::Position end, std::string_view text) {
     // Deleting first would temporarily join CR and LF and transfer
     // the row's markers to the preceding line. Interior line breaks can
     // move them normally as long as neither edge joins a document EOL.
-    auto ranges = sel;
     nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
                                                pdoc->IsCollectingUndo());
-    const core::UndoGroup group(pdoc);
     const auto inserted = pdoc->InsertString(start, text);
     if (!inserted || !pdoc->DeleteChars(start + inserted, end - start)) {
         errorStatus = Scintilla::Status::Failure;
         return 0;
     }
+    return inserted;
+}
+
+std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
+    const bool target = source == ReplacementRange::Target;
+    if (!target && (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream)) return std::nullopt;
+    const auto range = target ? targetRange : sel.RangeMain().AsSegment();
+    if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
+    const auto start = range.start.Position();
+    const auto end = range.end.Position();
+    auto ranges = sel;
+    const core::UndoGroup group(pdoc);
+    const auto inserted = InsertBeforeRemoving(start, end, text);
+    if (!inserted) return 0;
     if (target) {
         // Preserve ReplaceTarget's delete-then-insert selection semantics.
         ranges.MovePositions(false, start, end - start);
@@ -1297,44 +1309,33 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
         pdoc->IsReadOnly() || text.empty())
         return insert();
     const bool padding = HasVirtualStart(sel);
-    const core::UndoGroup group(pdoc, padding);
+    const core::UndoGroup paddingGroup(pdoc, padding);
     if (padding) PadSharedIndentation(*pdoc, sel.SortedRanges());
-    if (inOverstrike || !sel.Empty())
-        EditWithinRows(inOverstrike, insert);
-    else
-        insert();
-}
-
-bool EditorControl::Core::EditWithinRows(bool overtype, const auto& edit) {
-    auto rows = SelectedRowsBetweenCRAndLF(overtype);
+    if (!inOverstrike && sel.Empty()) return insert();
+    const auto rows = SelectedRowsBetweenCRAndLF(inOverstrike);
+    if (rows.empty()) return insert();
     // Row numbers stay stable only when no range removes a separator.
-    for (size_t i = 0; !rows.empty() && i < sel.Count(); ++i) {
+    for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
-        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) rows.clear();
-    }
-    if (rows.empty()) {
-        edit();
-        return true;
+        if (range.end.Position() > pdoc->LineEndPosition(range.start.Position())) return insert();
     }
     const core::UndoGroup group(pdoc);
     size_t widened = 0;
-    const bool completed = RunNativeOperation([&] {
+    RunNativeOperation([&] {
         // Widen the following separator. Inserting at the row start
         // instead would leave an overtype caret inside the new CRLF.
         for (const auto line : rows) {
             if (!pdoc->InsertString(pdoc->LineEnd(line), "\r")) return;
             ++widened;
         }
-        edit();
+        insert();
     });
     // Restore the separators before syncing a rectangular selection.
-    const bool edited = completed && widened == rows.size();
     while (widened) {
         const auto line = rows[--widened];
         const auto end = pdoc->LineEnd(line);
         if (end > pdoc->LineStart(line) && pdoc->IsCrLf(end)) pdoc->DeleteChars(end, 1);
     }
-    return edited;
 }
 
 void EditorControl::Core::TypeCharacter(std::string_view text) {
@@ -2672,9 +2673,9 @@ void EditorControl::Core::SyncColumnRanges(core::Selection::SelTypes mode) {
     ContainerNeedsUpdate(Scintilla::Update::Selection);
 }
 
-void EditorControl::Core::PasteAtStreamRanges(std::string_view text) {
+void EditorControl::Core::PasteAtRanges(std::string_view text) {
     // Clearing all ranges first would merge adjacent insertion sites.
-    RemoveDuplicateCarets(sel);
+    if (!sel.IsRectangular()) RemoveDuplicateCarets(sel);
     // Distinct physical carets need no extra storage or sorting.
     if (sel.Empty() && !HasVirtualStart(sel)) return InsertPaste(text);
     // Like InsertCharacter, visit the rightmost range first so deletion
@@ -2685,6 +2686,14 @@ void EditorControl::Core::PasteAtStreamRanges(std::string_view text) {
         auto& range = *ranges[i - 1];
         if (RangeContainsProtected(range)) continue;
         const auto start = range.Start().Position();
+        // Multiline inserts change row numbers. Preserve each row at its
+        // live byte position instead of restoring separators by line index.
+        if (ReplacesMixedRow(*pdoc, range.AsSegment(), text)) {
+            const auto inserted = InsertBeforeRemoving(start, range.End().Position(), text);
+            if (!inserted) return;
+            range = core::SelectionRange(start + inserted);
+            continue;
+        }
         ClearSelectionRange(range);
         const auto pos = RealizeVirtualSpace(start, range.caret.VirtualSpace());
         const auto inserted = pdoc->InsertString(pos, text);
@@ -2709,8 +2718,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
     const bool pasteEachRow = pasteEach && sel.IsRectangular();
     const auto lineStart = !append && shape == PasteShape::line ? pdoc->LineStartPosition(sel.MainCaret()) : 0;
     const auto insert = [&] {
-        if (pasteEach && !text.text.empty() && sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)
-            return PasteAtStreamRanges(text.text);
+        if (pasteEach && !text.text.empty() &&
+            (pasteEachRow || (sel.selType == core::Selection::SelTypes::stream && sel.Count() > 1)))
+            return PasteAtRanges(text.text);
         std::vector<Sci::Line> mixedRows;
         if (shape == PasteShape::rectangular && !sel.Empty() && !pdoc->IsReadOnly()) {
             // A stream selection can span several rows. If clearing it
@@ -2727,8 +2737,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         const bool linePaste = !append && shape == PasteShape::line && sel.Empty() && !pdoc->IsReadOnly();
         std::optional<core::Selection> carets;
         if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
-        // InsertPaste replaces each row without first joining CR and LF.
-        if (!pasteEachRow || text.text.empty()) ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
         if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
             (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
             carets.emplace(sel);
@@ -2785,12 +2794,7 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             if (shape == PasteShape::stream && !text.text.empty())
                 ReserveSelectionReplacement(!additionalSelectionTyping &&
                                             multiPasteMode != Scintilla::MultiPaste::Each);
-            if (pasteEach && sel.Count() > 1 && !sel.Empty() && !text.text.empty() &&
-                text.text.find_first_of("\r\n") == std::string::npos) {
-                if (!EditWithinRows(false, insert)) return;
-            } else {
-                insert();
-            }
+            insert();
         } else if (!*replaced) {
             return;
         }
