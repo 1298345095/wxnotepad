@@ -359,6 +359,19 @@ void NativeLinkDelimiters(EditorFrame* frame) {
         TestEditor::RequireSelection(editor, text.rfind("id="), text.size() - 1,
                                      "a trail byte cannot escape the closing title delimiter");
     }
+#ifdef __WXMSW__
+    // C3 A9 means 茅 in GBK and é in UTF-8. Only the name contains native bytes.
+    for (const bool native : {false, true}) {
+        const auto text = std::string(native ? "#茅" : "#é") + "\n<a name='\xc3\xa9'>\n<i id='é'>";
+        const auto lead = static_cast<intptr_t>(text.find("\xc3\xa9", text.find('\n')));
+        EditorCoreObservation::SetNativeText(*editor, text, {{lead, lead + 2}});
+        editor->Send(SetSel, 0, text.find('\n'));
+        Require(frame->OpenSelection(true), "resolve a fragment among mixed GBK and UTF-8 attributes");
+        const auto start = text.find(native ? "name=" : "id=");
+        TestEditor::RequireSelection(editor, start, text.find('>', start),
+                                     "anchor values compare decoded characters even when the stored bytes agree");
+    }
+#endif
 }
 class MarkdownApp final : public wxApp {
 public:
