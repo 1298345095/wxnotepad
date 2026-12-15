@@ -480,6 +480,32 @@ void CheckOverlappingClipboard(EditorControl* editor) {
                     "Undo restores the extra selection filtered by Cut Line");
         }
     }
+    for (const bool keep : {false, true}) {
+        editor->Send(SetAdditionalSelectionTyping, keep);
+        for (const bool tagged : {false, true}) {
+            TestEditor::ResetStream(editor, "\nAB", 0, 0, Scintilla::EndOfLine::Lf);
+            editor->Send(SetRectangularSelectionAnchor, 0);
+            editor->Send(SetRectangularSelectionCaret, 2);
+            editor->Send(LineCut, tagged);
+            const auto clip = EditorClipboard::Read(*editor, [] { return true; });
+            Require(TestEditor::Text(editor) == "\nB" && clip && clip->rectangular && !clip->lineCopy &&
+                        clip->text.starts_with("\nA"),
+                    "Cut Line preserves the empty first row of a column even if only the main row has text");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == "\nAB" && editor->Send(SelectionIsRectangle) &&
+                        editor->Send(GetSelections) == 2 && !editor->Send(CanUndo),
+                    "Undo restores the column spanning an empty row");
+            TestEditor::ResetStream(editor, "a\nBC\nd", 2, 3, Scintilla::EndOfLine::Lf);
+            editor->Send(AddSelection, 1, 1);
+            editor->Send(SetMainSelection, 0);
+            editor->Send(LineCut, tagged);
+            const auto row = EditorClipboard::Read(*editor, [] { return true; });
+            Require(TestEditor::Text(editor) == "a\nd" && row && !row->rectangular && row->lineCopy == tagged &&
+                        row->text == "BC\n" && editor->Send(GetSelections) == (keep ? 2 : 1),
+                    "an empty stream caret contributes no separator to the cut row");
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, 0);
     for (const auto command : {Cut, CutAllowLine}) {
         for (const bool blank : {false, true}) {
             const auto* input = blank ? "p\n\r\nq" : "p\nAB\r\nq";

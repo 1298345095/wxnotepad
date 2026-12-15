@@ -2504,12 +2504,10 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy, Cu
     if (rows) {
         if (rows->Empty()) return CutStatus::Blocked;
         lineCopy = true;
-    } else if (purpose == CutPurpose::ExpandedLines && !additionalSelectionTyping && !sel.IsRectangular()) {
-        rows = sel.RangeMain();
-    } else if (lineCopy) {
-        // A tagged offer carries only the main row. Publish the full
-        // selection instead when other ranges also contribute text.
-        if ((sel.IsRectangular() || additionalSelectionTyping) && sel.Length() > sel.RangeMain().Length())
+    } else if (purpose == CutPurpose::ExpandedLines || lineCopy) {
+        // Empty rectangle rows determine placement. Empty stream carets
+        // contribute no text and must not add separators to a cut line.
+        if (sel.IsRectangular() || (additionalSelectionTyping && sel.Length() > sel.RangeMain().Length()))
             lineCopy = false;
         else
             rows = sel.RangeMain();
