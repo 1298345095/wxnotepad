@@ -160,44 +160,63 @@ void NativeDuplicates(EditorFrame* frame) {
 void NativeSortRuns(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
+    constexpr std::string_view prefix = "P\r";
+    constexpr std::string_view suffix = "tail";
+    constexpr std::string_view letters = "abcdefghijklmnopq";
+    constexpr auto rowCount = static_cast<intptr_t>(letters.size());
     for (const auto& [mode, eol] : {std::pair{Scintilla::EndOfLine::Lf, "\n"},
                                     {Scintilla::EndOfLine::Cr, "\r"},
                                     {Scintilla::EndOfLine::CrLf, "\r\n"}}) {
         editor.Send(SetEOLMode, std::to_underlying(mode));
-        const auto rows = [&](std::string_view letters) {
+        const auto rows = [&](std::string_view order, std::string_view separator, bool duplicates) {
             NativeTextCopy text;
-            for (const auto letter : letters) {
+            text.bytes = prefix;
+            for (const auto letter : order) {
                 text.bytes.append(letter - 'a' + 1, letter);
                 const auto offset = static_cast<intptr_t>(text.bytes.size());
                 text.bytes += "é";
                 text.raw.push_back({offset, offset + 2});
-                text.bytes += eol;
+                text.bytes += separator;
+                if (duplicates) {
+                    text.bytes += "X";
+                    text.bytes += separator;
+                }
             }
+            text.bytes += suffix;
             return text;
         };
-        const auto input = rows("abcdefghi");
-        const auto expected = rows("ihgfedcba");
-        EditorCoreObservation::SetNativeText(editor, input.bytes, input.raw);
-        editor.Send(EmptyUndoBuffer);
-        editor.Send(SelectAll);
-        const auto middle = editor.Send(MarkerAdd, 4, 0);
-        const auto check = [&](const NativeTextCopy& text) {
-            Require(TestEditor::Text(&editor) == text.bytes && *editor.RawNativeBytes() == text.raw &&
-                        editor.Send(MarkerLineFromHandle, middle) == 4,
-                    "native sort runs preserve the marked row and move each byte range with its text");
-        };
-        editor.SortLines(SortOption::Descending);
-        check(expected);
-        constexpr auto deleteAndInsert = 2;
-        constexpr auto runsIncludingMarkedRow = 3;
-        Require(editor.Send(GetUndoActions) <= runsIncludingMarkedRow * deleteAndInsert,
-                "each unmarked run is written together instead of rebuilding native ranges for every row");
-        editor.Send(Undo);
-        check(input);
-        Require(!editor.Send(CanUndo), "one Undo restores both sides of the bookmarked row");
-        editor.Send(Redo);
-        check(expected);
-        editor.Send(MarkerDeleteHandle, middle);
+        for (const auto& [separator, filter] : {std::pair{"\n", false}, {"\r", false}, {"\r\n", false}, {eol, true}}) {
+            const auto input = rows(letters, separator, filter);
+            const auto expected = rows(filter ? letters : "qponmlkjihgfedcba", eol, false);
+            EditorCoreObservation::SetNativeText(editor, input.bytes, input.raw);
+            editor.Send(EmptyUndoBuffer);
+            editor.Send(SetSel, prefix.size(), input.bytes.size() - suffix.size());
+            const auto stride = filter ? 2 : 1;
+            const auto middle = editor.Send(MarkerAdd, 1 + rowCount / 2 * stride, 0);
+            const auto outside = editor.Send(MarkerAdd, 1 + rowCount * stride, 0);
+            const auto check = [&](const NativeTextCopy& text, intptr_t step) {
+                Require(TestEditor::Text(&editor) == text.bytes && *editor.RawNativeBytes() == text.raw &&
+                            editor.Send(MarkerLineFromHandle, middle) == 1 + rowCount / 2 * step &&
+                            editor.Send(MarkerLineFromHandle, outside) == 1 + rowCount * step,
+                        "native sort runs preserve the marked row and move each byte range with its text");
+            };
+            editor.SortLines(filter ? SortOption::RemoveDuplicate : SortOption::Descending);
+            check(expected, 1);
+            constexpr auto deleteAndInsert = 2;
+            constexpr auto runsIncludingMarkedRow = 3;
+            constexpr auto boundaryEndings = 3;
+            const auto limit = runsIncludingMarkedRow * deleteAndInsert +
+                               (std::string_view(separator) == eol ? 0 : boundaryEndings * deleteAndInsert);
+            Require(editor.Send(GetUndoActions) <= limit,
+                    "each unmarked run is written together instead of rebuilding native ranges for every row");
+            editor.Send(Undo);
+            check(input, stride);
+            Require(!editor.Send(CanUndo), "one Undo restores both sides of the bookmarked row");
+            editor.Send(Redo);
+            check(expected, 1);
+            editor.Send(MarkerDeleteHandle, middle);
+            editor.Send(MarkerDeleteHandle, outside);
+        }
     }
 }
 void EmptyRowEdges(EditorFrame* frame) {
