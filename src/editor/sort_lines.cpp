@@ -1,5 +1,6 @@
 #include "editor/editor_control.h"
 #include "editor/editor_core.h"
+#include "editor/line_body_changes.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/custom_case.h"
 #include "editor/platform/sort_collation.h"
@@ -168,6 +169,39 @@ std::string FormatSortLines(const std::vector<SortLine>& lines, std::string_view
     return output;
 }
 
+// When the survivors are still in source order, leave their text and
+// native byte ranges in place. Only the gaps and separators need edits.
+std::optional<std::vector<LineChange>> OrderedRowChanges(const std::vector<SortLine>& lines, intptr_t start,
+                                                         std::string_view source, std::string_view output) {
+    std::vector<LineChange> changes;
+    size_t consumed = 0;
+    size_t written = 0;
+    const auto removeUntil = [&](size_t end) {
+        if (consumed < end) changes.push_back({consumed, end, written, written});
+    };
+    const auto ending = [](std::string_view rest) { return rest.substr(0, rest.starts_with("\r\n") ? 2 : 1); };
+    for (const auto& line : lines) {
+        if (line.dropped) continue;
+        const auto offset = static_cast<size_t>(line.start - start);
+        if (offset < consumed) return std::nullopt;
+        removeUntil(offset);
+        consumed = offset + line.bytes.size();
+        written += line.bytes.size();
+        // An unterminated final row may have been followed by discarded rows.
+        if (written == output.size()) break;
+        const auto before = ending(source.substr(consumed));
+        const auto after = ending(output.substr(written));
+        if (before.empty()) return std::nullopt;
+        if (before != after)
+            changes.push_back(
+                {consumed, consumed + before.size(), written, written + after.size(), LineChange::Kind::LineEnding});
+        consumed += before.size();
+        written += after.size();
+    }
+    removeUntil(source.size());
+    return changes;
+}
+
 void RestoreSortRectangle(EditorControl& editor, Scintilla::SelectionMode selectionMode, bool backwards,
                           SelectionColumns columns, size_t eolLength) {
     using enum Scintilla::Message;
@@ -259,18 +293,21 @@ void EditorControl::SortLines(unsigned options) {
     if (output.ends_with('\r') && Send(Message::GetCharAt, targetEnd) == '\n') output += '\n';
     const auto replaceEnd = output.empty() ? LineDeletionEnd(*this, targetStart, targetEnd) : targetEnd;
     Send(Message::SetTargetRange, targetStart, replaceEnd);
-    // Sorting an ordered range or filtering without matches can still
-    // normalize the separators. Keep all existing line starts in that case.
-    const bool sameRows =
-        std::ranges::is_sorted(lines, {}, &SortLine::index) && std::ranges::none_of(lines, &SortLine::dropped);
-    const auto revision = DocumentRevision();
-    const auto inserted = sameRows ? ReplaceTargetPreservingLines(output, std::move(outputRanges))
-                                   : ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-    // An identical conversion records Undo without changing the revision.
-    // A reordered or filtered block still requires an actual replacement.
-    if ((inserted != static_cast<intptr_t>(output.size()) || (!sameRows && DocumentRevision() == revision)) &&
-        !Send(Message::GetReadOnly))
-        return;
+    const bool readOnly = Send(Message::GetReadOnly);
+    std::optional<std::vector<LineChange>> changes;
+    if (!readOnly && !output.empty()) {
+        const auto length = targetEnd - targetStart;
+        const auto* data = reinterpret_cast<const char*>(Send(Message::GetRangePointer, targetStart, length));
+        changes = OrderedRowChanges(lines, targetStart, {data, static_cast<size_t>(length)}, output);
+    }
+    if (changes) {
+        Send(Message::SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        if (!core_->ReplaceLineChanges(targetStart, output, outputRanges, *changes)) return;
+    } else {
+        const auto revision = DocumentRevision();
+        const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+        if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) && !readOnly) return;
+    }
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());
         SetSelectionAfterEdit(*this, anchor > caret ? end : targetStart, anchor > caret ? targetStart : end);

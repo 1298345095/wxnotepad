@@ -34,11 +34,38 @@ void Command(EditorFrame* frame, bool merge) {
     NativeSearch::Command(frame, CommandId(frame, merge));
 }
 void NonadjacentGroups(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
     for (const bool merge : {true, false}) {
-        Reset(frame->Editor(), "A\nB\nA\nC", 0, 7);
-        Command(frame, merge);
-        Require(TestEditor::Text(frame) == (merge ? "A\nB\nC" : "B\nC"),
-                "Merge keeps first occurrence; Remove eliminates every repeated-group member in original order");
+        for (const auto& [mode, separator] : {std::pair{Scintilla::EndOfLine::Lf, "\n"},
+                                              {Scintilla::EndOfLine::Cr, "\r"},
+                                              {Scintilla::EndOfLine::CrLf, "\r\n"}}) {
+            for (const std::string input : {"A\nB\nA\nC", "A\r\nB\rA\nC", "A\nB\nA\nC\nA"}) {
+                const bool reverse = input.ends_with('A');
+                Reset(editor, input.c_str(), reverse ? input.size() : 0, reverse ? 0 : input.size(), mode);
+                const auto b = editor->Send(MarkerAdd, 1, 0);
+                const auto c = editor->Send(MarkerAdd, 3, 0);
+                const auto check = [&](const std::string& text, intptr_t first, intptr_t last) {
+                    Require(TestEditor::Text(editor) == text,
+                            "filtering keeps the original order of the surviving rows");
+                    TestEditor::RequireSelection(editor, reverse ? text.size() : 0, reverse ? 0 : text.size(),
+                                                 "filtering preserves the selection direction");
+                    Require(editor->Send(MarkerLineFromHandle, b) == first &&
+                                editor->Send(MarkerLineFromHandle, c) == last,
+                            "the retained B and C rows keep their bookmark handles when filtering duplicates");
+                };
+                Command(frame, merge);
+                const auto expected = (merge ? std::string("A") + separator : std::string{}) + "B" + separator + "C";
+                check(expected, merge ? 1 : 0, merge ? 2 : 1);
+                editor->Send(Undo);
+                check(input, 1, 3);
+                Require(!editor->Send(CanUndo), "one Undo restores the original filtered rows and separators");
+                editor->Send(Redo);
+                check(expected, merge ? 1 : 0, merge ? 2 : 1);
+                editor->Send(MarkerDeleteHandle, b);
+                editor->Send(MarkerDeleteHandle, c);
+            }
+        }
     }
     std::puts("PASS: native Merge/Remove nonadjacent duplicate groups retain original order");
 }
