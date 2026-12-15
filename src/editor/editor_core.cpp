@@ -1581,6 +1581,7 @@ void EditorControl::Core::TickCaret() {
 
 void EditorControl::Core::TickScroll() {
     TickFor(TickReason::scroll);
+    RepairNativeMouseWord(ptMouseLast, false);
 }
 
 void EditorControl::Core::TickWiden() {
@@ -1679,6 +1680,7 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
         // A previous drag's autoscroll delay must not discard the first motion of this gesture.
         autoScrollTimer.ticksToWait = 0;
         ButtonDownWithModifiers(point, MouseTime(), KeyModifiers(event));
+        RepairNativeMouseWord(point, true);
         RepairFoldSelection();
     } else if (event.GetEventType() == wxEVT_LEFT_UP) {
         // ButtonUp uses the last motion for rectangular, word and line selections.
@@ -1687,10 +1689,12 @@ void EditorControl::Core::Mouse(const wxMouseEvent& event) {
             (sel.IsRectangular() || selectionUnit != TextUnit::character)) {
             autoScrollTimer.ticksToWait = 0;
             ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
+            RepairNativeMouseWord(point, false);
         }
         ButtonUpWithModifiers(point, MouseTime(), KeyModifiers(event));
     } else {
         ButtonMoveWithModifiers(point, MouseTime(), KeyModifiers(event));
+        RepairNativeMouseWord(point, false);
     }
     if (!event.LeftIsDown() && !event.LeftUp() && !leftPress) return;
     if (sel.IsRectangular()) {
