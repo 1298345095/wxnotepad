@@ -219,6 +219,52 @@ void CheckStaleReplacement(EditorControl* editor) {
     }
 }
 
+void CheckMixedTargetReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto flags = editor->Send(GetSearchFlags);
+    editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
+    for (const auto command : {ReplaceTarget, ReplaceTargetRE, ReplaceTargetMinimal}) {
+        TestEditor::ResetStream(editor, "a\rXY\nb", 4, 2);
+        const auto marker = editor->Send(MarkerAdd, 1, 0);
+        editor->Send(TargetWholeDocument);
+        Require(editor->Send(SearchInTarget, 6, reinterpret_cast<intptr_t>("(X)(Y)")) == 2,
+                "find both captures on the mixed-ending row");
+        const std::string_view text = command == ReplaceTargetRE ? R"(\2-\1)" : "Y-X";
+        const auto inserted = editor->Send(command, text.size(), reinterpret_cast<intptr_t>(text.data()));
+        Require(inserted == 3 && editor->Send(GetTargetStart) == 2 && editor->Send(GetTargetEnd) == 5 &&
+                    TestEditor::Text(editor) == "a\rY-X\nb",
+                "all target replacements report the expanded match and preserve both line endings");
+        Require(editor->Send(MarkerLineFromHandle, marker) == 1,
+                command == ReplaceTargetRE ? "regex replacement preserves the matched row marker"
+                                           : "literal replacement preserves the matched row marker");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 1,
+                "one Undo restores both original captures and the marker");
+        editor->Send(Redo);
+        Require(TestEditor::Text(editor) == "a\rY-X\nb" && editor->Send(MarkerLineFromHandle, marker) == 1,
+                "Redo preserves the marker on the replaced row");
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    TestEditor::ResetStream(editor, "a\rXZY\nb", 5, 2);
+    editor->Send(SetTargetRange, 2, 5);
+    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("XZY")) == 0 && !editor->Send(CanUndo),
+            "an identical minimal replacement leaves no undo step");
+    editor->Send(SetTargetRange, 2, 5);
+    Require(editor->Send(ReplaceTargetMinimal, 3, reinterpret_cast<intptr_t>("X-Y")) == 1 &&
+                editor->Send(GetTargetStart) == 3 && editor->Send(GetTargetEnd) == 4 &&
+                TestEditor::Text(editor) == "a\rX-Y\nb",
+            "minimal replacement excludes the common prefix and suffix from its result");
+    TestEditor::ResetStream(editor, "a\r\\t\nb", 4, 2);
+    editor->Send(TargetWholeDocument);
+    Require(editor->Send(SearchInTarget, 4, reinterpret_cast<intptr_t>("(..)")) == 2,
+            "capture a literal backslash before a mixed line ending");
+    Require(editor->Send(ReplaceTargetRE, 4, reinterpret_cast<intptr_t>(R"(\n\1)")) == 3 &&
+                TestEditor::Text(editor) == "a\r\n\\t\nb",
+            "a leading LF joins CR without expanding the captured backslash twice");
+    editor->Send(SetSearchFlags, flags);
+}
+
 void CheckMixedRowReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto eol = editor->Send(GetEOLMode);
@@ -578,6 +624,7 @@ public:
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
+                CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
                 CheckMixedRowEnter(frame->Editor());
                 CheckRectangleAtEnd(frame->Editor());
