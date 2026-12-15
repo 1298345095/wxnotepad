@@ -125,6 +125,14 @@ public:
 void ProtectedDelimiters(EditorControl* editor) {
     using enum Scintilla::Message;
     TestEditor::ProtectedStyle style(editor);
+    TestEditor::ResetStream(editor, "alpha\nbeta", 4, 2);
+    style.Protect(4);
+    style.Protect(5);
+    editor->ToggleBlockComments("/*", "*/", 0, false, true);
+    Require(TestEditor::Text(editor) == "alpha\nbeta" && !editor->Send(CanUndo) &&
+                editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream),
+            "a protected line end blocks the fallback without switching to line selection");
+    TestEditor::RequireSelection(editor, 4, 2, "blocked line comment fallback preserves the original stream");
     for (const bool whole : {false, true}) {
         TestEditor::ResetStream(editor, "abcdef", 1, 4);
         style.Protect(3);
@@ -213,6 +221,8 @@ void Protection(EditorFrame* frame) {
     editor->Send(SetSelectionMode, static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Rectangle)));
     editor->Send(SetRectangularSelectionAnchor, 0);
     editor->Send(SetRectangularSelectionCaret, 7);
+    Require(!editor->ToggleBlockComments("/*", "*/", 0, false, true),
+            "line comment fallback cannot collapse a multi-row rectangle to its main row");
     RectangleFeedback feedback;
     Toggle(frame);
     Require(feedback.count == 1, "rectangle insertion reports original unsupported enclosure");

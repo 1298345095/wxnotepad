@@ -11,7 +11,13 @@
 namespace {
 bool EncloseBlockComment(EditorControl& editor, const char* open, const char* close, bool newLine, bool alternative) {
     using Scintilla::Message;
-    if (IsRectangularSelection(editor)) return false;
+    const auto selectionMode = static_cast<Scintilla::SelectionMode>(editor.Send(Message::GetSelectionMode));
+    // The original line-comment fallback accepts a single rectangular row.
+    // Multiple rows and thin carets cannot be represented by one enclosure.
+    if (IsRectangularSelection(selectionMode) &&
+        (!alternative || newLine || selectionMode == Scintilla::SelectionMode::Thin ||
+         editor.Send(Message::GetSelections) != 1))
+        return false;
     if (newLine) {
         // EditAutoC.cpp::EditEncloseSelectionNewLine: the delimiter lines
         // always end with the document EOL; a partial source line also
@@ -41,10 +47,15 @@ bool EncloseBlockComment(EditorControl& editor, const char* open, const char* cl
         return true;
     }
     if (alternative) {
-        // Toggle Line Comment falls back to a full-line enclosure only
-        // after an attempted removal of an existing styled block.
-        editor.Send(Message::SetSelectionMode,
-                    static_cast<uintptr_t>(std::to_underlying(Scintilla::SelectionMode::Lines)));
+        // Match Toggle Line Comment's scope without changing the selection
+        // that Undo records or expanding it if either delimiter is blocked.
+        const auto end = editor.Send(Message::GetSelectionEnd);
+        const auto first = editor.Send(Message::LineFromPosition, editor.Send(Message::GetSelectionStart));
+        auto last = editor.Send(Message::LineFromPosition, end);
+        if (last > first && IsExclusiveLineStart(editor, end, last)) --last;
+        EncloseTextRange(editor, editor.Send(Message::PositionFromLine, first),
+                         editor.Send(Message::GetLineEndPosition, last), open, close);
+        return true;
     }
     return editor.EncloseSelection(wxString::FromUTF8(open), wxString::FromUTF8(close));
 }
