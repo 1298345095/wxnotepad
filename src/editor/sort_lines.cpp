@@ -312,8 +312,16 @@ void EditorControl::SortLines(unsigned options) {
         if (!core_->ReplaceLineChanges(targetStart, output, outputRanges, *changes)) return;
     } else {
         const auto revision = DocumentRevision();
-        const auto inserted = ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
-        if ((inserted != static_cast<intptr_t>(output.size()) || DocumentRevision() == revision) && !readOnly) return;
+        // A permutation keeps one output body per source row. Retain
+        // the line starts even when other bodies change places.
+        const auto inserted = std::ranges::none_of(lines, &SortLine::dropped)
+                                  ? ReplaceTargetPreservingLines(output, std::move(outputRanges))
+                                  : ReplaceTargetWithNativeBytes(output, std::move(outputRanges));
+        // Only a deletion needs the revision to distinguish success from
+        // failure. Identical rows can exchange places without changing bytes.
+        if (!readOnly &&
+            (inserted != static_cast<intptr_t>(output.size()) || (output.empty() && DocumentRevision() == revision)))
+            return;
     }
     if (!rectangular) {
         const auto end = targetStart + static_cast<intptr_t>(output.size());

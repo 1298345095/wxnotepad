@@ -407,6 +407,30 @@ void SelectionAndHistory(EditorFrame* frame) {
     TestEditor::RequireSelection(editor, 3, 0, "Redo restores the complete ordered rows");
     Require(editor->Send(MarkerLineFromHandle, second) == 1, "undo and re-sorting retain the same bookmark handle");
     editor->Send(MarkerDeleteHandle, second);
+    for (const auto mode : {Scintilla::EndOfLine::Lf, Scintilla::EndOfLine::CrLf}) {
+        const auto input = "a\r\nccc\nbb\rd\nf\ne\nz";
+        const auto sorted =
+            mode == Scintilla::EndOfLine::Lf ? "a\nbb\nccc\nd\ne\nf\nz" : "a\r\nbb\r\nccc\r\nd\r\ne\r\nf\r\nz";
+        TestEditor::ResetStream(editor, input, std::string_view(input).size(), 0, mode);
+        const auto first = editor->Send(MarkerAdd, 0, 0);
+        const auto middle = editor->Send(MarkerAdd, 3, 0);
+        const auto last = editor->Send(MarkerAdd, 6, 0);
+        const auto check = [&](const char* expected) {
+            Require(TestEditor::Text(editor) == expected, "sort pairs of rows around a retained middle row");
+            Require(editor->Send(MarkerLineFromHandle, first) == 0 && editor->Send(MarkerLineFromHandle, middle) == 3 &&
+                        editor->Send(MarkerLineFromHandle, last) == 6,
+                    "unchanged rows retain their bookmark handles while other rows exchange positions");
+        };
+        editor->SortLines();
+        check(sorted);
+        editor->Send(Undo);
+        check(input);
+        Require(!editor->Send(CanUndo), "one Undo restores the partially reordered block");
+        editor->Send(Redo);
+        check(sorted);
+        for (const auto marker : {first, middle, last})
+            editor->Send(MarkerDeleteHandle, marker);
+    }
     for (const auto flags : {0u, unsigned(SortOption::DontSort | SortOption::MergeDuplicate)}) {
         TestEditor::ResetStream(editor, "a\r\nb\nc", 6, 1, Scintilla::EndOfLine::Lf);
         const auto middle = editor->Send(MarkerAdd, 1, 0);
@@ -427,6 +451,15 @@ void SelectionAndHistory(EditorFrame* frame) {
         editor->Send(MarkerDeleteHandle, middle);
         editor->Send(MarkerDeleteHandle, last);
     }
+    TestEditor::ResetStream(editor, "same\nsame", 6, 2, Scintilla::EndOfLine::Lf);
+    editor->SortLines(SortOption::Shuffle);
+    Require(TestEditor::Text(editor) == "same\nsame" && editor->Send(CanUndo),
+            "a permutation of identical rows records one sort");
+    TestEditor::RequireSelection(editor, 9, 0, "identical shuffled rows are selected in full");
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 6, 2, "Undo restores the initial partial row selection");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 9, 0, "Redo restores the sorted row selection");
     TestEditor::ResetStream(editor, "b\na\nb\n", 0, 6, Scintilla::EndOfLine::Lf);
     editor->SortLines(SortOption::Shuffle | SortOption::RemoveDuplicate | SortOption::RemoveUnique);
     const auto shuffled = TestEditor::Text(editor);

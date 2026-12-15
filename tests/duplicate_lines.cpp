@@ -110,6 +110,24 @@ void NativeDuplicates(EditorFrame* frame) {
     check("é\nB\n\né", {{0, 2}, {6, 8}}, SortOption::RemoveDuplicate, "B\n", {});
     check("é\nÉ\né", {{0, 2}, {3, 5}, {6, 8}}, SortOption::IgnoreCase | SortOption::MergeDuplicate, "é\nÉ",
           {{0, 2}, {3, 5}});
+    EditorCoreObservation::SetNativeText(editor, "a\né\né", {{2, 4}});
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SelectAll);
+    const auto first = editor.Send(MarkerAdd, 0, 0);
+    const auto verify = [&](intptr_t offset) {
+        Require(TestEditor::Text(&editor) == "a\né\né" &&
+                    *editor.RawNativeBytes() == NativeByteRanges{{offset, offset + 2}} &&
+                    editor.Send(MarkerLineFromHandle, first) == 0,
+                "sorting byte-identical rows moves native provenance and keeps the untouched row bookmarked");
+    };
+    editor.SortLines();
+    verify(5);
+    editor.Send(Undo);
+    verify(2);
+    Require(!editor.Send(CanUndo), "the native row permutation undoes together");
+    editor.Send(Redo);
+    verify(5);
+    editor.Send(MarkerDeleteHandle, first);
     EditorCoreObservation::SetNativeText(editor, "p\ré\n\nq", {{2, 4}});
     editor.Send(SetSel, 2, 6);
     editor.SortLines();
