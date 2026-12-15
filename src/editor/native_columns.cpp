@@ -185,7 +185,7 @@ void EditorControl::Core::AlignCharacterRange(core::SelectionRange& range, bool 
 
 namespace {
 enum class RangeMerge { Text, Insertion, Fold };
-bool OrderedInsertionSites(const core::Selection& selection) noexcept {
+bool OrderedEditRanges(const core::Selection& selection, RangeMerge mode) noexcept {
     // A caret at the start of a selection shares its insertion point.
     // A caret at the end and two adjoining text ranges remain distinct.
     const auto before = [](const auto& left, const auto& right) {
@@ -193,12 +193,16 @@ bool OrderedInsertionSites(const core::Selection& selection) noexcept {
     };
     bool ascending = true;
     bool descending = true;
-    for (size_t i = 1; i < selection.Count(); ++i) {
-        const auto& previous = selection.Range(i - 1);
+    const core::SelectionRange* previous = nullptr;
+    for (size_t i = 0; i < selection.Count(); ++i) {
         const auto& current = selection.Range(i);
-        ascending = ascending && before(previous, current);
-        descending = descending && before(current, previous);
-        if (!ascending && !descending) return false;
+        if (mode == RangeMerge::Text && !current.Length()) continue;
+        if (previous) {
+            ascending = ascending && before(*previous, current);
+            descending = descending && before(current, *previous);
+            if (!ascending && !descending) return false;
+        }
+        previous = &current;
     }
     return true;
 }
@@ -337,7 +341,7 @@ void EditorControl::Core::RepairFoldSelection() {
 bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& adjusted) const {
     const bool inserting =
         edit == StreamEdit::Insert || edit == StreamEdit::InsertEach || edit == StreamEdit::InsertMain;
-    const bool transform = edit == StreamEdit::SelectionEach || edit == StreamEdit::MapText;
+    const bool transform = edit == StreamEdit::SelectionEach || IsTextMapping(edit);
     const bool column = sel.IsRectangular() && (inserting || edit == StreamEdit::Overtype || transform);
     if ((!column && sel.selType != core::Selection::SelTypes::stream) || pdoc->IsReadOnly()) return true;
     // The editor filters secondary ranges before most edits. Never merge
@@ -386,7 +390,7 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
                 if (!inserting && edit != StreamEdit::Overtype) continue;
             }
             // Mappings preserve a selection of an individual CR or LF.
-            AlignCharacterRange(range, edit != StreamEdit::MapText);
+            AlignCharacterRange(range, !IsTextMapping(edit));
             // Carets and virtual selections have no protected bytes. Check
             // the actual insertion point, after aligning split characters.
             if (vs.ProtectionActive() && !range.Length() &&
@@ -409,18 +413,19 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
         return true;
     }
     const bool each = edit == StreamEdit::Overtype || edit == StreamEdit::Insert || edit == StreamEdit::InsertEach;
-    // Independently moved endpoints can already coincide before character
-    // alignment. Merge before the first edit, inside the selection snapshot.
-    if (ranges.empty() && each && !FiltersStreamRanges(edit) && !OrderedInsertionSites(sel)) {
-        copyRanges();
-        adjusted.main = MergeExpandedRanges(ranges, sel.Main(), RangeMerge::Insertion);
-        if (ranges.size() == sel.Count()) ranges.clear();
+    // Overlap can predate character alignment. Transform each selected byte
+    // once, keeping separate insertion points only for commands that use them.
+    const auto mode = each ? RangeMerge::Insertion : RangeMerge::Text;
+    const bool mergeText = edit == StreamEdit::SelectionEach || edit == StreamEdit::MapUnion;
+    if (ranges.empty()) {
+        if ((each || mergeText) && !FiltersStreamRanges(edit) && !OrderedEditRanges(sel, mode)) {
+            copyRanges();
+            adjusted.main = MergeExpandedRanges(ranges, sel.Main(), mode);
+            if (ranges.size() == sel.Count()) ranges.clear();
+        }
         return true;
     }
     if (ranges.size() > 1) {
-        // Typing and Paste Each write at every caret. A partial selection
-        // widened to a full character can now cover another insertion point.
-        const auto mode = each ? RangeMerge::Insertion : RangeMerge::Text;
         adjusted.main = mainOnly || sel.Empty() ? sel.Main() : MergeExpandedRanges(ranges, sel.Main(), mode);
         if (inserting && !mainOnly) adjusted.removeDuplicates = true;
     }
