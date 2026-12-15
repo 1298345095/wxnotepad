@@ -230,6 +230,61 @@ void CheckJoinedCarets(EditorControl* editor) {
     editor->Send(SetMultipleSelection, multiple);
 }
 
+void CheckSplitCaretDeletion(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto multiple = editor->Send(GetMultipleSelection);
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    editor->Send(SetMultipleSelection, 1);
+    editor->Send(SetAdditionalSelectionTyping, 1);
+    enum class Shape { Single, Multiple, Lines };
+    for (const auto command : {DelLineLeft, DelLineRight, DelWordLeft, DelWordRight, DelWordRightEnd}) {
+        const bool left = command == DelLineLeft || command == DelWordLeft;
+        for (const auto shape : {Shape::Single, Shape::Multiple, Shape::Lines}) {
+            for (const auto split : {3, 4}) {
+                TestEditor::ResetStream(editor, "a\n中\nZ\nb", split, split);
+                if (shape != Shape::Single) {
+                    editor->Send(AddSelection, left ? 7 : 6, left ? 6 : 7);
+                    if (shape == Shape::Lines)
+                        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+                }
+                editor->Send(command);
+                const auto check = [&] {
+                    Require(TestEditor::Text(editor) == (shape == Shape::Single ? "a\n\nZ\nb" : "a\n\n\nb") &&
+                                editor->Send(GetSelectionNCaret, 0) == 2,
+                            "word and line deletion from either UTF-8 trail byte removes the entire character");
+                };
+                check();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "a\n中\nZ\nb" && !editor->Send(CanUndo) &&
+                            editor->Send(GetSelectionNCaret, 0) == split,
+                        "Undo restores the split caret before directional deletion");
+                editor->Send(Redo);
+                check();
+            }
+        }
+        editor->Send(SetAdditionalSelectionTyping, 0);
+        TestEditor::ResetStream(editor, "a\n中\nZ\nb", 3, 3);
+        editor->Send(AddSelection, 7, 6);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\n\nZ\nb" && editor->Send(GetSelections) == 1,
+                "only the retained split caret deletes its character");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "a\n中\nZ\nb" && editor->Send(GetSelections) == 2 &&
+                    editor->Send(GetCurrentPos) == 3 && !editor->Send(CanUndo),
+                "Undo restores the selection filtered before deletion");
+        editor->Send(SetAdditionalSelectionTyping, 1);
+        TestEditor::ResetStream(editor, "a\n中\nb", 3, 3);
+        TestEditor::ProtectedStyle locked(editor);
+        locked.Protect(left ? 4 : 2);
+        editor->Send(command);
+        Require(TestEditor::Text(editor) == "a\n中\nb" && !editor->Send(CanUndo),
+                "protection on the far side of the caret covers the complete character");
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+    editor->Send(SetMultipleSelection, multiple);
+}
+
 void CheckSplitColumnDeletion(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {Clear, DeleteBack, DeleteBackNotLine, DelLineLeft, DelLineRight}) {
@@ -1316,6 +1371,7 @@ public:
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
+                CheckSplitCaretDeletion(frame->Editor());
                 CheckSplitColumnDeletion(frame->Editor());
                 CheckSecondaryLineCharacters(frame->Editor());
                 CheckColumnLineDeletion(frame->Editor());

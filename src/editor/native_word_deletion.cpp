@@ -212,19 +212,30 @@ bool EditorControl::Core::MoveNativeWord(Scintilla::Message message) {
 
 bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordShortcut) {
     using enum Scintilla::Message;
-    if (sel.selType != core::Selection::SelTypes::stream || pdoc->IsReadOnly()) return false;
+    if (pdoc->IsReadOnly() || sel.IsRectangular()) return false;
+    const bool stream = sel.selType == core::Selection::SelTypes::stream;
+    if (message == Clear && (!stream || !sel.Empty())) return false;
+    // The core uses the raw caret as one end of every word or line
+    // deletion. Resolve split characters before even the first edit,
+    // including on secondary ranges retained in line mode.
+    const auto split = [&](Sci::Position pos) { return CharacterBoundary(pos, -1) != pos; };
     if (sel.Count() == 1 || (!additionalSelectionTyping && message != Clear)) {
         const auto caret = sel.RangeMain().caret;
-        if (message == Clear && sel.Empty() && CharacterBoundary(caret.Position(), -1) != caret.Position()) {
+        if (split(caret.Position())) {
             RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
             return true;
         }
-        if (!sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
+        if (!stream || !sel.RangeMain().Empty() || !caret.VirtualSpace()) return false;
         // A single Delete can join the following line, but never beyond EOF.
         return message == DelLineRight ||
                ((message == Clear || message == DelWordRight || message == DelWordRightEnd) &&
                 caret.Position() == pdoc->LengthNoExcept());
     }
+    const auto hasSplitCaret = [&] {
+        for (size_t i = 0; i < sel.Count(); ++i)
+            if (split(sel.Range(i).caret.Position())) return true;
+        return false;
+    };
     const auto hasVirtualCaret = [&] {
         for (size_t i = 0; i < sel.Count(); ++i)
             if (sel.Range(i).caret.VirtualSpace()) return true;
@@ -232,22 +243,15 @@ bool EditorControl::Core::DeleteAtCarets(Scintilla::Message message, bool wordSh
     };
     // Removing a separator can pair a previously isolated lead with the
     // next caret's character. Resolve all native spans before editing.
-    if (message == Clear) {
-        if (!sel.Empty()) return false;
-        if (!window_.UsesNativeCharacterBoundaries() && !hasVirtualCaret()) {
-            bool aligned = true;
-            for (size_t i = 0; i < sel.Count() && aligned; ++i) {
-                const auto pos = sel.Range(i).caret.Position();
-                aligned = CharacterBoundary(pos, -1) == pos;
-            }
-            if (aligned) return false;
-        }
-    }
-    // For line deletion, disjoint rows retain the core's original selection
-    // and Undo behavior unless realizing a virtual caret would add padding.
-    if ((message == DelLineLeft || message == DelLineRight) && DistinctCaretLines().size() == sel.Count() &&
-        (message == DelLineLeft || !hasVirtualCaret()))
+    if (!stream) {
+        if (!hasSplitCaret()) return false;
+    } else if (message == Clear) {
+        if (!window_.UsesNativeCharacterBoundaries() && !hasVirtualCaret() && !hasSplitCaret()) return false;
+    } else if ((message == DelLineLeft || message == DelLineRight) && (message == DelLineLeft || !hasVirtualCaret()) &&
+               !hasSplitCaret() && DistinctCaretLines().size() == sel.Count()) {
+        // Preserve the core's selection and Undo behavior on independent rows.
         return false;
+    }
     RunSelectionEdit([&] { DeleteCaretRanges(message, wordShortcut); });
     return true;
 }
@@ -262,6 +266,7 @@ void EditorControl::Core::DeleteCaretRanges(Scintilla::Message message, bool wor
     std::vector<std::pair<Sci::Position, Sci::Position>> ranges;
     ranges.reserve(sel.Count());
     const CommandUndoGroup group(*this);
+    if (message != Clear) FilterSelections();
     // Realizing a rightward caret can change offsets in every later row.
     // On an empty row Ctrl+Delete removes the row without padding it.
     if (!left) {
