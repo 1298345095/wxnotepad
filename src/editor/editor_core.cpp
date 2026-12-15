@@ -1913,8 +1913,7 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
             if (IsProtectedEdit(window_, pos, pos)) return 0;
         }
     }
-    const bool duplicateColumn = duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.IsRectangular() &&
-                                 (sel.selType == core::Selection::SelTypes::thin || !RawNativeBytes()->empty());
+    const bool duplicateColumn = duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.IsRectangular();
     const auto before = duplicateColumn ? pdoc->LengthNoExcept() : 0;
     auto corners = duplicateColumn ? sel.RectangularCopy() : core::SelectionRange{};
     const core::UndoGroup group(pdoc, deleting || duplicate);
