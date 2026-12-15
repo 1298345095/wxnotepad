@@ -972,6 +972,21 @@ void ResizeFileHistory(const std::filesystem::path& directory) {
     grow.values.maxRecentFiles = originalCapacity;
     Require(grow.Save(false) && SettingsStore(path).values.recentFiles == expected,
             "increasing capacity cannot bring back files evicted by the previous reduction");
+
+    SettingsStore empty(path);
+    empty.ClearRecentFiles({});
+    SettingsStore writer(path);
+    for (int index = 0; index < originalCapacity; ++index)
+        writer.AddRecentFile(TestFiles::Filename(directory / ("new" + std::to_string(index) + ".txt")));
+    Require(writer.Save(false), "a peer fills the list while the local window has no files");
+    expected = writer.values.recentFiles;
+    expected.resize(reducedCapacity);
+    empty.values.maxRecentFiles = reducedCapacity;
+    Require(empty.Save(false) && empty.values.recentFiles.empty(), "reduce capacity without refilling the local list");
+    SettingsStore expand(path);
+    expand.values.maxRecentFiles = originalCapacity;
+    Require(expand.Save(false) && SettingsStore(path).values.recentFiles == expected,
+            "an empty window must also persist the eviction of the oldest peer entries");
 }
 
 void ConcurrentHistoryOptions(const std::filesystem::path& directory) {
