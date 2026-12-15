@@ -1200,7 +1200,12 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         } else {
             wxON_BLOCK_EXIT_SET(keyInsertion_, keyInsertion_);
             keyInsertion_ = KeyInsertion::NewLine;
+            // PasteRectangular returns to the original start byte, which
+            // can now lie inside a character completed by the replacement.
+            const auto revision = window_.DocumentRevision();
+            const core::UndoGroup group(pdoc);
             ScintillaBase::WndProc(message, wParam, lParam);
+            if (window_.DocumentRevision() != revision) RepairJoinedCharacters(window_);
         }
         return;
     }
