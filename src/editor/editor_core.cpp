@@ -3933,6 +3933,9 @@ bool EditorControl::Core::MapSelectionText(CaseMapping mapping, std::span<Native
 
     // Adapt Editor::ChangeCaseOfSelection for stable line starts and native bytes.
     const core::UndoGroup undo(pdoc);
+    const auto revision = window_.DocumentRevision();
+    const auto lines = pdoc->LinesTotal();
+    bool joined = false;
     for (size_t i = 0; i < sel.Count(); ++i) {
         auto current = sel.Range(i);
         const auto start = current.Start().Position();
@@ -3964,7 +3967,12 @@ bool EditorControl::Core::MapSelectionText(CaseMapping mapping, std::span<Native
         else
             current.caret.Add(delta);
         sel.Range(i) = current;
+        joined = joined || pdoc->IsCrLf(start - 1) || pdoc->IsCrLf(end + delta - 1);
     }
+    // Decoded CR or LF can pair with a byte outside the selection or
+    // split a rectangle row in two. Repair after visiting every range,
+    // while the resulting selection can still be recorded for Redo.
+    if (joined || (sel.IsRectangular() && pdoc->LinesTotal() != lines)) window_.RepairReplacementSelections(revision);
     return true;
 }
 
