@@ -305,6 +305,7 @@ void FileTarget(EditorFrame* frame) {
                 editor->Send(Message::GetLexer) == SCLEX_MARKDOWN,
             "open a Markdown source next to its linked file");
     run("[go](other%20file.txt:2:4)", 8, 8, "other file.txt", 9);
+    run("[go](other%20file.txt)", 21, 5, "other file.txt", 0);
     editor->Send(Message::SetSavePoint);
     Require(frame->Open(TestFiles::Filename(folder / "documents" / "parent.txt")).status == OpenStatus::Opened,
             "relative-target source opens in its own directory");
@@ -444,6 +445,19 @@ void Anchor(EditorFrame* frame) {
     Require(editor->Send(Message::StyleGetHotSpot, style), "the Markdown destination is a native hotspot");
     Require(frame->OpenSelection(true), "handle a styled Markdown fragment locally");
     TestEditor::RequireSelection(editor, offset, offset, "a styled Markdown link cannot select a shorter anchor");
+    const auto first = highlighted.find('#');
+    const auto last = highlighted.find(')');
+    for (const bool reversed : {false, true}) {
+        const auto anchor = reversed ? last : first;
+        const auto caret = reversed ? first : last;
+        editor->Send(Message::SetSel, anchor, caret);
+        Require(frame->OpenSelection(true), "handle an explicitly selected Markdown fragment locally");
+        TestEditor::RequireSelection(editor, anchor, caret, "the selected destination keeps its trailing semicolon");
+    }
+    editor->Send(Message::SetSel, first, last - 1);
+    Require(frame->OpenSelection(true), "a partial selection still requests only the selected anchor");
+    TestEditor::RequireSelection(editor, highlighted.find("id="), highlighted.size() - 1,
+                                 "a shorter explicit selection can resolve a different anchor");
     std::puts("PASS: native selection action, name/id anchor priority, source state and original menu availability");
 }
 void DesktopTargetCase(EditorFrame* frame, const std::string& input, const std::string& expected, intptr_t caret = -1) {
