@@ -191,6 +191,31 @@ void EmptyLineConversions(EditorFrame* frame) {
                 "a whole-line selection still includes the empty last row in both directions");
     }
 }
+void ConversionAfterSearchError(EditorControl* editor) {
+    using enum Scintilla::Message;
+    using enum Scintilla::EndOfLine;
+    constexpr auto warning = std::to_underlying(Scintilla::Status::RegEx);
+    for (const auto& [mode, after] : {std::pair{Cr, "a\r\rb"}, std::pair{CrLf, "a\r\n\r\nb"}}) {
+        Load(editor, "a\n\nb");
+        editor->Send(SetSel, 1, 2);
+        editor->Send(SetStatus, warning);
+        editor->Send(ConvertEOLs, std::to_underlying(mode));
+        Require(editor->Send(GetStatus) == warning, "successful conversion leaves the prior regex warning available");
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        const auto check = [&] {
+            Require(NativeSearch::Text(editor) == after && editor->Send(GetAnchor) == 1 &&
+                        editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, 1),
+                    "a previous search warning cannot collapse the selected line ending");
+        };
+        check();
+        editor->Send(Undo);
+        Require(NativeSearch::Text(editor) == "a\n\nb" && editor->Send(GetAnchor) == 1 &&
+                    editor->Send(GetCurrentPos) == 2 && !editor->Send(CanUndo),
+                "one Undo restores the original selected LF");
+        editor->Send(Redo);
+        check();
+    }
+}
 void BookmarkRows(EditorControl* editor) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
@@ -546,6 +571,7 @@ public:
                 ReadOnlyConversions(frame);
                 ProtectedEndings(frame);
                 BookmarkRows(editor);
+                ConversionAfterSearchError(editor);
                 MergedCarets(editor);
                 History(frame);
                 ColumnConversions(frame);
