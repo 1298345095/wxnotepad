@@ -165,7 +165,7 @@ private:
     int TabAtCarets(Scintilla::Message message);
     void PadSharedIndentation(const std::vector<Scintilla::Internal::SelectionRange*>& ranges,
                               bool singleLineOnly = false);
-    int EnterAtStreamRanges();
+    int EnterAtStreamRanges(std::span<const size_t> order);
     std::vector<Sci::Line> SelectedRowsBetweenCRAndLF(bool overtype = false) const;
     void RestoreRowEndings(const std::vector<Sci::Line>& rows);
     int TabAtStreamRanges(Scintilla::Message message);

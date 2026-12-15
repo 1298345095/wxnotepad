@@ -314,6 +314,28 @@ void CheckMixedRowEnter(EditorControl* editor) {
                         "Undo restores both marked rows before multi-selection Enter");
                 editor->Send(Redo);
                 checkMultiple();
+                TestEditor::ResetStream(editor, "a\rXY\nb", reverse ? 4 : 2, 3);
+                editor->Send(AddSelection, reverse ? 2 : 4, 3);
+                const auto joint = editor->Send(MarkerAdd, 1, 0);
+                const auto following = editor->Send(MarkerAdd, 2, 0);
+                const auto checkAdjacent = [&] {
+                    Require(editor->Send(GetLineCount) == 5 && editor->Send(GetSelections) == 2 &&
+                                editor->Send(GetSelectionNCaret, reverse) == editor->Send(PositionFromLine, 2) &&
+                                editor->Send(GetSelectionNCaret, !reverse) == editor->Send(PositionFromLine, 3),
+                            "adjacent replacements each insert a complete line break on a mixed-ending row");
+                    Require(editor->Send(MarkerLineFromHandle, joint) == 3 &&
+                                editor->Send(MarkerLineFromHandle, following) == 4,
+                            "Enter retains the jointly replaced row's marker on the last new line");
+                };
+                editor->Send(NewLine);
+                checkAdjacent();
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == "a\rXY\nb" && !editor->Send(CanUndo) &&
+                            editor->Send(MarkerLineFromHandle, joint) == 1 &&
+                            editor->Send(MarkerLineFromHandle, following) == 2,
+                        "one Undo restores the jointly replaced row and its markers");
+                editor->Send(Redo);
+                checkAdjacent();
             }
         }
     }
