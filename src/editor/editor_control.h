@@ -25,7 +25,7 @@
 #include <string_view>
 
 wxDECLARE_EVENT(wxEVT_EDITOR_STATE_CHANGED, wxCommandEvent);
-enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font };
+enum class EditorStateChange : uint8_t { Selection, Text, SavePoint, Zoom, Matches, Font, LineSettings };
 enum class SelectionFormat { Text, Binary };
 enum class SyntaxLanguage : uint8_t;
 struct SyntaxDefinition;

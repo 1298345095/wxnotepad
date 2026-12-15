@@ -265,7 +265,9 @@ void EditorFrame::UpdateCaretStatus() {
 void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) {
     using enum Scintilla::Message;
     auto& status = *GetStatusBar();
-    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text) UpdateCaretStatus();
+    if (!change || change == EditorStateChange::Selection || change == EditorStateChange::Text ||
+        change == EditorStateChange::LineSettings)
+        UpdateCaretStatus();
     if (!change || change == EditorStateChange::Matches) {
         const auto& marking = editor_->Occurrences();
         const auto count = Number(static_cast<intptr_t>(marking.MatchCount()));
@@ -276,8 +278,9 @@ void EditorFrame::UpdatePositionStatus(std::optional<EditorStateChange> change) 
         // TRANSLATORS: IDS_STATUSITEM_FORMAT syntax-name suffix for a manually selected scheme, including its space.
         const auto suffix = document_.LanguageOverride() ? _(" (override)") : wxString{};
         SetField(status, StatusField::Scheme, LanguageName(document_.EffectiveLanguage()) + suffix);
-        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     }
+    if (!change || change == EditorStateChange::LineSettings)
+        SetField(status, StatusField::Eol, EolLabel(static_cast<Scintilla::EndOfLine>(editor_->Send(GetEOLMode))));
     if (!change || change == EditorStateChange::Zoom)
         SetField(status, StatusField::Zoom, wxString::Format("%lld%%", static_cast<long long>(editor_->Send(GetZoom))));
     if (!change || change == EditorStateChange::Text)

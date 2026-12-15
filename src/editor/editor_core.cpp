@@ -475,8 +475,16 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             }
             break;
         }
-        case Message::SetCopySeparator:
+        case Message::SetTabWidth:
         case Message::SetEOLMode: {
+            const auto tabs = pdoc->tabInChars;
+            const auto eol = pdoc->eolMode;
+            const auto result = ScintillaBase::WndProc(message, wParam, lParam);
+            if (tabs != pdoc->tabInChars || eol != pdoc->eolMode)
+                window_.QueueStateChange(EditorStateChange::LineSettings);
+            return result;
+        }
+        case Message::SetCopySeparator: {
             // Multiple ranges include the active separator in their copied byte count.
             const auto before = SelectionSeparator().size();
             const auto result = ScintillaBase::WndProc(message, wParam, lParam);
