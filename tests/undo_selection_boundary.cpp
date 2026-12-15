@@ -98,6 +98,37 @@ void CheckLineCarets(EditorControl* editor) {
             "the line edit repairs both carets without dropping a selection");
 }
 
+void CheckDisappearingSelectedRow(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto verify = [&](const char* input, const auto& strip) {
+        TestEditor::ResetStream(editor, input, 2, 3);
+        editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+        strip();
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "a\r\n\nb" && editor->Send(GetCurrentPos) == 3,
+                    "removing the only character joins CR and LF");
+            editor->Send(DeleteBackNotLine);
+            Require(TestEditor::Text(editor) == "a\r\n\nb",
+                    "the next blank row is not selected when the original row disappears");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+                "Undo restores the original row in one action");
+        editor->Send(Redo);
+        check();
+    };
+    verify("a\rX\n\nb", [&] { editor->StripFirstCharacter(); });
+    verify("a\rX\n\nb", [&] { editor->StripLastCharacter(); });
+    verify("a\r \n\nb", [&] { editor->StripLeadingBlanks(); });
+    verify("a\r \n\nb", [&] { editor->StripTrailingBlanks(); });
+    TestEditor::ResetStream(editor, "a\nX\n\nb", 2, 3);
+    editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+    editor->StripFirstCharacter();
+    editor->Send(DeleteBackNotLine);
+    Require(TestEditor::Text(editor) == "a\n\nb", "a surviving empty row remains selected");
+}
+
 void CheckSelectedBlanks(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const bool leading : {false, true}) {
@@ -1114,6 +1145,7 @@ public:
                 Require(ready, "the owned editor is natively presented");
                 CheckGroupedEdits(frame->Editor());
                 CheckLineCarets(frame->Editor());
+                CheckDisappearingSelectedRow(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
                 CheckJoinedCarets(frame->Editor());
