@@ -1394,8 +1394,10 @@ void EditorControl::Core::Character(std::string_view text) {
         const auto range = sel.RangeMain().AsSegment();
         const auto start = range.start.Position();
         auto end = range.end.Position();
-        if (!SingleStreamDestination(sel, additionalSelectionTyping) || !start || pdoc->CharAt(start - 1) != '\r' ||
-            pdoc->IsReadOnly()) {
+        // InsertCharacter clears the stored range without expanding a line
+        // selection through its EOL. Multiple retained rows are handled below.
+        if (sel.IsRectangular() || (additionalSelectionTyping && sel.Count() > 1) || !start ||
+            pdoc->CharAt(start - 1) != '\r' || pdoc->IsReadOnly()) {
             TypeCharacter(text);
             return;
         }
@@ -1480,9 +1482,12 @@ void EditorControl::Core::TypeCharacter(std::string_view text) {
         ColumnInsertionProtected(window_, sel,
                                  additionalSelectionTyping ? ColumnInsertion::Each : ColumnInsertion::Main))
         return;
+    // Keep InsertCharacter's undo group open until the new carets have
+    // replaced line mode in the selection saved for Redo.
+    const core::UndoGroup lineEdit(pdoc, sel.selType == core::Selection::SelTypes::lines);
+    const auto revision = window_.DocumentRevision();
     if (sel.IsRectangular() && sel.Count() > 1 && additionalSelectionTyping && !pdoc->IsReadOnly()) {
         const CommandUndoGroup group(*this);
-        const auto revision = window_.DocumentRevision();
         {
             // Let InsertCharacter edit each range without projecting the
             // results onto a single column. Rectangles replace selected text
@@ -1504,6 +1509,9 @@ void EditorControl::Core::TypeCharacter(std::string_view text) {
     } else {
         InsertCharacter(text, Scintilla::CharacterSource::DirectInput);
     }
+    // InsertCharacter clears ranges individually. Release line mode when
+    // they all became carets, but leave an enclosed selection intact.
+    if (window_.DocumentRevision() != revision) sel.Reset();
     // Character events bypass WndProc's end-of-message selection snapshot.
     RememberCurrentSelectionForRedoOntoStack();
 }

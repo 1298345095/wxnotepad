@@ -1402,6 +1402,45 @@ void RectangleRowSeparators(EditorControl* editor) {
     editor->Send(SetPasteConvertEndings, convert);
     editor->Send(SetEOLMode, eol);
 }
+void TypeOnSelectedRows(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto typing = editor->Send(GetAdditionalSelectionTyping);
+    for (const bool additional : {false, true}) {
+        for (const bool keep : {false, true}) {
+            editor->Send(SetAdditionalSelectionTyping, keep);
+            Reset(editor, "a\rb\nc", 0);
+            editor->Send(SetSel, 3, 2);
+            if (additional) {
+                editor->Send(AddSelection, 5, 4);
+                editor->Send(SetMainSelection, 0);
+            }
+            editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            wxKeyEvent event(wxEVT_CHAR);
+            event.m_keyCode = event.m_uniChar = 'Q';
+            event.SetEventObject(editor);
+            editor->GetEventHandler()->ProcessEvent(event);
+            const auto check = [&] {
+                Require(Text(editor) == (additional && keep ? "a\rQ\nQ" : "a\rQ\nc") &&
+                            editor->Send(GetCurrentPos) == 3 && editor->Send(MarkerLineFromHandle, marker) == 1,
+                        "typing on a selected line preserves its bookmark between CR and LF");
+                Require(editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Stream) &&
+                            !editor->Send(GetMoveExtendsSelection),
+                        "typing leaves ordinary carets after replacing the selected lines");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "a\rb\nc" && !editor->Send(CanUndo) &&
+                        editor->Send(GetSelections) == (additional ? 2 : 1) &&
+                        editor->Send(GetSelectionMode) == std::to_underlying(Scintilla::SelectionMode::Lines) &&
+                        editor->Send(MarkerLineFromHandle, marker) == 1,
+                    "Undo restores the selected line and its bookmark before typing");
+            editor->Send(Redo);
+            check();
+        }
+    }
+    editor->Send(SetAdditionalSelectionTyping, typing);
+}
 void UndoMainReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto multiple = editor->Send(GetMultipleSelection);
@@ -1411,6 +1450,7 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 0);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
     RectangleRowSeparators(editor);
+    TypeOnSelectedRows(editor);
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
     for (const auto command : {Paste, ReplaceSel, Null}) {
         for (const bool reverse : {false, true}) {
