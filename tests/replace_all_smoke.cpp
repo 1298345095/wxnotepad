@@ -349,6 +349,51 @@ void CheckMultilineReplacement(EditorFrame* frame) {
         editor.Send(MarkerDeleteHandle, second);
         editor.Send(MarkerDeleteHandle, last);
     }
+    for (const auto& [original, extended] : {std::pair{"kept", "first\nkept"},
+                                             {"kept", "first\r\nsecond\rkept"},
+                                             {"kept", "\n\nkept"},
+                                             {"kept", "kept prefix\nkept"},
+                                             {"first\nkept", "first\nmiddle\nkept"},
+                                             {"first\nkept", "first\r\nmiddle\rkept"}}) {
+        for (const auto prepend : {false, true}) {
+            const auto before = prepend ? original : extended;
+            const auto after = prepend ? extended : original;
+            editor.Send(SetText, 0, reinterpret_cast<intptr_t>(before));
+            editor.Send(EmptyUndoBuffer);
+            const auto marker = editor.Send(MarkerAdd, editor.Send(GetLineCount) - 1, 0);
+            search.Configure({before, after, {}, false});
+            Require(search.ReplaceAll().count == 1, "replace a whole document with an unchanged suffix");
+            const auto check = [&](const char* text) {
+                Require(Text(&editor) == text &&
+                            editor.Send(MarkerLineFromHandle, marker) == editor.Send(GetLineCount) - 1,
+                        "a retained last row keeps its bookmark when adding or removing a prefix");
+            };
+            check(after);
+            editor.Send(Undo);
+            check(before);
+            editor.Send(Redo);
+            check(after);
+            editor.Send(MarkerDeleteHandle, marker);
+        }
+    }
+    for (const bool capture : {false, true}) {
+        EditorCoreObservation::SetNativeText(editor, "a\né", {{2, 4}});
+        editor.Send(EmptyUndoBuffer);
+        const auto marker = editor.Send(MarkerAdd, 1, 0);
+        search.Configure({wxString::FromUTF8("a\n(é)"),
+                          wxString::FromUTF8(capture ? "a\nnew\n$1" : "a\nnew\né"),
+                          {.regularExpression = true},
+                          false});
+        const auto expected = capture ? NativeByteRanges{{6, 8}} : NativeByteRanges{};
+        Require(search.ReplaceAll().count == 1 && Text(&editor) == "a\nnew\né" &&
+                    *editor.RawNativeBytes() == expected && editor.Send(MarkerLineFromHandle, marker) == 2,
+                "a retained suffix keeps its marker but only captures retain native bytes");
+        editor.Send(Undo);
+        Require(Text(&editor) == "a\né" && *editor.RawNativeBytes() == NativeByteRanges{{2, 4}} &&
+                    editor.Send(MarkerLineFromHandle, marker) == 1 && !editor.Send(CanUndo),
+                "Undo restores the suffix and its native bytes together");
+        editor.Send(MarkerDeleteHandle, marker);
+    }
     struct FinalRow {
         const char* before;
         const char* after;
@@ -360,6 +405,13 @@ void CheckMultilineReplacement(EditorFrame* frame) {
         {"a\nb", "a\nb\r", 1},
         {"a\nb\r", "a\nb", 1},
         {"a", "first\r\n", 0},
+        {"a", "a\r\nsecond", 0},
+        {"a\n", "a\nsecond\n", 0},
+        {"a\nsecond\n", "a\n", 0},
+        {"a\r\n", "a\nsecond\r\nlast", 0},
+        {"a\nsecond", "a", 0},
+        {"a", "first\nsecond\n", 0},
+        {"first\r\nsecond\r\n", "first", 0},
         {"a\r\n", "first", 0},
         {"a", "a\n", 0},
         {"a\r", "a", 0},

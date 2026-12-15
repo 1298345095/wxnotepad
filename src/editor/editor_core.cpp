@@ -3940,7 +3940,7 @@ bool EditorControl::Core::ReplaceMappedText(Sci::Position start, const NativeTex
     // Map with the complete selection's word and sentence context, then
     // replace only the changed parts of rows whose separators survived.
     if (source.bytes.find_first_of("\r\n") != std::string::npos) {
-        if (const auto changes = LineBodyChanges(source.bytes, result.bytes, false)) {
+        if (const auto changes = LineBodyChanges(source.bytes, result.bytes)) {
             for (auto it = changes->rbegin(); it != changes->rend(); ++it) {
                 if (!replace(*it)) return false;
             }
