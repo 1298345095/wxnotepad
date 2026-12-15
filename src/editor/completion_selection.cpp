@@ -86,6 +86,14 @@ CompletionText PrepareCompletionText(EditorControl& editor, const char* text, in
     return result;
 }
 } // namespace
+
+void TrimSingleCompletion(EditorControl& editor, char* candidate, size_t prefixLength) {
+    // The core inserts a sole choice directly, skipping the popup callback.
+    // Keep its caret and Undo behavior while reusing the same delimiter rules.
+    const auto prepared = PrepareCompletionText(editor, candidate, editor.Send(Message::GetCurrentPos));
+    if (prepared.text.size() >= prefixLength) candidate[prepared.text.size()] = '\0';
+}
+
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
                           const Scintilla::NotificationData& notification) {
     using Scintilla::CompletionMethods;

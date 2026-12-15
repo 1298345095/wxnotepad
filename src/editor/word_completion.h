@@ -60,5 +60,6 @@ void CompleteWord(EditorControl& editor, const SyntaxDefinition& definition, con
 namespace Scintilla {
 struct NotificationData;
 }
+void TrimSingleCompletion(EditorControl& editor, char* candidate, size_t prefixLength);
 void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& settings,
                           const Scintilla::NotificationData& notification);

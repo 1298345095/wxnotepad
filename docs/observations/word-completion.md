@@ -27,6 +27,12 @@ pinned algorithm and tables.
 
 ## Local input and encoding rules
 
+When a single candidate is inserted directly, the adapter checks the
+range Scintilla will edit. Case-sensitive insertion appends just the
+suffix. Case-insensitive insertion replaces the typed prefix. Both paths
+respect protected text and reuse adjacent call delimiters as the popup
+does, while retaining direct insertion's original caret placement.
+
 Completion scope applies before special sources such as Doxygen commands
 can supply candidates. Retrying a shorter suffix of a hyphenated word
 keeps the Only words in document setting. For example, `site-backgro`

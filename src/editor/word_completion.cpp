@@ -556,6 +556,7 @@ class Collector final {
     void ShowCandidates(const CompletionCandidates& pWList, bool bIgnoreCase, bool autoInsert) {
         using enum Scintilla::Message;
         const auto pList = pWList.Serialize();
+        if (autoInsert && pWList.Count() == 1) TrimSingleCompletion(editor_, pList.get(), pWList.Root().size());
         const auto fillUps = FillUps();
         Call(AutoCSetOptions, SC_AUTOCOMPLETE_FIXED_SIZE);
         Call(AutoCSetIgnoreCase, bIgnoreCase); // case sensitivity
