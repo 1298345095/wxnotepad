@@ -44,8 +44,10 @@ choice can insert a partial suffix. Popup confirmation checks both ends
 again because the caret can move while the list is open. Typing and
 Backspace update the end of the prefix. Confirmation dismisses a stale
 list if the caret moved independently, the range crosses a line ending,
-or another command edited text before the end of the prefix. An edit
-after the prefix leaves the list usable.
+or another command edited text before the end of the prefix. Typing or
+pressing Backspace after such a change dismisses the old list before
+the key can update its prefix. An edit after the prefix leaves the list
+usable.
 
 Completion scope applies before special sources such as Doxygen commands
 can supply candidates. Retrying a shorter suffix of a hyphenated word

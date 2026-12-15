@@ -101,6 +101,49 @@ void CheckCompletionRange(EditorControl* editor) {
         Require(TestEditor::Text(editor) == "a" + unit + "alpha", "accept completion after a complete character");
     }
 }
+void CheckStalePrefixInput(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    editor.Send(AutoCSetSeparator, ' ');
+    editor.Send(AutoCSetIgnoreCase, 1);
+    editor.Send(AutoCSetCancelAtStart, 0);
+    enum class Change { None, Move, Rewrite };
+    bool intact = true;
+    for (const bool backspace : {false, true}) {
+        for (const auto change : {Change::None, Change::Move, Change::Rewrite}) {
+            const char* input = backspace ? "alPh!" : "alP!";
+            const int caret = backspace ? 4 : 3;
+            const int initial = change == Change::Move ? 2 : caret;
+            TestEditor::ResetStream(&editor, input, initial, initial);
+            editor.Send(AutoCShow, initial, reinterpret_cast<intptr_t>("alpha alpine"));
+            if (change == Change::Rewrite) {
+                editor.Send(SetTargetRange, 0, 1);
+                editor.Send(ReplaceTarget, 1, reinterpret_cast<intptr_t>("A"));
+            }
+            editor.Send(SetSel, caret, caret);
+            Require(editor.Send(AutoCActive), "the old completion is still pending before the next keystroke");
+            if (backspace) {
+                editor.Send(DeleteBack);
+            } else {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'h';
+                event.SetEventObject(&editor);
+                editor.GetEventHandler()->ProcessEvent(event);
+            }
+            const auto expected =
+                change == Change::Rewrite ? (backspace ? "AlP!" : "AlPh!") : (backspace ? "alP!" : "alPh!");
+            Require(TestEditor::Text(&editor) == expected, "the pending list allows the next ordinary edit");
+            if (editor.Send(AutoCActive)) editor.Send(AutoCComplete);
+            if (TestEditor::Text(&editor) != (change == Change::None ? "alpha!" : expected) ||
+                editor.Send(AutoCActive)) {
+                std::println(stderr, "completion after backspace={} change={}: [{}]", backspace,
+                             static_cast<int>(change), TestEditor::Text(&editor));
+                intact = false;
+            }
+        }
+    }
+    Require(intact, "typing and Backspace cannot revive an invalid completion prefix");
+}
 void CheckLiteralCandidates(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto separator = editor->Send(AutoCGetSeparator);
@@ -245,6 +288,7 @@ void CheckPopup(EditorFrame* frame) {
 #endif
     CheckInitialPopup(editor);
     CheckCompletionRange(editor);
+    CheckStalePrefixInput(frame);
     CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);
