@@ -53,6 +53,32 @@ void CheckInitialPopup(EditorControl* editor) {
     Require(!editor->Send(AutoCActive) && TestEditor::Text(editor) == "al",
             "native Escape cancels without changing document");
 }
+void CheckCompletionRange(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const std::string unit : {"中", "😀", "\r\n"}) {
+        const auto before = "a" + unit + "al";
+        const auto end = static_cast<intptr_t>(before.size());
+        const auto check = [&](intptr_t start, intptr_t caret) {
+            TestEditor::ResetStream(editor, before.c_str(), start, start);
+            editor->Send(AutoCShow, 0, reinterpret_cast<intptr_t>("alpha alpine"));
+            editor->Send(SetSel, caret, caret);
+            Require(editor->Send(AutoCActive) && editor->Send(GetCurrentPos) == caret,
+                    "move the caret while a completion choice is pending");
+            editor->Send(AutoCComplete);
+            Require(TestEditor::Text(editor) == before && !editor->Send(CanUndo) && !editor->Send(AutoCActive) &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetAnchor) == caret,
+                    "dismiss a completion whose replacement range is reversed or splits a character");
+        };
+        check(end - 2, 0);
+        check(2, end);
+        check(1, 2);
+        check(2, 2);
+        TestEditor::ResetStream(editor, before.c_str(), end, end);
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha alpine"));
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == "a" + unit + "alpha", "accept completion after a complete character");
+    }
+}
 void CheckLiteralCandidates(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto separator = editor->Send(AutoCGetSeparator);
@@ -196,6 +222,7 @@ void CheckPopup(EditorFrame* frame) {
     Require(focusReady, "editor owns native focus after presentation settles");
 #endif
     CheckInitialPopup(editor);
+    CheckCompletionRange(editor);
     CheckLiteralCandidates(editor);
     CheckPopupWorkArea(frame);
     CheckPopupWheelAndFocus(frame);

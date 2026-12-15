@@ -1,5 +1,6 @@
 // Original Notepad4 89b8b36 Notepad4.cpp SCN_AUTOCSELECTION and
 // ScintillaWin.cpp HandleLaTeXTabCompletion; licenses/Notepad4.txt.
+#include "editor/character_boundary.h"
 #include "editor/editor_control.h"
 #include "editor/latex_input.h"
 #include "editor/platform/core_headers.h"
@@ -113,7 +114,12 @@ void AcceptWordCompletion(EditorControl& editor, const WordCompletionSettings& s
         return;
     }
     const auto caret = editor.Send(Message::GetCurrentPos);
-    if (IsProtectedEdit(editor, notification.position, caret)) {
+    // A popup keeps its original prefix start even if the caret moves.
+    // ReplaceSel would reverse or widen an invalid range into unrelated text.
+    if (notification.position < 0 || notification.position > caret ||
+        SnapToCharacterBoundary(editor, notification.position, BoundaryDirection::Backward) != notification.position ||
+        SnapToCharacterBoundary(editor, caret, BoundaryDirection::Forward) != caret ||
+        IsProtectedEdit(editor, notification.position, caret)) {
         editor.Send(Message::AutoCCancel);
         return;
     }

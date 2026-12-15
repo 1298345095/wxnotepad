@@ -485,6 +485,17 @@ void NativeDocumentCompletion(EditorFrame* frame) {
         editor.Send(SetSavePoint);
         const auto before = TestEditor::Text(&editor);
         const auto raw = editor.RawNativeBytes();
+        if (!candidate && !deleteLead) {
+            // A pending popup can still identify the apparent "al" as its prefix.
+            editor.Send(AutoCSetChooseSingle, 0);
+            editor.Send(AutoCShow, 2, reinterpret_cast<intptr_t>("alpha"));
+            Require(editor.Send(AutoCActive) && editor.Send(AutoCGetCurrent) == 0,
+                    "offer a completion starting on a GBK trail byte");
+            editor.Send(AutoCComplete);
+            Require(!editor.Send(AutoCActive) && TestEditor::Text(&editor) == before &&
+                        *editor.RawNativeBytes() == *raw && !editor.Send(CanUndo) && !editor.Send(GetModify),
+                    "a completion prefix cannot consume the lead byte before it");
+        }
         CompleteWord(editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
         const auto expected = deleteLead ? "alpha alpha" : before;
         if (TestEditor::Text(&editor) != expected || bool(editor.Send(CanUndo)) != deleteLead) {
