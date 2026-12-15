@@ -334,6 +334,27 @@ void CheckKeywordSpacing(EditorFrame* frame) {
     editor->SetCompletionSettings(WordCompletionSettings{});
 }
 
+void CheckSplitPrefix(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Plain Text", NativeSearch::Command);
+    WordCompletionSettings settings;
+    for (const bool ignoreCase : {false, true}) {
+        settings.ignoreCase = ignoreCase;
+        for (const std::string unit : {"é", "中", "😀"}) {
+            const auto text = "ab" + unit + "xyz ab" + unit;
+            const auto start = static_cast<intptr_t>(text.size() - unit.size());
+            for (intptr_t caret = start + 1; caret < static_cast<intptr_t>(text.size()); ++caret) {
+                TestEditor::ResetStream(editor, text.c_str(), caret, caret);
+                CompleteWord(*editor, SyntaxFor(SyntaxLanguage::PlainText), settings);
+                Require(TestEditor::Text(editor) == text && !editor->Send(CanUndo) && !editor->Send(AutoCActive) &&
+                            editor->Send(GetCurrentPos) == caret && editor->Send(GetAnchor) == caret,
+                        "manual completion cannot complete a prefix ending inside a character");
+            }
+        }
+    }
+    editor->SetCompletionSettings(WordCompletionSettings{});
+}
 void CheckProtectedSingleChoice(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -670,6 +691,7 @@ public:
                 CheckExactWord(frame);
                 CheckCompletedCalls(frame);
                 CheckKeywordSpacing(frame);
+                CheckSplitPrefix(frame);
                 CheckProtectedSingleChoice(frame);
                 CheckDocumentOnlyRetry(frame);
                 CheckFollowingMacros(frame);

@@ -2,6 +2,7 @@
 // Copyright and BSD 3-Clause license: licenses/Notepad4.txt.
 #include "editor/word_completion.h"
 #include "editor/ascii_character.h"
+#include "editor/character_boundary.h"
 #include "editor/completion_candidates.h"
 #include "editor/completion_escape.h"
 #include "editor/completion_keywords.h"
@@ -630,6 +631,12 @@ public:
     }
     bool Run(bool autoInsert, WordCompletionCondition condition, WordCompletionState& state) {
         const Sci_Position iCurrentPos = Call(Message::GetCurrentPos);
+        // A single choice can insert the remaining bytes of a partial UTF-8
+        // character directly, bypassing the popup's range validation.
+        if (SnapToCharacterBoundary(editor_, iCurrentPos, BoundaryDirection::Forward) != iCurrentPos) {
+            Call(Message::AutoCCancel);
+            return false;
+        }
         const Sci_Line iLine = Call(Message::LineFromPosition, iCurrentPos);
         const Sci_Position iLineStartPos = Call(Message::PositionFromLine, iLine);
 
