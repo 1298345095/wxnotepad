@@ -2571,6 +2571,10 @@ void EditorControl::Core::NotifyModified(core::Document* document, core::DocModi
             // and invalidate cached document state before any UI callbacks.
             nativeBytes_.AfterChange(has(InsertText), modification.position, modification.length);
             ++window_.documentRevision_;
+            // An edit can change the prefix without moving its final caret.
+            // CharAdded and AutoCCharDeleted will renew it for live typing.
+            if (ac.Active() && modification.position < window_.CompletionState().prefixEnd)
+                window_.CompletionState().prefixEnd = Sci::invalidPosition;
             if (modification.position <= countedEnd_) selectionCountDirty_ = true;
             if (modification.linesAdded != 0) window_.lineNumberWidthDirty_ = true;
             if (has(DeleteText)) scrollWidthDirty_ = true;
