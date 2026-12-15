@@ -125,6 +125,27 @@ void EmptyRowEdges(EditorFrame* frame) {
     using enum Scintilla::Message;
     using enum Scintilla::EndOfLine;
     EditorControl editor(frame);
+    for (const auto& [block, blankRow] : {std::pair{"X\n\nX", 2}, {"\r\nX\rX", 1}, {"X\r\nX\n\nX", 3}}) {
+        const auto input = std::string("P\r") + block;
+        for (const bool reverse : {false, true}) {
+            Reset(&editor, input.c_str(), reverse ? input.size() : 2, reverse ? 2 : input.size(), Lf);
+            const auto blank = editor.Send(MarkerAdd, blankRow, 0);
+            const auto check = [&] {
+                Require(TestEditor::Text(&editor) == "P\r" && editor.Send(MarkerLineFromHandle, blank) == 1,
+                        "the sole surviving blank row retains its bookmark at EOF");
+                Range(&editor, 2, 2);
+            };
+            editor.RemoveDuplicateLines();
+            check();
+            editor.Send(Undo);
+            Require(TestEditor::Text(&editor) == input && !editor.Send(CanUndo) &&
+                        editor.Send(MarkerLineFromHandle, blank) == blankRow,
+                    "Undo returns the sole blank survivor's bookmark to its original row");
+            editor.Send(Redo);
+            check();
+            editor.Send(MarkerDeleteHandle, blank);
+        }
+    }
     for (const auto& [mode, after] : {std::pair{Lf, "P\rB\n"}, {Cr, "P\rB\r"}, {CrLf, "P\rB\r\n"}}) {
         const std::string input = "P\rX\nB\n\nX";
         Reset(&editor, input.c_str(), input.size(), 2, mode);
