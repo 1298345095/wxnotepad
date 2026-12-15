@@ -349,9 +349,10 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
     if (replacing) ends.reserve(sel.Count());
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto& range = sel.Range(i);
-        const auto end = range.Start().Position();
-        if ((entered && range.caret.VirtualSpace()) || !valid(end)) return false;
-        if (replacing) ends.push_back(end);
+        const auto destination = range.Start();
+        if (entered && (destination.VirtualSpace() || range.caret.VirtualSpace())) return false;
+        if (!valid(destination.Position())) return false;
+        if (replacing) ends.push_back(destination.Position());
     }
     if (!changesText) return false;
     // A later deletion of the same byte count could cut into a previous
@@ -364,6 +365,65 @@ bool EditorControl::Core::PlanSingleCompletion(uintptr_t entered, std::string_vi
     return true;
 }
 
+intptr_t EditorControl::Core::ShowCompletion(uintptr_t entered, intptr_t listParam) {
+    const auto* list = reinterpret_cast<const char*>(listParam);
+    const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
+    const std::string_view item = single ? list : "";
+    const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
+    std::vector<core::SelectionPosition> separators;
+    if ((entered && sel.RangeMain().caret.VirtualSpace()) ||
+        (single && !PlanSingleCompletion(entered, label, separators))) {
+        ac.Cancel();
+        window_.typing_.ResetCompletionState();
+        return 0;
+    }
+    window_.CompletionState().prefixEnd = sel.MainCaret();
+    if (!single) return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
+    const auto show = [&] {
+        // WxListBox strips the last type suffix. AutoCompleteStart
+        // would strip everything from the first marker instead.
+        if (label.contains(ac.GetTypesep())) {
+            const std::string literal(label);
+            wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
+            ac.SetTypesep('\0');
+            return ScintillaBase::WndProc(Message::AutoCShow, entered, reinterpret_cast<intptr_t>(literal.c_str()));
+        }
+        return ScintillaBase::WndProc(Message::AutoCShow, entered, listParam);
+    };
+    const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
+    const bool column = each && sel.IsRectangular();
+    const auto complete = [&] {
+        const bool padding = !entered && (each ? HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
+        const core::UndoGroup group(pdoc, column || padding);
+        if (padding && !(each ? PrepareVirtualInsertions(true) : RealizeCompletionCaret())) return;
+        if (separators.empty()) {
+            show();
+        } else {
+            std::ranges::sort(separators);
+            WithTrackedSeparators(separators, '\r', show);
+        }
+        // AutoCompleteInsert moves each row independently. Rebuild the
+        // corners from the actual insertion ends before recording Redo.
+        if (column && sel.Empty()) SyncColumnCarets();
+    };
+    if (each && !entered && !sel.Empty()) {
+        // Each takes the byte position from Start but the virtual
+        // column from the caret. Use both from the insertion point
+        // before planning indentation across all ranges.
+        RunSelectionEdit(
+            [&] {
+                const CommandUndoGroup group(*this);
+                for (size_t i = 0; i < sel.Count(); ++i)
+                    sel.Range(i) = core::SelectionRange(sel.Range(i).Start());
+                complete();
+            },
+            SelectionCommit::OnTextChange);
+    } else {
+        complete();
+    }
+    return 0;
+}
+
 intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_t lParam) {
     if (message == Message::SetLexer || message == Message::ClearDocumentStyle || message == Message::Colourise)
         braceStyleChanged_ = true;
@@ -371,48 +431,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
     // Read-only enclosure can intentionally attempt a target beyond EOF after
     // the preceding insertion was rejected, then continue selection repair.
     try {
-        if (message == Message::AutoCShow) {
-            const auto* list = reinterpret_cast<const char*>(lParam);
-            const bool single = ac.chooseSingle && list && !std::strchr(list, ac.GetSeparator());
-            const std::string_view item = single ? list : "";
-            const auto label = item.substr(0, item.rfind(ac.GetTypesep()));
-            std::vector<core::SelectionPosition> separators;
-            if ((wParam && sel.RangeMain().caret.VirtualSpace()) ||
-                (single && !PlanSingleCompletion(wParam, label, separators))) {
-                ac.Cancel();
-                window_.typing_.ResetCompletionState();
-                return 0;
-            }
-            window_.CompletionState().prefixEnd = sel.MainCaret();
-            if (!single) return ScintillaBase::WndProc(message, wParam, lParam);
-            const auto show = [&] {
-                // WxListBox strips the last type suffix. AutoCompleteStart
-                // would strip everything from the first marker instead.
-                if (label.contains(ac.GetTypesep())) {
-                    const std::string literal(label);
-                    wxON_BLOCK_EXIT_OBJ1(ac, core::AutoComplete::SetTypesep, ac.GetTypesep());
-                    ac.SetTypesep('\0');
-                    return ScintillaBase::WndProc(message, wParam, reinterpret_cast<intptr_t>(literal.c_str()));
-                }
-                return ScintillaBase::WndProc(message, wParam, lParam);
-            };
-            const bool each = multiAutoCMode == Scintilla::MultiAutoComplete::Each;
-            const bool column = each && sel.IsRectangular();
-            const bool padding =
-                !wParam && (each ? sel.Empty() && HasVirtualStart(sel) : sel.RangeMain().caret.VirtualSpace() != 0);
-            const core::UndoGroup group(pdoc, column || padding);
-            if (padding && !(each ? PrepareVirtualInsertions(true) : RealizeCompletionCaret())) return 0;
-            if (separators.empty()) {
-                show();
-            } else {
-                std::ranges::sort(separators);
-                WithTrackedSeparators(separators, '\r', show);
-            }
-            // AutoCompleteInsert moves each row independently. Rebuild the
-            // corners from the actual insertion ends before recording Redo.
-            if (column && sel.Empty()) SyncColumnCarets();
-            return 0;
-        }
+        if (message == Message::AutoCShow) return ShowCompletion(wParam, lParam);
 #ifdef __WXGTK__
         if (message == Message::SetBidirectional) {
             // WxSurface now owns a complete Pango screen-line layout; only
