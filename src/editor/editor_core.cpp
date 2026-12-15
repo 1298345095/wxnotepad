@@ -1815,8 +1815,10 @@ bool EditorControl::Core::ModifyScrollBars(Sci::Line maximum, Sci::Line page) {
     const int pageWidth = static_cast<int>(GetTextRectangle().Width());
     const int documentEnd = std::max({scrollWidth, pageWidth - 1, 0});
     const int horizontalPage = horizontalScrollBarVisible && !Wrapping() ? pageWidth : documentEnd + 1;
-    window_.SetScrollbar(wxHORIZONTAL, xOffset, horizontalPage, documentEnd + 1);
-    if (scrollWidth < horizontalPage) HorizontalScrollTo(0);
+    // A wider viewport can reduce the maximum offset while the bar is still visible.
+    const int offset = std::min(xOffset, documentEnd + 1 - horizontalPage);
+    window_.SetScrollbar(wxHORIZONTAL, offset, horizontalPage, documentEnd + 1);
+    if (offset != xOffset) HorizontalScrollTo(offset);
     return before != window_.GetClientSize();
 }
 
