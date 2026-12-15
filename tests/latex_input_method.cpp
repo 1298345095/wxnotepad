@@ -178,6 +178,32 @@ void CheckExactCompletion(EditorFrame* frame) {
             "one Undo restores the typed prefix before both completion and conversion");
     editor->Send(Redo);
     Require(TestEditor::Text(editor) == "α!" && !editor->Send(CanRedo), "one Redo repeats the whole LaTeX completion");
+    {
+        TestEditor::ProtectedStyle style(editor);
+        for (const bool emoji : {false, true}) {
+            const auto input = emoji ? "\\:sm!" : "\\al!";
+            const auto candidate = emoji ? "smile" : "alpha";
+            const auto caret = emoji ? 4 : 3;
+            Reset(editor, input, caret);
+            style.Protect(emoji ? 1 : 0);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(candidate));
+            Require(editor->Send(AutoCActive), "show a partial command after a protected introducer");
+            ::Tab(frame);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo) && !editor->Send(GetModify) &&
+                        !editor->Send(AutoCActive),
+                    "Tab checks the whole command before inserting the completion suffix");
+            TestEditor::RequireSelection(editor, caret, caret, "blocked conversion retains the partial command caret");
+            Reset(editor, input, caret);
+            style.Protect(caret);
+            editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(candidate));
+            ::Tab(frame);
+            Require(TestEditor::Text(editor) == (emoji ? "😄!" : "α!"),
+                    "a protected suffix leaves the complete command writable");
+            editor->Send(Undo);
+            Require(TestEditor::Text(editor) == input && !editor->Send(CanUndo),
+                    "one Undo restores the partial command");
+        }
+    }
     editor->SetCompletionSettings(saved);
 }
 
