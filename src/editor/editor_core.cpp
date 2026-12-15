@@ -265,6 +265,7 @@ void EditorControl::Core::RunStreamEdit(StreamEdit mode, const auto& edit) {
 }
 
 intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_t lParam) {
+    if (message == Message::AutoCShow) window_.CompletionState().prefixEnd = sel.MainCaret();
     if (message == Message::SetLexer || message == Message::ClearDocumentStyle || message == Message::Colourise)
         braceStyleChanged_ = true;
     // Original ScintillaWin::WndProc reports message failures through GetStatus.
@@ -2822,6 +2823,11 @@ void EditorControl::Core::NotifyParent(Scintilla::NotificationData& notification
 
 void EditorControl::Core::RecordNotificationChanges(const Scintilla::NotificationData& notification) const noexcept {
     SelectionRevision();
+    // Typing and Backspace update the prefix while the same list stays open.
+    // A selection change alone must not extend it over existing text.
+    if (ac.Active() && (notification.nmhdr.code == Scintilla::Notification::CharAdded ||
+                        notification.nmhdr.code == Scintilla::Notification::AutoCCharDeleted))
+        window_.CompletionState().prefixEnd = sel.MainCaret();
     if (notification.nmhdr.code == Scintilla::Notification::Zoom) {
         window_.lineNumberWidthDirty_ = true;
         window_.bookmarkMarginWidthDirty_ = true;

@@ -161,6 +161,15 @@ void Behavior(EditorFrame* frame) {
             "automatic native Down/Enter confirms selected document candidate");
     reset("alpha alpine a");
     Type(editor, 'l');
+    Type(editor, 'p');
+    Type(editor, 'h');
+    Key(editor, 8);
+    Require(editor->Send(Message::AutoCActive), "typing and deleting keep the list open at the live prefix");
+    Key(editor, 13);
+    Require(TestEditor::Text(editor) == "alpha alpine alpha",
+            "confirm the prefix extended by typing and shortened by Backspace");
+    reset("alpha alpine a");
+    Type(editor, 'l');
     auto* list = wxDynamicCast(wxWindow::FindWindowByName("Completion candidates"), wxVListBox);
     Require(list && list->IsShown(), "automatic popup exposes the same native mouse list");
     const auto focus = wxWindow::FindFocus();
