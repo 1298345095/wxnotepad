@@ -10,6 +10,7 @@
 #include "file_command_driver.h"
 #include "native_key_helpers.h"
 #include "syntax_test_helpers.h"
+#include "syntax/syntax_scheme.h"
 #include "tab_settings_helpers.h"
 #include "settings/settings_store.h"
 #include <memory>
@@ -31,6 +32,31 @@ namespace {
 using Scintilla::Message;
 void Require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+void AnchorAttributes(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    for (const auto language : {SyntaxLanguage::Html, SyntaxLanguage::Xml, SyntaxLanguage::Php}) {
+        ApplySyntaxLanguage(*editor, language);
+        const std::string source = "#target\n<!-- <a name='target'> -->\n"
+                                   "<div title=\"prefix name='target' suffix\"></div>\n"
+                                   "<script>const s = \" name='target' \";</script>\n";
+        for (const auto styled : {false, true}) {
+            const auto check = [&](const std::string& text, const char* attribute) {
+                TestEditor::ResetStream(editor, text.c_str(), 0, 7);
+                if (styled) editor->Send(Message::Colourise, 0, -1);
+                Require(frame->OpenSelection(true), "resolve a local markup fragment");
+                if (attribute) {
+                    TestEditor::RequireSelection(editor, text.rfind(attribute), text.size() - 1,
+                                                 "only real attributes participate in name-before-id navigation");
+                } else {
+                    TestEditor::RequireSelection(editor, 0, 7, "ignore anchors in comments, strings and tag content");
+                }
+            };
+            check(source, nullptr);
+            check(source + "<i id='target'>", "id=");
+            check(source + "<i id='target'>\n<a NAME='target'>", "NAME=");
+        }
+    }
 }
 void Detection(EditorFrame* frame) {
     using enum SyntaxLanguage;
@@ -646,6 +672,7 @@ public:
                 AutomaticSniffedFamilies(families);
                 ManualCanonicalMarkup(families);
                 ManualMarkupFamilies(families);
+                AnchorAttributes(families);
                 families->Destroy();
                 result_ = 0;
                 std::puts("PASS: original markup document association");

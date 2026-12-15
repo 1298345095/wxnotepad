@@ -26,8 +26,13 @@ trailing punctuation. After checking the raw selection, the command tries
 the text without surrounding whitespace, then the contents of matching
 quotes, backticks or angle brackets. Unrecognized targets are a no-op.
 Local anchors search `name=` before `id=` and select the complete matching
-attribute. Attribute names are case-insensitive and fragment values are
-case-sensitive. After checking for an existing file, a leading `#` keeps the
+attribute. With the HTML, XML or PHP lexer active, only attribute names
+recognized by the lexer qualify. This skips examples in comments, scripts
+and other attribute values. Attribute names are case-insensitive and fragment
+values are case-sensitive. Literal fragments take precedence over percent
+decoding. Values with spaces or angle brackets require quotes, and a quote
+inside the value requires the opposite delimiter.
+After checking for an existing file, a leading `#` keeps the
 fragment local even when its value contains `:` or `@`. The isolated original
 Windows probe confirms the selected and caret-local `#target` cases both
 select bytes 33–46 of the frozen fixture.
