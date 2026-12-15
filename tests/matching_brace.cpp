@@ -2,6 +2,8 @@
 #include "diagnostics/print.h"
 #include "native_search_helpers.h"
 #include "native_fold_helpers.h"
+#include <array>
+#include <string_view>
 #include <cstdio>
 #include <print>
 #include <exception>
@@ -201,6 +203,32 @@ void LexerStyleMatching(EditorFrame* frame, int find, int select) {
     }
     std::puts("PASS: Plain Text/C++/Python/JSON preserve pinned-core lexer-style matching");
 }
+void NearbyUnpaintedBraces(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    Language(frame, "C/C++");
+    std::string tail;
+    for (int i = 0; i < 8192; ++i)
+        tail += "int value = 42;\n";
+    const std::string distant = "[\n/* ]\n" + tail.substr(0, 12000) + "*/\n[0]\n]\n";
+    for (const std::string_view prefix :
+         std::array<std::string_view, 5>{"[\n]\n", "[\n\"]\"\n]\n", "[\n\"[\"\n]\n", "[\n/* ] */\n[0]\n]\n", distant}) {
+        const auto target = static_cast<intptr_t>(prefix.rfind(']'));
+        const auto input = std::string(prefix) + tail;
+        for (const bool select : {false, true}) {
+            Load(editor, input, 0, 0);
+            editor->Send(ClearDocumentStyle);
+            editor->Send(StartStyling, 0);
+            editor->MatchBrace(select);
+            Position(editor, select ? 0 : target, select ? target + 1 : target,
+                     "nearby matching skips quoted and commented brackets");
+            const auto styled = editor->Send(GetEndStyled);
+            Require(styled > target && styled < editor->Send(GetLength),
+                    "matching a nearby brace does not style an unrelated document tail");
+            Require(!editor->Send(GetModify) && !editor->Send(CanUndo), "brace matching leaves history untouched");
+        }
+    }
+}
 void BraceHistoryAndProtection(EditorFrame* frame, int find, int select) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -282,6 +310,7 @@ public:
                 NativeBraceCases(frame, find, select);
                 BraceShortcuts(frame, find, select);
                 LexerStyleMatching(frame, find, select);
+                NearbyUnpaintedBraces(frame);
                 BraceHistoryAndProtection(frame, find, select);
                 CollapsedBraceTargets(frame, find, select);
                 WrappedBraceTargets(frame, find, select);

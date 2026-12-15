@@ -89,12 +89,22 @@ void EditorControl::MatchBrace(bool select) {
     // can still mistake delimiters inside strings or comments for code.
     if (position >= Send(Message::GetEndStyled)) Send(Message::Colourise, 0, position + 1);
     auto match = Send(Message::BraceMatch, position, -1);
-    const auto styled = Send(Message::GetEndStyled);
     const auto ch = Send(Message::GetCharAt, position);
-    if ((ch == '(' || ch == '[' || ch == '{' || ch == '<') && styled < Send(Message::GetLength) &&
-        (match < 0 || match >= styled)) {
-        Send(Message::Colourise, 0, -1);
-        match = Send(Message::BraceMatch, position, -1);
+    if (ch == '(' || ch == '[' || ch == '{' || ch == '<') {
+        // A quoted opener can hide a real match just as a quoted closer
+        // can create a false one. Grow the styled prefix geometrically
+        // until the core finds a match inside it or reaches the end.
+        constexpr intptr_t minStyleBytes = 4096;
+        const auto length = Send(Message::GetLength);
+        auto styled = Send(Message::GetEndStyled);
+        while (styled < length && (match < 0 || match >= styled)) {
+            const auto chunk = std::max(minStyleBytes, styled - position);
+            Send(Message::Colourise, 0, styled + std::min(chunk, length - styled));
+            const auto next = Send(Message::GetEndStyled);
+            if (next <= styled) break;
+            styled = next;
+            match = Send(Message::BraceMatch, position, -1);
+        }
     }
     if (match < 0) return;
     if (!select) {
