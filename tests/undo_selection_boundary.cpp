@@ -98,6 +98,58 @@ void CheckLineCarets(EditorControl* editor) {
             "the line edit repairs both carets without dropping a selection");
 }
 
+void CheckLineSelectionEdges(EditorControl* editor) {
+    using enum Scintilla::Message;
+    for (const bool reverse : {false, true}) {
+        for (const bool first : {false, true}) {
+            const auto anchor = reverse ? 6 : 2;
+            const auto caret = reverse ? 2 : 6;
+            TestEditor::ResetStream(editor, "a中x文b", anchor, caret);
+            if (first)
+                editor->StripFirstCharacter();
+            else
+                editor->StripLastCharacter();
+            Require(TestEditor::Text(editor) == (first ? "中x文b" : "a中x文"), "strip only the requested edge");
+            const auto start = first ? 3 : 4;
+            const auto end = start + 1;
+            const auto check = [&] {
+                TestEditor::RequireSelection(editor, reverse ? end : start, reverse ? start : end,
+                                             "line edits exclude both partial UTF-8 characters");
+            };
+            check();
+            editor->Send(Undo);
+            TestEditor::RequireSelection(editor, anchor, caret, "Undo restores both partial character offsets");
+            editor->Send(Redo);
+            check();
+            editor->Send(Clear);
+            Require(TestEditor::Text(editor) == (first ? "中文b" : "a中文"),
+                    "Delete after a line edit removes only the fully selected word");
+        }
+        TestEditor::ResetStream(editor, "ab\r\ncd", reverse ? 3 : 0, reverse ? 0 : 3);
+        editor->StripFirstCharacter();
+        TestEditor::RequireSelection(editor, reverse ? 1 : 0, reverse ? 0 : 1, "exclude an untouched partial CRLF");
+        editor->Send(Clear);
+        Require(TestEditor::Text(editor) == "\r\ncd", "Delete preserves the untouched line break");
+
+        for (const char* input : {"a\nX\n中x文", "a\rX\n中x文"}) {
+            TestEditor::ResetStream(editor, input, reverse ? 9 : 5, reverse ? 5 : 9);
+            editor->Send(AddSelection, 3, 2);
+            editor->StripLastCharacter();
+            const auto check = [&] {
+                Require(editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNAnchor, 0) == (reverse ? 7 : 6) &&
+                            editor->Send(GetSelectionNCaret, 0) == (reverse ? 6 : 7),
+                        "a secondary selection keeps the same complete word whether or not two line breaks join");
+            };
+            check();
+            editor->Send(Undo);
+            Require(editor->Send(GetSelectionNStart, 0) == 5 && editor->Send(GetSelectionNEnd, 0) == 9,
+                    "Undo restores the secondary byte offsets");
+            editor->Send(Redo);
+            check();
+        }
+    }
+}
+
 void CheckDisappearingSelectedRow(EditorControl* editor) {
     using enum Scintilla::Message;
     const auto verify = [&](const char* input, const auto& strip) {
@@ -1694,6 +1746,7 @@ public:
                 CheckGroupedEdits(frame->Editor());
                 CheckDirectEdits(frame->Editor());
                 CheckLineCarets(frame->Editor());
+                CheckLineSelectionEdges(frame->Editor());
                 CheckDisappearingSelectedRow(frame->Editor());
                 CheckSelectedBlanks(frame->Editor());
                 CheckCollapsedCarets(frame->Editor());
