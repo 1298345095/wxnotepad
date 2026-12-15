@@ -17,6 +17,7 @@
 #include <fstream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 using Scintilla::Message;
@@ -56,8 +57,10 @@ void Selections(EditorFrame* frame) {
         intptr_t afterAnchor;
         intptr_t afterCaret;
     };
-    // Literal results from the pinned regex-based selection command.
-    const std::array<Fixture, 6> fixtures = {{
+    // Keep the pinned line anchors, including across a newly joined CRLF.
+    const std::array<Fixture, 8> fixtures = {{
+        {true, "a\r \n  B  \n C ", 0, 13, "a\r\nB  \nC ", 0, 9},
+        {false, "a\r \n  B  \n C ", 13, 0, "a\r\n  B\n C", 9, 0},
         {false, "A  \r\nB\t \nC \t", 11, 2, "A \r\nB\nC \t", 8, 2},
         {true, "  A\n\t B\n  C", 10, 1, "  A\nB\nC", 6, 1},
         {false, "A  \nB  ", 0, 2, "A  \nB  ", 0, 2},
@@ -87,7 +90,37 @@ void Selections(EditorFrame* frame) {
                     "no complete selected match leaves history and save point unchanged");
         }
     }
-    std::puts("PASS: selection-limited regex, partial lines, endpoint direction and one-step history");
+    std::puts("PASS: selected blanks, partial lines, endpoint direction and one-step history");
+}
+void SelectionSearchState(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto flags = editor->Send(GetSearchFlags);
+    constexpr std::string_view needle = "Needle";
+    const auto capture = [&] {
+        std::array<char, needle.size() + 1> tag{};
+        if (editor->Send(GetTag, 1) != static_cast<intptr_t>(needle.size())) return false;
+        editor->Send(GetTag, 1, reinterpret_cast<intptr_t>(tag.data()));
+        return std::string_view(tag.data(), needle.size()) == needle;
+    };
+    for (const bool leading : {false, true}) {
+        Set(editor, "Needle\n other ", 0, needle.size());
+        editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp));
+        editor->Send(SetTargetRange, 0, needle.size());
+        constexpr char pattern[] = R"(\(Needle\))";
+        Require(editor->Send(SearchInTarget, sizeof(pattern) - 1, reinterpret_cast<intptr_t>(pattern)) == 0 &&
+                    capture(),
+                "initial regex capture is available");
+        if (leading)
+            editor->StripLeadingBlanks();
+        else
+            editor->StripTrailingBlanks();
+        Require(capture(), "no-op blank removal preserves the prior regex capture");
+        Require(editor->Send(GetTargetStart) == 0 &&
+                    editor->Send(GetTargetEnd) == static_cast<intptr_t>(needle.size()) && !editor->Send(GetModify) &&
+                    !editor->Send(CanUndo),
+                "a no-op leaves the target and history intact");
+    }
+    editor->Send(SetSearchFlags, flags);
 }
 void ColumnCarets(EditorFrame* frame) {
     using enum Scintilla::Message;
@@ -390,6 +423,7 @@ public:
                             "one Undo restores blanks and separate line endings");
                 }
                 Selections(frame);
+                SelectionSearchState(editor);
                 ColumnCarets(frame);
                 ProtectedBlanks(frame->Editor());
                 NativeAndProtection(frame);

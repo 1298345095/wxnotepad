@@ -4,18 +4,17 @@
 #include "editor/target_edit.h"
 #include "editor/whitespace_edit.h"
 #include <ScintillaTypes.h>
-#include <ScintillaStructures.h>
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
 // Copyright (c) Notepad4 contributors; see licenses/Notepad4.txt.
 
 namespace {
-intptr_t TrailingBlanksStart(EditorControl& editor, intptr_t start, intptr_t end) {
-    using enum Scintilla::Message;
+intptr_t TrailingBlanksStart(const Scintilla::Internal::Document& document, intptr_t start, intptr_t end) {
     auto position = end;
     while (position > start) {
-        const auto ch = editor.Send(GetCharAt, position - 1);
+        const auto ch = document.CharAt(position - 1);
         if (ch != ' ' && ch != '\t') break;
         --position;
     }
@@ -26,28 +25,26 @@ intptr_t TrailingBlanksStart(EditorControl& editor, intptr_t start, intptr_t end
 void EditorControl::Core::StripSelectedBlanks(bool leading) {
     using enum Scintilla::Message;
     auto& editor = window_;
-    // EditReplaceAllInSelection searches through EOF with real line anchors,
-    // accepting only complete matches inside the live selection endpoint.
-    const std::string_view pattern = leading ? "^[ \t]+" : "[ \t]+$";
-    Scintilla::TextToFindFull find{{editor.Send(GetSelectionStart), editor.Send(GetLength)},
-                                   pattern.data(),
-                                   static_cast<Scintilla::Position>(pattern.size()),
-                                   {0, 0}};
-    const auto lines = editor.Send(GetLineCount);
+    // Preserve the original line anchors without overwriting regex captures
+    // or scanning the document beyond the selected lines.
+    const auto first = editor.Send(GetSelectionStart);
+    const auto lines = pdoc->LinesTotal();
     bool editing = false;
-    while (editor.Send(FindTextFull, static_cast<uintptr_t>(std::to_underlying(Scintilla::FindOption::RegExp)),
-                       reinterpret_cast<intptr_t>(&find)) >= 0 &&
-           find.chrgText.cpMax <= editor.Send(GetSelectionEnd)) {
-        if (RangeContainsProtected(find.chrgText.cpMin, find.chrgText.cpMax)) {
-            find.chrg.cpMin = find.chrgText.cpMax;
-            continue;
-        }
+    for (auto line = pdoc->SciLineFromPosition(first); line < pdoc->LinesTotal(); ++line) {
+        const auto lineStart = pdoc->LineStart(line);
+        const auto limit = editor.Send(GetSelectionEnd);
+        if (lineStart >= limit) break;
+        if (leading && lineStart < first) continue;
+        const auto end = leading ? pdoc->GetLineIndentPosition(line) : pdoc->LineEnd(line);
+        if (end > limit) break;
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, std::max(first, lineStart), end);
+        if (start >= end || RangeContainsProtected(start, end)) continue;
         if (!editing) {
             editor.Send(BeginUndoAction);
             editing = true;
         }
-        editor.Send(SetTargetStart, find.chrgText.cpMin);
-        editor.Send(SetTargetEnd, find.chrgText.cpMax);
+        editor.Send(SetTargetStart, start);
+        editor.Send(SetTargetEnd, end);
         const auto revision = editor.DocumentRevision();
         editor.Send(ReplaceTarget, 0, reinterpret_cast<intptr_t>(""));
         // Both a rejected edit and a successful deletion return zero.
@@ -56,14 +53,8 @@ void EditorControl::Core::StripSelectedBlanks(bool leading) {
             editor.Send(EndUndoAction);
             return;
         }
-        find.chrg.cpMin = find.chrgText.cpMin;
-        find.chrg.cpMax += find.chrg.cpMin - find.chrgText.cpMax;
-        if (leading && find.chrg.cpMin != find.chrg.cpMax) {
-            if (const auto line = editor.Send(LineFromPosition, find.chrg.cpMin);
-                editor.Send(PositionFromLine, line) == find.chrg.cpMin)
-                find.chrg.cpMin = editor.Send(PositionFromLine, line + 1);
-        }
-        if (find.chrg.cpMin == find.chrg.cpMax) break;
+        // Removing the blanks between CR and LF can join two lines.
+        line = pdoc->SciLineFromPosition(start);
     }
     if (editing) {
         RepairJoinedCharacters(editor, lines);
@@ -98,7 +89,7 @@ void EditorControl::Core::StripBlanks(bool leading, bool wholeDocument) {
         const auto line = editor.Send(GetLineCount) - remaining;
         const auto lineStart = editor.Send(PositionFromLine, line);
         const auto end = editor.Send(leading ? GetLineIndentPosition : GetLineEndPosition, line);
-        const auto start = leading ? lineStart : TrailingBlanksStart(editor, lineStart, end);
+        const auto start = leading ? lineStart : TrailingBlanksStart(*pdoc, lineStart, end);
         if (!RangeContainsProtected(start, end) && !DeleteTextRange(editor, start, end)) break;
     }
     RepairLineEditSelections(editor, revision, editor.Send(GetLineCount) < lines);
