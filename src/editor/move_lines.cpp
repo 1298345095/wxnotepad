@@ -61,15 +61,15 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
     if (RangeContainsProtected(pdoc->LineStart(line - 1), pdoc->LineEnd(line))) return true;
 
     // LineTranspose swaps content while leaving separators in place.
-    // Moving an empty line between CR and LF would collapse two lines.
+    // It clears both rows first. Even a temporary CR/LF join transfers
+    // the intervening row's markers to its neighbour.
     const auto start = pdoc->LineStart(line);
     const auto separator = pdoc->LineEnd(line - 1);
     if (start - separator != 1) return false;
     const auto previous = pdoc->LineStart(line - 1);
     const auto end = pdoc->LineEnd(line);
-    const bool beforeLF =
-        start == end && previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
-    const bool afterCR = previous == separator && pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
+    const bool beforeLF = previous > 0 && pdoc->CharAt(previous - 1) == '\r' && pdoc->CharAt(separator) == '\n';
+    const bool afterCR = pdoc->CharAt(separator) == '\r' && pdoc->CharAt(end) == '\n';
     if (!beforeLF && !afterCR) return false;
 
     const Scintilla::Internal::UndoGroup group(pdoc);
@@ -77,6 +77,9 @@ bool EditorControl::Core::TransposeAcrossMixedEndings() {
         // Appending LF at the caret can leave it inside the widened separator.
         SetEmptySelection(start + 1);
         ScintillaBase::KeyCommand(Message::LineTranspose);
+        // Only an incoming empty row needs the widened separator permanently.
+        if (beforeLF ? start != end : previous != separator)
+            pdoc->DeleteChars(pdoc->LineEnd(line - 1) + (beforeLF ? 0 : 1), 1);
     }
     return true;
 }

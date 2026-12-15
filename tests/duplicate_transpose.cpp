@@ -93,6 +93,32 @@ void History(EditorControl* editor, std::string_view before, std::string_view af
             "single Redo restores complete operation");
 }
 void StreamFixtures(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    for (const bool mixed : {false, true}) {
+        for (const bool above : {false, true}) {
+            auto* editor = frame->Editor();
+            const auto before = mixed ? "a\rXY\nb" : "a\nXY\nb";
+            const auto after = above ? (mixed ? "a\rb\nXY" : "a\nb\nXY") : (mixed ? "XY\ra\nb" : "XY\na\nb");
+            const int pos = above ? 5 : 3;
+            TestEditor::ResetStream(editor, before, pos, pos);
+            const auto middle = editor->Send(MarkerAdd, 1, 0);
+            const auto bottom = editor->Send(MarkerAdd, 2, 0);
+            const auto check = [&] {
+                Require(editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                            editor->Send(MarkerLineFromHandle, bottom) == 2,
+                        mixed ? "Transpose preserves mixed-ending row markers" : "Transpose preserves LF row markers");
+            };
+            Menu(frame, "Transpose");
+            check();
+            History(editor, before, after);
+            check();
+            TestEditor::RequireSelection(editor, above ? 4 : 3, above ? 4 : 3, "Transpose caret follows the separator");
+            editor->Send(Undo);
+            check();
+            editor->Send(MarkerDeleteHandle, middle);
+            editor->Send(MarkerDeleteHandle, bottom);
+        }
+    }
     struct Fixture {
         const char* command;
         const char* before;
