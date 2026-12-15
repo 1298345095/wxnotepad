@@ -923,28 +923,40 @@ void CheckMixedRowReplacement(EditorControl* editor) {
             }
         }
     }
-    for (const auto command : {Paste, ReplaceSel}) {
-        TestEditor::ResetStream(editor, "a\rX\nY\n\nb", 6, 2, Scintilla::EndOfLine::Lf);
+    const auto checkBlock = [&](Edit command, bool lines) {
+        const int anchor = lines ? 5 : 6;
+        TestEditor::ResetStream(editor, "a\rX\nY\n\nb", anchor, 2, Scintilla::EndOfLine::Lf);
+        if (lines) editor->Send(SetSelectionMode, std::to_underlying(Scintilla::SelectionMode::Lines));
         const auto blank = editor->Send(MarkerAdd, 3, 0);
-        if (command == Paste) {
-            editor->Send(CopyText, 2, reinterpret_cast<intptr_t>("Z\n"));
-            editor->Send(Paste);
-        } else {
+        if (command == Edit::Replace) {
             editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Z\n"));
+        } else {
+            editor->Send(CopyText, 2, reinterpret_cast<intptr_t>("Z\n"));
+            if (command == Edit::Swap) {
+                editor->SwapClipboard();
+                Require(EditorClipboard::ReadPlainText(*editor) == "X\nY\n", "Swap publishes the complete block");
+            } else {
+                editor->Send(Paste);
+            }
         }
         const auto check = [&] {
             Require(TestEditor::Text(editor) == "a\rZ\n\nb" && editor->Send(MarkerLineFromHandle, blank) == 2,
                     "the blank line after a replaced block keeps its bookmark");
-            TestEditor::RequireSelection(editor, 4, 4, "the caret follows the replacement terminator");
+            TestEditor::RequireSelection(editor, 4, command == Edit::Swap ? 2 : 4,
+                                         "the replacement span includes the terminator");
         };
         check();
         editor->Send(Undo);
         Require(TestEditor::Text(editor) == "a\rX\nY\n\nb" && editor->Send(MarkerLineFromHandle, blank) == 3 &&
                     !editor->Send(CanUndo),
                 "one Undo restores the original lines and the following bookmark");
-        TestEditor::RequireSelection(editor, 6, 2, "Undo restores the selected block");
+        TestEditor::RequireSelection(editor, anchor, 2, "Undo restores the selected block");
         editor->Send(Redo);
         check();
+    };
+    for (const auto command : {Edit::PasteText, Edit::Replace, Edit::Swap}) {
+        checkBlock(command, false);
+        checkBlock(command, true);
     }
     editor->Send(SetEOLMode, eol);
 }

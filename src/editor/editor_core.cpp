@@ -1226,8 +1226,8 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 }
 
 namespace {
-bool SingleStreamDestination(const core::Selection& selection, bool keepAdditional) noexcept {
-    return selection.selType == core::Selection::SelTypes::stream && (!keepAdditional || selection.Count() == 1);
+bool ReplacesMainRangeOnly(const core::Selection& selection, bool keepAdditional) noexcept {
+    return !selection.IsRectangular() && (!keepAdditional || selection.Count() == 1);
 }
 
 bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
@@ -1258,8 +1258,8 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
 
 std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
     const bool target = source == ReplacementRange::Target;
-    if (!target && !SingleStreamDestination(sel, additionalSelectionTyping)) return std::nullopt;
-    const auto range = target ? targetRange : sel.RangeMain().AsSegment();
+    if (!target && !ReplacesMainRangeOnly(sel, additionalSelectionTyping)) return std::nullopt;
+    const auto range = target ? targetRange : ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment();
     if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
@@ -1396,8 +1396,8 @@ void EditorControl::Core::Character(std::string_view text) {
         auto end = range.end.Position();
         // InsertCharacter clears the stored range without expanding a line
         // selection through its EOL. Multiple retained rows are handled below.
-        if (sel.IsRectangular() || (additionalSelectionTyping && sel.Count() > 1) || !start ||
-            pdoc->CharAt(start - 1) != '\r' || pdoc->IsReadOnly()) {
+        if (!ReplacesMainRangeOnly(sel, additionalSelectionTyping) || !start || pdoc->CharAt(start - 1) != '\r' ||
+            pdoc->IsReadOnly()) {
             TypeCharacter(text);
             return;
         }
