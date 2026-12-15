@@ -386,18 +386,47 @@ void SelectionAndHistory(EditorFrame* frame) {
         editor->Send(SetReadOnly, 0);
     }
     TestEditor::ResetStream(editor, "a\nb", 0, 3, Scintilla::EndOfLine::Lf);
+    const auto second = editor->Send(MarkerAdd, 1, 0);
     editor->SortLines();
     Require(editor->Send(CanUndo) && editor->Send(GetModify),
             "unchanged multiline sort keeps original replacement history");
+    Require(editor->Send(MarkerLineFromHandle, second) == 1, "an already sorted row keeps its bookmark");
     editor->Send(Undo);
     Require(TestEditor::Text(editor) == "a\nb" && !editor->Send(GetModify),
             "Undo identical replacement restores save point");
     editor->Send(SetSel, 0, 2);
     editor->SortLines();
     Require(editor->Send(CanRedo), "effective single-line no-op keeps pending Redo");
-    editor->Send(SetSel, 0, 3);
+    editor->Send(SetSel, 3, 1);
     editor->SortLines();
     Require(!editor->Send(CanRedo), "identical multiline sort consumes pending Redo");
+    TestEditor::RequireSelection(editor, 3, 0, "an unchanged sort still selects the complete rows");
+    editor->Send(Undo);
+    TestEditor::RequireSelection(editor, 3, 1, "Undo restores the partial input selection");
+    editor->Send(Redo);
+    TestEditor::RequireSelection(editor, 3, 0, "Redo restores the complete ordered rows");
+    Require(editor->Send(MarkerLineFromHandle, second) == 1, "undo and re-sorting retain the same bookmark handle");
+    editor->Send(MarkerDeleteHandle, second);
+    for (const auto flags : {0u, unsigned(SortOption::DontSort | SortOption::MergeDuplicate)}) {
+        TestEditor::ResetStream(editor, "a\r\nb\nc", 6, 1, Scintilla::EndOfLine::Lf);
+        const auto middle = editor->Send(MarkerAdd, 1, 0);
+        const auto last = editor->Send(MarkerAdd, 2, 0);
+        const auto check = [&](const char* expected, intptr_t anchor, intptr_t caret) {
+            Require(TestEditor::Text(editor) == expected && editor->Send(MarkerLineFromHandle, middle) == 1 &&
+                        editor->Send(MarkerLineFromHandle, last) == 2,
+                    "normalizing separators without reordering leaves both rows bookmarked");
+            TestEditor::RequireSelection(editor, anchor, caret, "sort preserves direction and full row bounds");
+        };
+        editor->SortLines(flags);
+        check("a\nb\nc", 5, 0);
+        editor->Send(Undo);
+        check("a\r\nb\nc", 6, 1);
+        Require(!editor->Send(CanUndo), "an order-preserving sort undoes in one step");
+        editor->Send(Redo);
+        check("a\nb\nc", 5, 0);
+        editor->Send(MarkerDeleteHandle, middle);
+        editor->Send(MarkerDeleteHandle, last);
+    }
     TestEditor::ResetStream(editor, "b\na\nb\n", 0, 6, Scintilla::EndOfLine::Lf);
     editor->SortLines(SortOption::Shuffle | SortOption::RemoveDuplicate | SortOption::RemoveUnique);
     const auto shuffled = TestEditor::Text(editor);
