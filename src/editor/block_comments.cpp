@@ -113,13 +113,23 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
                                         bool alternative) {
     using Scintilla::Message;
     // Adapted from Notepad4 89b8b36 EditAutoC.cpp::EditUncommentBlock and
-    // EditToggleCommentBlock. Use the current styles, including line/doc styles;
-    // the original command does not force pending highlighting to run.
+    // EditToggleCommentBlock. Include line and documentation comment styles.
     const auto enclose = [this, open, close, newLine, alternative] {
         return EncloseBlockComment(*this, open, close, newLine, alternative);
     };
     const auto lexer = Send(Message::GetLexer);
-    const auto commentAt = [this, commentStyleLast, lexer](intptr_t position) {
+    const auto length = Send(Message::GetLength);
+    const bool canStyle = lexer != SCLEX_CONTAINER && !(Send(Message::GetDocumentOptions) &
+                                                        std::to_underlying(Scintilla::DocumentOption::StylesNone));
+    auto styled = canStyle ? Send(Message::GetEndStyled) : length;
+    const auto commentAt = [&](intptr_t position) {
+        // An unpainted closing line must not truncate a multiline comment.
+        // Colourise finishes the requested line. Keep paused styles intact.
+        if (position >= styled && position < length) {
+            Send(Message::Colourise, styled, position + 1);
+            styled = Send(Message::GetEndStyled);
+            if (styled <= position) styled = length;
+        }
         return IsBlockCommentStyle(Send(Message::GetStyleIndexAt, position), lexer, commentStyleLast);
     };
     const auto selectionStart = Send(Message::GetSelectionStart);
