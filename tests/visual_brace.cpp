@@ -6,6 +6,7 @@
 #include "visual_brace_fixtures.h"
 #include "encoded_file_helpers.h"
 #include <array>
+#include <chrono>
 #include <utility>
 #include <fstream>
 #include <wx/dcclient.h>
@@ -86,6 +87,43 @@ void OffscreenBrace(EditorFrame* frame) {
                 "Ctrl+B agrees with the visual brace");
     }
     editor->Send(SetIdleStyling, idle);
+}
+void IdleBrace(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto idle = editor->Send(GetIdleStyling);
+    const auto caretPeriod = editor->Send(GetCaretPeriod);
+    std::string prefix = "  [\n";
+    for (int i = 0; i < 8192; ++i)
+        prefix += "  1,\n";
+    editor->Send(SetCaretPeriod, 0);
+    for (const auto* content : {"// ]\n  ", "\"[\"\n  "}) {
+        editor->Send(SetIdleStyling, std::to_underlying(Scintilla::IdleStyling::None));
+        const auto input = prefix + content + "]\n";
+        const auto target = static_cast<intptr_t>(input.rfind(']'));
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, 2);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        Paint(editor);
+        const auto pending = EditorCoreObservation::Braces(*editor);
+        Require(pending[0] == -1 && pending[1] == -1 && editor->Send(GetHighlightGuide) == 0,
+                "defer distant matches and mismatches until their syntax is known");
+        editor->Send(SetIdleStyling, idle);
+        editor->Refresh(false);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (std::chrono::steady_clock::now() < deadline) {
+            wxYield();
+            if (editor->Send(GetEndStyled) > target && EditorCoreObservation::Braces(*editor)[1] == target) break;
+            wxMilliSleep(1);
+        }
+        const auto actual = EditorCoreObservation::Braces(*editor);
+        Require(editor->Send(GetEndStyled) > target, "idle styling reaches the distant closer");
+        Require(actual == std::array<intptr_t, 3>{2, target, 34} && editor->Send(GetHighlightGuide) == 2 &&
+                    editor->Send(GetCurrentPos) == 2,
+                "idle styling refreshes a stationary distant match");
+    }
+    editor->Send(SetCaretPeriod, caretPeriod);
 }
 std::function<wxColour(int, int)> PixelReader(EditorControl* editor) {
 #ifdef __WXGTK__
@@ -336,6 +374,7 @@ public:
                 Require(frame->GetMenuBar()->IsChecked(toggle), "native checked state follows enabled feedback");
                 std::puts("PASS: native checked menu and Ctrl+Shift+V clear and refresh stationary caret");
                 OffscreenBrace(frame);
+                IdleBrace(frame);
                 Reference(frame);
                 BraceAppearance(frame, toggle);
                 Lifecycle(frame, toggle);
