@@ -1146,12 +1146,13 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
     const auto start = range.start.Position();
     const auto end = range.end.Position();
     if (start <= 0 || end <= start || range.start.VirtualSpace() || pdoc->CharAt(start - 1) != '\r' ||
-        pdoc->CharAt(end) != '\n' || end != pdoc->LineEndPosition(start) || text.empty() ||
-        text.find_first_of("\r\n") != std::string_view::npos || pdoc->IsReadOnly())
+        pdoc->CharAt(end) != '\n' || end != pdoc->LineEndPosition(start) || text.empty() || text.front() == '\n' ||
+        text.back() == '\r' || pdoc->IsReadOnly())
         return std::nullopt;
 
     // Deleting first would temporarily join CR and LF and transfer
-    // the row's markers to the preceding line.
+    // the row's markers to the preceding line. Interior line breaks can
+    // move them normally as long as neither edge joins a document EOL.
     auto ranges = sel;
     nativeBytes_.ReserveDeletionAfterInsertion(start, end, static_cast<intptr_t>(text.size()),
                                                pdoc->IsCollectingUndo());
