@@ -60,6 +60,14 @@ std::optional<FileTimes> ReadFileTimes(const wxString& path) {
 
 } // namespace
 
+int DocumentFiles::ComparePathNames(const wxString& left, const wxString& right) {
+#ifdef __WXMSW__
+    return CompareStringOrdinal(left.wc_str(), -1, right.wc_str(), -1, TRUE) - CSTR_EQUAL;
+#else
+    return left.Cmp(right);
+#endif
+}
+
 wxString DocumentFiles::AbsoluteDocumentPath(const wxString& path) {
 #ifdef __WXMSW__
     wxFileName name(path);
