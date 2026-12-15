@@ -3,6 +3,7 @@
 #include "editor/go_to_location.h"
 #include "editor/native_byte_runs.h"
 #include "editor/platform/native_encoding.h"
+#include "editor/target_edit.h"
 #include <algorithm>
 #include <iterator>
 #include <limits>
@@ -247,6 +248,13 @@ bool EditorControl::Core::CollectStreamRanges(StreamEdit edit, AdjustedRanges& a
             if (!range.Length() && !(inserting && range.Empty())) continue;
             // Mappings preserve a selection of an individual CR or LF.
             AlignCharacterRange(range, edit != StreamEdit::MapText);
+            // An empty selection has no protected bytes of its own. Check
+            // the actual insertion point, after aligning split characters.
+            if (inserting && vs.ProtectionActive() && range.Empty() &&
+                (i == sel.Main() || !FiltersStreamRanges(edit))) {
+                const auto pos = range.caret.Position();
+                if (IsProtectedEdit(window_, pos, pos)) return false;
+            }
         }
         if (range == sel.Range(i)) continue;
         // Check the newly included byte before changing any selection.

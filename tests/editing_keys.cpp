@@ -795,19 +795,22 @@ void ProtectedReplacements(EditorControl* editor) {
     Require(retained, "range replacements preserve protected input and reversed selections");
     const auto multiple = editor->Send(GetMultipleSelection);
     editor->Send(SetMultipleSelection, 1);
-    const auto insertion = [&](const char* name, const auto& invoke) {
+    const auto checkInsertion = [&](const char* name, bool secondary, const auto& invoke) {
         constexpr auto text = "aXXb 12";
         for (const int pos : {1, 2, 3}) {
-            Reset(editor, text, 0);
-            editor->Send(SetSel, 5, 7);
-            editor->Send(AddSelection, pos, pos);
+            Reset(editor, text, pos);
+            if (secondary) {
+                editor->Send(SetSel, 5, 7);
+                editor->Send(AddSelection, pos, pos);
+            }
             editor->Send(SetSavePoint);
             editor->Send(StartStyling, 1);
             editor->Send(SetStyling, 2, protectedStyle);
             invoke();
             if (pos == 2) {
                 if (Text(editor) != text || editor->Send(CanUndo) || editor->Send(GetModify) ||
-                    editor->Send(GetSelections) != 2 || editor->Send(GetCurrentPos) != pos) {
+                    editor->Send(GetSelections) != (secondary ? 2 : 1) || editor->Send(GetCurrentPos) != pos ||
+                    editor->Send(GetAnchor) != pos) {
                     std::println(stderr, "{} inserted inside protected text", name);
                     retained = false;
                 }
@@ -818,13 +821,48 @@ void ProtectedReplacements(EditorControl* editor) {
             }
         }
     };
-    insertion("Base64", [&] { editor->ConvertBase64(Base64Conversion::Encode); });
-    insertion("URL", [&] { editor->ConvertUrl(UrlConversion::Encode); });
-    insertion("radix", [&] { editor->ConvertNumberRadix(16); });
-    insertion("increment", [&] { editor->ModifyNumber(true); });
-    insertion("Show Hex", [&] { ShowHexCode(*editor, std::nullopt); });
+    checkInsertion("Base64", true, [&] { editor->ConvertBase64(Base64Conversion::Encode); });
+    checkInsertion("URL", true, [&] { editor->ConvertUrl(UrlConversion::Encode); });
+    checkInsertion("radix", true, [&] { editor->ConvertNumberRadix(16); });
+    checkInsertion("increment", true, [&] { editor->ModifyNumber(true); });
+    checkInsertion("Show Hex", true, [&] { ShowHexCode(*editor, std::nullopt); });
+    const auto type = [&] {
+        wxKeyEvent event(wxEVT_CHAR);
+        event.m_keyCode = event.m_uniChar = 'Y';
+        event.SetEventObject(editor);
+        editor->GetEventHandler()->ProcessEvent(event);
+    };
+    checkInsertion("typing", false, type);
+    checkInsertion("Tab", false, [&] { editor->Send(Tab); });
+    checkInsertion("Enter", false, [&] { editor->Send(NewLine); });
+    checkInsertion("FormFeed", false, [&] { editor->Send(FormFeed); });
+    checkInsertion("ReplaceSel", false, [&] { editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Y")); });
+    editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Y"));
+    checkInsertion("Paste", false, [&] { editor->Send(Paste); });
+    Require(retained, "stream insertion cannot split a protected span");
+    Reset(editor, "aXXb 12", 0);
+    editor->Send(SetSel, 5, 7);
+    editor->Send(AddSelection, 2, 2);
+    editor->Send(StartStyling, 1);
+    editor->Send(SetStyling, 2, protectedStyle);
+    const bool pasteOffered = editor->CanPasteText(true) || editor->Send(CanPaste);
+    editor->SwapClipboard();
+    Require(Text(editor) == "aXXb 12" && !editor->Send(CanUndo) && EditorClipboard::ReadPlainText(*editor) == "Y",
+            "a protected Swap insertion cannot publish the secondary selection over the clipboard");
+    Require(!pasteOffered, "Paste is unavailable inside protected text");
+    const auto additional = editor->Send(GetAdditionalSelectionTyping);
+    for (const bool each : {false, true}) {
+        Reset(editor, "aXXb", 2);
+        editor->Send(AddSelection, 4, 4);
+        editor->Send(SetAdditionalSelectionTyping, each);
+        editor->Send(StartStyling, 1);
+        editor->Send(SetStyling, 2, protectedStyle);
+        type();
+        Require(Text(editor) == (each ? "aXXb" : "aXXbY") && bool(editor->Send(CanUndo)) != each,
+                "only participating carets can block a multi-caret insertion");
+    }
+    editor->Send(SetAdditionalSelectionTyping, additional);
     editor->Send(SetMultipleSelection, multiple);
-    Require(retained, "an empty main caret cannot insert conversion results inside a protected span");
     const auto tabIndents = editor->Send(GetTabIndents);
     editor->Send(SetTabIndents, 1);
     for (const auto command : {Tab, BackTab, LineIndent, LineDedent}) {
