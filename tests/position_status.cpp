@@ -10,6 +10,7 @@
 #include "settings/settings_store.h"
 #include "tab_settings_helpers.h"
 #include "native_fold_helpers.h"
+#include "native_selection_helpers.h"
 #include <SciLexer.h>
 #include <wx/statusbr.h>
 #include <wx/textctrl.h>
@@ -636,6 +637,42 @@ void NativeMouseBoundaries(EditorControl* editor) {
         Require(TestEditor::Text(editor) == text && *editor->RawNativeBytes() == raw, "undo restores clicked text");
     }
 }
+void NativeMouseWords(EditorControl* editor, const std::string& word) {
+    using enum Scintilla::Message;
+    const auto row = "!" + word + "!";
+    const auto firstEnd = std::ssize(row) - 1;
+    const auto secondStart = std::ssize(row) + 2;
+    const auto secondEnd = secondStart + std::ssize(word);
+    const NativeByteRanges raw{{1, firstEnd}, {secondStart, secondEnd}};
+    editor->Send(TargetWholeDocument);
+    editor->ReplaceTargetWithNativeBytes(row + "\n" + row, raw);
+    editor->Send(EmptyUndoBuffer);
+    editor->Send(SetSel, 0, 0);
+    NativeFold::Paint(editor);
+    const auto point = [&](intptr_t position) {
+        return wxPoint(
+            static_cast<int>(editor->Send(PointXFromPosition, 0, position)) + 2,
+            static_cast<int>(editor->Send(PointYFromPosition, 0, position) + editor->Send(TextHeight, 0) / 2));
+    };
+    const auto drag = [&](intptr_t start, intptr_t finish) {
+        editor->Send(SetSel, 0, 0);
+        NativeSelection::Mouse(editor, wxEVT_LEFT_DOWN, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_DCLICK, point(start));
+        NativeSelection::Mouse(editor, wxEVT_LEFT_UP, point(finish));
+    };
+    drag(2, 2);
+    TestEditor::RequireSelection(editor, 1, firstEnd, "double clicking an interior byte selects both ideographs");
+    editor->Send(Clear);
+    Require(TestEditor::Text(editor) == "!!\n" + row, "deleting the word keeps the surrounding punctuation");
+    editor->Send(Undo);
+    Require(TestEditor::Text(editor) == row + "\n" + row && *editor->RawNativeBytes() == raw,
+            "Undo restores both native words and their byte ranges");
+    drag(secondEnd - 1, firstEnd - 1);
+    TestEditor::RequireSelection(editor, secondEnd, 1, "backward word drag includes the complete native word");
+    drag(2, secondStart + 1);
+    TestEditor::RequireSelection(editor, 1, secondEnd, "forward word drag includes the complete native word");
+}
 void Gb18030Mouse(EditorControl* editor) {
     using enum Scintilla::Message;
     const std::string row = "x\x94\x39\xfc\x36y";
@@ -850,6 +887,7 @@ void NativeColumns(EditorFrame* frame) {
     MixedNativeInsertionCarets(editor);
     NativeRectanglePaste(editor, "\x81]");
     NativeMouseBoundaries(editor);
+    NativeMouseWords(editor, "\x81]\x81[");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("!  \x81]\x81[  !", {{3, 7}});
     editor->Send(SetSel, 3, 3);
@@ -919,6 +957,7 @@ void NativeColumns(EditorFrame* frame) {
     Gb18030Columns(editor);
     Gb18030Words(editor);
     Gb18030Mouse(editor);
+    NativeMouseWords(editor, "\x95\x32\x82\x36\x95\x32\x82\x37");
     NativeRectanglePaste(editor, "\x94\x39\xfc\x36");
     editor->Send(TargetWholeDocument);
     editor->ReplaceTargetWithNativeBytes("[\x94\x39\xfc\x36\x81]x]", {{1, 7}});

@@ -181,6 +181,7 @@ private:
     bool ExtendNativeRectangle(bool right);
     bool MoveNativeWord(Scintilla::Message message);
     intptr_t NativeWordPosition(intptr_t position, bool left, bool onlyWord);
+    void RepairNativeMouseWord(Scintilla::Internal::Point point, bool initial);
     const Scintilla::Internal::DBCSCharClassify& NativeWordClasses(int page);
     std::unique_ptr<Scintilla::Internal::DBCSCharClassify> nativeWordClasses_;
     int nativeWordPage_ = 0;
