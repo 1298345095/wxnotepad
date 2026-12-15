@@ -243,11 +243,16 @@ void RtfCharsets(EditorControl& editor) {
     constexpr unsigned shiftJis = 932;
     const auto rtf = RichText(editor, shiftJis);
 #ifdef __WXMSW__
-    wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_RICH2);
-    PasteRtf(rich);
-    auto actual = rich.GetValue().utf8_string();
-    if (actual.ends_with('\n')) actual.pop_back();
-    Require(actual == "A表B", "native paste uses the character set of each run of the same font");
+    const auto pastedText = [&] {
+        wxTextCtrl rich(editor.GetParent(), wxID_ANY, {}, wxDefaultPosition, wxDefaultSize,
+                        wxTE_MULTILINE | wxTE_RICH2);
+        PasteRtf(rich);
+        auto actual = rich.GetValue().utf8_string();
+        if (actual.ends_with('\n')) actual.pop_back();
+        return actual;
+    };
+    Require(rtf.contains(R"(\'95\'5c)") && pastedText() == "A表B",
+            "a matching character set retains the native Shift-JIS pair and pastes its text");
 #endif
     Require(rtf.contains(R"(\fcharset204 Consolas;)") && rtf.contains(R"(\fcharset128 Consolas;)"),
             "RTF represents both character sets of a shared font family");
@@ -260,6 +265,19 @@ void RtfCharsets(EditorControl& editor) {
         Require(RichText(editor, shiftJis) == rtf,
                 "a style change on a continuation byte preserves the first byte's font and the complete character");
     }
+#ifdef __WXMSW__
+    constexpr unsigned westernAnsi = 1252;
+    constexpr unsigned gb18030 = 54936;
+    for (const auto& [page, text] :
+         {std::pair{shiftJis, "A表B"}, std::pair{westernAnsi, "AéB"}, std::pair{gb18030, "A😀B"}}) {
+        TestEditor::ResetStream(&editor, text);
+        editor.Send(SelectAll);
+        editor.Send(StartStyling, 0);
+        editor.Send(SetStyling, editor.Send(GetLength), 0);
+        Require(RichText(editor, page).contains(R"(\fcharset204 Consolas;)") && pastedText() == text,
+                "a font's Russian character set cannot reinterpret the document's native bytes");
+    }
+#endif
 }
 void RtfTabs(EditorControl& editor) {
     TestEditor::ResetStream(&editor, "x\tY\tZ", 0, 5);
