@@ -159,6 +159,12 @@ bool HandleControlKey(EditorControl& window, const wxKeyEvent& event) {
     }
 }
 
+bool HasVirtualStart(const core::Selection& selection) noexcept {
+    for (size_t i = 0; i < selection.Count(); ++i)
+        if (selection.Range(i).Start().VirtualSpace()) return true;
+    return false;
+}
+
 bool BetweenCRAndLF(const core::Document& document, core::SelectionSegment range) {
     const auto start = range.start.Position();
     const auto end = range.end.Position();
@@ -380,6 +386,14 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
                 }
                 return ScintillaBase::WndProc(message, wParam, lParam);
             };
+            // With no prefix, Each realizes space at every caret just like
+            // typing, independently of the additional-typing preference.
+            if (single && !wParam && multiAutoCMode == Scintilla::MultiAutoComplete::Each && sel.Empty() &&
+                HasVirtualStart(sel)) {
+                const core::UndoGroup group(pdoc);
+                if (!PrepareVirtualInsertions(true)) return 0;
+                return show();
+            }
             if (separators.empty()) return show();
             std::ranges::sort(separators);
             WithTrackedSeparators(separators, '\r', show);
@@ -1498,12 +1512,6 @@ void EditorControl::Core::CancelStaleCompletion() {
 }
 
 namespace {
-bool HasVirtualStart(const core::Selection& selection) noexcept {
-    for (size_t i = 0; i < selection.Count(); ++i)
-        if (selection.Range(i).Start().VirtualSpace()) return true;
-    return false;
-}
-
 std::string IndentationBytes(const core::Document& doc, Sci::Position columns) {
     std::string padding;
     if (doc.useTabs) {
@@ -1578,6 +1586,19 @@ void EditorControl::Core::WithTrackedSeparators(std::span<core::SelectionPositio
     }
 }
 
+bool EditorControl::Core::PrepareVirtualInsertions(bool multiple) {
+    if (!multiple) {
+        const auto& main = sel.RangeMain();
+        return main.Length() || PrepareVirtualIndentation(main.Start());
+    }
+    if (sel.Count() > 1) PadSharedIndentation(sel.SortedRanges());
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& range = sel.Range(i);
+        if (!range.Length() && !PrepareVirtualIndentation(range.Start())) return false;
+    }
+    return true;
+}
+
 void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::CharacterSource source) {
     CancelStaleCompletion();
     const auto insert = [&] { ScintillaBase::InsertCharacter(text, source); };
@@ -1585,14 +1606,7 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
     const bool multiple = sel.Count() > 1 && additionalSelectionTyping;
     const bool padding = multiple ? HasVirtualStart(sel) : sel.RangeMain().Start().VirtualSpace() != 0;
     const core::UndoGroup paddingGroup(pdoc, padding);
-    if (padding) {
-        if (multiple) PadSharedIndentation(sel.SortedRanges());
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            if (!multiple && i != sel.Main()) continue;
-            const auto& range = sel.Range(i);
-            if (!range.Length() && !PrepareVirtualIndentation(range.Start())) return;
-        }
-    }
+    if (padding && !PrepareVirtualInsertions(multiple)) return;
     if (!multiple) return insert();
     if (!inOverstrike && sel.Empty()) return insert();
     const auto rows = SelectedRowsBetweenCRAndLF(inOverstrike);
