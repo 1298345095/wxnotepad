@@ -1,6 +1,7 @@
 #include "editor/editor_core.h"
 #include "editor/command_undo_group.h"
 #include "editor/character_boundary.h"
+#include "editor/target_edit.h"
 #include "editor/bookmarks.h"
 #include "editor/ascii_character.h"
 #include "editor/generated/completion_constants.h"
@@ -148,7 +149,7 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
         auto last = pdoc->SciLineFromPosition(end);
         if (tabKey && first == last) {
             const bool replace = message == Message::Tab;
-            if (replace && RangeContainsProtected(range)) return true;
+            if (replace && IsProtectedEdit(window_, start, end)) return true;
             // Virtual padding can append after protected whitespace. Only
             // the following indentation step would rewrite that prefix.
             if (!pdoc->tabIndents || (!replace && range.caret.VirtualSpace())) continue;
@@ -166,8 +167,16 @@ bool EditorControl::Core::IndentTouchesProtected(Message message) const noexcept
             continue;
         }
         if (sel.selType == core::Selection::SelTypes::stream && first < last && end == pdoc->LineStart(last)) --last;
-        for (auto line = first; line <= last; ++line)
-            if (RangeContainsProtected(pdoc->LineStart(line), pdoc->GetLineIndentPosition(line))) return true;
+        for (auto line = first; line <= last; ++line) {
+            const auto left = pdoc->LineStart(line);
+            const auto indent = pdoc->GetLineIndentPosition(line);
+            // Document::Indent skips blank rows. On an unindented text
+            // row, only forward indentation writes at the line start.
+            if (left == indent &&
+                (message == Message::LineDedent || message == Message::BackTab || left == pdoc->LineEnd(line)))
+                continue;
+            if (IsProtectedEdit(window_, left, indent)) return true;
+        }
     }
     return false;
 }
