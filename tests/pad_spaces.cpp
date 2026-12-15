@@ -3,6 +3,7 @@
 #include <array>
 #include "encoded_file_helpers.h"
 #include "native_search_helpers.h"
+#include "protected_style.h"
 #include "settings/settings_store.h"
 #include <wx/app.h>
 #include <wx/ffile.h>
@@ -206,6 +207,36 @@ void Variants(EditorControl* editor) {
             "caller combines padding and subsequent edit into one Undo");
     std::puts("PASS: genuine skip-empty, caller-owned grouping and combined rectangle variants");
 }
+void ProtectedPadding(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestEditor::ProtectedStyle style(editor);
+    constexpr auto before = "a\nb\nlong\nTAIL";
+    for (const bool column : {false, true}) {
+        Reset(editor, before, 0, 0);
+        editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+        editor->Send(Undo);
+        editor->Send(SetSel, 8, 0);
+        if (column) Rectangle(editor, 8, 0);
+        style.Protect(2);
+        style.Protect(3);
+        Menu(frame);
+        Require(NativeSearch::Text(editor) == before && editor->Send(CanRedo) && !editor->Send(CanUndo) &&
+                    !editor->Send(GetModify),
+                "a protected line end blocks padding before any earlier line changes");
+        Selection(editor, 8, 0, "blocked padding preserves the reversed selection");
+        Require(bool(editor->Send(SelectionIsRectangle)) == column, "blocked padding preserves the selection mode");
+    }
+    Reset(editor, before, 0, 8);
+    style.Protect(3);
+    Menu(frame);
+    Require(NativeSearch::Text(editor) == "a   \nb   \nlong\nTAIL", "padding can precede a protected line break");
+    Reset(editor, "a\n\nlong", 0, 7);
+    style.Protect(1);
+    style.Protect(2);
+    editor->PadWithSpaces(true);
+    Require(NativeSearch::Text(editor) == "a   \n\nlong", "a skipped empty row requires no editable insertion point");
+}
 void NoChangeAndReadOnly(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -373,6 +404,7 @@ public:
                 StreamFixtures(frame);
                 Rectangles(frame);
                 Variants(editor);
+                ProtectedPadding(frame);
                 NoChangeAndReadOnly(frame);
                 Shortcuts(frame);
                 SavedBytes(frame);
