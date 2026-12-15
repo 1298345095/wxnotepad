@@ -1251,11 +1251,13 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
         const bool joins = !rows.empty() && MixedStreamRow(sel, *pdoc, additionalSelectionTyping);
-        if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular() || joins) {
+        // A virtual selection also needs its left edge realized before
+        // PasteRectangular saves the origin, even when it spans columns.
+        if (sel.Start().VirtualSpace() || (!sel.Empty() && (sel.IsRectangular() || joins))) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             // Direct replacement uses ClearSelection's default filtering
             // even when the clipboard preference is Paste Each.
-            if (joins) FilterSelections();
+            if (!sel.IsRectangular() && !sel.Empty()) FilterSelections();
             PasteText(text, std::nullopt, PastePlacement::Selection);
         } else {
             std::string normalized;

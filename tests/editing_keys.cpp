@@ -855,6 +855,26 @@ void VirtualTyping(EditorControl* editor) {
     editor->Send(TextHeight);
     editor->Send(SetUseTabs, 1);
     editor->Send(SetTabWidth, 4);
+    for (const bool reverse : {false, true}) {
+        Reset(editor, "   \nend", 3);
+        editor->Send(SetSelectionNAnchorVirtualSpace, 0, reverse ? 3 : 1);
+        editor->Send(SetSelectionNCaretVirtualSpace, 0, reverse ? 1 : 3);
+        editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("中"));
+        const auto check = [&] {
+            Require(Text(editor) == "\t中\nend" && editor->Send(GetCurrentPos) == 1 && editor->Send(GetAnchor) == 1 &&
+                        !editor->Send(GetSelectionNCaretVirtualSpace, 0) &&
+                        !editor->Send(GetSelectionNAnchorVirtualSpace, 0),
+                    "the rectangle origin follows the tab realized from a virtual selection");
+        };
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == "   \nend" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelectionNAnchorVirtualSpace, 0) == (reverse ? 3 : 1) &&
+                    editor->Send(GetSelectionNCaretVirtualSpace, 0) == (reverse ? 1 : 3),
+                "Undo restores the indentation and directed virtual selection before a rectangle");
+        editor->Send(Redo);
+        check();
+    }
     for (const bool protect : {true, false}) {
         Reset(editor, "  \nnext", 2);
         editor->Send(SetSavePoint);
