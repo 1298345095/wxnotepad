@@ -1261,8 +1261,9 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
 
 std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
     const bool target = source == ReplacementRange::Target;
-    if (!target && !ReplacesMainRangeOnly(sel, additionalSelectionTyping)) return std::nullopt;
-    const auto range = target ? targetRange : ReplacementLineRange(true).value_or(sel.RangeMain()).AsSegment();
+    if (!target && sel.IsRectangular()) return std::nullopt;
+    const bool multiple = !target && additionalSelectionTyping && sel.Count() > 1;
+    const auto range = target ? targetRange : StreamReplacementRange(additionalSelectionTyping);
     if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
@@ -1277,6 +1278,12 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
         ranges->MovePositions(true, start, inserted);
         sel = std::move(*ranges);
         targetRange = core::SelectionSegment(start, start + inserted);
+    } else if (multiple) {
+        // The contiguous ranges now collapse behind the inserted text.
+        // Track that point while clearing disjoint ranges on either side.
+        sel.RangeMain() = core::SelectionRange(start + inserted);
+        ClearSelection(true);
+        SetEmptySelection(sel.MainCaret());
     } else {
         SetEmptySelection(start + inserted);
     }
@@ -1298,38 +1305,33 @@ void NormalizeRectangleRows(std::string& rows) {
 }
 } // namespace
 
-std::optional<Sci::Line> EditorControl::Core::MixedStreamRow(bool keepAdditional) const {
-    if (sel.IsRectangular()) return std::nullopt;
+core::SelectionSegment EditorControl::Core::StreamReplacementRange(bool keepAdditional) const {
     // ClearSelection includes the last EOL only for a single retained line range.
     const auto range = ReplacementLineRange(!keepAdditional).value_or(sel.RangeMain()).AsSegment();
     auto start = range.start.Position();
     auto end = range.end.Position();
-    if (!start || (start == end && sel.Empty())) return std::nullopt;
-    if (keepAdditional && sel.Count() > 1) {
+    if (!keepAdditional || sel.Count() == 1 || range.start.VirtualSpace()) return range;
+    // Disjoint selections cannot affect the two separators around this
+    // replacement. Avoid allocating and sorting for that common case.
+    for (size_t i = 0; i < sel.Count(); ++i) {
+        const auto& other = sel.Range(i);
+        if (i == sel.Main() || !other.Length() || other.End().Position() < start || other.Start().Position() > end)
+            continue;
         // Adjacent ranges can jointly clear the row or remove one of
-        // its separators. Find the whole deletion containing the main range.
-        std::vector<std::pair<Sci::Position, Sci::Position>> removed;
-        removed.reserve(sel.Count());
-        for (size_t i = 0; i < sel.Count(); ++i) {
-            const auto& other = sel.Range(i);
-            // The main caret can lie inside or at either end of a
-            // secondary deletion even when it has no bytes of its own.
-            if (i == sel.Main() || other.Length())
-                removed.emplace_back(other.Start().Position(), other.End().Position());
-        }
-        std::ranges::sort(removed);
-        std::tie(start, end) = removed.front();
-        for (const auto& [first, last] : removed) {
+        // its separators. Include an empty main caret at either edge.
+        start = end = 0;
+        for (const auto* part : OrderedSelectionRanges(sel, SelectionOrder::Start)) {
+            if (part != &sel.RangeMain() && !part->Length()) continue;
+            const auto first = part->Start().Position();
             if (first > end) {
                 if (end >= range.end.Position()) break;
                 start = first;
             }
-            end = std::max(end, last);
+            end = std::max(end, part->End().Position());
         }
+        break;
     }
-    if (start > 0 && start < end && pdoc->CharAt(start - 1) == '\r' && pdoc->CharAt(end) == '\n')
-        return pdoc->SciLineFromPosition(start);
-    return std::nullopt;
+    return core::SelectionSegment(start, end);
 }
 
 void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, intptr_t lParam) {
@@ -1342,7 +1344,8 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        const bool joins = !rows.empty() && MixedStreamRow(additionalSelectionTyping);
+        const bool joins = !rows.empty() && !sel.IsRectangular() &&
+                           BetweenCRAndLF(*pdoc, StreamReplacementRange(additionalSelectionTyping));
         // A virtual selection also needs its left edge realized before
         // PasteRectangular saves the origin, even when it spans columns.
         if (sel.Start().VirtualSpace() || (!sel.Empty() && (sel.IsRectangular() || joins))) {
@@ -3047,7 +3050,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             if (sel.IsRectangular())
                 mixedRows = SelectedRowsBetweenCRAndLF();
             else if (!text.text.empty()) {
-                if (const auto row = MixedStreamRow(keepAdditional)) mixedRows.push_back(*row);
+                const auto range = StreamReplacementRange(keepAdditional);
+                if (BetweenCRAndLF(*pdoc, range))
+                    mixedRows.push_back(pdoc->SciLineFromPosition(range.start.Position()));
             }
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
