@@ -326,10 +326,10 @@ private:
     bool ModifyScrollBars(Sci::Line maximum, Sci::Line page) override;
     void SetVerticalScrollPos() override;
     enum class CutStatus { Ready, Blocked, Stale };
-    enum class CutPurpose { Delete, Swap };
+    enum class CutPurpose { Delete, ExpandedLines, Swap };
     std::optional<Scintilla::Internal::SelectionRange> SelectedClipboardRows(bool dropAdditional) const noexcept;
     std::optional<Scintilla::Internal::SelectionRange> ReplacementLineRange(bool mainOnly) const noexcept;
-    bool WriteClipboardSelection(bool lineCopy, const std::optional<Scintilla::Internal::SelectionRange>& rows) const;
+    bool WriteClipboardSelection(const std::optional<Scintilla::Internal::SelectionRange>& rows, bool lineTag) const;
     void ClearExactLineRange(Sci::Position start, Sci::Position end, bool keepAdditional);
     bool ReplacementProtected(bool mainOnly) const noexcept;
     bool PasteSelectionProtected() const noexcept;
