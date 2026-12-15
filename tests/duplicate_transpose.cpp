@@ -390,6 +390,33 @@ void WholeLineDuplication(EditorFrame* frame) {
     using enum Scintilla::EndOfLine;
     constexpr auto lines = std::to_underlying(Scintilla::SelectionMode::Lines);
     auto* editor = frame->Editor();
+    const auto multiple = editor->Send(GetMultipleSelection);
+    editor->Send(SetMultipleSelection, 1);
+    for (const bool reverse : {false, true}) {
+        TestEditor::ResetStream(editor, "p\nAB\r\nq", reverse ? 4 : 2, reverse ? 2 : 4, Lf);
+        editor->Send(AddSelection, 7, 7);
+        editor->Send(SetMainSelection, 0);
+        editor->Send(SetSelectionMode, lines);
+        const auto anchor = editor->Send(GetAnchor);
+        const auto caret = editor->Send(GetCurrentPos);
+        Menu(frame, "Duplicate");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "p\nAB\r\nAB\r\nq",
+                    "an unrelated empty caret must not turn a whole-row duplicate into inline text");
+            Require(editor->Send(GetSelections) == 2 && editor->Send(GetMainSelection) == 0 &&
+                        editor->Send(GetSelectionMode) == lines && editor->Send(GetAnchor) == anchor &&
+                        editor->Send(GetCurrentPos) == caret && editor->Send(GetSelectionNCaret, 1) == 11,
+                    "the original row stays selected and the secondary caret follows its text");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "p\nAB\r\nq" && !editor->Send(CanUndo) &&
+                    editor->Send(GetSelections) == 2 && editor->Send(GetSelectionNCaret, 1) == 7,
+                "Undo restores the original secondary caret");
+        editor->Send(Redo);
+        check();
+    }
+    editor->Send(SetMultipleSelection, multiple);
     struct Fixture {
         const char* before;
         intptr_t last;
