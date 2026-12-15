@@ -122,15 +122,25 @@ void CheckConfirmationFailure(EditorControl* editor) {
     const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(label.capacity() + 1);
     const auto chooseSingle = editor->Send(AutoCGetChooseSingle);
     editor->Send(AutoCSetChooseSingle, 0);
-    for (const size_t skip : {0u, 1u}) {
+    enum class Action { ReadLabel, PrepareText, Select, DoubleClick };
+    for (const auto action : {Action::ReadLabel, Action::PrepareText, Action::Select, Action::DoubleClick}) {
         TestEditor::ResetStream(editor, "qq!", 2, 2);
         editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
         editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(label.c_str()));
         Require(editor->Send(AutoCActive), "open a long candidate for confirmation");
+        const bool mouse = action == Action::Select || action == Action::DoubleClick;
+        if (mouse) wxYield();
+        auto* list = mouse ? wxWindow::FindWindowByName("Completion candidates", editor) : nullptr;
+        Require(!mouse || (list && list->IsShown()), "find the active native completion list");
+        wxCommandEvent event(action == Action::Select ? wxEVT_LISTBOX : wxEVT_LISTBOX_DCLICK);
+        event.SetEventObject(list);
         bool injected;
         {
-            const CompletionAllocationFault::ScopedFailure failure(bytes, skip);
-            editor->Send(AutoCComplete);
+            const CompletionAllocationFault::ScopedFailure failure(bytes, action == Action::PrepareText ? 1 : 0);
+            if (mouse)
+                list->GetEventHandler()->ProcessEvent(event);
+            else
+                editor->Send(AutoCComplete);
             injected = failure.Injected();
         }
         const auto status = editor->Send(GetStatus);
