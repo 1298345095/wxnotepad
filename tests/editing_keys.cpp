@@ -1406,6 +1406,29 @@ void ProtectedReplacements(EditorControl* editor) {
     }
     editor->Send(SetMultiPaste, pasteMode);
     Require(retained, "a protected secondary caret is not a destination for a main-only insertion");
+    for (const auto locked : {2, 6}) {
+        constexpr auto original = "a\rb\nc\rd\ne";
+        Reset(editor, original, 0);
+        editor->Send(SetSel, 3, 2);
+        editor->Send(AddSelection, 7, 6);
+        editor->Send(StartStyling, locked);
+        editor->Send(SetStyling, 1, protectedStyle);
+        const auto first = editor->Send(MarkerAdd, 1, 0);
+        const auto third = editor->Send(MarkerAdd, 3, 0);
+        const auto check = [&] {
+            Require(Text(editor) == (locked == 2 ? "a\rb\nc\rY\ne" : "a\rY\nc\rd\ne"),
+                    "typing replaces only the writable row");
+            Require(editor->Send(MarkerLineFromHandle, first) == 1 && editor->Send(MarkerLineFromHandle, third) == 3,
+                    "a protected selection does not displace the writable row's bookmark");
+        };
+        type();
+        check();
+        editor->Send(Undo);
+        Require(Text(editor) == original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2,
+                "Undo restores both the protected and writable selections");
+        editor->Send(Redo);
+        check();
+    }
     for (const bool each : {false, true}) {
         Reset(editor, "aXXb", 2);
         editor->Send(AddSelection, 4, 4);

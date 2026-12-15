@@ -1273,7 +1273,7 @@ void EditorControl::Core::InsertCharacter(std::string_view text, Scintilla::Char
         !pdoc->IsReadOnly() && (inOverstrike || !sel.Empty()))
         rows = SelectedRowsBetweenCRAndLF(inOverstrike);
     // Row numbers stay stable only when no range removes a separator.
-    if (rows.empty() || SelectionContainsProtected()) return ScintillaBase::InsertCharacter(text, source);
+    if (rows.empty()) return ScintillaBase::InsertCharacter(text, source);
     for (size_t i = 0; i < sel.Count(); ++i) {
         const auto range = sel.Range(i).AsSegment();
         if (range.end.Position() > pdoc->LineEndPosition(range.start.Position()))
