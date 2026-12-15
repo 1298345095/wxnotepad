@@ -9,8 +9,7 @@ using Scintilla::Message;
 struct PaddingSelection {
     intptr_t maxColumn = 0;
     bool reducedSelection = false;
-    intptr_t selectionStart = 0;
-    intptr_t selectionEnd = 0;
+    bool multiline = false;
     intptr_t firstLine = 0;
     intptr_t lastLine = 0;
     intptr_t caretLine = 0;
@@ -24,11 +23,13 @@ struct PaddingSelection {
           rectangular(IsRectangularSelection(mode)) {
         using enum Scintilla::Message;
         if (!rectangular) {
-            selectionStart = editor.Send(GetSelectionStart);
-            selectionEnd = editor.Send(GetSelectionEnd);
-            firstLine = editor.Send(LineFromPosition, selectionStart);
+            const auto selectionEnd = editor.Send(GetSelectionEnd);
+            firstLine = editor.Send(LineFromPosition, editor.Send(GetSelectionStart));
             lastLine = editor.Send(LineFromPosition, selectionEnd);
-            if (firstLine == lastLine && !IsWholeLineSelection(editor)) {
+            // Padding earlier lines moves the byte offsets. Remember the
+            // original selection scope before expanding the work to all rows.
+            multiline = firstLine != lastLine;
+            if (!multiline && !IsWholeLineSelection(editor)) {
                 firstLine = 0;
                 lastLine = editor.Send(GetLineCount) - 1;
             } else if (IsExclusiveLineStart(editor, selectionEnd, lastLine)) {
@@ -60,8 +61,7 @@ struct PaddingSelection {
 
     void Restore(EditorControl& editor) const {
         using enum Scintilla::Message;
-        if (!rectangular &&
-            editor.Send(LineFromPosition, selectionStart) != editor.Send(LineFromPosition, selectionEnd)) {
+        if (multiline) {
             const auto caret = editor.Send(GetCurrentPos);
             const auto anchor = editor.Send(GetAnchor);
             const auto start = editor.Send(PositionFromLine, firstLine);
