@@ -1021,6 +1021,39 @@ void CheckStaleReplacement(EditorControl* editor) {
     }
 }
 
+void CheckSingleRowReplacement(EditorControl* editor) {
+    using enum Scintilla::Message;
+    const auto flags = editor->Send(GetSearchFlags);
+    editor->Send(SetSearchFlags, std::to_underlying(Scintilla::FindOption::RegExp | Scintilla::FindOption::Posix));
+    for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceTargetRE, ReplaceSel}) {
+        TestEditor::ResetStream(editor, "XY", 2, 0);
+        const auto marker = editor->Send(MarkerAdd, 0, 0);
+        editor->Send(TargetWholeDocument);
+        Require(editor->Send(SearchInTarget, 6, reinterpret_cast<intptr_t>("(X)(Y)")) == 0, "capture the only row");
+        const std::string_view text = command == ReplaceTargetRE ? R"(\2-\1)" : "Y-X";
+        const auto inserted = editor->Send(command, text.size(), reinterpret_cast<intptr_t>(text.data()));
+        if (command != ReplaceSel)
+            Require(inserted == 3 && editor->Send(GetTargetStart) == 0 && editor->Send(GetTargetEnd) == 3,
+                    "the replacement target spans the expanded text");
+        const auto check = [&] {
+            Require(TestEditor::Text(editor) == "Y-X" && editor->Send(MarkerLineFromHandle, marker) == 0,
+                    "rewriting the only row preserves its bookmark handle");
+            const auto caret = command == ReplaceSel ? 3 : 0;
+            TestEditor::RequireSelection(editor, caret, caret, "replacement keeps the command's caret placement");
+        };
+        check();
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "XY" && !editor->Send(CanUndo) &&
+                    editor->Send(MarkerLineFromHandle, marker) == 0,
+                "one Undo restores the original single row and bookmark");
+        TestEditor::RequireSelection(editor, 2, 0, "Undo restores the original reversed selection");
+        editor->Send(Redo);
+        check();
+        editor->Send(MarkerDeleteHandle, marker);
+    }
+    editor->Send(SetSearchFlags, flags);
+}
+
 void CheckMixedTargetReplacement(EditorControl* editor) {
     using enum Scintilla::Message;
     for (const auto command : {ReplaceTarget, ReplaceTargetMinimal, ReplaceSel}) {
@@ -1676,6 +1709,7 @@ public:
                 CheckPartialColumnReplacement(frame->Editor());
                 CheckPartialColumnTransform(frame->Editor());
                 CheckStaleReplacement(frame->Editor());
+                CheckSingleRowReplacement(frame->Editor());
                 CheckMixedTargetReplacement(frame->Editor());
                 CheckMixedRowReplacement(frame->Editor());
                 CheckMixedRowEnter(frame->Editor());
