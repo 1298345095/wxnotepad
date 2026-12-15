@@ -84,6 +84,34 @@ void CheckMonitorLifetime(wxFrame& owner) {
     std::puts("PASS: repeated native watch refresh, pending Stop, restart and pending destruction");
 }
 
+void CheckUnsignedIntervals(wxFrame& owner) {
+    TestFiles::TemporaryRoot root;
+    const auto path = root.Path() / "interval.txt";
+    const auto name = TestFiles::Filename(path);
+    const FileWatchingOptions quick{FileWatchingMode::AutoReload, TimerIntervalMs, TimerIntervalMs,
+                                    FileWatchingOption_LogFile};
+    for (const auto member : {&FileWatchingOptions::checkInterval, &FileWatchingOptions::autoReloadDelay}) {
+        for (const int value : {-1, -2}) {
+            TestFiles::WriteBytes(path, "original");
+            int decisions = 0;
+            FileChangeMonitor monitor(owner, [&] {
+                ++decisions;
+                return FileChangeMonitor::Decision::Continue;
+            });
+            auto options = quick;
+            options.*member = value;
+            monitor.Refresh(name, options);
+            TestFiles::WriteBytes(path, "changed");
+            ObserveTimers();
+            Require(decisions == 0, member == &FileWatchingOptions::checkInterval
+                                        ? "a negative INI check interval must not start rapid polling"
+                                        : "a negative INI reload timeout must not trigger an immediate reload");
+            monitor.Reconfigure(name, quick);
+            Wait([&] { return decisions == 1; });
+        }
+    }
+}
+
 void CheckTransientChanges(wxFrame& owner) {
     TestFiles::TemporaryRoot root;
     const auto path = root.Path() / "temporary.txt";
@@ -199,6 +227,7 @@ public:
                 CheckMonitorLifetime(*owner);
                 CheckDecisionBaseline(*owner);
                 CheckSaveBaseline(*owner);
+                CheckUnsignedIntervals(*owner);
                 CheckTransientChanges(*owner);
                 CheckModalDecision(*owner);
                 result_ = 0;

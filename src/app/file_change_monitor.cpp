@@ -5,6 +5,16 @@
 #include <wx/modalhook.h>
 #include <wx/scopeguard.h>
 #include <algorithm>
+#include <cstdint>
+#include <limits>
+
+namespace {
+// Notepad4 reads the signed INI values into DWORDs. wxTimer accepts a
+// positive int, matching the original SetTimer upper bound.
+int TimerInterval(uint32_t milliseconds) {
+    return static_cast<int>(std::clamp<uint32_t>(milliseconds, 1, std::numeric_limits<int>::max()));
+}
+} // namespace
 
 FileChangeMonitor::FileChangeMonitor(wxWindow& owner, std::function<Decision()> decide)
     : owner_(owner), decide_(std::move(decide)), checkTimer_(this), reloadTimer_(this) {
@@ -80,7 +90,7 @@ void FileChangeMonitor::Resume(Identity baseline) {
     // Startup Open runs in wxApp::OnInit. Inotify needs an active event loop;
     // the first timer check installs it once that loop runs.
     if (!(options_.flags & FileWatchingOption_LogFile) && wxEventLoopBase::GetActive()) InstallWatch();
-    checkTimer_.Start(std::max(options_.checkInterval, 1));
+    checkTimer_.Start(TimerInterval(static_cast<uint32_t>(options_.checkInterval)));
 }
 
 void FileChangeMonitor::InstallWatch() {
@@ -112,18 +122,32 @@ void FileChangeMonitor::Check() {
     // One change owns one pending decision. Further writes are read together
     // after the original fixed delay, rather than restarting that delay.
     Pause();
-    if (options_.mode == FileWatchingMode::AutoReload)
-        reloadTimer_.StartOnce(std::max(options_.autoReloadDelay, 1));
-    else
+    if (options_.mode == FileWatchingMode::AutoReload) {
+        // WatchTimerProc requires a DWORD elapsed time strictly greater
+        // than the timeout, which is impossible for an INI value of -1.
+        if (options_.autoReloadDelay != -1)
+            reloadTimer_.StartOnce(TimerInterval(static_cast<uint32_t>(options_.autoReloadDelay)));
+    } else
         Decide();
 }
 
 void FileChangeMonitor::Decide() {
     if (path_.empty() || deciding_ || owner_.IsBeingDeleted()) return;
+    // A long unsigned timeout can span more than one wxTimer interval.
+    // Polling has been paused since the check that observed the change.
+    if (options_.mode == FileWatchingMode::AutoReload && options_.autoReloadDelay < 0) {
+        const std::chrono::milliseconds timeout(static_cast<uint32_t>(options_.autoReloadDelay));
+        const auto elapsed = std::chrono::steady_clock::now() - lastIdentityCheck_;
+        if (elapsed < timeout) {
+            const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(timeout - elapsed);
+            reloadTimer_.StartOnce(TimerInterval(static_cast<uint32_t>(remaining.count())));
+            return;
+        }
+    }
     // GTK uses a native grab for modal dialogs and can leave the owner enabled.
     // Keep the change pending until the dialog returns, even for auto-reload.
     if (!owner_.IsEnabled() || wxModalDialogHook::GetOpenCount() != 0) {
-        reloadTimer_.StartOnce(std::max(options_.checkInterval, 1));
+        reloadTimer_.StartOnce(TimerInterval(static_cast<uint32_t>(options_.checkInterval)));
         return;
     }
     // The original file may have returned during the delay or a modal
