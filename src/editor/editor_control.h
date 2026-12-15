@@ -217,9 +217,12 @@ public:
     // Requires a freshly revalidated match. Keep native bytes from both
     // captured text and high-byte hex escapes in the replacement.
     std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
-    enum class TargetSelectionMovement { SingleReplacement, SeparateRows };
+    struct TargetEdit {
+        intptr_t removed;
+        intptr_t inserted;
+    };
     intptr_t ReplaceTargetPreservingLines(std::string_view text, NativeByteRanges ranges,
-                                          TargetSelectionMovement mode = TargetSelectionMovement::SingleReplacement);
+                                          std::span<const TargetEdit> edits = {});
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
     void RepairReplacementSelections(uint64_t previousRevision);
 

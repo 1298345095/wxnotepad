@@ -124,6 +124,8 @@ void CheckJoinedRegexCursor(EditorFrame* frame) {
     check("a\n\r\n\n\nb", R"(^\r?\n)", R"(\r)", "a\n\r\r\rb", 3);
     check("a\nX\n\nword!", R"(^X\n|^\n(\w+))", R"($1\r)", "a\n\rword\r!", 2);
     check("a\nX\n\nword!\nX\n\nZ!", R"(^X\n|^\n(\w+))", R"($1\r)", "a\n\rword\r!\n\rZ\r!", 4);
+    check("a\nX\r\n\nLONG\nb\nZ\nend", R"(\n([A-Z]+)\r?\n)", R"(\r[$1]\r)", "a\r[X]\r\r[LONG]\rb\r[Z]\rend", 3);
+    check("a\nX\n\nLONG\nb", R"(\n([A-Z]+)\n)", R"(\r\n$1\r)", "a\r\nX\r\r\nLONG\rb", 2);
     check("a\nX\n\nb", R"(^X\n|^(?<=X\n)\n)", R"(\r)", "a\n\r\nb", 1);
     check("aX\nb", R"(X|\n(?=[^x]))", R"(\r)", "a\r\rb", 2);
     check("aX\nb", R"(X|\n|\^)", R"(\r)", "a\r\rb", 2);
@@ -319,6 +321,34 @@ void CheckMultilineReplacement(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
     SearchSession search(editor);
+    for (const bool regex : {false, true}) {
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\nX\n\nX\nb"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 7, 1);
+        const auto blank = editor.Send(MarkerAdd, 2, 0);
+        const auto second = editor.Send(MarkerAdd, 3, 0);
+        const auto last = editor.Send(MarkerAdd, 4, 0);
+        search.Configure(
+            {R"(\nX\n)", R"(\rword\r)", {.regularExpression = regex, .transformBackslashes = !regex}, false});
+        const auto result = search.ReplaceInSelection();
+        Require(result.count == 2 && Text(&editor) == "a\rword\r\rword\rb", "replace both multiline matches");
+        const auto check = [&] {
+            Require(editor.Send(MarkerLineFromHandle, blank) == 2 && editor.Send(MarkerLineFromHandle, second) == 3 &&
+                        editor.Send(MarkerLineFromHandle, last) == 4,
+                    "each row keeps its marker across adjacent multiline matches");
+        };
+        check();
+        Require(editor.Send(GetAnchor) == 13 && editor.Send(GetCurrentPos) == 7,
+                "the reversed selection moves once per multiline match");
+        editor.Send(Undo);
+        Require(Text(&editor) == "a\nX\n\nX\nb" && !editor.Send(CanUndo), "Undo restores both multiline matches");
+        check();
+        editor.Send(Redo);
+        check();
+        editor.Send(MarkerDeleteHandle, blank);
+        editor.Send(MarkerDeleteHandle, second);
+        editor.Send(MarkerDeleteHandle, last);
+    }
     struct FinalRow {
         const char* before;
         const char* after;
