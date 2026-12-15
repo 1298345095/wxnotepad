@@ -1428,6 +1428,17 @@ int EditorControl::Core::ApplyKeyCommand(Message message) {
     const auto lines = deleting ? pdoc->LinesTotal() : 0;
     const bool duplicate =
         (message == Message::LineDuplicate || message == Message::SelectionDuplicate) && !pdoc->IsReadOnly();
+    if (duplicate && vs.ProtectionActive()) {
+        // Copying protected bytes is allowed. Check every destination
+        // before either Duplicate or the native-byte path inserts a copy.
+        const bool line = keyInsertion_ == KeyInsertion::DuplicateLine;
+        for (size_t i = 0; i < sel.Count(); ++i) {
+            const auto& range = sel.Range(i);
+            if (!line && !range.Length()) continue;
+            const auto pos = line ? pdoc->LineEndPosition(range.caret.Position()) : range.End().Position();
+            if (IsProtectedEdit(window_, pos, pos)) return 0;
+        }
+    }
     const bool duplicateColumn = duplicate && keyInsertion_ == KeyInsertion::DuplicateLine && sel.IsRectangular() &&
                                  (sel.selType == core::Selection::SelTypes::thin || !RawNativeBytes()->empty());
     const auto before = duplicateColumn ? pdoc->LengthNoExcept() : 0;
