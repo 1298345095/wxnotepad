@@ -1487,10 +1487,10 @@ bool EditorControl::Core::DeleteColumn(Message message) {
     if (message == Message::Cut && carets) return false;
     const bool lineFragment = message == Message::DelLineLeft || message == Message::DelLineRight;
     if (lineFragment && !additionalSelectionTyping) return false;
-    // Match DeleteCharacterAt and DeleteNativeWordOrLine. A caret inside
-    // a native pair deletes both bytes, which may expose a CR/LF join.
+    // A byte caret can split a UTF-8 or native character. Use the whole
+    // character for the deletion and for detecting a possible CR/LF join.
     const auto deletionEdge = [&](Sci::Position caret, bool left) {
-        return window_.NativeCharacterBoundary(caret, left ? 1 : -1);
+        return CharacterBoundary(caret, left ? 1 : -1, false);
     };
     const auto fragment = [&](Sci::Position caret) {
         caret = deletionEdge(caret, message == Message::DelLineLeft);
@@ -1536,6 +1536,7 @@ bool EditorControl::Core::DeleteColumn(Message message) {
             // Backspace still runs through the core for indentation and
             // virtual space. Only a caret before LF can join two rows.
             end = deletionEdge(end, true);
+            if (end != range.caret.Position()) sel.Range(i) = core::SelectionRange(end);
             if (pdoc->CharAt(end) != '\n') continue;
             const auto line = pdoc->SciLineFromPosition(end);
             start = pdoc->LineStart(line);
