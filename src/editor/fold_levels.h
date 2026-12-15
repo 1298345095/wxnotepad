@@ -55,6 +55,7 @@ inline intptr_t LastFoldChild(EditorControl& editor, intptr_t header, bool inden
     if (!indentation) return last;
     const auto length = editor.Send(GetLength);
     const auto count = editor.Send(GetLineCount);
+    const auto firstBoundary = last;
     // GetLastChild can stop in a run of comments or blanks before the
     // indentation of the next statement is known. Recheck that boundary.
     while (last + 1 < count && editor.Send(GetEndStyled) < length) {
@@ -62,9 +63,12 @@ inline intptr_t LastFoldChild(EditorControl& editor, intptr_t header, bool inden
         if (editor.Send(GetLineIndentPosition, next) != editor.Send(GetLineEndPosition, next) &&
             !IndentationCommentLine(editor.Send(GetLineState, next)))
             break;
-        // Grow the covered span geometrically if the block has many gaps.
-        const auto through = next + std::min(next - header, count - 1 - next);
+        // Resolve just the first gap. Grow lookahead only by the distance
+        // gained on retries, independent of the already resolved prefix.
+        const auto through = last + std::min(last - firstBoundary, count - 1 - last);
+        const auto styled = editor.Send(GetEndStyled);
         EnsureFoldLevels(editor, through, true);
+        if (editor.Send(GetEndStyled) == styled) break;
         const auto updated = editor.Send(GetLastChild, header, level);
         if (updated <= last) return updated;
         last = updated;
