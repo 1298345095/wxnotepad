@@ -64,6 +64,19 @@ bool StartsWithUnicodeLineSeparator(std::string_view text) {
     return text.starts_with("\xe2\x80\xa8") || text.starts_with("\xe2\x80\xa9");
 }
 
+// The JS lexer ends // only at CR or LF. It can miss a template opener
+// after U+2028 or U+2029, leaving even later lines styled as ordinary code.
+bool JavaScriptLineComment(int style) {
+    return style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC;
+}
+
+bool HasJavaScriptCommentBreak(std::string_view text, const auto& styleAt) {
+    for (auto i = text.find('\xe2'); i != text.npos; i = text.find('\xe2', i + 1)) {
+        if (StartsWithUnicodeLineSeparator(text.substr(i)) && JavaScriptLineComment(styleAt(i))) return true;
+    }
+    return false;
+}
+
 std::string_view JavaScriptLineTerminator(std::string_view text) {
     if (text.starts_with("\r\n")) return text.substr(0, 2);
     if (text.front() == '\r' || text.front() == '\n') return text.substr(0, 1);
@@ -311,6 +324,12 @@ public:
         for (size_t offset = 0; offset < textLength; ++offset) {
             FlushFullBuffer();
             uint8_t style = styledText[offset];
+            if (syntax.lexer == SCLEX_JAVASCRIPT && JavaScriptLineComment(style) &&
+                StartsWithUnicodeLineSeparator({textBuffer + offset, textLength - offset})) {
+                output.append(fmtbuf.data(), fmtlen);
+                CopyGap(offset, textLength - offset);
+                return;
+            }
             // The lexer switches to operator and number styles inside
             // \u{...}. These braces belong to the name, not a block.
             if (syntax.lexer == SCLEX_JAVASCRIPT && style >= SCE_JS_IDENTIFIER && textBuffer[offset] == '\\')
@@ -773,7 +792,7 @@ bool BlockCommentStyle(int lexer, int style) {
 bool LineCommentStyle(int lexer, int style) {
     if (lexer == SCLEX_JSON) return style == SCE_JSON_LINECOMMENT;
     if (lexer == SCLEX_CSS) return style == SCE_CSS_COMMENTLINE || style == SCE_CSS_COMMENTLINEDOC;
-    return style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC || JavaScriptCommentTag(style);
+    return JavaScriptLineComment(style) || JavaScriptCommentTag(style);
 }
 
 bool IsLineEnding(int ch) {
@@ -855,6 +874,11 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
     // Keep the unread styles intact even when the output overtakes the input.
     output.reserve(textLength);
     if (first) {
+        // An incomplete line comment or hashbang may already contain the
+        // separator before the first byte the formatter will visit.
+        if (syntax.lexer == SCLEX_JAVASCRIPT &&
+            HasJavaScriptCommentBreak(text.substr(0, first), [&](size_t i) { return styledText[i]; }))
+            return text;
         copied.Copy(0, 0, first);
         output += text.substr(0, first);
     }
@@ -887,10 +911,7 @@ std::string_view CompressCode(std::string& output, const char* styledText, size_
     for (size_t offset = first; offset < limit; ++offset) {
         const uint8_t style = styledText[offset];
         if (style <= syntax.original.commentStyleMarker) {
-            // The lexer ends // only at CR or LF. After a JS Unicode line
-            // separator it can mark executable code as comment text, even
-            // missing the start of a multiline string. Keep that suffix verbatim.
-            if (syntax.lexer == SCLEX_JAVASCRIPT && (style == SCE_JS_COMMENTLINE || style == SCE_JS_COMMENTLINEDOC) &&
+            if (syntax.lexer == SCLEX_JAVASCRIPT && JavaScriptLineComment(style) &&
                 StartsWithUnicodeLineSeparator(text.substr(offset))) {
                 if (!pendingBreak.empty()) emitBreak();
                 copied.Copy(offset, output.size(), textLength - offset);
@@ -997,6 +1018,12 @@ void EditorControl::FormatCode(CodeFormatting command, const SyntaxDefinition& s
         const auto styleEnd =
             syntax.lexer == SCLEX_CSS && hasSuffix ? Send(PositionFromLine, Send(LineFromPosition, end) + 1) : end;
         Send(Colourise, 0, styleEnd);
+        if (syntax.lexer == SCLEX_JAVASCRIPT && start) {
+            const auto* bytes = reinterpret_cast<const char*>(Send(GetRangePointer, 0, start));
+            if (HasJavaScriptCommentBreak({bytes, static_cast<size_t>(start)},
+                                          [&](size_t i) { return static_cast<int>(Send(GetStyleIndexAt, i)); }))
+                return;
+        }
         if (wholeDocument && core_->RangeContainsProtected(start, end)) return;
         std::string packed(2 * static_cast<size_t>(end - start) + 4, '\0');
         const Sci_TextRangeFull range{{start, end}, packed.data()};
