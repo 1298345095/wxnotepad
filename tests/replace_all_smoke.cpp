@@ -62,6 +62,75 @@ void CheckMixedRowBookmarks(EditorFrame* frame) {
     editor.Send(Redo);
     check("a\rword\nb");
 }
+void CheckColumnReplacement(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    EditorControl editor(frame);
+    SearchSession search(editor);
+    search.Configure({"X", "", {}, false});
+    for (const bool reverse : {false, true}) {
+        const auto anchor = reverse ? 11 : 1;
+        const auto caret = reverse ? 1 : 11;
+        editor.Send(SetText, 0, reinterpret_cast<intptr_t>("abc\nXabc\nabc"));
+        editor.Send(EmptyUndoBuffer);
+        editor.Send(SetSel, 0, 0);
+        editor.Send(SetRectangularSelectionAnchor, anchor);
+        editor.Send(SetRectangularSelectionCaret, caret);
+        Require(editor.Send(GetSelections) == 3 && editor.Send(GetSelectionNStart, 1) == 5 &&
+                    editor.Send(GetSelectionNEnd, 1) == 6,
+                "the middle range selects a before deletion");
+        const auto result = search.ReplaceAll();
+        Require(result.status == ReplaceAllStatus::Completed && result.count == 1, "remove the middle row prefix");
+        const auto check = [&](const char* message) {
+            const auto first = reverse ? 2 : 0;
+            const auto last = reverse ? 0 : 2;
+            Require(!editor.Send(SelectionIsRectangle) && editor.Send(GetMainSelection) == 2 &&
+                        Text(&editor) == "abc\nabc\nabc" && editor.Send(GetSelections) == 3 &&
+                        editor.Send(GetSelectionNStart, first) == 1 && editor.Send(GetSelectionNEnd, first) == 2 &&
+                        editor.Send(GetSelectionNAnchor, 1) == (reverse ? 5 : 4) &&
+                        editor.Send(GetSelectionNCaret, 1) == (reverse ? 4 : 5) &&
+                        editor.Send(GetSelectionNStart, last) == 9 && editor.Send(GetSelectionNEnd, last) == 10,
+                    message);
+        };
+        check("the three ranges still select b, a, b after Replace All");
+        editor.Send(Undo);
+        Require(Text(&editor) == "abc\nXabc\nabc" && !editor.Send(CanUndo) && editor.Send(SelectionIsRectangle) &&
+                    editor.Send(GetRectangularSelectionAnchor) == anchor &&
+                    editor.Send(GetRectangularSelectionCaret) == caret,
+                "one Undo restores the original column");
+        editor.Send(Redo);
+        check("the three ranges still select b, a, b after Redo");
+    }
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("Xabc\nXabc\nXabc"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 0, 0);
+    editor.Send(SetRectangularSelectionAnchor, 2);
+    editor.Send(SetRectangularSelectionCaret, 13);
+    const auto aligned = [&] {
+        Require(Text(&editor) == "abc\nabc\nabc" && editor.Send(SelectionIsRectangle) &&
+                    editor.Send(GetRectangularSelectionAnchor) == 1 && editor.Send(GetRectangularSelectionCaret) == 10,
+                "removing the same prefix on each row keeps a rectangle");
+    };
+    Require(search.ReplaceAll().count == 3, "remove all three row prefixes");
+    aligned();
+    editor.Send(Undo);
+    editor.Send(Redo);
+    aligned();
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("ab\rX\ncd"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 0, 0);
+    editor.Send(SetRectangularSelectionAnchor, 0);
+    editor.Send(SetRectangularSelectionCaret, 6);
+    Require(search.ReplaceAll().count == 1, "remove the row separating CR and LF");
+    const auto joined = [&] {
+        Require(Text(&editor) == "ab\r\ncd" && editor.Send(GetSelections) == 3 &&
+                    editor.Send(GetSelectionNAnchor, 1) == 4 && editor.Send(GetSelectionNCaret, 1) == 4,
+                "the middle caret stays outside the joined CRLF");
+    };
+    joined();
+    editor.Send(Undo);
+    editor.Send(Redo);
+    joined();
+}
 void CheckProtectedMatches(EditorFrame* frame) {
     using enum Scintilla::Message;
     EditorControl editor(frame);
@@ -154,6 +223,7 @@ public:
             try {
                 NativeSearch::AcceptFeedback feedback;
                 CheckMixedRowBookmarks(frame);
+                CheckColumnReplacement(frame);
                 CheckProtectedMatches(frame);
                 using Scintilla::Message;
                 auto* editor = frame->Editor();

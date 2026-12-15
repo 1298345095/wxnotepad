@@ -218,6 +218,7 @@ public:
     // captured text and high-byte hex escapes in the replacement.
     std::optional<NativeTextCopy> ExpandRegexReplacement(const NativeTextCopy& replacement);
     intptr_t ReplaceTargetWithNativeBytes(std::string_view text, NativeByteRanges ranges);
+    void RepairReplacementSelections(uint64_t previousRevision);
 
 private:
     friend struct EditorCoreObservation;

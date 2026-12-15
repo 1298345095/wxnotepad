@@ -78,6 +78,18 @@ void RepairJoinedCharacters(EditorControl& editor) {
     editor.core_->MergeStreamCaretsAfterEdit();
 }
 
+void EditorControl::RepairReplacementSelections(uint64_t previousRevision) {
+    if (DocumentRevision() == previousRevision) return;
+    // Preserve each row before repairing boundaries. Adjusting just the
+    // corners can hide an interior caret between a newly joined CR and LF.
+    core_->SyncEditedColumn();
+    RepairJoinedCharacters(*this);
+}
+
+void EditorControl::Core::SyncEditedColumn() {
+    if (sel.IsRectangular()) RunNativeOperation([this] { SyncColumnRanges(sel.selType); });
+}
+
 void EditorControl::Core::RepairLineEditSelections(uint64_t previousRevision, bool mayJoinLines) {
     using enum Scintilla::Message;
     auto& editor = window_;
