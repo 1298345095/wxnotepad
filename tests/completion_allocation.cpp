@@ -113,6 +113,42 @@ void NativeAllocationFailure(const EditorFrame* frame, const FailurePoint& point
     std::println("PASS: native completion recovers from {} allocation failure", point.name);
 }
 
+void CheckConfirmationFailure(EditorControl* editor) {
+    using enum Scintilla::Message;
+    // Use a label beyond small-string storage. The popup first copies its
+    // selected label, then PrepareCompletionText builds the replacement.
+    constexpr size_t labelSize = 95;
+    const std::string label(labelSize, 'q');
+    const auto bytes = CompletionAllocationFault::ByteVectorAllocationSize(label.capacity() + 1);
+    const auto chooseSingle = editor->Send(AutoCGetChooseSingle);
+    editor->Send(AutoCSetChooseSingle, 0);
+    for (const size_t skip : {0u, 1u}) {
+        TestEditor::ResetStream(editor, "qq!", 2, 2);
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(label.c_str()));
+        Require(editor->Send(AutoCActive), "open a long candidate for confirmation");
+        bool injected;
+        {
+            const CompletionAllocationFault::ScopedFailure failure(bytes, skip);
+            editor->Send(AutoCComplete);
+            injected = failure.Injected();
+        }
+        const auto status = editor->Send(GetStatus);
+        Require(injected && status == std::to_underlying(Scintilla::Status::BadAlloc) && !editor->Send(AutoCActive),
+                "failed confirmation reports the error and closes the list");
+        Require(TestEditor::Text(editor) == "qq!" && !editor->Send(CanUndo) && !editor->Send(GetModify),
+                "failed confirmation does not apply a fallback replacement");
+        TestEditor::RequireSelection(editor, 2, 2, "failed confirmation keeps the original caret");
+        editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
+        editor->Send(AutoCShow, 2, reinterpret_cast<intptr_t>(label.c_str()));
+        editor->Send(AutoCComplete);
+        Require(TestEditor::Text(editor) == label + "!", "retry confirms the candidate exactly once");
+        editor->Send(Undo);
+        Require(TestEditor::Text(editor) == "qq!" && !editor->Send(CanUndo), "Undo restores the prefix after retry");
+    }
+    editor->Send(AutoCSetChooseSingle, chooseSingle);
+}
+
 void CheckLongQualifiedPrefix(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -200,6 +236,7 @@ public:
         NativeKeys::AfterPresentation(frame, [this, frame](bool presented) {
             try {
                 CheckAllocationFailures(frame, presented);
+                CheckConfirmationFailure(frame->Editor());
                 CheckLongQualifiedPrefix(frame);
                 result_ = 0;
             } catch (const std::exception& error) {
