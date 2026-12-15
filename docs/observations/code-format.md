@@ -40,6 +40,12 @@ inside a template interpolation, the closing brace can have no matching
 opener in the selected text. Pretty keeps the following literal on the
 same line if it was there originally, including adjacent interpolations.
 
+The JavaScript lexer can miss a template opener after U+2028 or U+2029
+in a line comment. Both commands preserve the separator and everything
+after it verbatim, even across physical lines. A selection starting after
+such a separator is left unchanged because later styles may still be
+wrong. Separators in strings and block comments do not trigger this rule.
+
 Both commands complete styling through the main selection's range end before
 reading styles. Matching selection endpoints select the whole-document path;
 an empty document does nothing. Otherwise, the original main-selection range

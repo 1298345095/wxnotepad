@@ -305,6 +305,42 @@ void ScriptHeader(EditorFrame* frame) {
     Require(TestEditor::Text(editor) == header && !editor->Send(CanUndo), "a header alone has nothing to compress");
 }
 
+void UnicodeCommentTemplates(EditorFrame* frame) {
+    auto* editor = frame->Editor();
+    Choose(frame, SyntaxLanguage::JavaScript);
+    for (const char* separator : {"\xe2\x80\xa8", "\xe2\x80\xa9"}) {
+        const std::string prefix = "x   =  1;// note";
+        const auto suffix = std::string(separator) + "const t=`one\n    two   words`;";
+        const auto script = prefix + suffix;
+        for (const bool pretty : {false, true}) {
+            for (const auto start : {size_t{0}, prefix.size() - 2, script.find("    two")}) {
+                TestEditor::ResetStream(editor, script.c_str(), start, start ? script.size() : 0);
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                Require(actual.ends_with(suffix), "Unicode comment terminators preserve raw multiline template text");
+                if (!start) Require(actual != script, "the code preceding the line comment is still formatted");
+                if (actual == script) {
+                    Require(!editor->Send(CanUndo), "skipping an ambiguous range leaves history untouched");
+                    continue;
+                }
+                editor->Send(Undo);
+                Require(TestEditor::Text(editor) == script && !editor->Send(CanUndo), "undo restores the template");
+                editor->Send(Redo);
+                Require(TestEditor::Text(editor) == actual, "redo preserves template spacing");
+            }
+            for (const auto& before :
+                 {std::string("/*") + separator + "*/\n", std::string("const s='") + separator + "';\n"}) {
+                const auto input = before + "x    =     1;";
+                TestEditor::ResetStream(editor, input.c_str(), before.size(), input.size());
+                NativeSearch::Command(frame, Command(frame, pretty));
+                const auto actual = TestEditor::Text(editor);
+                Require(actual.starts_with(before) && actual != input,
+                        "a separator in a block comment or string permits formatting the next selection");
+            }
+        }
+    }
+}
+
 void PrettyUnarySigns(EditorFrame* frame) {
     auto* editor = frame->Editor();
     Choose(frame, SyntaxLanguage::JavaScript);
@@ -673,6 +709,7 @@ public:
                 PartialCharacters(frame);
                 ProtectedFormatting(frame);
                 ScriptHeader(frame);
+                UnicodeCommentTemplates(frame);
                 PrettyUnarySigns(frame);
                 PrettyPartialTemplates(frame);
                 TemplateContinuations(frame);
