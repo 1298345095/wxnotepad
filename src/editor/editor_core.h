@@ -61,6 +61,8 @@ public:
     ConversionSelection ReadConversionSelection(ConversionInput input, std::optional<unsigned> page = {});
     void ApplyLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
                           std::span<const LineChange> changes);
+    bool ReplaceLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
+                            std::span<const LineChange> changes);
     bool HeaderFollowedByLF();
     std::string ClipboardRange(Sci::Position start, Sci::Position end) const;
     void ClipboardSelection(Scintilla::Internal::SelectionText& text, bool wholeCharacters = false) const;

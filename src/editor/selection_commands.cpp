@@ -278,6 +278,71 @@ void EditorControl::Core::RecordIdenticalConversion() {
     if (saved) NotifySavePoint(false);
 }
 
+namespace {
+std::optional<std::vector<LineChange>> PlanLineChanges(EditorControl& editor, intptr_t start, intptr_t end,
+                                                       std::string_view output, const NativeByteRanges& ranges) {
+    using enum Scintilla::Message;
+    if (start < 0 || start >= end || output.find_first_of("\r\n") == output.npos || end > editor.Send(GetLength) ||
+        editor.Send(GetReadOnly))
+        return std::nullopt;
+    const auto data = reinterpret_cast<const char*>(editor.Send(GetRangePointer, start, end - start));
+    // Identical bytes can carry different native encoding provenance.
+    const bool native = !ranges.empty() || NativeByteRuns::Intersects(*editor.RawNativeBytes(), start, end);
+    return LineBodyChanges({data, static_cast<size_t>(end - start)}, output, native);
+}
+} // namespace
+
+bool EditorControl::Core::ReplaceLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
+                                             std::span<const LineChange> changes) {
+    using enum Scintilla::Message;
+    auto& editor = window_;
+    constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
+    // Work backwards so the original offsets remain valid after the first edit.
+    for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
+        const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
+        if (it->paragraph) {
+            bool converted = false;
+            if (!RunNativeOperation(
+                    [&] { converted = NormalizeParagraphBreak(start + it->begin, start + it->end, text); }) ||
+                !converted)
+                return false;
+            continue;
+        }
+        NativeByteRanges raw;
+        NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, it->outputEnd, 0);
+        editor.Send(SetTargetRange, start + it->begin, start + it->end);
+        if (raw.empty())
+            editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
+        else
+            editor.ReplaceTargetWithNativeBytes(text, std::move(raw));
+        if (editor.Send(GetStatus) != ok) return false;
+    }
+    editor.Send(SetTargetRange, start, start + static_cast<intptr_t>(output.size()));
+    return true;
+}
+
+intptr_t EditorControl::ReplaceSearchTarget(std::string_view text, NativeByteRanges ranges) {
+    using enum Scintilla::Message;
+    if (text.find_first_of("\r\n") != text.npos) {
+        const auto start = Send(GetTargetStart);
+        const auto end = Send(GetTargetEnd);
+        if (const auto changes = PlanLineChanges(*this, start, end, text, ranges); changes && !changes->empty()) {
+            // The match still behaves like one ReplaceTarget for selection
+            // movement, including secondary ranges and a live selection limit.
+            auto selection = core_->sel;
+            const TargetEditGroup group(*this);
+            if (!core_->ReplaceLineChanges(start, text, ranges, *changes)) return 0;
+            const auto inserted = static_cast<intptr_t>(text.size());
+            selection.MovePositions(false, start, end - start);
+            selection.MovePositions(true, start, inserted);
+            core_->sel = std::move(selection);
+            return inserted;
+        }
+    }
+    if (ranges.empty()) return Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
+    return ReplaceTargetWithNativeBytes(text, std::move(ranges));
+}
+
 void EditorControl::Core::ApplyLineChanges(intptr_t start, std::string_view output, const NativeByteRanges& ranges,
                                            std::span<const LineChange> changes) {
     using enum Scintilla::Message;
@@ -287,32 +352,12 @@ void EditorControl::Core::ApplyLineChanges(intptr_t start, std::string_view outp
     constexpr auto ok = std::to_underlying(Scintilla::Status::Ok);
     editor.Send(SetStatus, ok);
     {
-        // Batch the notifications as well as Undo. Work backwards so the
-        // original offsets remain valid after the first buffer edit.
+        // Batch the notifications as well as Undo.
         editor.Send(BeginUndoAction, 0, 1);
         wxON_BLOCK_EXIT0([&editor] { editor.Send(EndUndoAction, 0, 1); });
         if (changes.empty() && !RunNativeOperation([&] { RecordIdenticalConversion(); })) return;
-        for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
-            const auto text = output.substr(it->outputBegin, it->outputEnd - it->outputBegin);
-            if (it->paragraph) {
-                bool converted = false;
-                if (!RunNativeOperation(
-                        [&] { converted = NormalizeParagraphBreak(start + it->begin, start + it->end, text); }) ||
-                    !converted)
-                    return;
-                continue;
-            }
-            NativeByteRanges raw;
-            NativeByteRuns::CopyRanges(raw, ranges, it->outputBegin, it->outputEnd, 0);
-            editor.Send(SetTargetRange, start + it->begin, start + it->end);
-            if (raw.empty())
-                editor.Send(ReplaceTarget, text.size(), reinterpret_cast<intptr_t>(text.data()));
-            else
-                editor.ReplaceTargetWithNativeBytes(text, std::move(raw));
-            if (editor.Send(GetStatus) != ok) return;
-        }
-        // Match the target and Redo caret of a single ReplaceTarget.
-        editor.Send(SetTargetRange, start, resultEnd);
+        if (!ReplaceLineChanges(start, output, ranges, changes)) return;
+        // Match the Redo caret of a single ReplaceTarget.
         SetSelectionAfterEdit(editor, start, start);
     }
     SetSelectionAfterEdit(editor, backwards ? resultEnd : start, backwards ? start : resultEnd);
@@ -335,13 +380,8 @@ void EditorControl::ReplaceRangeAndSelect(intptr_t start, intptr_t end, std::str
                       (UsesNativeCharacterBoundaries() && (replacement.empty() || !ranges.empty()) &&
                        NativeByteRuns::Intersects(*RawNativeBytes(), start - 1, start)));
     const TargetEditGroup group(*this, joinsAtStart);
-    if (start < end && replacement.find_first_of("\r\n") != replacement.npos && !Send(GetReadOnly)) {
-        const auto data = reinterpret_cast<const char*>(Send(GetRangePointer, start, end - start));
-        // Identical bytes can carry different native encoding provenance.
-        const bool native = !ranges.empty() || NativeByteRuns::Intersects(*RawNativeBytes(), start, end);
-        if (const auto changes = LineBodyChanges({data, static_cast<size_t>(end - start)}, replacement, native))
-            return core_->ApplyLineChanges(start, replacement, ranges, *changes);
-    }
+    if (const auto changes = PlanLineChanges(*this, start, end, replacement, ranges))
+        return core_->ApplyLineChanges(start, replacement, ranges, *changes);
     Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     Send(SetTargetRange, start, end);
     if (ranges.empty())
