@@ -366,8 +366,6 @@ void CheckPendingSelection(EditorControl* editor) {
     editor->Send(SetStatus, std::to_underlying(Scintilla::Status::Ok));
     editor->Send(SetSavePoint);
 
-    const auto options = marks.Options();
-    marks.SetOptions(0);
     const auto finish = [&] {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (marks.Pending() && std::chrono::steady_clock::now() < end) {
@@ -376,6 +374,28 @@ void CheckPendingSelection(EditorControl* editor) {
         }
         Require(!marks.Pending(), "the pending scan finishes");
     };
+    editor->Send(SetSel, prefixBytes, prefixBytes);
+    editor->FlushPendingUIUpdate();
+    start();
+    editor->Send(AppendText, 5, reinterpret_cast<intptr_t>(" late"));
+    // Deliver the scan timer before paint can report the pending text edit.
+    wxTimer timer(&marks);
+    wxTimerEvent tick(timer);
+    marks.ProcessEvent(tick);
+    editor->FlushPendingUIUpdate();
+    finish();
+    Require(marks.MatchCount() == 3 && editor->Send(IndicatorValueAt, 8, prefixBytes + 10),
+            "a timer before the text notification must restart the automatic scan");
+
+    const auto options = marks.Options();
+    marks.SetOptions(0);
+    marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false);
+    Require(marks.Pending(), "explicit Find All has not reached the matches");
+    editor->Send(AppendText, 1, reinterpret_cast<intptr_t>("!"));
+    wxTimerEvent findTick(timer);
+    marks.ProcessEvent(findTick);
+    Require(!marks.Pending() && !marks.FindAllCount() && !editor->Send(IndicatorValueAt, 8, prefixBytes),
+            "a timer after an edit cancels explicit Find All even before paint");
     const auto bookmark = [&] { marks.FindAll("two", Scintilla::FindOption::MatchCase, false, true); };
     const auto laterLine = editor->Send(LineFromPosition, boundary);
     bookmark();
@@ -402,7 +422,7 @@ void CheckPendingSelection(EditorControl* editor) {
         editor->Send(SetSel, 9, 9);
         marks.FindAll("late", Scintilla::FindOption::MatchCase, false, false, true);
         Require(marks.Pending() && marks.MatchCount() == (earlyMatch ? 1u : 0u),
-                "Select All yields before the final two matches");
+                "Select All yields before the final matches");
         editor->Send(SetSel, 12, 8);
         editor->FlushPendingUIUpdate();
         finish();
