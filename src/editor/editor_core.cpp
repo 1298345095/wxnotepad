@@ -1937,6 +1937,13 @@ bool EditorControl::Core::ClipboardSelectionProtected(Scintilla::MultiPaste mode
     return SelectionContainsProtected();
 }
 
+bool EditorControl::Core::ClipboardRangeExpansionProtected(const core::SelectionRange& range) const noexcept {
+    if (!range.Length()) return false;
+    auto expanded = range;
+    AlignCharacterRange(expanded);
+    return expanded != range && RangeContainsProtected(expanded);
+}
+
 EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     pdoc->CheckReadOnly();
     if (pdoc->IsReadOnly() || ClipboardSelectionProtected()) return CutStatus::Blocked;
@@ -1946,10 +1953,7 @@ EditorControl::Core::CutStatus EditorControl::Core::PrepareCut(bool lineCopy) {
     // while clipboard acquisition can still fail or run a callback.
     if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
         for (size_t i = 0; i < sel.Count(); ++i) {
-            auto range = sel.Range(i);
-            if (!range.Length()) continue;
-            AlignCharacterRange(range);
-            if (range != sel.Range(i) && RangeContainsProtected(range)) return CutStatus::Blocked;
+            if (ClipboardRangeExpansionProtected(sel.Range(i))) return CutStatus::Blocked;
         }
     }
     // A line offer carries only the main range. If ClearSelection also
@@ -2100,9 +2104,12 @@ bool EditorControl::Core::CanPasteText(bool clipboardHasText) const noexcept {
                                                                                        : ColumnInsertion::Start);
     if (vs.ProtectionActive() && sel.selType == core::Selection::SelTypes::stream) {
         for (size_t i = 0; i < sel.Count(); ++i) {
-            if (i != sel.Main() && multiPasteMode != Scintilla::MultiPaste::Each) continue;
+            const bool insertHere = i == sel.Main() || multiPasteMode == Scintilla::MultiPaste::Each;
+            if (!insertHere && !additionalSelectionTyping) continue;
             const auto& range = sel.Range(i);
-            if (range.Length()) continue;
+            // Paste Once can still clear a secondary range after expanding it to whole characters.
+            if (ClipboardRangeExpansionProtected(range)) return false;
+            if (range.Length() || !insertHere) continue;
             const auto pos = CharacterBoundary(range.caret.Position(), 1);
             if (IsProtectedEdit(window_, pos, pos)) return false;
         }

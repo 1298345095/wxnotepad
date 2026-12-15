@@ -1187,6 +1187,21 @@ void ProtectedReplacements(EditorControl* editor) {
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Y"));
     checkInsertion("Paste", false, [&] { editor->Send(Paste); });
     Require(retained, "stream insertion cannot split a protected span");
+    for (const auto input : {"aéz", "a\r\nz"}) {
+        for (const bool first : {false, true}) {
+            Reset(editor, input, 0);
+            editor->Send(SetSel, first ? 1 : 3, 2);
+            editor->Send(StartStyling, first ? 2 : 1);
+            editor->Send(SetStyling, 1, protectedStyle);
+            const bool available = editor->CanPasteText(true);
+            const bool canPaste = editor->Send(CanPaste);
+            editor->Send(Paste);
+            Require(Text(editor) == input && !editor->Send(CanUndo) && editor->Send(GetCurrentPos) == 2 &&
+                        editor->Send(GetAnchor) == (first ? 1 : 3),
+                    "Paste preserves a partial selection when the other byte is protected");
+            Require(!available && !canPaste, "Paste availability checks both bytes of a split character or CRLF");
+        }
+    }
     const auto virtualOptions = editor->Send(GetVirtualSpaceOptions);
     editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible) |
                                              std::to_underlying(Scintilla::VirtualSpace::RectangularSelection));
@@ -1259,26 +1274,30 @@ void ProtectedReplacements(EditorControl* editor) {
     const auto pasteMode = editor->Send(GetMultiPaste);
     for (const auto mode : {Scintilla::MultiPaste::Once, Scintilla::MultiPaste::Each}) {
         for (const bool typeEach : {false, true}) {
-            Reset(editor, "aXXb 12", 0);
             editor->Send(SetAdditionalSelectionTyping, typeEach);
             editor->Send(SetMultiPaste, std::to_underlying(mode));
-            editor->Send(SetSel, 1, 3);
-            editor->Send(AddSelection, 7, 5);
-            editor->Send(StartStyling, 1);
-            editor->Send(SetStyling, 2, protectedStyle);
             const bool mainOnly = !typeEach && mode == Scintilla::MultiPaste::Once;
-            const bool available = editor->CanPasteText(true);
-            const bool canPaste = editor->Send(CanPaste);
-            editor->Send(Paste);
-            Require(Text(editor) == (mainOnly ? "aXXb Y" : "aXXb 12") && bool(editor->Send(CanUndo)) == mainOnly,
-                    "protected secondary text blocks Paste only when it would be deleted");
-            Require(available == mainOnly && canPaste == mainOnly, "Paste availability follows selection filtering");
-            if (mainOnly) editor->Send(Undo);
-            Require(Text(editor) == "aXXb 12" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
-                        editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNStart, 0) == 1 &&
-                        editor->Send(GetSelectionNEnd, 0) == 3 && editor->Send(GetAnchor) == 5 &&
-                        editor->Send(GetCurrentPos) == 7,
-                    "blocked or undone Paste preserves both selections");
+            // Select either the first byte of é or the whole character. Protect its last byte.
+            for (const int end : {2, 3}) {
+                Reset(editor, "aéz 12", 0);
+                editor->Send(SetSel, 1, end);
+                editor->Send(AddSelection, 7, 5);
+                editor->Send(StartStyling, 2);
+                editor->Send(SetStyling, 1, protectedStyle);
+                const bool available = editor->CanPasteText(true);
+                const bool canPaste = editor->Send(CanPaste);
+                editor->Send(Paste);
+                Require(Text(editor) == (mainOnly ? "aéz Y" : "aéz 12") && bool(editor->Send(CanUndo)) == mainOnly,
+                        "protected secondary text blocks Paste only when it would be deleted");
+                Require(available == mainOnly && canPaste == mainOnly,
+                        "Paste availability follows selection filtering");
+                if (mainOnly) editor->Send(Undo);
+                Require(Text(editor) == "aéz 12" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                            editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNStart, 0) == 1 &&
+                            editor->Send(GetSelectionNEnd, 0) == end && editor->Send(GetAnchor) == 5 &&
+                            editor->Send(GetCurrentPos) == 7,
+                        "blocked or undone Paste preserves both selections");
+            }
         }
     }
     editor->Send(SetAdditionalSelectionTyping, 1);
