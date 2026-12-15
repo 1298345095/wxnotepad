@@ -1192,12 +1192,35 @@ std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRan
 }
 
 namespace {
-bool StreamSelectionJoinsCRLF(const core::Selection& selection, const core::Document& document, bool keepAdditional) {
-    if (!SingleStreamDestination(selection, keepAdditional)) return false;
+std::optional<Sci::Line> MixedStreamRow(const core::Selection& selection, const core::Document& document,
+                                        bool keepAdditional) {
+    if (selection.selType != core::Selection::SelTypes::stream) return std::nullopt;
     const auto range = selection.RangeMain().AsSegment();
-    const auto start = range.start.Position();
-    return start > 0 && range.Length() > 0 && document.CharAt(start - 1) == '\r' &&
-           document.CharAt(range.end.Position()) == '\n';
+    auto start = range.start.Position();
+    auto end = range.end.Position();
+    if (!start || start == end) return std::nullopt;
+    if (keepAdditional && selection.Count() > 1) {
+        // Adjacent ranges can jointly clear the row or remove one of
+        // its separators. Find the whole deletion containing the main range.
+        std::vector<std::pair<Sci::Position, Sci::Position>> removed;
+        removed.reserve(selection.Count());
+        for (size_t i = 0; i < selection.Count(); ++i) {
+            const auto& other = selection.Range(i);
+            if (other.Length()) removed.emplace_back(other.Start().Position(), other.End().Position());
+        }
+        std::ranges::sort(removed);
+        std::tie(start, end) = removed.front();
+        for (const auto& [first, last] : removed) {
+            if (first > end) {
+                if (end >= range.end.Position()) break;
+                start = first;
+            }
+            end = std::max(end, last);
+        }
+    }
+    if (start > 0 && document.CharAt(start - 1) == '\r' && document.CharAt(end) == '\n')
+        return document.SciLineFromPosition(start);
+    return std::nullopt;
 }
 } // namespace
 
@@ -1211,7 +1234,7 @@ void EditorControl::Core::ReplaceSelection(Message message, uintptr_t wParam, in
         // PasteRectangular discards the column before inserting the first byte.
         std::optional<CommandUndoGroup> column;
         if (!sel.IsRectangular() && additionalSelectionTyping && sel.Count() > 1 && sel.Empty()) column.emplace(*this);
-        const bool joins = !rows.empty() && StreamSelectionJoinsCRLF(sel, *pdoc, additionalSelectionTyping);
+        const bool joins = !rows.empty() && MixedStreamRow(sel, *pdoc, additionalSelectionTyping);
         if (sel.Empty() ? sel.Start().VirtualSpace() != 0 : sel.IsRectangular() || joins) {
             EditorClipboard::ReadResult text{std::string(rows), true};
             // Direct replacement uses ClearSelection's default filtering
@@ -2734,8 +2757,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
             // joins CR and LF, the core measures X on the preceding row.
             if (sel.IsRectangular())
                 mixedRows = SelectedRowsBetweenCRAndLF();
-            else if (!text.text.empty() && StreamSelectionJoinsCRLF(sel, *pdoc, keepAdditional))
-                mixedRows.push_back(pdoc->SciLineFromPosition(sel.Start().Position()));
+            else if (!text.text.empty()) {
+                if (const auto row = MixedStreamRow(sel, *pdoc, keepAdditional)) mixedRows.push_back(*row);
+            }
             for (const auto line : mixedRows)
                 if (!pdoc->InsertString(pdoc->LineStart(line), "\n")) return;
         }
@@ -2745,6 +2769,9 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         std::optional<core::Selection> carets;
         if (linePaste && sel.IsRectangular() && sel.MainCaret() == lineStart) carets.emplace(sel);
         ClearSelection(multiPasteMode == Scintilla::MultiPaste::Each);
+        // Removing earlier selections may have shifted the widened row.
+        if (!mixedRows.empty() && sel.selType == core::Selection::SelTypes::stream)
+            mixedRows.front() = pdoc->SciLineFromPosition(sel.Start().Position());
         if (linePaste && sel.selType == core::Selection::SelTypes::stream &&
             (sel.Count() > 1 || sel.RangeMain().caret.VirtualSpace()))
             carets.emplace(sel);

@@ -1404,6 +1404,41 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 1);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
     for (const bool direct : {false, true}) {
+        struct Row {
+            const char* original;
+            int secondaryStart;
+            int secondaryEnd;
+            int mainStart;
+            int mainEnd;
+            const char* expected;
+            int origin;
+        };
+        for (const auto& row : {
+                 Row{"abc\rb\ncd", 0, 1, 4, 5, "bc\rX\nYcd", 3},
+                 Row{"text\nabc\rb\ncd", 0, 5, 9, 10, "abc\rX\nYcd", 4},
+                 Row{"abc\rbz\ncd", 4, 5, 5, 6, "abc\rX\nYcd", 4},
+                 Row{"abc\rbz\ncd", 5, 6, 4, 5, "abc\rX\nYcd", 4},
+             }) {
+            Reset(editor, row.original, 0);
+            editor->Send(SetSel, row.secondaryStart, row.secondaryEnd);
+            editor->Send(AddSelection, row.mainStart, row.mainEnd);
+            if (direct)
+                editor->Send(ReplaceRectangular, 3, reinterpret_cast<intptr_t>("X\nY"));
+            else
+                editor->Send(Paste);
+            const auto check = [&] {
+                Require(Text(editor) == row.expected && editor->Send(GetCurrentPos) == row.origin &&
+                            editor->Send(GetSelections) == 1,
+                        "rectangle input starts on the mixed row after clearing secondary ranges");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == row.original && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetAnchor) == row.mainEnd && editor->Send(GetCurrentPos) == row.mainStart,
+                    "Undo restores both cleared ranges and the original mixed rows");
+            editor->Send(Redo);
+            check();
+        }
         Reset(editor, "abc\ndef", 5);
         editor->Send(AddSelection, 1, 1);
         if (direct)
