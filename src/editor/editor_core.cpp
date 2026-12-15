@@ -513,7 +513,7 @@ intptr_t EditorControl::Core::WndProc(Message message, uintptr_t wParam, intptr_
             DeleteColumn(message))
             return 0;
         if ((message == Message::Clear || message == Message::DeleteBack || message == Message::DeleteBackNotLine) &&
-            UsesMainLine(!additionalSelectionTyping && !sel.RangeMain().Empty())) {
+            UsesMainLine(!additionalSelectionTyping)) {
             const auto& range = sel.RangeMain();
             const auto rows = LineSelectionRange(range.caret, range.anchor, true);
             if (rows.Empty() || RangeContainsProtected(rows)) return 0;
