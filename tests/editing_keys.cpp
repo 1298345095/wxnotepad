@@ -1145,6 +1145,9 @@ void OverlappingInsertions(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 1);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Each));
     PasteEachMixedRows(editor);
+    editor->Send(SetAdditionalSelectionTyping, 0);
+    PasteEachMixedRows(editor);
+    editor->Send(SetAdditionalSelectionTyping, 1);
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("X"));
     for (const bool reverse : {false, true}) {
         Reset(editor, "aabb", 0);
@@ -1307,6 +1310,41 @@ void UndoMainReplacement(EditorControl* editor) {
     editor->Send(SetAdditionalSelectionTyping, 0);
     editor->Send(SetMultiPaste, std::to_underlying(Scintilla::MultiPaste::Once));
     editor->Send(CopyText, 1, reinterpret_cast<intptr_t>("Q"));
+    for (const auto command : {Paste, ReplaceSel, Null}) {
+        for (const bool reverse : {false, true}) {
+            Reset(editor, "a\rb\nc", 0);
+            editor->Send(SetSel, 0, 1);
+            editor->Send(AddSelection, reverse ? 2 : 3, reverse ? 3 : 2);
+            const auto marker = editor->Send(MarkerAdd, 1, 0);
+            if (command == Paste) {
+                editor->Send(Paste);
+            } else if (command == ReplaceSel) {
+                editor->Send(ReplaceSel, 0, reinterpret_cast<intptr_t>("Q"));
+            } else {
+                wxKeyEvent event(wxEVT_CHAR);
+                event.m_keyCode = event.m_uniChar = 'Q';
+                event.SetEventObject(editor);
+                editor->GetEventHandler()->ProcessEvent(event);
+            }
+            const auto check = [&] {
+                Require(Text(editor) == "a\rQ\nc" && editor->Send(GetSelections) == 1 &&
+                            editor->Send(GetCurrentPos) == 3,
+                        "a main-only replacement leaves the secondary row untouched");
+                Require(editor->Send(MarkerLineFromHandle, marker) == 1,
+                        "a discarded selection does not displace the main row's bookmark");
+            };
+            check();
+            editor->Send(Undo);
+            Require(Text(editor) == "a\rb\nc" && !editor->Send(CanUndo) && editor->Send(GetSelections) == 2 &&
+                        editor->Send(GetMainSelection) == 1 && editor->Send(GetSelectionNAnchor, 0) == 0 &&
+                        editor->Send(GetSelectionNCaret, 0) == 1 && editor->Send(GetAnchor) == (reverse ? 3 : 2) &&
+                        editor->Send(GetCurrentPos) == (reverse ? 2 : 3) &&
+                        editor->Send(MarkerLineFromHandle, marker) == 1,
+                    "Undo restores the discarded range and the directed main row with its bookmark");
+            editor->Send(Redo);
+            check();
+        }
+    }
     for (const bool empty : {false, true}) {
         for (const auto command : {Paste, ReplaceSel, ReplaceRectangular}) {
             Reset(editor, "abc\ndef", 1);

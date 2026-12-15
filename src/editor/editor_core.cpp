@@ -1140,6 +1140,10 @@ Sci::Position EditorControl::Core::DeleteCharacterAt(Sci::Position position, boo
 }
 
 namespace {
+bool SingleStreamDestination(const core::Selection& selection, bool keepAdditional) noexcept {
+    return selection.selType == core::Selection::SelTypes::stream && (!keepAdditional || selection.Count() == 1);
+}
+
 bool ReplacesMixedRow(const core::Document& document, core::SelectionSegment range, std::string_view text) {
     const auto start = range.start.Position();
     const auto end = range.end.Position();
@@ -1165,20 +1169,21 @@ Sci::Position EditorControl::Core::InsertBeforeRemoving(Sci::Position start, Sci
 
 std::optional<Sci::Position> EditorControl::Core::ReplaceMixedRow(ReplacementRange source, std::string_view text) {
     const bool target = source == ReplacementRange::Target;
-    if (!target && (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream)) return std::nullopt;
+    if (!target && !SingleStreamDestination(sel, additionalSelectionTyping)) return std::nullopt;
     const auto range = target ? targetRange : sel.RangeMain().AsSegment();
     if (!ReplacesMixedRow(*pdoc, range, text)) return std::nullopt;
     const auto start = range.start.Position();
     const auto end = range.end.Position();
-    auto ranges = sel;
+    std::optional<core::Selection> ranges;
+    if (target) ranges.emplace(sel);
     const core::UndoGroup group(pdoc);
     const auto inserted = InsertBeforeRemoving(start, end, text);
     if (!inserted) return 0;
     if (target) {
         // Preserve ReplaceTarget's delete-then-insert selection semantics.
-        ranges.MovePositions(false, start, end - start);
-        ranges.MovePositions(true, start, inserted);
-        sel = std::move(ranges);
+        ranges->MovePositions(false, start, end - start);
+        ranges->MovePositions(true, start, inserted);
+        sel = std::move(*ranges);
         targetRange = core::SelectionSegment(start, start + inserted);
     } else {
         SetEmptySelection(start + inserted);
@@ -1247,8 +1252,8 @@ void EditorControl::Core::Character(std::string_view text) {
         const auto range = sel.RangeMain().AsSegment();
         const auto start = range.start.Position();
         auto end = range.end.Position();
-        if (sel.Count() != 1 || sel.selType != core::Selection::SelTypes::stream || !start ||
-            pdoc->CharAt(start - 1) != '\r' || pdoc->IsReadOnly()) {
+        if (!SingleStreamDestination(sel, additionalSelectionTyping) || !start || pdoc->CharAt(start - 1) != '\r' ||
+            pdoc->IsReadOnly()) {
             TypeCharacter(text);
             return;
         }
@@ -2786,8 +2791,10 @@ void EditorControl::Core::PasteText(EditorClipboard::ReadResult& text, std::opti
         }
         wxON_BLOCK_EXIT_OBJ0(nativeBytes_, NativeByteHistory::FinishInsertion);
         const core::UndoGroup undo(pdoc);
-        const auto replaced =
-            shape == PasteShape::stream ? ReplaceMixedRow(ReplacementRange::Selection, text.text) : std::nullopt;
+        // Paste Each retains secondary ranges even when typing would drop them.
+        const auto replaced = shape == PasteShape::stream && !(pasteEach && sel.Count() > 1)
+                                  ? ReplaceMixedRow(ReplacementRange::Selection, text.text)
+                                  : std::nullopt;
         if (!replaced) {
             if (shape == PasteShape::stream && !text.text.empty())
                 ReserveSelectionReplacement(!additionalSelectionTyping &&
