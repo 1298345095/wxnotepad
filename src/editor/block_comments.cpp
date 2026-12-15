@@ -158,7 +158,7 @@ bool EditorControl::ToggleBlockComments(const char* open, const char* close, int
     const auto closeLength = static_cast<Scintilla::Position>(std::strlen(close));
     auto closeFrom = selectionStart;
     auto openFrom = selectionEnd;
-    if (!newLine && std::strcmp(open, close) != 0) {
+    if (std::strcmp(open, close) != 0) {
         const auto lastSelected = selectionEnd > selectionStart ? selectionEnd - 1 : selectionStart;
         closeFrom = std::max(start, selectionStart - closeLength + 1);
         openFrom = std::min(end, lastSelected + openLength);
