@@ -209,6 +209,33 @@ void PendingBlockEnd(EditorFrame* frame) {
         }
     }
 }
+void BlockEndLookahead(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    TestSyntax::SelectScheme(frame, "Python", NativeSearch::Command);
+    constexpr int bodyLines = 4096;
+    std::string body = "def run():\n";
+    for (int i = 0; i < bodyLines; ++i)
+        body += "    work()\n";
+    for (const std::string gap : {"\n", "# outside\n\n"}) {
+        auto input = body + gap;
+        for (int i = 0; i < bodyLines; ++i)
+            input += "other()\n";
+        editor->Send(ClearAll);
+        editor->Send(SetText, 0, reinterpret_cast<intptr_t>(input.c_str()));
+        editor->Send(GotoPos, 0);
+        editor->Send(ClearDocumentStyle);
+        editor->Send(StartStyling, 0);
+        editor->Send(Colourise, 0, body.size());
+        editor->GoToBlock(BlockNavigation::End);
+        const auto styledLine = editor->Send(LineFromPosition, editor->Send(GetEndStyled));
+        std::println(stderr, "block end at {}, styled through line {}", bodyLines, styledLine);
+        Require(editor->Send(GetCurrentPos) == editor->Send(PositionFromLine, bodyLines),
+                "block end stops before the separator");
+        Require(styledLine < bodyLines + bodyLines / 2,
+                "a separator after a long block does not force styling the unrelated suffix");
+    }
+}
 void BlankLineLookahead(EditorFrame* frame) {
     using enum Scintilla::Message;
     auto* editor = frame->Editor();
@@ -468,6 +495,7 @@ public:
                 BlankLineLookahead(frame);
                 CommentLookahead(frame);
                 PendingBlockEnd(frame);
+                BlockEndLookahead(frame);
                 PendingFoldLevels(frame, commands.data());
                 KeyboardCases(frame, commands.data());
                 SelectionBoundaryCases(frame);
