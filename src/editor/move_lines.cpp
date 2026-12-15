@@ -240,10 +240,17 @@ void EditorControl::MoveLines(bool upwards) {
             };
             const auto anchorOffset = offset(anchor, caret);
             const auto caretOffset = offset(caret, anchor);
+            const auto original = core_->sel.RangeMain();
             if (!upwards) Send(Message::GotoLine, destination);
             Send(Message::LineTranspose);
             const auto target = Send(Message::PositionFromLine, destination);
             SetSelectionAfterEdit(*this, target + anchorOffset, target + caretOffset);
+            // Transpose keeps the row's text. Restore each virtual endpoint
+            // after SetSel has placed the physical bytes on the new row.
+            if (align && original.anchor.VirtualSpace())
+                Send(Message::SetSelectionNAnchorVirtualSpace, 0, original.anchor.VirtualSpace());
+            if (align && original.caret.VirtualSpace())
+                Send(Message::SetSelectionNCaretVirtualSpace, 0, original.caret.VirtualSpace());
             Send(Message::ChooseCaretX);
         } else {
             const bool finalBlank = includeLastRow && Send(Message::PositionFromLine, last) == Send(Message::GetLength);

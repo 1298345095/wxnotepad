@@ -74,6 +74,41 @@ void Reset(EditorControl* editor, const char* text, intptr_t anchor, intptr_t ca
     editor->Send(EmptyUndoBuffer);
     editor->Send(SetSavePoint);
 }
+void VirtualLineMoves(EditorFrame* frame) {
+    using enum Scintilla::Message;
+    auto* editor = frame->Editor();
+    const auto options = editor->Send(GetVirtualSpaceOptions);
+    editor->Send(SetVirtualSpaceOptions, std::to_underlying(Scintilla::VirtualSpace::UserAccessible));
+    for (const bool up : {false, true}) {
+        const auto before = up ? "ab\r\n中" : "中\r\nab";
+        const auto after = up ? "中\r\nab" : "ab\r\n中";
+        const int original = up ? 7 : 3;
+        const int moved = up ? 3 : 7;
+        for (const int anchor : {0, 2, 4, 6}) {
+            constexpr int caret = 4;
+            const auto offset = anchor ? 0 : static_cast<int>(std::strlen("中"));
+            TestEditor::ResetStream(editor, before, original - offset, original, Scintilla::EndOfLine::CrLf);
+            editor->Send(SetSelectionNAnchorVirtualSpace, 0, anchor);
+            editor->Send(SetSelectionNCaretVirtualSpace, 0, caret);
+            const auto check = [&](const char* text, intptr_t end) {
+                Require(TestEditor::Text(editor) == text && editor->Send(GetAnchor) == end - offset &&
+                            editor->Send(GetCurrentPos) == end &&
+                            editor->Send(GetSelectionNAnchorVirtualSpace, 0) == anchor &&
+                            editor->Send(GetSelectionNCaretVirtualSpace, 0) == caret,
+                        "a virtual caret or directed virtual range follows the moved line");
+            };
+            check(before, original);
+            Menu(frame, up ? "Move Up" : "Move Down");
+            check(after, moved);
+            editor->Send(Undo);
+            check(before, original);
+            Require(!editor->Send(CanUndo) && !editor->Send(GetModify), "one Undo restores the saved line");
+            editor->Send(Redo);
+            check(after, moved);
+        }
+    }
+    editor->Send(SetVirtualSpaceOptions, options);
+}
 void Fixtures(EditorFrame* frame) {
     auto* editor = frame->Editor();
     struct Fixture {
@@ -550,6 +585,7 @@ public:
                         "multiline movement selects complete moved lines with original orientation");
                 std::puts("PASS: native Move Down excludes next-line-start endpoint");
                 Fixtures(frame);
+                VirtualLineMoves(frame);
                 ProtectedMoves(editor);
                 MultipleSelections(frame);
                 DirectLineMoves(frame->Editor());
