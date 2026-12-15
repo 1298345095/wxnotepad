@@ -115,6 +115,11 @@ void CheckJoinedRegexCursor(EditorFrame* frame) {
     check("aX\nword!", R"(X|^(\n)|\n(\w+))", R"($1$2\r)", "a\rword\r!", 2);
     check("a\rX\nb", R"(^X|\n)", "", "a\rb", 2);
     check("aX\n\nZ", R"(X|\n|^Z)", R"(\r)", "a\r\r\r\r", 4);
+    check("aX\nb", R"(X|(?=\n))", R"(\r)", "a\r\r\nb", 2);
+    check("aX\n\nb", R"(X|(?=\n))", R"(\r)", "a\r\r\n\r\nb", 3);
+    check("aX\nword!", R"(X|(?=\n(\w+)))", R"($1\r)", "a\rword\r\nword!", 2);
+    check("aX\nb", R"(X|$)", R"(\r)", "a\r\r\nb\r", 3);
+    check("a\nX\n\nb", R"(^X\n|^(?=\n))", R"(\r)", "a\n\r\r\nb", 2);
     check("a\n\n\n\nb", R"(^\n)", R"(\r)", "a\n\r\r\rb", 3);
     check("a\n\r\n\n\nb", R"(^\r?\n)", R"(\r)", "a\n\r\r\rb", 3);
     check("a\nX\n\nword!", R"(^X\n|^\n(\w+))", R"($1\r)", "a\n\rword\r!", 2);
@@ -124,6 +129,29 @@ void CheckJoinedRegexCursor(EditorFrame* frame) {
     check("aX\nb", R"(X|\n|\^)", R"(\r)", "a\r\rb", 2);
     check("aX\nb", R"(X|\n|[\b])", R"(\r)", "a\r\rb", 2);
     check("aX\nb", R"(X|\n|\Q(?<=\E)", R"(\r)", "a\r\rb", 2);
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("a\rX\nword!"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 3, 0);
+    search.Configure({R"(X|(?=\n(\w+)))", "$1", {.regularExpression = true}, false});
+    Require(search.ReplaceInSelection().count == 2 && Text(&editor) == "a\rword\nword!" &&
+                editor.Send(GetAnchor) == 6 && editor.Send(GetCurrentPos) == 0,
+            "a zero-width match at the selection end can inspect the unselected suffix");
+    editor.Send(Undo);
+    Require(Text(&editor) == "a\rX\nword!" && !editor.Send(CanUndo), "Undo restores the deleted selection tail");
+    editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aX\nword!"));
+    editor.Send(EmptyUndoBuffer);
+    editor.Send(SetSel, 2, 0);
+    search.Configure({R"(X|(?=\n(\w+)))", R"($1\r)", {.regularExpression = true}, false});
+    Require(search.ReplaceInSelection().count == 1 && Text(&editor) == "a\r\nword!",
+            "a saved insertion must still fall inside the live selection after replacing its last byte");
+    editor.Send(Undo);
+    {
+        TestEditor::ProtectedStyle protection(&editor);
+        protection.Protect(2);
+        Require(search.ReplaceAll().count == 2 && Text(&editor) == "a\rword\r\nword!",
+                "a zero-width match may insert at the edge of a protected LF");
+    }
+
     editor.Send(SetText, 0, reinterpret_cast<intptr_t>("aX\nword!"));
     editor.Send(EmptyUndoBuffer);
     editor.Send(SetSel, 5, 1);
